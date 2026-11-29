@@ -33,21 +33,52 @@ class BitwardenApiClient(
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val refreshMutex = Mutex()
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
-        .build()
+    // Audit M-AN-1: the client is rebuilt when the server host / pin set / pinning toggle
+    // changes, so pins configured in Settings take effect without an app restart.
+    @Volatile
+    private var cachedClient: OkHttpClient? = null
 
-    internal val binaryClient: OkHttpClient by lazy {
-        client.newBuilder()
+    @Volatile
+    private var cachedClientKey: String? = null
+
+    private fun httpClient(): OkHttpClient {
+        val key = CertificatePinning.clientCacheKey(preferences)
+        val cached = cachedClient
+        if (cached != null && cachedClientKey == key) return cached
+        val built = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .apply {
+                val host = CertificatePinning.hostOf(preferences.getServerUrl())
+                if (preferences.isCertificatePinningEnabled() && host != null) {
+                    val pins = CertificatePinning.effectivePins(preferences, host)
+                    CertificatePinning.buildPinner(host, pins)?.let { certificatePinner(it) }
+                    // No pins configured for this host → no pinner is applied (see
+                    // CertificatePinning: pin values must be supplied by the maintainer;
+                    // none are shipped). System TLS trust still applies.
+                }
+            }
+            .build()
+        cachedClient = built
+        cachedClientKey = key
+        return built
+    }
+
+    private val client: OkHttpClient get() = httpClient()
+
+    internal val binaryClient: OkHttpClient
+        get() = client.newBuilder()
             .readTimeout(45, TimeUnit.SECONDS)
             .writeTimeout(45, TimeUnit.SECONDS)
             .build()
-    }
 
-    internal fun baseUrl(override: String? = null): String =
-        (override ?: preferences.getServerUrl()).trim().removeSuffix("/")
+    internal fun baseUrl(override: String? = null): String {
+        val raw = (override ?: preferences.getServerUrl()).trim().removeSuffix("/")
+        // Audit M-AN-6: defence-in-depth — even a legacy stored http:// URL (saved before
+        // validation existed) is refused here instead of sending credentials over cleartext.
+        return ServerUrlValidator.validate(raw)
+    }
 
     suspend fun prelogin(serverUrl: String, email: String): PreloginResponse =
         withContext(Dispatchers.IO) {

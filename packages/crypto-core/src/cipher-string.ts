@@ -24,6 +24,50 @@ export class MacVerificationError extends Error {
   }
 }
 
+/**
+ * AAD-bound CipherStrings (audit M-CR-2) — DEFAULT OFF.
+ *
+ * Bitwarden Type 2 MACs only `iv || ct`, so a valid encrypted field can be
+ * cut-and-pasted from one cipher/field to another (e.g. swap `login.password`
+ * between items) and still verify. The Type 7 format below binds each
+ * ciphertext to its context (`cipherId` + field name) via the MAC.
+ *
+ * `CIPHER_AAD_ENABLED_DEFAULT = false` is deliberate: Type 7 is NOT
+ * Bitwarden-compatible — the server schema (`schemas/bitwarden.ts`) only
+ * accepts the `2.` shape, and stock Bitwarden clients cannot read `7.`.
+ * Callers must opt in explicitly (`encryptBytesWithAad` /
+ * `encryptCipherWithAad`) AND only after the server schema is updated.
+ * `decryptBytesAuto` reads both formats so migration can be gradual.
+ * The limitation of Type 2 is recorded in the threat model (spec §11).
+ */
+export const CIPHER_AAD_ENABLED_DEFAULT = false;
+
+/** Domain-separation prefix for Type 7 MACs (never collides with Type 2). */
+const CIPHER_AAD_DOMAIN = "OV-CipherString-AAD-v1";
+
+/**
+ * Builds the AAD string binding a ciphertext to its owner cipher + field.
+ * Example: `buildCipherAad("c1a2…", "login.password")`.
+ * The AAD is NOT stored in the CipherString — the caller supplies the same
+ * value at decrypt time, exactly like AES-GCM additional data.
+ */
+export function buildCipherAad(cipherId: string, fieldName: string): string {
+  const id = cipherId.trim();
+  const field = fieldName.trim();
+  if (!id || !field) {
+    throw new Error("Cipher AAD requires a non-empty cipherId and fieldName");
+  }
+  return `${id}:${field}`;
+}
+
+function buildType7MacInput(
+  aad: Uint8Array,
+  iv: Uint8Array,
+  ciphertext: Uint8Array,
+): Uint8Array<ArrayBuffer> {
+  return concatBytes(utf8ToBytes(CIPHER_AAD_DOMAIN), new Uint8Array([0]), aad, new Uint8Array([0]), iv, ciphertext);
+}
+
 export function splitSymmetricKey(rawKey: Uint8Array): SymmetricKey {
   if (rawKey.byteLength !== 64) {
     throw new Error(`SymmetricKey must be 64 bytes, got ${rawKey.byteLength}`);
@@ -98,6 +142,61 @@ export async function encryptString(
   return encryptBytes(utf8ToBytes(plaintext), key, explicitIv);
 }
 
+/**
+ * Encrypts raw bytes into an OpenVault Type 7 AAD-bound CipherString:
+ *   7.<Base64_IV>|<Base64_Ciphertext>|<Base64_MAC>
+ * with `mac = HMAC-SHA256(macKey, "OV-CipherString-AAD-v1" || 0x00 || aad
+ * || 0x00 || iv || ct)`. The AAD is context supplied by the caller
+ * (see `buildCipherAad`) and is NOT stored in the string.
+ *
+ * OPT-IN ONLY — see `CIPHER_AAD_ENABLED_DEFAULT`. Do not use until the
+ * server schema accepts the `7.` prefix; Type 2 remains the default.
+ */
+export async function encryptBytesWithAad(
+  plaintext: Uint8Array,
+  key: SymmetricKey,
+  aad: string | Uint8Array,
+  explicitIv?: Uint8Array,
+): Promise<string> {
+  const aadBytes = typeof aad === "string" ? utf8ToBytes(aad) : toArrayBufferView(aad);
+  if (aadBytes.byteLength === 0) {
+    throw new Error("Cipher AAD must not be empty");
+  }
+  const iv = explicitIv ? toArrayBufferView(explicitIv) : randomBytes(16);
+  if (iv.byteLength !== 16) {
+    throw new Error("AES-CBC IV must be 16 bytes");
+  }
+
+  const aesKey = await crypto.subtle.importKey(
+    "raw",
+    key.encKey,
+    { name: "AES-CBC" },
+    false,
+    ["encrypt"],
+  );
+
+  const ciphertext = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-CBC", iv },
+      aesKey,
+      toArrayBufferView(plaintext),
+    ),
+  );
+
+  const mac = await computeHmacSha256(key.macKey, buildType7MacInput(aadBytes, iv, ciphertext));
+
+  return `${EncryptionType.AesCbc256_HmacSha256_B64_Aad}.${bytesToBase64(iv)}|${bytesToBase64(ciphertext)}|${bytesToBase64(mac)}`;
+}
+
+export async function encryptStringWithAad(
+  plaintext: string,
+  key: SymmetricKey,
+  aad: string | Uint8Array,
+  explicitIv?: Uint8Array,
+): Promise<string> {
+  return encryptBytesWithAad(utf8ToBytes(plaintext), key, aad, explicitIv);
+}
+
 export interface ParsedType2CipherString {
   encType: EncryptionType.AesCbc256_HmacSha256_B64;
   iv: Uint8Array<ArrayBuffer>;
@@ -105,9 +204,26 @@ export interface ParsedType2CipherString {
   mac: Uint8Array<ArrayBuffer>;
 }
 
+export interface ParsedType7CipherString {
+  encType: EncryptionType.AesCbc256_HmacSha256_B64_Aad;
+  iv: Uint8Array<ArrayBuffer>;
+  ciphertext: Uint8Array<ArrayBuffer>;
+  mac: Uint8Array<ArrayBuffer>;
+}
+
+export function parseType7CipherString(cipherString: string): ParsedType7CipherString {
+  if (typeof cipherString !== "string" || !cipherString.startsWith("7.")) {
+    throw new InvalidCipherStringError("Only OpenVault Type 7 AAD CipherString (7.iv|ct|mac) is supported here");
+  }
+  const parsed = parseType2CipherString(`2.${cipherString.slice(2)}`);
+  return { ...parsed, encType: EncryptionType.AesCbc256_HmacSha256_B64_Aad };
+}
+
 export function parseType2CipherString(cipherString: string): ParsedType2CipherString {
   if (typeof cipherString !== "string" || !cipherString.startsWith("2.")) {
-    throw new InvalidCipherStringError("Only Bitwarden Encryption Type 2 (2.iv|ct|mac) is supported");
+    throw new InvalidCipherStringError(
+      "Only Bitwarden Encryption Type 2 (2.iv|ct|mac) is supported here — for OpenVault Type 7 AAD strings use decryptBytesWithAad/decryptBytesAuto",
+    );
   }
   const payload = cipherString.slice(2);
   const parts = payload.split("|");
@@ -183,6 +299,84 @@ export async function decryptString(
   return bytesToUtf8(bytes);
 }
 
+/**
+ * Decrypts an OpenVault Type 7 AAD-bound CipherString. The caller MUST pass
+ * the exact same AAD used at encryption time (cipherId + field name);
+ * any other context — including the same ciphertext transplanted into a
+ * different cipher/field — fails MAC verification.
+ */
+export async function decryptBytesWithAad(
+  cipherString: string,
+  key: SymmetricKey,
+  aad: string | Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const { iv, ciphertext, mac } = parseType7CipherString(cipherString);
+  const aadBytes = typeof aad === "string" ? utf8ToBytes(aad) : toArrayBufferView(aad);
+  if (aadBytes.byteLength === 0) {
+    throw new Error("Cipher AAD must not be empty");
+  }
+
+  const expectedMac = await computeHmacSha256(key.macKey, buildType7MacInput(aadBytes, iv, ciphertext));
+  if (!constantTimeEqual(expectedMac, mac)) {
+    throw new MacVerificationError();
+  }
+
+  const aesKey = await crypto.subtle.importKey(
+    "raw",
+    key.encKey,
+    { name: "AES-CBC" },
+    false,
+    ["decrypt"],
+  );
+
+  const plaintext = await crypto.subtle.decrypt(
+    { name: "AES-CBC", iv },
+    aesKey,
+    ciphertext,
+  );
+  return new Uint8Array(plaintext);
+}
+
+export async function decryptStringWithAad(
+  cipherString: string,
+  key: SymmetricKey,
+  aad: string | Uint8Array,
+): Promise<string> {
+  const bytes = await decryptBytesWithAad(cipherString, key, aad);
+  return bytesToUtf8(bytes);
+}
+
+/**
+ * Migration-friendly decryption: accepts legacy Type 2 (`2.`, no AAD) and
+ * Type 7 (`7.`, AAD required) strings. For Type 7 the caller must supply
+ * the AAD; omitting it throws. New code that reads vault fields should use
+ * this so old and new ciphers coexist during rollout.
+ */
+export async function decryptBytesAuto(
+  cipherString: string,
+  key: SymmetricKey,
+  aad?: string | Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (typeof cipherString === "string" && cipherString.startsWith("7.")) {
+    if (aad === undefined) {
+      throw new InvalidCipherStringError(
+        "Type 7 CipherString requires its AAD (cipherId + field name) to decrypt",
+      );
+    }
+    return decryptBytesWithAad(cipherString, key, aad);
+  }
+  return decryptBytes(cipherString, key);
+}
+
+export async function decryptStringAuto(
+  cipherString: string,
+  key: SymmetricKey,
+  aad?: string | Uint8Array,
+): Promise<string> {
+  const bytes = await decryptBytesAuto(cipherString, key, aad);
+  return bytesToUtf8(bytes);
+}
+
 export async function protectSymmetricKey(
   userSymmetricKey: SymmetricKey,
   stretchedMasterKey: SymmetricKey,
@@ -207,17 +401,31 @@ export interface ProtectedRsaKeyPair {
 }
 
 /**
- * Generates a Bitwarden-compatible RSA-2048 OAEP-SHA1 user keypair.
+ * Generates an RSA-2048 OAEP keypair, private key protected as a Type 2
+ * CipherString under the userSymmetricKey.
+ *
+ * Audit L-CR-3: new keypairs use RSA-OAEP with SHA-256 (was SHA-1, deprecated
+ * for OAEP). Pass `{ hash: "SHA-1" }` ONLY when interoperating with a legacy
+ * Bitwarden client that requires OAEP-SHA-1.
+ *
+ * COMPAT-ONLY: this keypair exists solely for Bitwarden compatibility. No code
+ * in this repo decrypts anything with the RSA private key (there is no
+ * org-sharing decryption path that uses it); the public key is published in
+ * the user profile and the encrypted private key is stored, nothing more.
+ * If RSA is ever used for real decryption/sharing, that flow must be
+ * specified, reviewed, and tested separately — do not silently start using it.
  */
 export async function generateProtectedRsaKeyPair(
   userSymmetricKey: SymmetricKey,
+  options: { hash?: "SHA-256" | "SHA-1" } = {},
 ): Promise<ProtectedRsaKeyPair> {
+  const hash = options.hash ?? "SHA-256";
   const generated = await crypto.subtle.generateKey(
     {
       name: "RSA-OAEP",
       modulusLength: 2048,
       publicExponent: new Uint8Array([1, 0, 1]),
-      hash: "SHA-1",
+      hash,
     },
     true,
     ["encrypt", "decrypt"],

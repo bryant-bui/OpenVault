@@ -310,7 +310,20 @@ object IconLoader {
         return host
     }
 
-    suspend fun loadFavicon(context: Context, host: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    /**
+     * Loads a website favicon.
+     *
+     * Audit L-AN-2 (privacy): the default source is the site itself
+     * (`https://<host>/favicon.ico`) — the domain already knows the user has an account
+     * there. Google S2 (`google.com/s2/favicons`) is only used when [allowThirdParty] is
+     * true (opt-in in Settings → Privacy, default OFF), because it would otherwise tell
+     * Google about every domain in the vault. Cached icons are reused either way.
+     */
+    suspend fun loadFavicon(
+        context: Context,
+        host: String,
+        allowThirdParty: Boolean = false,
+    ): ImageBitmap? = withContext(Dispatchers.IO) {
         val cacheKey = "fav:$host"
         memoryCache.get(cacheKey)?.let { return@withContext it }
         if (host in negativeHosts) return@withContext null
@@ -326,17 +339,14 @@ object IconLoader {
             }
         }
 
-        // 2. Fetch crisp 128px favicon from Google S2 favicon service
-        val url = "https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=128"
-        val bytes = runCatching {
-            val req = Request.Builder().url(url).get().build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                val data = resp.body?.bytes() ?: return@runCatching null
-                if (data.size < 120 || data.size > 128_000) return@runCatching null
-                data
+        // 2. Fetch from the site itself first (no third party involved).
+        val bytes = fetchFaviconBytes("https://$host/favicon.ico")
+            // 3. Only with explicit opt-in: fall back to Google S2 (crisper 128px icons).
+            ?: if (allowThirdParty) {
+                fetchFaviconBytes("https://www.google.com/s2/favicons?domain=${Uri.encode(host)}&sz=128")
+            } else {
+                null
             }
-        }.getOrNull()
 
         if (bytes == null) {
             negativeHosts.add(host)
@@ -354,6 +364,16 @@ object IconLoader {
         bmp.asImageBitmap().also { memoryCache.put(cacheKey, it) }
     }
 
+    private fun fetchFaviconBytes(url: String): ByteArray? = runCatching {
+        val req = Request.Builder().url(url).get().build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            val data = resp.body?.bytes() ?: return@runCatching null
+            if (data.size < 120 || data.size > 128_000) return@runCatching null
+            data
+        }
+    }.getOrNull()
+
     private fun sha256Short(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
         return digest.take(12).joinToString("") { "%02x".format(it) }
@@ -364,6 +384,7 @@ object IconLoader {
 fun rememberWebsiteFavicon(
     websiteUrl: String?,
     enabled: Boolean,
+    allowThirdParty: Boolean = false,
 ): ImageBitmap? {
     val context = LocalContext.current
     val host = remember(websiteUrl, enabled) {
@@ -373,7 +394,7 @@ fun rememberWebsiteFavicon(
 
     LaunchedEffect(host) {
         bitmap = if (host != null) {
-            IconLoader.loadFavicon(context, host)
+            IconLoader.loadFavicon(context, host, allowThirdParty)
         } else {
             null
         }

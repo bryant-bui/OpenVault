@@ -25,18 +25,11 @@ import {
   const nativeCreate = navigator.credentials.create.bind(navigator.credentials);
   const nativeGet = navigator.credentials.get.bind(navigator.credentials);
 
-  if (
-    typeof PublicKeyCredential !== "undefined" &&
-    typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === "function"
-  ) {
-    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
-  }
-  if (
-    typeof PublicKeyCredential !== "undefined" &&
-    typeof PublicKeyCredential.isConditionalMediationAvailable === "function"
-  ) {
-    PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(true);
-  }
+  // L-EX-4: do NOT lie to relying parties about WebAuthn support. The native
+  // values of isUserVerifyingPlatformAuthenticatorAvailable /
+  // isConditionalMediationAvailable are left untouched — the extension only
+  // intercepts credentials.create/get calls the page actually makes, and
+  // falls back to the native authenticator whenever it does not handle one.
 
   function toUint8Array(source: BufferSource): Uint8Array {
     if (source instanceof ArrayBuffer) return new Uint8Array(source);
@@ -65,6 +58,13 @@ import {
     payload: SerializedWebAuthnRequest,
     signal?: AbortSignal,
   ): Promise<SerializedWebAuthnResponse> {
+    // M-EX-7 / L-EX-4: on opaque origins ("null" — sandboxed iframes,
+    // file: pages) there is no safe target origin for postMessage, so the
+    // request is dropped and the native authenticator handles it. Never
+    // postMessage with "*".
+    if (window.location.origin === "null") {
+      return Promise.resolve({ requestId: payload.requestId, action: "fallback" });
+    }
     return new Promise((resolve) => {
       let settled = false;
       const isConditional = payload.kind === "get" && payload.mediation === "conditional";
@@ -77,13 +77,13 @@ import {
         resolve(res);
       };
 
-      const targetOrigin =
-        window.location.origin && window.location.origin !== "null"
-          ? window.location.origin
-          : "*";
+      const targetOrigin = window.location.origin;
 
       const onMessage = (event: MessageEvent) => {
-        if (event.source !== window) return;
+        // M-EX-7: only accept bridge responses from our own origin with the
+        // exact requestId of this request — a page must not be able to forge
+        // a response (or an abort) for another request.
+        if (event.source !== window || event.origin !== window.location.origin) return;
         const msg = event.data as Partial<WebAuthnBridgeResponseEnvelope> | null | undefined;
         if (
           !msg ||

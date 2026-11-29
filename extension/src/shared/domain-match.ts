@@ -24,7 +24,64 @@ const MULTI_PART_TLDS = new Set([
   "co.in",
   "com.tw",
   "com.hk",
+  "co.nz",
+  "com.mx",
+  // Common public-suffix hosting platforms: without these, any tenant
+  // (e.g. attacker.github.io) would share a "base domain" with the victim.
+  "github.io",
+  "gitlab.io",
+  "vercel.app",
+  "netlify.app",
+  "pages.dev",
+  "workers.dev",
+  "herokuapp.com",
+  "firebaseapp.com",
+  "web.app",
+  "azurewebsites.net",
+  "cloudfront.net",
+  "appspot.com",
+  "s3.amazonaws.com",
 ]);
+
+/**
+ * Hidden custom field (stored E2EE on the Login cipher, like `_ov_icon`) that
+ * opts a single item into subdomain autofill. Default: absent/false — only an
+ * exact host (100) or www-variant (95) matches. Subdomain matching (75) is
+ * only enabled when the user explicitly turns it on for that item.
+ * (H-EX-3)
+ */
+export const OV_ALLOW_SUBDOMAIN_FIELD = "_ov_allow_subdomain";
+
+export function isSubdomainAllowedForCipher(
+  cipher: Pick<CipherPayload, "fields">,
+): boolean {
+  return Boolean(
+    cipher.fields?.some(
+      (f) => f.name === OV_ALLOW_SUBDOMAIN_FIELD && f.value?.trim().toLowerCase() === "true",
+    ),
+  );
+}
+
+export interface ParsedUrlParts {
+  hostname: string;
+  protocol: "http:" | "https:";
+}
+
+export function parseUrlParts(rawUrl: string | null | undefined): ParsedUrlParts | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const withProto = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)
+      ? trimmed
+      : `https://${trimmed}`;
+    const url = new URL(withProto);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return { hostname: url.hostname.toLowerCase(), protocol: url.protocol };
+  } catch {
+    return null;
+  }
+}
 
 export function parseHostname(rawUrl: string | null | undefined): string | null {
   if (!rawUrl) return null;
@@ -57,19 +114,92 @@ export function getBaseDomain(hostname: string): string {
   return lastTwo;
 }
 
-export function scoreUriMatch(pageUrl: string, storedUri: string | null | undefined): number {
-  const pageHost = parseHostname(pageUrl);
-  const storedHost = parseHostname(storedUri);
-  if (!pageHost || !storedHost) return 0;
+export interface UriMatchResult {
+  /** 0 = no match, 100 = exact host, 95 = www-variant, 75 = subdomain (opt-in only) */
+  score: number;
+  /**
+   * True when the stored URI is plain http:// but the page is https://.
+   * The match is still usable (upgrading scheme is safe), but the UI should
+   * warn the user. The reverse (stored https://, page http://) never matches.
+   */
+  schemeWarning: boolean;
+}
 
-  if (pageHost === storedHost) return 100;
-  if (pageHost.replace(/^www\./, "") === storedHost.replace(/^www\./, "")) return 95;
+export interface ScoreUriMatchOptions {
+  /**
+   * Allow a shared-base-domain (subdomain) match at 75. Default false:
+   * only exact host (100) or www-variant (95) match.
+   */
+  allowSubdomain?: boolean;
+  /**
+   * Bitwarden URI match mode: null/0 = default domain rules, 1 = host only,
+   * 2 = starts-with, 3 = exact URL, 4 = regular expression (refused here),
+   * 5 = never (refused).
+   */
+  match?: number | null;
+}
 
+/**
+ * Scores one stored URI against the page URL (H-EX-3).
+ * - Never autofills an http:// page from an item stored as https://.
+ * - Subdomain matches (75) only when `allowSubdomain` is explicitly enabled
+ *   for that item; by default only exact host (100) or www (95) match.
+ * - Honors the item's URI `match` mode: Never (5) and RegEx (4) never match.
+ */
+export function scoreUriMatch(
+  pageUrl: string,
+  storedUri: string | null | undefined,
+  options: ScoreUriMatchOptions = {},
+): UriMatchResult {
+  const none: UriMatchResult = { score: 0, schemeWarning: false };
+  const matchMode = options.match ?? 0;
+  if (matchMode === 5 || matchMode === 4) return none;
+
+  const page = parseUrlParts(pageUrl);
+  const stored = parseUrlParts(storedUri);
+  if (!page || !stored) return none;
+
+  // Never downgrade: an item saved from https:// must never fill on http://.
+  if (stored.protocol === "https:" && page.protocol === "http:") return none;
+  const schemeWarning = stored.protocol === "http:" && page.protocol === "https:";
+
+  const pageHost = page.hostname;
+  const storedHost = stored.hostname;
+
+  if (matchMode === 3) {
+    // Exact: full URL (scheme + host + path) must be identical.
+    const norm = (u: string) => {
+      try {
+        return new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(u.trim()) ? u.trim() : `https://${u.trim()}`).href;
+      } catch {
+        return u;
+      }
+    };
+    return norm(pageUrl) === norm(storedUri ?? "")
+      ? { score: 100, schemeWarning }
+      : none;
+  }
+
+  if (matchMode === 2) {
+    // Starts-with: page URL must start with the stored URL string.
+    const storedNorm = (storedUri ?? "").trim();
+    const pageNorm = pageUrl.trim();
+    if (!storedNorm || !pageNorm.startsWith(storedNorm)) return none;
+    return { score: 100, schemeWarning };
+  }
+
+  if (pageHost === storedHost) return { score: 100, schemeWarning };
+  if (matchMode === 1) return none; // Host-only: no www/subdomain leeway.
+  if (pageHost.replace(/^www\./, "") === storedHost.replace(/^www\./, "")) {
+    return { score: 95, schemeWarning };
+  }
+
+  if (!options.allowSubdomain) return none;
   const pageBase = getBaseDomain(pageHost);
   const storedBase = getBaseDomain(storedHost);
-  if (pageBase === storedBase) return 75;
+  if (pageBase === storedBase) return { score: 75, schemeWarning };
 
-  return 0;
+  return none;
 }
 
 export function findMatchingLogins(
@@ -83,12 +213,18 @@ export function findMatchingLogins(
 
     let bestScore = 0;
     let bestUri: string | null = null;
+    let bestSchemeWarning = false;
+    const allowSubdomain = isSubdomainAllowedForCipher(cipher);
 
     for (const u of cipher.login.uris ?? []) {
-      const score = scoreUriMatch(pageUrl, u.uri);
-      if (score > bestScore) {
-        bestScore = score;
+      const result = scoreUriMatch(pageUrl, u.uri, {
+        allowSubdomain,
+        match: u.match ?? null,
+      });
+      if (result.score > bestScore) {
+        bestScore = result.score;
         bestUri = u.uri ?? null;
+        bestSchemeWarning = result.schemeWarning;
       }
     }
 
@@ -101,6 +237,7 @@ export function findMatchingLogins(
         totp: cipher.login.totp ?? null,
         uri: bestUri,
         score: bestScore + (cipher.favorite ? 5 : 0),
+        schemeWarning: bestSchemeWarning,
       });
     }
   }
@@ -207,14 +344,21 @@ export function findPasskeyTargetLoginCiphers(
   const scored: Array<{ cipher: CipherPayload; domainScore: number }> = [];
   for (const c of activeLogins) {
     let bestScore = 0;
+    const allowSubdomain = isSubdomainAllowedForCipher(c);
     for (const u of c.login?.uris ?? []) {
-      const originScore = scoreUriMatch(origin, u.uri);
+      const originScore = scoreUriMatch(origin, u.uri, {
+        allowSubdomain,
+        match: u.match ?? null,
+      }).score;
       if (originScore > bestScore) bestScore = originScore;
       const storedHost = parseHostname(u.uri);
       if (storedHost && cleanRp) {
         if (storedHost === cleanRp) {
           bestScore = Math.max(bestScore, 100);
-        } else if (storedHost.endsWith(`.${cleanRp}`) || getBaseDomain(storedHost) === cleanRpBase) {
+        } else if (
+          allowSubdomain &&
+          (storedHost.endsWith(`.${cleanRp}`) || getBaseDomain(storedHost) === cleanRpBase)
+        ) {
           bestScore = Math.max(bestScore, 75);
         }
       }

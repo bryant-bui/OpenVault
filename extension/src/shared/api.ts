@@ -21,7 +21,29 @@ export function normalizeServerUrl(url: string): string {
   const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   // Validate URL format
   const parsed = new URL(withProto);
+  // M-EX-5: refuse plaintext http:// for a real server — the Bearer token and
+  // masterPasswordHash would travel unencrypted under MITM. Only loopback
+  // (local development) is exempt.
+  if (
+    parsed.protocol === "http:" &&
+    parsed.hostname !== "localhost" &&
+    parsed.hostname !== "127.0.0.1"
+  ) {
+    throw new Error(
+      "Máy chủ phải dùng HTTPS (chỉ cho phép http:// với localhost/127.0.0.1 để phát triển local).",
+    );
+  }
   return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+}
+
+/** True when the URL would be rejected by normalizeServerUrl (M-EX-5). */
+export function isInsecureServerUrl(url: string): boolean {
+  try {
+    normalizeServerUrl(url);
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 export async function parseErrorMessage(res: Response): Promise<string> {

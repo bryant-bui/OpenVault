@@ -171,6 +171,16 @@ class VaultCredentialProviderService : CredentialProviderService() {
         private fun nextRequestCode(): Int = requestCodeCounter.incrementAndGet()
 
         fun createPendingIntent(context: Context, intent: Intent): PendingIntent =
+            // Audit H-AN-2 — FLAG_MUTABLE is KEPT deliberately, not by oversight:
+            // Credential Manager fills in the ProviderGet/CreateCredentialRequest as
+            // fill-in extras when it fires this PendingIntent (that is how
+            // PendingIntentHandler.retrieveProvider*CredentialRequest() in
+            // PasskeyAuthActivity receives the request). An immutable PendingIntent would
+            // break the flow: the activity would see no request and fail every time.
+            // Mitigations for the mutability: the target activity is exported=false and
+            // explicit to this app; the cipherId extra is an unguessable UUID; and
+            // PasskeyAuthActivity re-validates the requesting origin/RP ID and the
+            // item↔origin match before returning any password or signature.
             PendingIntent.getActivity(
                 context,
                 nextRequestCode(),

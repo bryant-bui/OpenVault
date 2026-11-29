@@ -1,3 +1,5 @@
+import { EFF_LARGE_WORDLIST } from "./eff-large-wordlist.js";
+
 const LOWER = "abcdefghijklmnopqrstuvwxyz";
 const LOWER_SAFE = "abcdefghijkmnopqrstuvwxyz"; // omits l
 const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -88,24 +90,20 @@ export function generatePassword(options: PasswordGeneratorOptions): string {
   return secureShuffle(chars).join("");
 }
 
-const PASSPHRASE_WORDS = [
-  "anchor", "apricot", "atlas", "aurora", "bamboo", "beacon", "berry", "bison",
-  "breeze", "bridge", "cactus", "canyon", "cedar", "cipher", "cloud", "clover",
-  "cobalt", "comet", "compass", "coral", "crane", "crystal", "cypress", "delta",
-  "dolphin", "eclipse", "ember", "emerald", "falcon", "fern", "fjord", "flame",
-  "forest", "frost", "galaxy", "garden", "glacier", "granite", "harbor", "hazel",
-  "horizon", "indigo", "island", "ivory", "jasper", "jungle", "kayak", "kestrel",
-  "lagoon", "lantern", "laurel", "lemon", "lilac", "lotus", "lunar", "magnet",
-  "mango", "maple", "marble", "meadow", "meteor", "mint", "monarch", "moss",
-  "nebula", "nectar", "nimbus", "north", "oak", "oasis", "ocean", "olive",
-  "onyx", "opal", "orbit", "orchid", "osprey", "otter", "palm", "panda",
-  "pebble", "pelican", "pepper", "phoenix", "pine", "planet", "plaza", "plum",
-  "polar", "prism", "quartz", "quiver", "radish", "raven", "reef", "ridge",
-  "river", "robin", "rocket", "ruby", "saffron", "sage", "sailor", "salmon",
-  "sapphire", "saturn", "scarlet", "sequoia", "shadow", "silver", "solstice", "sparrow",
-  "spruce", "starlight", "summit", "sunset", "timber", "topaz", "tulip", "tundra",
-  "valley", "velvet", "verbena", "violet", "voyage", "walnut", "willow", "zephyr",
-];
+/**
+ * Passphrase wordlist (audit M-CR-4): the EFF Large Wordlist, 7,776 words.
+ * The previous list had only 128 words — 4 words ≈ 28 bits, brute-forceable
+ * offline if used as a master password. 5 words from this list ≈ 65 bits
+ * (≈ 73 bits with the 2-digit number). Android `PasswordGenerator.kt` must
+ * adopt the same list and defaults; until it does, passphrases generated on
+ * Android remain at the old strength.
+ */
+export const PASSPHRASE_WORDS: readonly string[] = EFF_LARGE_WORDLIST;
+export const PASSPHRASE_WORDLIST_SIZE = EFF_LARGE_WORDLIST.length; // 7776
+/** Default word count (audit M-CR-4): was 4 (≈ 52 bits), now 5 (≈ 65 bits). */
+export const PASSPHRASE_DEFAULT_WORD_COUNT = 5;
+export const PASSPHRASE_MIN_WORD_COUNT = 3;
+export const PASSPHRASE_MAX_WORD_COUNT = 10;
 
 export interface PassphraseOptions {
   wordCount?: number;
@@ -114,18 +112,75 @@ export interface PassphraseOptions {
   includeNumber?: boolean;
 }
 
+/**
+ * Estimates the entropy (in bits) of a passphrase generated with the given
+ * options, so the UI can display it (audit M-CR-4).
+ *
+ * - Each word: log2(7776) ≈ 12.92 bits (uniform draw from the EFF list).
+ * - `includeNumber`: a 2-digit number (10–99) appended to one uniformly
+ *   chosen word adds log2(wordCount × 90) bits.
+ * - `capitalize`: adds NOTHING — it capitalises the first letter of every
+ *   word deterministically, so an attacker knows it. It is a readability
+ *   aid only; do not count it as entropy.
+ * - `separator`: adds nothing (public formatting).
+ *
+ * Examples: 5 words ≈ 64.6 bits; 5 words + number ≈ 73.4 bits.
+ * A passphrase used as a master password should be >= 5 words; 6 words
+ * (≈ 77.5 bits, ≈ 86 bits with a number) is recommended for high-value vaults.
+ */
+export function estimatePassphraseEntropyBits(options: PassphraseOptions = {}): number {
+  const {
+    wordCount = PASSPHRASE_DEFAULT_WORD_COUNT,
+    includeNumber = true,
+  } = options;
+  const count = Math.min(Math.max(PASSPHRASE_MIN_WORD_COUNT, wordCount), PASSPHRASE_MAX_WORD_COUNT);
+  let bits = count * Math.log2(PASSPHRASE_WORDLIST_SIZE);
+  if (includeNumber) {
+    bits += Math.log2(count * 90);
+  }
+  return Math.round(bits * 10) / 10;
+}
+
+export interface GeneratedPassphrase {
+  passphrase: string;
+  wordCount: number;
+  /** Estimated entropy in bits (see `estimatePassphraseEntropyBits`). */
+  entropyBits: number;
+  wordlistSize: number;
+}
+
+/** Like `generatePassphrase`, but also returns the entropy estimate for display. */
+export function generatePassphraseWithEntropy(options: PassphraseOptions = {}): GeneratedPassphrase {
+  const passphrase = generatePassphrase(options);
+  const wordCount = Math.min(
+    Math.max(PASSPHRASE_MIN_WORD_COUNT, options.wordCount ?? PASSPHRASE_DEFAULT_WORD_COUNT),
+    PASSPHRASE_MAX_WORD_COUNT,
+  );
+  return {
+    passphrase,
+    wordCount,
+    entropyBits: estimatePassphraseEntropyBits(options),
+    wordlistSize: PASSPHRASE_WORDLIST_SIZE,
+  };
+}
+
 export function generatePassphrase(options: PassphraseOptions = {}): string {
   const {
-    wordCount = 4,
+    wordCount = PASSPHRASE_DEFAULT_WORD_COUNT,
     separator = "-",
     capitalize = true,
     includeNumber = true,
   } = options;
 
-  const count = Math.min(Math.max(3, wordCount), 10);
+  const count = Math.min(Math.max(PASSPHRASE_MIN_WORD_COUNT, wordCount), PASSPHRASE_MAX_WORD_COUNT);
   const words: string[] = [];
   for (let i = 0; i < count; i++) {
     let w = PASSPHRASE_WORDS[secureRandomInt(PASSPHRASE_WORDS.length)]!;
+    // Four EFF words contain a hyphen; strip it when it would collide with
+    // the separator so the output still splits into exactly `count` words.
+    if (separator && w.includes(separator)) {
+      w = w.split(separator).join("");
+    }
     if (capitalize) {
       w = w[0]!.toUpperCase() + w.slice(1);
     }

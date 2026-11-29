@@ -4,7 +4,7 @@ import {
   SAFE_MAX_TOTAL_FAILS,
   SAFE_PIN_LENGTH,
   base64ToBytes,
-  decryptSafeFileBinary,
+  bytesToBase64,
   encryptSafeFileBinary,
   sha256HexBytes,
   zeroize,
@@ -45,10 +45,9 @@ import {
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LOCAL_KEYS } from "../../../shared/constants.js";
 import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../../shared/i18n.js";
-import { apiDownloadSafeBinary, apiUploadSafeBinary } from "../../../shared/safe-api.js";
 import type {
   DecryptedSafeItem,
-  SafeBlobAuthResult,
+  SafeDownloadBlobResult,
   SafePrepareUploadResult,
   SafeStatusResponse,
 } from "../../../shared/safe-types.js";
@@ -229,6 +228,7 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
   // Recovery / Wipe modal states
   const [showRecoverModal, setShowRecoverModal] = useState(false);
   const [recoverKeyInput, setRecoverKeyInput] = useState("");
+  const [recoverMasterPw, setRecoverMasterPw] = useState("");
   const [recoverNewPin, setRecoverNewPin] = useState("");
   const [recoverConfirmPin, setRecoverConfirmPin] = useState("");
   const [recoverRotate, setRecoverRotate] = useState(false);
@@ -251,6 +251,7 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
   const [changeCurPin, setChangeCurPin] = useState("");
   const [changeNewPin, setChangeNewPin] = useState("");
   const [changeConfPin, setChangeConfPin] = useState("");
+  const [changeMasterPw, setChangeMasterPw] = useState("");
   const [changeBusy, setChangeBusy] = useState(false);
 
   // Folder modals
@@ -396,19 +397,17 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
     let cancelled = false;
     void (async () => {
       try {
-        const auth = await sendBg<SafeBlobAuthResult>({ type: "SAFE_GET_AUTH_FOR_BLOB" });
+        // M-EX-3: thumbnails are downloaded AND decrypted by the background —
+        // the popup only receives plaintext bytes, never an access token.
         for (const item of toLoad) {
           if (cancelled || !item.metadata.thumbKeyB64) break;
           try {
-            const enc = await apiDownloadSafeBinary(
-              auth.serverUrl,
-              auth.accessToken,
-              item.id,
-              "thumbnail",
-            );
-            const tKey = base64ToBytes(item.metadata.thumbKeyB64);
-            const plain = await decryptSafeFileBinary(enc, tKey, item.id, "thumb");
-            zeroize(tKey);
+            const downloaded = await sendBg<SafeDownloadBlobResult>({
+              type: "SAFE_DOWNLOAD_BLOB",
+              id: item.id,
+              kind: "thumbnail",
+            });
+            const plain = base64ToBytes(downloaded.dataB64);
             const url = URL.createObjectURL(new Blob([plain], { type: "image/jpeg" }));
             zeroize(plain);
             if (!cancelled) {
@@ -499,6 +498,12 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
       );
       return;
     }
+    if (!recoverMasterPw) {
+      setRecoverErr(
+        s.isVi ? "Vui lòng nhập Master Password để xác thực." : "Enter your Master Password to confirm.",
+      );
+      return;
+    }
     setRecoverBusy(true);
     setRecoverErr(null);
     try {
@@ -507,9 +512,11 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
         recoveryKey: recoverKeyInput,
         newPin: recoverNewPin,
         rotateRecoveryKey: recoverRotate,
+        masterPassword: recoverMasterPw,
       });
       setShowRecoverModal(false);
       setRecoverKeyInput("");
+      setRecoverMasterPw("");
       setRecoverNewPin("");
       setRecoverConfirmPin("");
       setStatus(res.status);
@@ -614,19 +621,27 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
       zeroize(rawBytes, fileKey);
 
       setUploadStage(s.isVi ? "Đang tải lên đám mây R2..." : "Uploading to R2...");
-      await apiUploadSafeBinary(prep.serverUrl, prep.accessToken, prep.itemId, "blob", ovsfBlob);
+      // M-EX-3: the background performs the upload with the Bearer token —
+      // the UI never sees the token, it only hands over OVSF bytes.
+      await sendBg({
+        type: "SAFE_UPLOAD_BLOB",
+        itemId: prep.itemId,
+        kind: "blob",
+        dataB64: bytesToBase64(ovsfBlob),
+      });
+      zeroize(ovsfBlob);
 
       if (thumbPlain && prep.thumbKeyB64) {
         const tKey = base64ToBytes(prep.thumbKeyB64);
         const ovsfThumb = await encryptSafeFileBinary(thumbPlain, tKey, prep.itemId, "thumb");
         zeroize(thumbPlain, tKey);
-        await apiUploadSafeBinary(
-          prep.serverUrl,
-          prep.accessToken,
-          prep.itemId,
-          "thumbnail",
-          ovsfThumb,
-        ).catch(() => undefined);
+        await sendBg({
+          type: "SAFE_UPLOAD_BLOB",
+          itemId: prep.itemId,
+          kind: "thumbnail",
+          dataB64: bytesToBase64(ovsfThumb),
+        }).catch(() => undefined);
+        zeroize(ovsfThumb);
       }
 
       setPendingFile(null);
@@ -646,16 +661,22 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
       onToast(s.isVi ? "Vui lòng nhập PIN 6 số hợp lệ." : "Enter valid matching 6-digit PINs.", "error");
       return;
     }
+    if (!changeMasterPw) {
+      onToast(s.isVi ? "Vui lòng nhập Master Password để xác thực." : "Enter your Master Password to confirm.", "error");
+      return;
+    }
     setChangeBusy(true);
     try {
       await sendBg({
         type: "SAFE_CHANGE_PIN",
         currentPin: changeCurPin,
         newPin: changeNewPin,
+        masterPassword: changeMasterPw,
       });
       setChangeCurPin("");
       setChangeNewPin("");
       setChangeConfPin("");
+      setChangeMasterPw("");
       setShowSettings(false);
       onToast(s.isVi ? "Đã đổi mã PIN Vault+!" : "Vault+ PIN updated!", "success");
     } catch (err) {
@@ -1517,6 +1538,14 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
                     onChange={(e) => setChangeConfPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
                     placeholder={s.isVi ? "Nhập lại" : "Confirm"}
                     className="ov-input text-[12px] py-1.5 text-center"
+                  />
+                  <input
+                    type="password"
+                    value={changeMasterPw}
+                    onChange={(e) => setChangeMasterPw(e.target.value)}
+                    placeholder={s.isVi ? "Master Password (để xác thực)" : "Master Password (to confirm)"}
+                    className="ov-input col-span-3 text-[12px] py-1.5"
+                    required
                   />
                   <button
                     type="submit"
@@ -2494,6 +2523,17 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
               }}
               placeholder="OVRK-XXXX-XXXX-..."
               className="ov-input font-mono-code text-[12px]"
+              required
+            />
+            <input
+              type="password"
+              value={recoverMasterPw}
+              onChange={(e) => {
+                setRecoverMasterPw(e.target.value);
+                setRecoverErr(null);
+              }}
+              placeholder={s.isVi ? "Master Password (để xác thực)" : "Master Password (to confirm)"}
+              className="ov-input text-[12.5px]"
               required
             />
             <input

@@ -21,13 +21,19 @@ import {
   generateSafeKey,
   hexToBytes,
   parseRecoveryKey,
+  createEphemeralSafeKeySession,
+  isSafeConfigCacheable,
+  protectSafeKeyWithPassphrase,
   protectSafeKeyWithPin,
   protectSafeKeyWithRecoveryKey,
   sha256HexBytes,
   splitSymmetricKey,
+  stripPasscodeWrappedKeyForCache,
+  unprotectSafeKeyWithPassphrase,
   unprotectSafeKeyWithPin,
   unprotectSafeKeyWithRecoveryKey,
   utf8ToBytes,
+  validateSafePassphrase,
   validateSafePin,
 } from "../src/index.js";
 
@@ -253,5 +259,61 @@ describe("@openvault/crypto-core — Vault+ (Personal Safe)", () => {
     expect(decMeta.category).toBe("id_card");
     expect(decMeta.originalSha256).toBe(sha);
     expect(decMeta.expiresAt).toBe("2035-08-19");
+  });
+});
+
+describe("@openvault/crypto-core — Vault+ audit fixes 2026-11-29 (H-CR-2)", () => {
+  it("H-CR-2: Vault+ passphrase wraps/unwraps the Safe key; short passphrases rejected", async () => {
+    const safeKey = generateSafeKey();
+    expect(() => validateSafePassphrase("short")).toThrow();
+    expect(() => validateSafePassphrase("correct horse battery staple")).not.toThrow();
+
+    const record = await protectSafeKeyWithPassphrase(safeKey, "correct horse battery staple");
+    expect(record.encryptedSafeKey.startsWith("2.")).toBe(true);
+    const recovered = await unprotectSafeKeyWithPassphrase(
+      record.encryptedSafeKey,
+      "correct horse battery staple",
+      record.saltB64,
+      record.kdfConfig,
+    );
+    expect(bytesToHex(recovered.raw)).toBe(bytesToHex(safeKey.raw));
+    await expect(
+      unprotectSafeKeyWithPassphrase(record.encryptedSafeKey, "wrong horse battery staple", record.saltB64, record.kdfConfig),
+    ).rejects.toThrow(MacVerificationError);
+    // A passphrase record cannot be opened with the PIN path (validation differs).
+    await expect(
+      unprotectSafeKeyWithPin(record.encryptedSafeKey, "correct horse battery staple", record.saltB64, record.kdfConfig),
+    ).rejects.toThrow();
+  });
+
+  it("H-CR-2: cached safe configs must not contain the PIN-wrapped key; session is memory-only", async () => {
+    const serverConfig = {
+      passcodeEncryptedSafeKey: "2.xxxx|yyyy|zzzz",
+      recoveryEncryptedSafeKey: "2.aaaa|bbbb|cccc",
+      cooldownUntilMs: 0,
+    };
+    expect(isSafeConfigCacheable(serverConfig)).toBe(false);
+    const cacheable = stripPasscodeWrappedKeyForCache(serverConfig);
+    expect(cacheable.passcodeEncryptedSafeKey).toBeNull();
+    expect(cacheable.recoveryEncryptedSafeKey).toBe("2.aaaa|bbbb|cccc");
+    expect(isSafeConfigCacheable(cacheable)).toBe(true);
+    // The server object itself is untouched.
+    expect(serverConfig.passcodeEncryptedSafeKey).toBe("2.xxxx|yyyy|zzzz");
+
+    const session = createEphemeralSafeKeySession(60_000);
+    expect(session.get()).toBeNull();
+    expect(session.isExpired()).toBe(true);
+    const safeKey = generateSafeKey();
+    session.set(safeKey);
+    expect(session.isExpired()).toBe(false);
+    expect(bytesToHex(session.get()!.raw)).toBe(bytesToHex(safeKey.raw));
+    session.clear();
+    expect(session.get()).toBeNull();
+    // The session owns a copy: clearing it must NOT wipe the caller's key.
+    expect(safeKey.raw.some((b) => b !== 0)).toBe(true);
+    // Re-setting after clear works.
+    session.set(safeKey);
+    expect(bytesToHex(session.get()!.raw)).toBe(bytesToHex(safeKey.raw));
+    session.clear();
   });
 });

@@ -33,6 +33,13 @@ data class BiometricWrappedBlob(
  */
 object BiometricKeyManager {
 
+    /**
+     * Thrown when a value cannot be sealed with the Keystore (key broken, provider error…).
+     * Callers must FAIL CLOSED on this error: never fall back to storing the plaintext
+     * value (audit H-AN-3). The message never contains the value itself.
+     */
+    class TokenSealException(message: String) : IllegalStateException(message)
+
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val BIOMETRIC_KEY_ALIAS = "openvault_biometric_user_key_v1"
     private const val SAFE_BIOMETRIC_KEY_ALIAS = "openvault_safe_biometric_key_v1"
@@ -222,26 +229,73 @@ object BiometricKeyManager {
     }
 
     // --- Non-auth Hardware Keystore encryption for OAuth access/refresh tokens at rest ---
-
+    //
+    // Audit L-AN-5 decision, recorded explicitly:
+    // - setInvalidatedByBiometricEnrollment(true) IS set: if the user enrols a new biometric,
+    //   this key is destroyed and sealed tokens become unreadable → the user must sign in
+    //   again. That is the safe failure (a stale key must not survive a biometric change).
+    // - setUserAuthenticationRequired(true) is DELIBERATELY NOT set: access/refresh tokens
+    //   are needed for background refresh and sync while the vault is unlocked, where no
+    //   biometric prompt can be shown. The key is still bound to this app + device Keystore
+    //   (other apps cannot use it), and the tokens themselves are only held in RAM while
+    //   unlocked. If background use is ever removed, switch this key to auth-required.
     private fun getOrCreateTokenKey(): SecretKey {
         val ks = loadKeyStore()
         if (ks.containsAlias(TOKEN_KEY_ALIAS)) {
             return ks.getKey(TOKEN_KEY_ALIAS, null) as SecretKey
         }
-        val spec = KeyGenParameterSpec.Builder(
-            TOKEN_KEY_ALIAS,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build()
+        val buildSpec: (Boolean) -> KeyGenParameterSpec = { strongBox ->
+            val builder = KeyGenParameterSpec.Builder(
+                TOKEN_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setInvalidatedByBiometricEnrollment(true)
+            if (strongBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                builder.setIsStrongBoxBacked(true)
+            }
+            builder.build()
+        }
         val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-        kg.init(spec)
-        return kg.generateKey()
+        return try {
+            kg.init(buildSpec(true))
+            kg.generateKey()
+        } catch (_: StrongBoxUnavailableException) {
+            kg.init(buildSpec(false))
+            kg.generateKey()
+        } catch (_: Exception) {
+            kg.init(buildSpec(false))
+            kg.generateKey()
+        }
+    }
+
+    fun deleteTokenKey() {
+        deleteBiometricAlias(TOKEN_KEY_ALIAS)
     }
 
     fun sealStringForDisk(plaintext: String): String {
+        // If the key was invalidated (e.g. a new biometric was enrolled, L-AN-5), the old
+        // key is unusable: delete it and seal with a fresh key instead of failing the
+        // login. The previously sealed tokens are unreadable anyway, so nothing is lost
+        // that re-login would not already discard. Any other failure still throws.
+        return try {
+            sealWithCurrentTokenKey(plaintext)
+        } catch (e: Exception) {
+            if (e is java.security.InvalidKeyException ||
+                e is javax.crypto.BadPaddingException ||
+                e is IllegalStateException
+            ) {
+                runCatching { deleteTokenKey() }
+                sealWithCurrentTokenKey(plaintext)
+            } else {
+                throw e
+            }
+        }
+    }
+
+    private fun sealWithCurrentTokenKey(plaintext: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateTokenKey())
         val ct = cipher.doFinal(plaintext.toByteArray(StandardCharsets.UTF_8))

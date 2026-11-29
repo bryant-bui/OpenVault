@@ -229,7 +229,37 @@ export async function createPasskeyCredential(
 export interface SignedAssertionResult {
   authenticatorData: Uint8Array<ArrayBuffer>;
   signatureDer: Uint8Array<ArrayBuffer>;
+  /**
+   * The signCount that was embedded in `authenticatorData` for this
+   * signature. The caller MUST persist it via `withUpdatedPasskeyCounter`
+   * (see that function's contract) before the next signature.
+   */
   nextCounter: number;
+}
+
+/**
+ * Returns a copy of a stored passkey credential with its `counter` updated
+ * to `nextCounter`.
+ *
+ * CALLER CONTRACT (audit M-CR-1): `signPasskeyAssertion` returns
+ * `nextCounter`, but this package cannot persist it — the credential lives
+ * encrypted inside a vault cipher owned by the extension/Android client.
+ * After EVERY successful signature the caller MUST:
+ *   1. call this helper (or equivalent) to build the updated credential,
+ *   2. re-encrypt the containing cipher with the userSymmetricKey, and
+ *   3. save it back to the server/local store BEFORE the next signature.
+ * If the caller skips this, the counter never advances and the relying party
+ * loses its only clone-detection signal. Android mirrors this contract in
+ * `PasskeyCryptoEngine.kt` (same rule, same field).
+ */
+export function withUpdatedPasskeyCounter(
+  credential: Fido2Credential,
+  nextCounter: number,
+): Fido2Credential {
+  if (!Number.isInteger(nextCounter) || nextCounter < 1 || nextCounter > 0xffffffff) {
+    throw new Error(`Invalid passkey counter: ${nextCounter}`);
+  }
+  return { ...credential, counter: String(nextCounter) };
 }
 
 /**
@@ -249,8 +279,18 @@ export async function signPasskeyAssertion(
   );
 
   const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", utf8ToBytes(credential.rpId)));
-  const currentCounter = Number.parseInt(credential.counter || "0", 10) || 0;
-  const nextCounter = currentCounter > 0 ? currentCounter + 1 : 0;
+  // Audit M-CR-1: the counter MUST increment unconditionally. The old code
+  // (`currentCounter > 0 ? currentCounter + 1 : 0`) never advanced, because
+  // credentials are created with counter "0" — so signCount stayed 0 forever
+  // and relying parties could never detect a cloned credential. First
+  // signature: 0 -> 1; every later signature: N -> N+1. The caller MUST
+  // persist `nextCounter` (see `withUpdatedPasskeyCounter`) or this is void.
+  const parsedCounter = Number.parseInt(credential.counter || "0", 10);
+  const currentCounter = Number.isFinite(parsedCounter) && parsedCounter > 0 ? parsedCounter : 0;
+  const nextCounter = currentCounter + 1;
+  if (nextCounter > 0xffffffff) {
+    throw new Error("Passkey signCount overflow: credential counter exhausted");
+  }
 
   // Flags: UP (0x01) | UV (0x04) | BE (0x08) | BS (0x10) = 0x1d
   const flags = new Uint8Array([0x1d]);

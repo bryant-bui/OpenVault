@@ -48,7 +48,10 @@ export function serializeProfile(user: UserRow) {
     id: user.id,
     name: user.name,
     email: user.email,
-    emailVerified: true,
+    // There is NO email-verification flow on this server: accounts are
+    // created by direct registration, so claiming `emailVerified: true`
+    // was false advertising. Clients must not treat the email as verified.
+    emailVerified: false,
     premium: true,
     premiumFromOrganization: false,
     masterPasswordHint: user.master_password_hint,
@@ -114,10 +117,10 @@ export function serializeCipher(row: CipherRow) {
 }
 
 export function serializeServerConfig(origin: string) {
+  // L-BE-2: no detailed version string and no git hash on a public
+  // endpoint — that is fingerprinting material for attackers.
   return {
     object: "config",
-    version: "2026.11.0-openvault",
-    gitHash: "openvault",
     server: {
       name: "OpenVault",
       url: origin,
@@ -130,7 +133,10 @@ export function serializeServerConfig(origin: string) {
       sso: null,
     },
     featureStates: {
-      "fido2-vault-credentials": true,
+      // The server never verifies FIDO2/WebAuthn assertions: passkeys are
+      // stored as encrypted cipher data only. Advertising this capability
+      // was misleading, so it is reported as unavailable.
+      "fido2-vault-credentials": false,
     },
   };
 }

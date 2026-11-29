@@ -11,6 +11,20 @@
 const encoder = new TextEncoder();
 
 export const WORKER_MAX_PBKDF2_ITERATIONS = 100_000;
+export const MIN_PEPPER_LENGTH = 32;
+
+/**
+ * Fail-fast pepper validation (M-BE-1). A missing pepper used to silently
+ * become the literal string "undefined" inside `${hash}:${pepper}`, so the
+ * server would happily run with effectively no pepper. Callers must invoke
+ * this at startup (see validateRequiredSecrets) and hash/verify re-check on
+ * every use so a misconfigured deploy fails closed instead of fail-open.
+ */
+export function assertValidPepper(pepper: string | undefined | null): asserts pepper is string {
+  if (!pepper || pepper.length < MIN_PEPPER_LENGTH) {
+    throw new Error("PASSWORD_PEPPER must be set and at least 32 characters");
+  }
+}
 
 function toBase64(bytes: Uint8Array): string {
   let bin = "";
@@ -56,6 +70,7 @@ export async function hashServerPassword(
   pepper: string,
   iterations = WORKER_MAX_PBKDF2_ITERATIONS,
 ): Promise<string> {
+  assertValidPepper(pepper);
   const clampedIterations = Math.min(Math.max(10_000, iterations), WORKER_MAX_PBKDF2_ITERATIONS);
   const combined = encoder.encode(`${clientMasterPasswordHash}:${pepper}`);
   const saltBytes = fromBase64(saltB64);
@@ -89,6 +104,7 @@ export async function verifyServerPassword(
   pepper: string,
   iterations: number,
 ): Promise<boolean> {
+  assertValidPepper(pepper);
   const computedB64 = await hashServerPassword(providedClientHash, saltB64, pepper, iterations);
   const [a, b] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(computedB64)),

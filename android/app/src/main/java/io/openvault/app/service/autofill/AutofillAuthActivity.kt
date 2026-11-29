@@ -122,7 +122,13 @@ class AutofillAuthActivity : FragmentActivity() {
                 finish()
                 return
             }
-            item.login?.totp?.takeIf { it.isNotBlank() && otpIds.isEmpty() }?.let { totp ->
+            // Audit M-AN-8: only auto-copy the TOTP code when this item matches the
+            // requesting app/site exactly (score 100). The user did tap the item in the
+            // picker, but a base-domain/heuristic match may still be a lookalike — the
+            // code stays out of the clipboard in that case (the user can copy it manually
+            // from the item detail).
+            val exactMatch = container.repository.bestAutofillScore(item, webDomain, targetPackage) >= 100
+            item.login?.totp?.takeIf { it.isNotBlank() && otpIds.isEmpty() && exactMatch }?.let { totp ->
                 TotpEngine.generateFromInput(totp)?.code?.let { code ->
                     container.clipboard.copy("Mã 2FA OpenVault", code, isSensitive = true)
                 }
@@ -143,6 +149,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 themeMode = settings.themeMode,
                 language = settings.language,
                 showWebsiteIcons = settings.showWebsiteIcons,
+                allowThirdPartyFavicons = settings.allowThirdPartyFavicons,
                 accountAvatarBase64 = settings.accountAvatarBase64,
             ) {
                 ProvideFoldableLayout(activity = this@AutofillAuthActivity) {

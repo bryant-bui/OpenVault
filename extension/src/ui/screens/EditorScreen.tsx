@@ -29,7 +29,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { extractDisplayDomain } from "../../shared/domain-match.js";
+import {
+  OV_ALLOW_SUBDOMAIN_FIELD,
+  extractDisplayDomain,
+  isSubdomainAllowedForCipher,
+} from "../../shared/domain-match.js";
 import { getStrings, type AppLanguage } from "../../shared/i18n.js";
 import {
   OV_CUSTOM_ICON_FIELD,
@@ -352,6 +356,13 @@ export function EditorScreen({
     () => initialCipher?.login?.fido2Credentials ?? [],
   );
 
+  // H-EX-3: per-item opt-in for subdomain autofill (default OFF — only the
+  // exact host or www-variant matches otherwise). Stored as a hidden E2EE
+  // custom field so it syncs with the item.
+  const [allowSubdomain, setAllowSubdomain] = useState<boolean>(() =>
+    isSubdomainAllowedForCipher({ fields: initialCipher?.fields ?? null }),
+  );
+
   // Deep Editable Custom Fields (pre-seeded for structured Note categories if creating new)
   const nextFieldIdRef = useRef(1);
   const [customFields, setCustomFields] = useState<EditableCustomField[]>(() => {
@@ -489,6 +500,15 @@ export function EditorScreen({
         builtFields.push({
           name: OV_CUSTOM_ICON_FIELD,
           value: customIconBase64,
+          type: FieldType.Hidden,
+          linkedId: null,
+        });
+      }
+
+      if (type === CipherType.Login && allowSubdomain) {
+        builtFields.push({
+          name: OV_ALLOW_SUBDOMAIN_FIELD,
+          value: "true",
           type: FieldType.Hidden,
           linkedId: null,
         });
@@ -920,6 +940,26 @@ export function EditorScreen({
                   </div>
                 ))}
               </div>
+
+              {/* H-EX-3: per-item subdomain autofill opt-in (default off) */}
+              <label className="ov-card p-3.5 flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowSubdomain}
+                  onChange={(e) => setAllowSubdomain(e.target.checked)}
+                  className="mt-0.5 shrink-0 w-4 h-4 accent-[var(--accent)]"
+                />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-[var(--text-primary)]">
+                    {s.isVi ? "Cho phép điền trên subdomain" : "Allow autofill on subdomains"}
+                  </span>
+                  <span className="block text-[12px] text-[var(--text-muted)] leading-snug mt-0.5">
+                    {s.isVi
+                      ? "Mặc định OpenVault chỉ điền khi đúng tên miền (vd. github.com). Bật để mục này cũng điền trên các subdomain (vd. gist.github.com). Chỉ bật khi bạn tin tưởng toàn bộ subdomain của tên miền này."
+                      : "By default OpenVault only fills on the exact domain (e.g. github.com). Enable to also fill on subdomains (e.g. gist.github.com). Only enable if you trust every subdomain of this domain."}
+                  </span>
+                </span>
+              </label>
             </>
           ) : null}
 
