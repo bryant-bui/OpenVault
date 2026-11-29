@@ -100,6 +100,54 @@ export function validateSafePin(pin: string): void {
   }
 }
 
+/**
+ * Vault+ passphrase (audit H-CR-2): a long passphrase may be used INSTEAD of
+ * the 6-digit PIN to wrap the Safe key. A 6-digit PIN is only ~20 bits — even
+ * Argon2id-64MiB only slows guessing, it cannot make 1,000,000 possibilities
+ * safe against a determined offline attacker. A passphrase of 4+ random words
+ * (or 20+ mixed characters) raises real entropy by orders of magnitude.
+ * Minimum 8 characters; 20+ characters (or a 5-word generated passphrase)
+ * is recommended and should be what the UI suggests.
+ */
+export const SAFE_PASSPHRASE_MIN_LENGTH = 8;
+export const SAFE_PASSPHRASE_MAX_LENGTH = 128;
+
+export interface SafePassphraseStrength {
+  length: number;
+  entropyBits: number;
+  warning: string;
+}
+
+export function assessSafePassphrase(passphrase: string): SafePassphraseStrength {
+  const length = typeof passphrase === "string" ? passphrase.length : 0;
+  const words = typeof passphrase === "string" ? passphrase.trim().split(/\s+/).filter(Boolean).length : 0;
+  // Word-based estimate when it looks like a multi-word passphrase, else
+  // printable-ASCII charset estimate. Both are rough guidance, not proofs.
+  const entropyBits = Math.round(
+    (words >= 4 ? words * Math.log2(7776) : length * Math.log2(94)) * 10,
+  ) / 10;
+  let warning = "";
+  if (length < SAFE_PASSPHRASE_MIN_LENGTH) {
+    warning = `Vault+ passphrase phải dài tối thiểu ${SAFE_PASSPHRASE_MIN_LENGTH} ký tự.`;
+  } else if (entropyBits < 60) {
+    warning =
+      "Passphrase này vẫn còn yếu trước tấn công dò offline. Hãy dùng passphrase dài hơn (4–5 từ ngẫu nhiên hoặc 20+ ký tự).";
+  }
+  return { length, entropyBits, warning };
+}
+
+export function validateSafePassphrase(passphrase: string): void {
+  if (
+    typeof passphrase !== "string" ||
+    passphrase.length < SAFE_PASSPHRASE_MIN_LENGTH ||
+    passphrase.length > SAFE_PASSPHRASE_MAX_LENGTH
+  ) {
+    throw new Error(
+      `Vault+ passphrase must be ${SAFE_PASSPHRASE_MIN_LENGTH}–${SAFE_PASSPHRASE_MAX_LENGTH} characters`,
+    );
+  }
+}
+
 export function generateSafeKey(): SymmetricKey {
   return generateUserSymmetricKey();
 }
@@ -231,13 +279,29 @@ async function pbkdf2Sha256Raw(
   return new Uint8Array(bits);
 }
 
+/**
+ * Derives the Safe-key wrapping key from a Vault+ PIN (6 digits) or a
+ * passphrase. The KDF input is just bytes — PIN vs passphrase only differ in
+ * validation, so a record does not record which kind was used; the caller
+ * must pass the same secret kind back at unlock time.
+ *
+ * `forNewAccount` (audit L-CR-2): when true, the KDF config must meet the
+ * raised new-account floors (Argon2id t>=2/m>=32MiB). Vault+ setup flows
+ * MUST pass true; verification of existing records uses the legacy floors.
+ */
 async function deriveSafePinWrappingKey(
   pin: string,
   saltBytes: Uint8Array,
   kdfConfig: KdfConfig,
+  kind: "pin" | "passphrase" = "pin",
+  forNewAccount = false,
 ): Promise<SymmetricKey> {
-  validateSafePin(pin);
-  validateKdfConfig(kdfConfig);
+  if (kind === "passphrase") {
+    validateSafePassphrase(pin);
+  } else {
+    validateSafePin(pin);
+  }
+  validateKdfConfig(kdfConfig, { forNewAccount });
   if (saltBytes.byteLength !== 16) {
     throw new Error(`Passcode salt must be 16 bytes, got ${saltBytes.byteLength}`);
   }
@@ -271,15 +335,52 @@ async function deriveSafePinWrappingKey(
   }
 }
 
+export interface ProtectSafeKeyOptions {
+  /**
+   * When true, enforce the new-account KDF floors (audit L-CR-2).
+   * Vault+ setup flows MUST pass `{ forNewAccount: true }`.
+   */
+  forNewAccount?: boolean;
+}
+
 export async function protectSafeKeyWithPin(
   safeKey: SymmetricKey,
   pin: string,
   kdfConfig: KdfConfig = DEFAULT_SAFE_KDF_CONFIG,
   explicitSalt?: Uint8Array,
   explicitIv?: Uint8Array,
+  options: ProtectSafeKeyOptions = {},
 ): Promise<ProtectedSafePinKey> {
   const salt = explicitSalt ? toArrayBufferView(explicitSalt) : randomBytes(16);
-  const wrappingKey = await deriveSafePinWrappingKey(pin, salt, kdfConfig);
+  const wrappingKey = await deriveSafePinWrappingKey(pin, salt, kdfConfig, "pin", options.forNewAccount ?? false);
+  try {
+    const encryptedSafeKey = await protectSymmetricKey(safeKey, wrappingKey, explicitIv);
+    return {
+      saltB64: bytesToBase64(salt),
+      kdfConfig,
+      encryptedSafeKey,
+    };
+  } finally {
+    zeroize(wrappingKey.encKey, wrappingKey.macKey, wrappingKey.raw);
+  }
+}
+
+/**
+ * Wraps the Safe key under a long Vault+ passphrase instead of a 6-digit PIN
+ * (audit H-CR-2). Same record shape as the PIN variant — the two are
+ * interchangeable at the crypto layer; use `unprotectSafeKeyWithPassphrase`
+ * to unwrap. Prefer this over the PIN when the user accepts a longer secret.
+ */
+export async function protectSafeKeyWithPassphrase(
+  safeKey: SymmetricKey,
+  passphrase: string,
+  kdfConfig: KdfConfig = DEFAULT_SAFE_KDF_CONFIG,
+  explicitSalt?: Uint8Array,
+  explicitIv?: Uint8Array,
+  options: ProtectSafeKeyOptions = {},
+): Promise<ProtectedSafePinKey> {
+  const salt = explicitSalt ? toArrayBufferView(explicitSalt) : randomBytes(16);
+  const wrappingKey = await deriveSafePinWrappingKey(passphrase, salt, kdfConfig, "passphrase", options.forNewAccount ?? false);
   try {
     const encryptedSafeKey = await protectSymmetricKey(safeKey, wrappingKey, explicitIv);
     return {
@@ -299,7 +400,23 @@ export async function unprotectSafeKeyWithPin(
   kdfConfig: KdfConfig,
 ): Promise<SymmetricKey> {
   const salt = base64ToBytes(saltB64);
-  const wrappingKey = await deriveSafePinWrappingKey(pin, salt, kdfConfig);
+  const wrappingKey = await deriveSafePinWrappingKey(pin, salt, kdfConfig, "pin");
+  try {
+    return await unprotectSymmetricKey(encryptedSafeKey, wrappingKey);
+  } finally {
+    zeroize(wrappingKey.encKey, wrappingKey.macKey, wrappingKey.raw);
+  }
+}
+
+/** Unwraps a Safe key that was wrapped with `protectSafeKeyWithPassphrase`. */
+export async function unprotectSafeKeyWithPassphrase(
+  encryptedSafeKey: string,
+  passphrase: string,
+  saltB64: string,
+  kdfConfig: KdfConfig,
+): Promise<SymmetricKey> {
+  const salt = base64ToBytes(saltB64);
+  const wrappingKey = await deriveSafePinWrappingKey(passphrase, salt, kdfConfig, "passphrase");
   try {
     return await unprotectSymmetricKey(encryptedSafeKey, wrappingKey);
   } finally {
@@ -506,6 +623,118 @@ export async function decryptSafeFileBinary(
   } catch {
     throw new MacVerificationError("OVSF GCM authentication tag verification failed");
   }
+}
+
+/**
+ * Fetch-on-demand instead of local caching (audit H-CR-2) — READ THIS.
+ *
+ * The server-side Vault+ lockout (5 fails → 15-min cooldown, 15 fails →
+ * permanent lockout) ONLY works if the attacker cannot get the wrapped key
+ * without talking to the server. The moment `passcodeEncryptedSafeKey` is
+ * cached in `chrome.storage.local` / Android Room, anyone with a copy of
+ * those files can brute-force the 6-digit PIN offline and the server lockout
+ * never runs. Caching the wrapped key NULLIFIES the server lockout.
+ *
+ * Client rule, enforced by using these helpers:
+ *   - NEVER persist `passcodeEncryptedSafeKey` locally. Fetch it from the
+ *     server (`GET` safe config / `POST /safe/unlock-attempt`) on every
+ *     unlock attempt, use it once, and drop the reference.
+ *   - NEVER persist the unwrapped `safeKey` either — hold it only in the
+ *     in-memory session below and clear it on lock/timeout.
+ *   - `recoveryEncryptedSafeKey` is less sensitive (160-bit recovery key,
+ *     not brute-forceable) but there is still no reason to cache it.
+ *
+ * These helpers are the TS-side contract; the extension (`safe-handler.ts`)
+ * and Android (`SafeRepository.kt`) must adopt them — that adoption is a
+ * separate, client-side change and is NOT done by this package.
+ */
+
+/** A safe-config object as the server returns it (shape only — lives in the clients). */
+export interface SafeConfigLike {
+  passcodeEncryptedSafeKey?: string | null;
+  recoveryEncryptedSafeKey?: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * Returns a copy of a server safe-config that is SAFE to cache locally:
+ * the PIN-wrapped key is removed (`null`). Cache this shape only — never the
+ * raw server response. If `passcodeEncryptedSafeKey` is already null
+ * (cooldown / recovery-required), the config is returned unchanged.
+ */
+export function stripPasscodeWrappedKeyForCache<T extends SafeConfigLike>(config: T): T {
+  if (!config || config.passcodeEncryptedSafeKey == null) {
+    return config;
+  }
+  return { ...config, passcodeEncryptedSafeKey: null };
+}
+
+/** True when a config is safe to persist locally (no PIN-wrapped key inside). */
+export function isSafeConfigCacheable(config: SafeConfigLike | null | undefined): boolean {
+  return !config || config.passcodeEncryptedSafeKey == null;
+}
+
+export interface EphemeralSafeKeySession {
+  /** Stores the unwrapped Safe key IN MEMORY ONLY. Overwrites any previous key. */
+  set(key: SymmetricKey): void;
+  /** Returns the key, or null if none / expired. Does NOT extend the TTL. */
+  get(): SymmetricKey | null;
+  /** True when no key is held or the TTL has elapsed. */
+  isExpired(): boolean;
+  /** Wipes the held key (zeroized) immediately. Call on lock / logout / timeout. */
+  clear(): void;
+}
+
+/**
+ * Creates an in-memory-only holder for the unwrapped Safe key — the
+ * replacement for caching it (or its wrapped form) in persistent storage.
+ * The key lives only in this closure, is zeroized on `clear()` or expiry,
+ * and is never written to disk. Default TTL is the auto-lock interval
+ * (`SAFE_DEFAULT_AUTO_LOCK_MINUTES`). Clients should also call `clear()` on
+ * explicit lock, and must NOT serialize this session.
+ */
+export function createEphemeralSafeKeySession(
+  ttlMs: number = SAFE_DEFAULT_AUTO_LOCK_MINUTES * 60 * 1000,
+): EphemeralSafeKeySession {
+  let held: SymmetricKey | null = null;
+  let expiresAtMs = 0;
+
+  const wipe = (): void => {
+    if (held) {
+      zeroize(held.encKey, held.macKey, held.raw);
+      held = null;
+    }
+    expiresAtMs = 0;
+  };
+
+  return {
+    set(key: SymmetricKey): void {
+      wipe();
+      // Copy: the session owns its copy, so clear() never wipes the
+      // caller's key, and the caller keeps owning (and wiping) theirs.
+      const raw = new Uint8Array(new ArrayBuffer(64));
+      raw.set(key.raw.subarray(0, 64));
+      held = {
+        encKey: new Uint8Array(raw.buffer, 0, 32) as Uint8Array<ArrayBuffer>,
+        macKey: new Uint8Array(raw.buffer, 32, 32) as Uint8Array<ArrayBuffer>,
+        raw: raw as Uint8Array<ArrayBuffer>,
+      };
+      expiresAtMs = Date.now() + ttlMs;
+    },
+    get(): SymmetricKey | null {
+      if (!held || Date.now() >= expiresAtMs) {
+        wipe();
+        return null;
+      }
+      return held;
+    },
+    isExpired(): boolean {
+      return !held || Date.now() >= expiresAtMs;
+    },
+    clear(): void {
+      wipe();
+    },
+  };
 }
 
 export async function sha256HexBytes(data: Uint8Array): Promise<string> {

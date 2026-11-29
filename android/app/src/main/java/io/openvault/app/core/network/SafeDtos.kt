@@ -43,6 +43,24 @@ data class SafeSetupRequest(
 @Serializable
 data class SafePasscodeUpdateRequest(
     val mode: String = "change",
+    // H-BE-3: backend requires re-auth with the CURRENT master password hash.
+    val masterPasswordHash: String,
+    val kdfType: Int,
+    val kdfIterations: Int,
+    val kdfMemory: Int? = null,
+    val kdfParallelism: Int? = null,
+    val passcodeSalt: String,
+    val passcodeEncryptedSafeKey: String,
+    val recoverySalt: String? = null,
+    val recoveryKdfIterations: Int? = null,
+    val recoveryEncryptedSafeKey: String? = null,
+)
+
+// H-BE-3: separate recovery endpoint — the ONLY endpoint allowed to clear
+// the Safe lockout counters, and only after master-password re-auth.
+@Serializable
+data class SafeRecoverRequest(
+    val masterPasswordHash: String,
     val kdfType: Int,
     val kdfIterations: Int,
     val kdfMemory: Int? = null,

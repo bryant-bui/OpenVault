@@ -35,12 +35,16 @@ import io.openvault.app.core.network.RegisterRequest
 import io.openvault.app.core.security.AccountProfileInfo
 import io.openvault.app.core.security.AppPreferences
 import io.openvault.app.core.security.BiometricKeyManager
+import io.openvault.app.core.security.MasterPasswordLockoutState
 import io.openvault.app.core.security.VaultLockState
 import io.openvault.app.core.security.VaultSessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +63,14 @@ data class PinUnlockOutcome(
     val pinWiped: Boolean = false,
 )
 
+/** Result of a master-password unlock attempt (audit H-AN-4). */
+data class MasterPasswordUnlockOutcome(
+    val success: Boolean,
+    val errorMessage: String? = null,
+    val remainingAttempts: Int = -1,
+    val lockedUntilMs: Long? = null,
+)
+
 class VaultRepository(
     private val api: BitwardenApiClient,
     private val dao: VaultDao,
@@ -67,6 +79,9 @@ class VaultRepository(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** Serialises passkey counter updates so two parallel signatures cannot lose an increment (M-AN-7). */
+    private val passkeyCounterMutex = Mutex()
 
     @Volatile
     var onLogoutCleanup: (suspend () -> Unit)? = null
@@ -159,6 +174,9 @@ class VaultRepository(
             memoryMiB = pre.kdfMemory,
             parallelism = pre.kdfParallelism,
         )
+        // Audit L-CR-2: refuse to derive with a below-floor KDF config (legacy floor for
+        // existing accounts; see BitwardenCryptoEngine.validateKdfConfig).
+        BitwardenCryptoEngine.validateKdfConfig(kdfConfig, isNewAccount = false)
         val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, cleanEmail, kdfConfig)
         val authHash = BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
         val stretched = BitwardenCryptoEngine.stretchMasterKey(masterKey)
@@ -210,6 +228,7 @@ class VaultRepository(
             memoryMiB = KdfConfig.DEFAULT_ARGON2_MEMORY_MIB,
             parallelism = KdfConfig.DEFAULT_ARGON2_PARALLELISM,
         )
+        BitwardenCryptoEngine.validateKdfConfig(kdfConfig, isNewAccount = true)
         val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, cleanEmail, kdfConfig)
         val authHash = BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
         val stretched = BitwardenCryptoEngine.stretchMasterKey(masterKey)
@@ -247,10 +266,32 @@ class VaultRepository(
         login(serverUrl, cleanEmail, masterPassword)
     }
 
-    suspend fun unlockWithMasterPassword(masterPassword: String): Boolean =
+    /**
+     * Master-password unlock with throttling (audit H-AN-4), mirroring the PIN / Safe
+     * policy: wrong attempts are counted, each failure is answered after a progressive
+     * delay (1s → 2s → 4s → 8s → 16s), and after 5 failures the LOCAL unlock is frozen
+     * for 15 minutes. The counter resets on success. Only the local unlock is locked —
+     * the account itself is never locked, and PIN/biometric unlock still work.
+     */
+    suspend fun unlockWithMasterPassword(masterPassword: String): MasterPasswordUnlockOutcome =
         withContext(Dispatchers.Default) {
             val meta = preferences.account.value
-            if (!meta.isLoggedIn) return@withContext false
+            if (!meta.isLoggedIn) {
+                return@withContext MasterPasswordUnlockOutcome(false, "Chưa đăng nhập.")
+            }
+
+            val now = System.currentTimeMillis()
+            val lockout = preferences.getMasterPasswordLockoutState()
+            val lockedUntil = lockout.lockedUntilMs?.takeIf { it > now }
+            if (lockedUntil != null) {
+                val minutesLeft = ((lockedUntil - now) / 60_000L).coerceAtLeast(1L)
+                return@withContext MasterPasswordUnlockOutcome(
+                    success = false,
+                    errorMessage = "Nhập sai mật khẩu chính quá 5 lần. Mở khóa tạm thời bị khóa, thử lại sau khoảng $minutesLeft phút.",
+                    remainingAttempts = 0,
+                    lockedUntilMs = lockedUntil,
+                )
+            }
 
             val masterKey = BitwardenCryptoEngine.deriveMasterKey(
                 masterPassword = masterPassword,
@@ -265,13 +306,29 @@ class VaultRepository(
                 )
                 try {
                     session.unlock(userKey)
+                    preferences.resetMasterPasswordFailures()
                     preferences.setPinFailedAttempts(0)
                 } finally {
                     userKey.wipe()
                 }
-                true
+                MasterPasswordUnlockOutcome(success = true)
             } catch (_: MacVerificationException) {
-                false
+                val state = preferences.recordMasterPasswordFailure(now)
+                // Progressive delay BEFORE answering, so automated guessing is throttled
+                // even before the 5-attempt lockout kicks in.
+                delay(MasterPasswordLockoutState.delaySecondsFor(state.failedAttempts) * 1_000L)
+                val remaining = (MasterPasswordLockoutState.MAX_ATTEMPTS - state.failedAttempts)
+                    .coerceAtLeast(0)
+                MasterPasswordUnlockOutcome(
+                    success = false,
+                    errorMessage = if (state.lockedUntilMs != null) {
+                        "Nhập sai mật khẩu chính quá 5 lần. Mở khóa tạm thời bị khóa 15 phút."
+                    } else {
+                        "Mật khẩu chính không đúng (còn $remaining lần thử)."
+                    },
+                    remainingAttempts = remaining,
+                    lockedUntilMs = state.lockedUntilMs,
+                )
             } finally {
                 masterKey.fill(0)
                 stretched.wipe()
@@ -674,8 +731,21 @@ class VaultRepository(
 
     /**
      * Used synchronously/suspending by VaultAutofillService to find best matching credentials.
+     *
+     * Audit H-AN-5: only matches scoring >= [DomainMatcher.AUTOFILL_THRESHOLD] (75) are
+     * returned — exact host (100), www-variant (95) and base domain (75). The
+     * package-name heuristic (40) and any URI with `match=Never` are excluded, as are
+     * URIs whose match mode (Exact/Host/Starts with/Regex) does not fit the request.
+     * Favourites still sort first within the same score band.
      */
     suspend fun findAutofillMatches(webDomain: String?, packageName: String?): List<VaultItem> =
+        findAutofillMatchesWithScores(webDomain, packageName).map { it.first }
+
+    /** Same as [findAutofillMatches] but also returns the best score per item (used for the TOTP auto-copy gate, M-AN-8). */
+    suspend fun findAutofillMatchesWithScores(
+        webDomain: String?,
+        packageName: String?,
+    ): List<Pair<VaultItem, Int>> =
         withContext(Dispatchers.Default) {
             val key = session.getActiveKey() ?: return@withContext emptyList()
             val all = dao.getAllCiphersOnce().mapNotNull { entity ->
@@ -687,13 +757,22 @@ class VaultRepository(
 
             all.mapNotNull { item ->
                 val best = item.login?.uris.orEmpty().maxOfOrNull { u ->
-                    DomainMatcher.scoreMatch(u.uri, webDomain, packageName)
+                    DomainMatcher.scoreMatch(u.uri, webDomain, packageName, u.match)
                 } ?: 0
-                if (best > 0) (item to (best + if (item.favorite) 5 else 0)) else null
+                if (best >= DomainMatcher.AUTOFILL_THRESHOLD) {
+                    item to (best + if (item.favorite) 5 else 0)
+                } else {
+                    null
+                }
             }
                 .sortedByDescending { it.second }
-                .map { it.first }
         }
+
+    /** Best autofill score of one item for a request (0 when it does not match at all). */
+    fun bestAutofillScore(item: VaultItem, webDomain: String?, packageName: String?): Int =
+        item.login?.uris.orEmpty().maxOfOrNull { u ->
+            DomainMatcher.scoreMatch(u.uri, webDomain, packageName, u.match)
+        } ?: 0
 
     /**
      * Returns all decrypted Passkeys matching the requested RP ID (and optional allowCredentials filter).
@@ -724,6 +803,35 @@ class VaultRepository(
             compareByDescending<Pair<VaultItem, VaultFido2Credential>> { it.first.favorite }
                 .thenByDescending { it.second.creationDate },
         )
+    }
+
+    /**
+     * Persists the passkey signature counter after a successful assertion (audit M-AN-7).
+     * The update is serialised with [passkeyCounterMutex] so two parallel signatures for
+     * the same credential cannot both read the old counter and overwrite each other.
+     * Best-effort: if the server save fails, the counter is left stale and the next
+     * signature reuses the same value — the RP may then see a repeated counter once.
+     * That is strictly better than the old behaviour (counter stuck at 0 forever) but is
+     * a known limitation, not a guarantee.
+     */
+    suspend fun updatePasskeyCounter(
+        cipherId: String,
+        credentialId: String,
+        nextCounter: Long,
+    ): Boolean = passkeyCounterMutex.withLock {
+        val (item, cred) = findPasskeyByIds(cipherId, credentialId) ?: return false
+        val stored = cred.counter.toLongOrNull() ?: 0L
+        if (nextCounter <= stored) return true // another concurrent update already advanced it
+        val login = item.login ?: return false
+        val updatedCred = cred.copy(counter = nextCounter.toString())
+        val updatedItem = item.copy(
+            login = login.copy(
+                fido2Credentials = login.fido2Credentials.map {
+                    if (it.credentialId == credentialId) updatedCred else it
+                },
+            ),
+        )
+        runCatching { saveItem(updatedItem) }.isSuccess
     }
 
     suspend fun findPasskeyByIds(
@@ -780,7 +888,10 @@ class VaultRepository(
         val webDomain = if (origin.startsWith("http", ignoreCase = true)) origin else "https://$cleanRp"
         val siteMatches = allItems.filter { item ->
             val login = item.login ?: return@filter false
-            login.uris.any { DomainMatcher.scoreMatch(it.uri, webDomain, packageName) > 0 } ||
+            login.uris.any {
+                DomainMatcher.scoreMatch(it.uri, webDomain, packageName, it.match) >=
+                    DomainMatcher.AUTOFILL_THRESHOLD
+            } ||
                 login.fido2Credentials.any { it.rpId.lowercase() == cleanRp }
         }
 

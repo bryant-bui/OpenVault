@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env.js";
 import { requireAuth, type AuthVariables } from "../middleware/auth.js";
+import { enforceUserRateLimit } from "../middleware/rate-limit.js";
 import {
   changePasswordSchema,
   cipherInputSchema,
@@ -24,6 +25,28 @@ import {
   type CipherRow,
   type FolderRow,
 } from "../services/serializer.js";
+
+// Quotas & abuse limits (M-BE-7, H-BE-2). Env-overridable where noted.
+const DEFAULT_MAX_CIPHERS_PER_USER = 10_000;
+const CHANGE_PASSWORD_MAX_PER_HOUR = 5;
+const CHANGE_PASSWORD_WINDOW_MS = 60 * 60 * 1000;
+const MANUAL_BACKUP_MAX_PER_HOUR = 5;
+const MANUAL_BACKUP_WINDOW_MS = 60 * 60 * 1000;
+const DEFAULT_MAX_IMPORTS_PER_DAY = 10;
+const IMPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+function parseIntOr(value: string | undefined, fallback: number): number {
+  const n = Number.parseInt(value ?? "", 10);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+async function cipherCountForUser(db: D1Database, userId: string): Promise<number> {
+  const row = await db
+    .prepare("SELECT COUNT(*) as cnt FROM ciphers WHERE user_id = ?")
+    .bind(userId)
+    .first<{ cnt: number }>();
+  return row?.cnt ?? 0;
+}
 
 export const vaultRoutes = new Hono<{
   Bindings: AppEnv;
@@ -94,6 +117,22 @@ vaultRoutes.get("/api/sync", async (c) => {
 
 vaultRoutes.post("/api/accounts/password", async (c) => {
   const user = c.get("user");
+  // Changing the master password is a password-hash oracle (M-BE-3): a
+  // stolen JWT must not allow unlimited guesses at the current password.
+  const rl = await enforceUserRateLimit(
+    c,
+    "change_password",
+    user.id,
+    CHANGE_PASSWORD_MAX_PER_HOUR,
+    CHANGE_PASSWORD_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many password change attempts. Try again later." },
+      429,
+    );
+  }
   const raw = await c.req.json().catch(() => null);
   const parsed = changePasswordSchema.safeParse(raw);
   if (!parsed.success) {
@@ -349,6 +388,20 @@ vaultRoutes.post("/api/ciphers", async (c) => {
     return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
   }
 
+  // M-BE-7: per-user cipher quota. (Check-then-act: two concurrent
+  // creates can both pass when exactly one slot is left — bounded
+  // overshoot by the number of in-flight requests, not unbounded growth.)
+  const maxCiphers = Math.max(
+    1,
+    parseIntOr(c.env.MAX_CIPHERS_PER_USER, DEFAULT_MAX_CIPHERS_PER_USER),
+  );
+  if ((await cipherCountForUser(c.env.DB, user.id)) >= maxCiphers) {
+    return c.json(
+      { error: "quota_exceeded", message: "Cipher quota for this account has been reached" },
+      403,
+    );
+  }
+
   const input = parsed.data;
   if (input.folderId) {
     const folder = await c.env.DB.prepare("SELECT id FROM folders WHERE id = ? AND user_id = ?")
@@ -541,7 +594,40 @@ vaultRoutes.post("/api/ciphers/import", async (c) => {
     return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
   }
 
+  // M-BE-7: at most N imports per user per day, and the import must fit
+  // inside the per-user cipher quota (checked again below).
+  const maxImportsPerDay = Math.max(
+    1,
+    parseIntOr(c.env.MAX_IMPORTS_PER_DAY, DEFAULT_MAX_IMPORTS_PER_DAY),
+  );
+  const importRl = await enforceUserRateLimit(
+    c,
+    "import",
+    user.id,
+    maxImportsPerDay,
+    IMPORT_WINDOW_MS,
+  );
+  if (!importRl.allowed) {
+    c.header("Retry-After", String(importRl.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Daily import limit reached. Try again tomorrow." },
+      429,
+    );
+  }
+
   const { folders, ciphers, folderRelationships } = parsed.data;
+
+  const maxCiphers = Math.max(
+    1,
+    parseIntOr(c.env.MAX_CIPHERS_PER_USER, DEFAULT_MAX_CIPHERS_PER_USER),
+  );
+  if ((await cipherCountForUser(c.env.DB, user.id)) + ciphers.length > maxCiphers) {
+    return c.json(
+      { error: "quota_exceeded", message: "Import would exceed the cipher quota for this account" },
+      403,
+    );
+  }
+
   const now = new Date().toISOString();
 
   const createdFolderIds: string[] = [];
@@ -619,14 +705,32 @@ vaultRoutes.post("/api/ciphers/import", async (c) => {
   });
 });
 
-// --- OpenVault R2 Encrypted Backups ---
+// --- OpenVault R2 Encrypted Backups (per-user, H-BE-2) ---
 
 vaultRoutes.post("/api/openvault/backup", async (c) => {
-  const result = await runEncryptedR2Backup(c.env, "manual");
+  const user = c.get("user");
+  // Manual snapshots are throttled per user: each trigger writes a full
+  // vault snapshot to R2 (H-BE-2 / M-BE-3).
+  const rl = await enforceUserRateLimit(
+    c,
+    "backup_manual",
+    user.id,
+    MANUAL_BACKUP_MAX_PER_HOUR,
+    MANUAL_BACKUP_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many manual backups. Try again later." },
+      429,
+    );
+  }
+  const result = await runEncryptedR2Backup(c.env, "manual", user.id);
   return c.json(result, 200);
 });
 
 vaultRoutes.get("/api/openvault/backups", async (c) => {
-  const items = await listR2Backups(c.env, 30);
+  const user = c.get("user");
+  const items = await listR2Backups(c.env, user.id, 30);
   return c.json({ backups: items });
 });

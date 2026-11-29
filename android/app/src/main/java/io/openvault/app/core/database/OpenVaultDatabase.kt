@@ -251,7 +251,19 @@ abstract class OpenVaultDatabase : RoomDatabase() {
                 "openvault_encrypted.db",
             )
                 .addMigrations(MIGRATION_1_2)
-                .fallbackToDestructiveMigration(dropAllTables = true)
+                // Audit M-AN-4: NO fallbackToDestructiveMigration. A missing migration must
+                // FAIL LOUDLY (Room throws) instead of silently wiping the local vault.
+                // Every future schema change needs an explicit Migration object.
+                //
+                // SQLCipher decision (also M-AN-4), recorded honestly: the DB is still NOT
+                // encrypted at rest. The cipher/folder CONTENT is already E2EE (only Type 2
+                // CipherStrings are stored), but metadata (type, dates, sizes, Safe blob
+                // SHA-256, lockout counters) remains plaintext in the file. Adding SQLCipher
+                // needs a new dependency + a Keystore-held database key + a migration of the
+                // existing plaintext DB, which cannot be build-verified in this environment,
+                // so it is NOT claimed as done here. If SQLCipher is added later, the key
+                // must live in the Keystore and the migration must re-key the existing DB
+                // instead of dropping it.
                 .build()
     }
 }

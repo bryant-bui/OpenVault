@@ -61,6 +61,10 @@ export async function apiUpdateSafePasscode(
   accessToken: string,
   payload: {
     mode: "change" | "recovery";
+    // H-BE-3: backend requires re-auth with the CURRENT master password
+    // hash for passcode changes. `mode: "recovery"` is rejected server-side
+    // (400 use_recovery_endpoint) — use apiRecoverSafe instead.
+    masterPasswordHash: string;
     kdfType: number;
     kdfIterations: number;
     kdfMemory?: number | null;
@@ -76,6 +80,32 @@ export async function apiUpdateSafePasscode(
     serverUrl,
     "/api/openvault/safe/passcode",
     { method: "PUT", body: JSON.stringify(payload) },
+    accessToken,
+  );
+}
+
+// H-BE-3: separate recovery endpoint. This is the ONLY endpoint allowed to
+// clear the Safe lockout counters, and only after master-password re-auth.
+export async function apiRecoverSafe(
+  serverUrl: string,
+  accessToken: string,
+  payload: {
+    masterPasswordHash: string;
+    kdfType: number;
+    kdfIterations: number;
+    kdfMemory?: number | null;
+    kdfParallelism?: number | null;
+    passcodeSalt: string;
+    passcodeEncryptedSafeKey: string;
+    recoverySalt?: string;
+    recoveryKdfIterations?: number;
+    recoveryEncryptedSafeKey?: string;
+  },
+): Promise<SafeConfigDto> {
+  return requestJson<SafeConfigDto>(
+    serverUrl,
+    "/api/openvault/safe/recover",
+    { method: "POST", body: JSON.stringify(payload) },
     accessToken,
   );
 }

@@ -90,7 +90,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.openvault.app.BuildConfig
+import io.openvault.app.core.crypto.VaultImportExport
 import io.openvault.app.core.media.IconLoader
+import io.openvault.app.core.network.CertificatePinning
 import io.openvault.app.core.network.R2BackupItemDto
 import io.openvault.app.core.security.AppLanguage
 import io.openvault.app.core.security.AppPreferences
@@ -107,6 +109,7 @@ import io.openvault.app.ui.theme.LocalStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -200,6 +203,15 @@ fun SettingsScreen(
     var importExportBusy by remember { mutableStateOf(false) }
     var exportEncryptedMode by remember { mutableStateOf(true) }
     var showPlaintextExportWarning by remember { mutableStateOf(false) }
+    // Audit M-AN-3: every export (encrypted AND plaintext) requires step-up auth first.
+    var showExportStepUp by remember { mutableStateOf(false) }
+    var pendingExportEncrypted by remember { mutableStateOf(true) }
+    // Audit M-AN-2: choosing auto-lock "Never" requires an explicit warning confirmation.
+    var showNeverLockWarning by remember { mutableStateOf(false) }
+    // Audit M-AN-1: certificate pin configuration dialog.
+    var showPinConfigDialog by remember { mutableStateOf(false) }
+    var pinConfigText by remember { mutableStateOf("") }
+    var pinConfigError by remember { mutableStateOf<String?>(null) }
     var avatarBusy by remember { mutableStateOf(false) }
 
     fun handlePickedAvatarUri(uri: Uri?) {
@@ -272,7 +284,25 @@ fun SettingsScreen(
                                     }
                                 }
                             }
-                        val data = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        val data = context.contentResolver.openInputStream(uri)?.use { stream ->
+                            // Audit L-AN-3: never read an import file unboundedly into RAM.
+                            val buffer = ByteArrayOutputStream()
+                            val chunk = ByteArray(8 * 1024)
+                            var total = 0
+                            while (true) {
+                                val read = stream.read(chunk)
+                                if (read < 0) break
+                                total += read
+                                if (total > VaultImportExport.MAX_IMPORT_FILE_BYTES) {
+                                    error(
+                                        if (s.isVi) "Tệp import vượt quá giới hạn 25 MB."
+                                        else "Import file exceeds the 25 MB limit.",
+                                    )
+                                }
+                                buffer.write(chunk, 0, read)
+                            }
+                            buffer.toByteArray()
+                        }
                             ?: error(if (s.isVi) "Không Thể Đọc Tệp Đã Chọn." else "Could Not Read Selected File.")
                         displayName to data
                     }
@@ -323,6 +353,19 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    /** Audit M-AN-3: launches the pending export AFTER step-up auth succeeded. */
+    fun launchPendingExport() {
+        val exportDay = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        context.suppressAutoLockForPicker()
+        exportEncryptedMode = pendingExportEncrypted
+        val fileName = if (pendingExportEncrypted) {
+            "openvault-encrypted-backup-$exportDay.json"
+        } else {
+            "openvault-bitwarden-export-$exportDay.json"
+        }
+        exportLauncher.launch(fileName)
     }
 
     BackHandler(enabled = page != SettingsPage.ROOT) {
@@ -673,6 +716,21 @@ fun SettingsScreen(
                             onCheckedChange = { repository.preferences.setShowWebsiteIcons(it) },
                         )
 
+                        // Audit L-AN-2: favicons now load from the site itself by default.
+                        // This opt-in toggle allows the Google S2 service (sharper icons)
+                        // at the cost of telling Google about every domain in the vault.
+                        SettingsToggleItem(
+                            title = if (s.isVi) "Dùng Google để tải favicon sắc nét" else "Use Google for sharper favicons",
+                            subtitle = if (s.isVi) {
+                                "Mặc định tắt: favicon được tải trực tiếp từ chính trang web. Bật sẽ gửi tên miền trong kho cho Google."
+                            } else {
+                                "Off by default: favicons load from the site itself. Enabling sends vault domains to Google."
+                            },
+                            checked = settings.allowThirdPartyFavicons,
+                            hPad = hPad,
+                            onCheckedChange = { repository.preferences.setAllowThirdPartyFavicons(it) },
+                        )
+
                         HorizontalDivider(color = c.divider, thickness = 0.8.dp, modifier = Modifier.padding(top = 6.dp))
                         SettingsSectionCaption(s.sectionWatchtower, hPad)
 
@@ -797,7 +855,6 @@ fun SettingsScreen(
                     }
 
                     SettingsPage.BACKUP -> {
-                        val exportDay = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
                         SettingsBackupContent(
                             activeItemCount = activeItemCount,
                             backups = backups,
@@ -852,9 +909,9 @@ fun SettingsScreen(
                                 )
                             },
                             onExportEncrypted = {
-                                context.suppressAutoLockForPicker()
-                                exportEncryptedMode = true
-                                exportLauncher.launch("openvault-encrypted-backup-$exportDay.json")
+                                // Audit M-AN-3: step-up auth is required before ANY export.
+                                pendingExportEncrypted = true
+                                showExportStepUp = true
                             },
                             onExportPlaintext = {
                                 showPlaintextExportWarning = true
@@ -871,6 +928,49 @@ fun SettingsScreen(
                             hPad = hPad,
                             onCheckedChange = { allow ->
                                 repository.preferences.setFlagSecureEnabled(!allow)
+                            },
+                        )
+
+                        HorizontalDivider(color = c.divider, thickness = 0.8.dp, modifier = Modifier.padding(top = 6.dp))
+                        SettingsSectionCaption(
+                            if (s.isVi) "Chứng chỉ máy chủ" else "Server Certificate",
+                            hPad,
+                        )
+
+                        // Audit M-AN-1: certificate pinning (default ON). Pins are configured
+                        // per host; with no pins for the current host, plain system TLS is
+                        // used (see CertificatePinning — no real pins are shipped).
+                        SettingsToggleItem(
+                            title = if (s.isVi) "Ghim chứng chỉ (Certificate Pinning)" else "Certificate pinning",
+                            subtitle = if (s.isVi) {
+                                "Chỉ chấp nhận chứng chỉ khớp pin đã cấu hình. Tắt khi dùng máy chủ tự host mà pin chưa đúng — kèm rủi ro MITM."
+                            } else {
+                                "Only accept certificates matching the configured pins. Turn off for a self-hosted server with wrong pins — at MITM risk."
+                            },
+                            checked = settings.certificatePinningEnabled,
+                            hPad = hPad,
+                            onCheckedChange = { repository.preferences.setCertificatePinningEnabled(it) },
+                        )
+
+                        val pinHost = CertificatePinning.hostOf(repository.preferences.getServerUrl())
+                        val configuredPins = repository.preferences.getCertificatePins()[pinHost].orEmpty()
+                        SettingsValueRow(
+                            title = if (s.isVi) "Pin cho máy chủ hiện tại" else "Pins for current server",
+                            value = if (pinHost.isNullOrBlank()) {
+                                if (s.isVi) "URL máy chủ không hợp lệ" else "Invalid server URL"
+                            } else if (configuredPins.isNotEmpty()) {
+                                "${configuredPins.size} pin · $pinHost"
+                            } else {
+                                if (s.isVi) "Chưa có pin — đang dùng TLS hệ thống" else "No pins — using system TLS"
+                            },
+                            hPad = hPad,
+                            onClick = {
+                                pinConfigText = repository.preferences.getCertificatePins()
+                                    .entries.joinToString("\n") { (host, pins) ->
+                                        "$host ${pins.joinToString(", ")}"
+                                    }
+                                pinConfigError = null
+                                showPinConfigDialog = true
                             },
                         )
                     }
@@ -1039,8 +1139,14 @@ fun SettingsScreen(
             },
             selected = settings.autoLockMinutes,
             onSelect = {
-                repository.preferences.setAutoLockMinutes(it)
                 showAutoLockDialog = false
+                if (it == AppPreferences.AUTO_LOCK_NEVER) {
+                    // Audit M-AN-2: "Never" keeps the vault unlocked indefinitely — the user
+                    // must explicitly confirm they understand the risk.
+                    showNeverLockWarning = true
+                } else {
+                    repository.preferences.setAutoLockMinutes(it)
+                }
             },
             onDismiss = { showAutoLockDialog = false },
         )
@@ -1185,7 +1291,6 @@ fun SettingsScreen(
     }
 
     if (showPlaintextExportWarning) {
-        val exportDay = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
         AlertDialog(
             onDismissRequest = { showPlaintextExportWarning = false },
             containerColor = c.surfaceElevated,
@@ -1195,9 +1300,10 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showPlaintextExportWarning = false
-                        context.suppressAutoLockForPicker()
-                        exportEncryptedMode = false
-                        exportLauncher.launch("openvault-bitwarden-export-$exportDay.json")
+                        // Audit M-AN-3: even after the plaintext warning, step-up auth is
+                        // required before the export is launched.
+                        pendingExportEncrypted = false
+                        showExportStepUp = true
                     },
                 ) {
                     Text(s.exportPlaintextBtn, color = c.danger, fontWeight = FontWeight.Bold)
@@ -1205,6 +1311,138 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPlaintextExportWarning = false }) {
+                    Text(s.cancel, color = c.textSecondary)
+                }
+            },
+        )
+    }
+
+    // Audit M-AN-3: step-up authentication before every vault export.
+    if (showExportStepUp) {
+        StepUpAuthDialog(
+            repository = repository,
+            activity = activity,
+            isEncryptedExport = pendingExportEncrypted,
+            onVerified = {
+                showExportStepUp = false
+                launchPendingExport()
+            },
+            onDismiss = { showExportStepUp = false },
+        )
+    }
+
+    // Audit M-AN-2: explicit warning before allowing auto-lock "Never".
+    if (showNeverLockWarning) {
+        AlertDialog(
+            onDismissRequest = { showNeverLockWarning = false },
+            containerColor = c.surfaceElevated,
+            title = {
+                Text(
+                    if (s.isVi) "Không bao giờ tự khóa?" else "Never auto-lock?",
+                    color = c.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    if (s.isVi) {
+                        "Kho sẽ KHÔNG tự khóa khi bạn rời app hoặc để máy lâu. Bất kỳ ai cầm máy đang mở khóa đều xem và xuất được toàn bộ kho. Chỉ chọn nếu bạn hiểu rõ rủi ro này."
+                    } else {
+                        "The vault will NEVER lock itself when you leave the app or idle. Anyone holding the unlocked phone can view and export the whole vault. Only choose this if you understand the risk."
+                    },
+                    color = c.textSecondary,
+                    fontSize = 14.5.sp,
+                    lineHeight = 20.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showNeverLockWarning = false
+                        repository.preferences.setAutoLockMinutes(AppPreferences.AUTO_LOCK_NEVER)
+                    },
+                ) {
+                    Text(if (s.isVi) "Tôi hiểu rủi ro" else "I understand the risk", color = c.danger, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNeverLockWarning = false }) {
+                    Text(s.cancel, color = c.textSecondary)
+                }
+            },
+        )
+    }
+
+    // Audit M-AN-1: edit certificate pins. One line per host:
+    //   example.com sha256/<base64>, sha256/<base64>
+    if (showPinConfigDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinConfigDialog = false },
+            containerColor = c.surfaceElevated,
+            title = {
+                Text(
+                    if (s.isVi) "Cấu hình Certificate Pin" else "Configure certificate pins",
+                    color = c.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (s.isVi) {
+                            "Mỗi dòng một máy chủ: \"host sha256/<base64>, sha256/<base64>\" (pin lá + pin trung gian + ít nhất một pin dự phòng). Pin sai sẽ chặn kết nối tới máy chủ đó cho tới khi tắt pinning hoặc sửa lại."
+                        } else {
+                            "One host per line: \"host sha256/<base64>, sha256/<base64>\" (leaf + intermediate + at least one backup pin). A wrong pin blocks that host until pinning is disabled or fixed."
+                        },
+                        color = c.textSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                    OutlinedTextField(
+                        value = pinConfigText,
+                        onValueChange = { pinConfigText = it; pinConfigError = null },
+                        label = { Text(if (s.isVi) "Pin (mỗi dòng một máy chủ)" else "Pins (one host per line)") },
+                        singleLine = false,
+                        minLines = 3,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (pinConfigError != null) Text(pinConfigError!!, color = c.danger, fontSize = 12.5.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val parsed = runCatching {
+                            val out = mutableMapOf<String, List<String>>()
+                            for (rawLine in pinConfigText.lines()) {
+                                val line = rawLine.trim()
+                                if (line.isEmpty()) continue
+                                val parts = line.split(Regex("\\s+"), limit = 2)
+                                require(parts.size == 2) { "Dòng không hợp lệ: $line" }
+                                val host = parts[0].trim().lowercase().trimEnd('.')
+                                val pins = parts[1].split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                require(pins.isNotEmpty() && pins.all { it.startsWith("sha256/") }) {
+                                    "Pin phải có dạng sha256/<base64>."
+                                }
+                                out[host] = pins
+                            }
+                            out
+                        }
+                        parsed.onSuccess { pins ->
+                            repository.preferences.setCertificatePins(pins)
+                            showPinConfigDialog = false
+                            onShowMessage(if (s.isVi) "Đã lưu cấu hình pin." else "Pins saved.")
+                        }.onFailure { err ->
+                            pinConfigError = err.message
+                        }
+                    },
+                ) {
+                    Text(if (s.isVi) "Lưu" else "Save", color = c.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinConfigDialog = false }) {
                     Text(s.cancel, color = c.textSecondary)
                 }
             },
@@ -1546,6 +1784,183 @@ private fun <T> SingleChoiceDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
+                Text(s.cancel, color = c.textSecondary)
+            }
+        },
+    )
+}
+
+/**
+ * Audit M-AN-3: step-up authentication before a vault export. The user proves they are
+ * present again with the master password, the vault PIN, or biometrics. Verification
+ * re-uses the normal unlock paths (so master-password attempts also count towards the
+ * H-AN-4 lockout). The dialog also warns that even the ENCRYPTED export file can be
+ * brute-forced offline with the master password — it is a backup, not a safe file to share.
+ */
+@Composable
+private fun StepUpAuthDialog(
+    repository: VaultRepository,
+    activity: FragmentActivity?,
+    isEncryptedExport: Boolean,
+    onVerified: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = LocalOpenVaultColors.current
+    val s = LocalStrings.current
+    val scope = rememberCoroutineScope()
+    val settings by repository.preferences.settings.collectAsState()
+    val account by repository.preferences.account.collectAsState()
+
+    var password by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun fail(message: String?) {
+        busy = false
+        error = message ?: if (s.isVi) "Xác thực thất bại." else "Verification failed."
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        containerColor = c.surfaceElevated,
+        title = {
+            Text(
+                if (s.isVi) "Xác thực trước khi xuất kho" else "Verify before exporting",
+                color = c.textPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (isEncryptedExport) {
+                        if (s.isVi) {
+                            "Xuất toàn bộ kho (bản mã hóa). Hãy xác thực lại để tiếp tục. Lưu ý: file này vẫn có thể bị đoán mật khẩu chính ngoại tuyến — đừng chia sẻ nó."
+                        } else {
+                            "Export the whole vault (encrypted backup). Verify again to continue. Note: this file can still be brute-forced offline with the master password — never share it."
+                        }
+                    } else {
+                        if (s.isVi) {
+                            "Xuất toàn bộ kho DƯỚI DẠNG PLAINTEXT — gồm mật khẩu, mã 2FA và khóa passkey. Hãy xác thực lại để tiếp tục."
+                        } else {
+                            "Export the whole vault as PLAINTEXT — including passwords, 2FA codes and passkey private keys. Verify again to continue."
+                        }
+                    },
+                    color = c.textSecondary,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    label = { Text(s.masterPassword) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    enabled = !busy && password.isNotEmpty(),
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val outcome = repository.unlockWithMasterPassword(password)
+                            if (outcome.success) {
+                                busy = false
+                                onVerified()
+                            } else {
+                                fail(outcome.errorMessage)
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(if (s.isVi) "Xác nhận bằng mật khẩu chính" else "Confirm with master password")
+                }
+                if (settings.pinEnabled) {
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { pin = it.filter { ch -> ch.isDigit() }.take(12); error = null },
+                        label = { Text(if (s.isVi) "Hoặc mã PIN" else "Or PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(
+                        enabled = !busy && pin.isNotEmpty(),
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                val outcome = repository.unlockWithPin(pin)
+                                if (outcome.success) {
+                                    busy = false
+                                    onVerified()
+                                } else {
+                                    fail(outcome.errorMessage)
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (s.isVi) "Xác nhận bằng mã PIN" else "Confirm with PIN")
+                    }
+                }
+                if (settings.biometricEnabled && activity != null) {
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            val host = activity
+                            val blob = repository.preferences.getBiometricBlob()
+                            if (blob == null) {
+                                error = if (s.isVi) "Chưa bật vân tay." else "Biometrics not enabled."
+                                return@Button
+                            }
+                            val cipher = runCatching {
+                                BiometricKeyManager.createBiometricDecryptCipher(blob)
+                            }.getOrElse {
+                                repository.disableBiometric()
+                                error = if (s.isVi) {
+                                    "Khóa sinh trắc học đã thay đổi. Hãy dùng mật khẩu chính."
+                                } else {
+                                    "Biometric key changed. Use your master password."
+                                }
+                                return@Button
+                            }
+                            busy = true
+                            BiometricKeyManager.showBiometricPrompt(
+                                activity = host,
+                                title = if (s.isVi) "Xác thực xuất kho" else "Verify export",
+                                subtitle = account.email,
+                                cipher = cipher,
+                                onSuccess = { authed ->
+                                    if (repository.unlockWithBiometricCipher(authed)) {
+                                        busy = false
+                                        onVerified()
+                                    } else {
+                                        fail(
+                                            if (s.isVi) "Không thể giải mã bằng sinh trắc học."
+                                            else "Could not decrypt with biometrics.",
+                                        )
+                                    }
+                                },
+                                onError = { msg -> fail(msg) },
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (s.isVi) "Xác nhận bằng vân tay" else "Confirm with biometrics")
+                    }
+                }
+                if (error != null) Text(error!!, color = c.danger, fontSize = 12.5.sp)
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) {
                 Text(s.cancel, color = c.textSecondary)
             }
         },

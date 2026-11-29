@@ -37,6 +37,12 @@ object PasskeyCryptoEngine {
     private val PUBLIC_SUFFIX_ONLY = setOf(
         "com", "org", "net", "io", "dev", "app", "gov", "edu", "vn", "uk", "jp", "au",
         "co.uk", "com.vn", "net.vn", "org.vn", "edu.vn", "gov.vn", "com.au", "co.jp", "com.sg",
+        // Multi-tenant public suffixes (subset of the Public Suffix List, kept in sync with
+        // DomainMatcher.MULTI_PART_TLDS): an RP ID equal to one of these is never valid.
+        "github.io", "gitlab.io", "vercel.app", "netlify.app", "pages.dev", "workers.dev",
+        "onrender.com", "herokuapp.com", "azurewebsites.net", "cloudfunctions.net",
+        "run.app", "web.app", "firebaseapp.com", "appspot.com",
+        "s3.amazonaws.com", "elb.amazonaws.com",
     )
 
     private val IPV4_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
@@ -124,8 +130,29 @@ object PasskeyCryptoEngine {
         "android:apk-key-hash:${bytesToBase64Url(sha256(signingCertDer))}"
 
     /**
+     * SHA-256 fingerprint of a signing certificate in the colon-separated uppercase-hex
+     * format used by `assetlinks.json` (`sha256_cert_fingerprints`), e.g.
+     * `AA:BB:CC:...`. Used by [io.openvault.app.service.passkey.DigitalAssetLinksVerifier].
+     */
+    fun computeSha256FingerprintHex(signingCertDer: ByteArray): String =
+        sha256(signingCertDer).joinToString(":") { "%02X".format(it) }
+
+    /** Normalises a fingerprint for comparison: strips colons/spaces, uppercases. */
+    fun normalizeFingerprintHex(fingerprint: String): String =
+        fingerprint.replace(":", "").replace(" ", "").uppercase(Locale.ROOT)
+
+    /**
      * Enforces WebAuthn Level 2/3 RP ID rules for web origins (and accepts valid domain RP IDs
      * when the caller is a native Android app verified via `android:apk-key-hash:...`).
+     *
+     * NOTE (audit H-AN-1): for native apps this is only a SYNTACTIC check (the RP ID looks
+     * like a registrable domain). It does NOT prove the calling app is associated with the
+     * RP. The real check is Digital Asset Links verification in
+     * [io.openvault.app.service.passkey.DigitalAssetLinksVerifier], enforced by
+     * PasskeyAuthActivity before any credential is created or signed for a native caller.
+     * Android's Credential Manager may additionally block unassociated apps at the system
+     * layer before the request ever reaches this provider — that behaviour has NOT been
+     * proven with a dynamic PoC, so this app must not rely on it.
      */
     fun isValidRpIdForOrigin(rpId: String, origin: String): Boolean {
         val cleanRp = rpId.trim().lowercase(Locale.ROOT).trimEnd('.')
@@ -354,8 +381,11 @@ object PasskeyCryptoEngine {
         val privateKey = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(pkcs8Bytes))
 
         val rpIdHash = sha256(cleanRpId.toByteArray(Charsets.UTF_8))
-        val currentCounter = credential.counter.toLongOrNull() ?: 0L
-        val nextCounter = if (currentCounter > 0L) currentCounter + 1L else 0L
+        val currentCounter = credential.counter.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        // M-AN-7 / M-CR-1: the counter MUST increase monotonically on every signature so the
+        // RP can detect cloned credentials. The old code returned 0 forever whenever the
+        // stored counter was "0" (its initial value), which disabled clone detection.
+        val nextCounter = currentCounter + 1L
 
         // Flags: UP (0x01) | UV (0x04) | BE (0x08) | BS (0x10) = 0x1d
         val authenticatorData = ByteArrayOutputStream().apply {

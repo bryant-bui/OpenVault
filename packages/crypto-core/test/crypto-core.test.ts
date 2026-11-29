@@ -16,24 +16,32 @@ import {
   bytesToHex,
   createPasskeyCredential,
   decryptBytes,
+  decryptBytesAuto,
+  decryptBytesWithAad,
   decryptCipher,
+  decryptCipherWithAad,
   decryptFolder,
   decryptString,
   deriveMasterKey,
   deriveMasterPasswordHash,
   encryptBytes,
+  encryptBytesWithAad,
   encryptCipher,
+  encryptCipherWithAad,
   encryptFolder,
   encryptString,
+  estimatePassphraseEntropyBits,
   estimatePasswordStrength,
   extractVaultTextFromZip,
   generatePassphrase,
+  generatePassphraseWithEntropy,
   generatePassword,
   generateProtectedRsaKeyPair,
   generateTotp,
   generateUserSymmetricKey,
   hexToBytes,
   hkdfExpandSha256,
+  isLegacyPinRecord,
   p1363ToDer,
   parseTotpInput,
   parseUniversalVaultImport,
@@ -47,6 +55,14 @@ import {
   unprotectSymmetricKey,
   unprotectUserKeyWithPin,
   utf8ToBytes,
+  validateKdfConfig,
+  validateNewAccountKdfConfig,
+  validatePin,
+  withUpdatedPasskeyCounter,
+  assessPinStrength,
+  buildCipherAad,
+  PASSPHRASE_WORDLIST_SIZE,
+  PASSPHRASE_DEFAULT_WORD_COUNT,
 } from "../src/index.js";
 
 const vectorsPath = resolve(import.meta.dirname, "../../../spec/test-vectors.json");
@@ -500,5 +516,167 @@ describe("@openvault/crypto-core — Vault, RSA, Generator, Passkey", () => {
     expect(bytesToHex(recovered.raw)).toBe(bytesToHex(userKey.raw));
 
     await expect(unprotectUserKeyWithPin(record, "999999")).rejects.toThrow(MacVerificationError);
+  });
+});
+
+describe("@openvault/crypto-core — Audit fixes 2026-11-29 (H-CR-1/2, M-CR-1..4, L-CR-2..6)", () => {
+  it("H-CR-1: PIN minimum is 6, new records are Argon2id v2, v1 PBKDF2 still verifies", async () => {
+    expect(() => validatePin("1234")).toThrow();
+    expect(() => validatePin("12345")).toThrow();
+    expect(() => validatePin("123456")).not.toThrow();
+    expect(assessPinStrength("123456").entropyBits).toBeCloseTo(19.9, 0);
+    expect(assessPinStrength("123456").warning.length).toBeGreaterThan(0);
+
+    const userKey = generateUserSymmetricKey();
+    // Default: v2 Argon2id record.
+    const v2 = await protectUserKeyWithPin(userKey, "246810");
+    expect(v2.version).toBe(2);
+    expect(v2.kdf).toBe("argon2id");
+    expect(v2.kdfConfig?.kdf).toBe(KdfType.Argon2id);
+    expect(isLegacyPinRecord(v2)).toBe(false);
+    expect(bytesToHex((await unprotectUserKeyWithPin(v2, "246810")).raw)).toBe(bytesToHex(userKey.raw));
+    await expect(unprotectUserKeyWithPin(v2, "999999")).rejects.toThrow(MacVerificationError);
+
+    // Explicit v1 PBKDF2 record (legacy path) still round-trips.
+    const v1 = await protectUserKeyWithPin(userKey, "246810", 100_000, { kdf: "pbkdf2" });
+    expect(v1.version).toBe(1);
+    expect(isLegacyPinRecord(v1)).toBe(true);
+    expect(bytesToHex((await unprotectUserKeyWithPin(v1, "246810")).raw)).toBe(bytesToHex(userKey.raw));
+
+    // Unversioned pre-v2 record shape still verifies as v1.
+    const unversioned = { saltB64: v1.saltB64, iterations: v1.iterations, protectedKey: v1.protectedKey };
+    expect(isLegacyPinRecord(unversioned)).toBe(true);
+    expect(bytesToHex((await unprotectUserKeyWithPin(unversioned, "246810")).raw)).toBe(bytesToHex(userKey.raw));
+  });
+
+  it("L-CR-2: new-account KDF floors reject weak configs, legacy configs still verify", async () => {
+    // Legacy floors: PBKDF2 100k, Argon2id t=1/m=15 (incl. the shipped t=1/m=16 vector).
+    expect(() =>
+      validateKdfConfig({ kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 }),
+    ).not.toThrow();
+    expect(() =>
+      validateKdfConfig({ kdf: KdfType.Argon2id, kdfIterations: 1, kdfMemory: 16, kdfParallelism: 1 }),
+    ).not.toThrow();
+    // New-account floors: PBKDF2 >= 600k, Argon2id t>=2/m>=32.
+    expect(() =>
+      validateNewAccountKdfConfig({ kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 }),
+    ).toThrow();
+    expect(() =>
+      validateNewAccountKdfConfig({ kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 }),
+    ).not.toThrow();
+    expect(() =>
+      validateNewAccountKdfConfig({ kdf: KdfType.Argon2id, kdfIterations: 1, kdfMemory: 16, kdfParallelism: 1 }),
+    ).toThrow();
+    expect(() =>
+      validateNewAccountKdfConfig({ kdf: KdfType.Argon2id, kdfIterations: 2, kdfMemory: 32, kdfParallelism: 1 }),
+    ).not.toThrow();
+    // Existing-account derivation still accepts the legacy vector config.
+    await expect(
+      deriveMasterKey("SuperSecret!2026", "User@OpenVault.io", { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 }),
+    ).resolves.toBeDefined();
+  });
+
+  it("M-CR-1: passkey signCount increments unconditionally and persists via helper", async () => {
+    const created = await createPasskeyCredential({
+      rpId: "example.com",
+      userHandle: utf8ToBytes("user-1"),
+      userName: "a@example.com",
+    });
+    const clientDataJson = utf8ToBytes(
+      JSON.stringify({ type: "webauthn.get", challenge: "dGVzdA", origin: "https://example.com" }),
+    );
+    const first = await signPasskeyAssertion(created.credential, clientDataJson);
+    expect(first.nextCounter).toBe(1);
+    expect(new DataView(first.authenticatorData.buffer).getUint32(33, false)).toBe(1);
+
+    const updated = withUpdatedPasskeyCounter(created.credential, first.nextCounter);
+    expect(updated.counter).toBe("1");
+    const second = await signPasskeyAssertion(updated, clientDataJson);
+    expect(second.nextCounter).toBe(2);
+    expect(() => withUpdatedPasskeyCounter(created.credential, 0)).toThrow();
+  });
+
+  it("M-CR-2: Type 7 AAD binds fields; Type 2 still reads; transplanted fields fail", async () => {
+    const userKey = generateUserSymmetricKey();
+    const aad = buildCipherAad("cipher-1", "login.password");
+    const enc7 = await encryptBytesWithAad(utf8ToBytes("s3cret"), userKey, aad);
+    expect(enc7.startsWith("7.")).toBe(true);
+    expect(await decryptBytesWithAad(enc7, userKey, aad)).toEqual(utf8ToBytes("s3cret"));
+    // Wrong context -> MAC failure (transplant into another cipher/field).
+    await expect(
+      decryptBytesWithAad(enc7, userKey, buildCipherAad("cipher-2", "login.password")),
+    ).rejects.toThrow(MacVerificationError);
+    await expect(
+      decryptBytesWithAad(enc7, userKey, buildCipherAad("cipher-1", "login.username")),
+    ).rejects.toThrow(MacVerificationError);
+    // Type 7 is not readable as Type 2, and vice versa for the AAD path.
+    await expect(decryptBytes(enc7, userKey)).rejects.toThrow(InvalidCipherStringError);
+    // Auto-decrypt reads both formats.
+    const enc2 = await encryptString("legacy", userKey);
+    expect(await decryptBytesAuto(enc2, userKey)).toEqual(utf8ToBytes("legacy"));
+    expect(await decryptBytesAuto(enc7, userKey, aad)).toEqual(utf8ToBytes("s3cret"));
+    await expect(decryptBytesAuto(enc7, userKey)).rejects.toThrow(InvalidCipherStringError);
+
+    // Cipher-level: AAD round-trip + cross-cipher transplant rejection.
+    const plain = {
+      id: "cipher-1",
+      type: CipherType.Login,
+      name: "GitHub",
+      login: { username: "alex@example.com", password: "Tr0ub4dor", totp: null, uris: [] },
+    };
+    const encCipher = await encryptCipherWithAad(plain, userKey);
+    expect(encCipher.login?.password?.startsWith("7.")).toBe(true);
+    const decCipher = await decryptCipherWithAad(encCipher, userKey);
+    expect(decCipher.login?.password).toBe("Tr0ub4dor");
+    // Transplant the AAD-bound password into another cipher id -> must fail.
+    const transplanted = { ...encCipher, id: "cipher-2" };
+    await expect(decryptCipherWithAad(transplanted, userKey)).rejects.toThrow(MacVerificationError);
+    // Legacy Type 2 cipher still decrypts through the AAD-aware path.
+    const legacy = await encryptCipher(plain, userKey);
+    expect((await decryptCipherWithAad(legacy, userKey)).login?.password).toBe("Tr0ub4dor");
+    await expect(encryptCipherWithAad({ ...plain, id: undefined }, userKey)).rejects.toThrow();
+  });
+
+  it("M-CR-4: EFF wordlist has 7776 words, default is 5 words, entropy is reported", () => {
+    expect(PASSPHRASE_WORDLIST_SIZE).toBe(7776);
+    expect(PASSPHRASE_DEFAULT_WORD_COUNT).toBe(5);
+    const generated = generatePassphraseWithEntropy();
+    expect(generated.passphrase.split("-")).toHaveLength(5);
+    expect(generated.wordlistSize).toBe(7776);
+    expect(generated.entropyBits).toBeGreaterThanOrEqual(70); // 5 words + number
+    expect(estimatePassphraseEntropyBits({ wordCount: 5, includeNumber: false })).toBeCloseTo(64.6, 0);
+    expect(estimatePassphraseEntropyBits({ wordCount: 4, includeNumber: false })).toBeCloseTo(51.7, 0);
+    // Explicit 4-word generation (old call shape) still works.
+    expect(generatePassphrase({ wordCount: 4 }).split("-")).toHaveLength(4);
+  });
+
+  it("L-CR-4: TOTP rejects short secrets and out-of-range digits/period", async () => {
+    expect(() => parseTotpInput("ABCD")).toThrow(/too short/);
+    expect(() => parseTotpInput("otpauth://totp/X?secret=JBSWY3DPEHPK3PXP&digits=9")).toThrow();
+    expect(() => parseTotpInput("otpauth://totp/X?secret=JBSWY3DPEHPK3PXP&period=300")).toThrow();
+    expect(() => parseTotpInput("otpauth://totp/X?secret=JBSWY3DPEHPK3PXP&period=30")).not.toThrow();
+    await expect(generateTotp("ABCD")).rejects.toThrow(/too short/);
+    // 16-char secret (80 bits) still works; RFC vector (8 digits) still passes.
+    const res = await generateTotp("JBSWY3DPEHPK3PXP", 0);
+    expect(res.code).toHaveLength(6);
+  });
+
+  it("L-CR-6: import size/item limits are enforced", async () => {
+    // Oversized ZIP input is rejected before any parsing.
+    await expect(
+      extractVaultTextFromZip(new Uint8Array(20 * 1024 * 1024 + 1)),
+    ).rejects.toThrow(/20 MB/);
+    // Oversized text input is rejected before parsing.
+    expect(() => parseUniversalVaultImport(" ".repeat(10) + "x".repeat(50 * 1024 * 1024 + 1))).toThrow(/50 MB/);
+    // Too many items are rejected before encryption.
+    const manyItems = Array.from({ length: 10_001 }, (_, i) => ({
+      type: CipherType.Login,
+      name: `item-${i}`,
+      login: { username: null, password: null },
+    }));
+    const bigJson = JSON.stringify({ encrypted: false, folders: [], items: manyItems });
+    await expect(prepareUniversalVaultImport(bigJson, generateUserSymmetricKey())).rejects.toThrow(
+      /10_000|10000/,
+    );
   });
 });

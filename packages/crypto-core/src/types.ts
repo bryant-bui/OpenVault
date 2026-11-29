@@ -26,6 +26,15 @@ export const DEFAULT_ARGON2ID_CONFIG: KdfConfig = {
 
 export enum EncryptionType {
   AesCbc256_HmacSha256_B64 = 2,
+  /**
+   * OpenVault-native AAD-bound variant of Type 2 (audit M-CR-2).
+   * Format `7.<iv>|<ct>|<mac>` where
+   * `mac = HMAC-SHA256(macKey, "OV-CipherString-AAD-v1" || 0x00 || aad || 0x00 || iv || ct)`.
+   * NOT a Bitwarden type (Bitwarden 3/4/5/6 are RSA) — never send it to a
+   * stock Bitwarden client/server, and never enable it until the server's
+   * CipherString schema accepts the `7.` prefix. Default OFF everywhere.
+   */
+  AesCbc256_HmacSha256_B64_Aad = 7,
 }
 
 export interface SymmetricKey {

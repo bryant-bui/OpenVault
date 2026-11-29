@@ -154,6 +154,31 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
           return new Response(JSON.stringify(serverConfig), { status: 200 });
         }
 
+        // H-BE-3 (integration): recovery moved to its own endpoint.
+        if (path === "/api/openvault/safe/recover") {
+          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          remoteFailedAttempts = 0;
+          remoteLockedUntil = null;
+          remoteRecoveryRequired = false;
+          serverConfig = {
+            ...serverConfig!,
+            passcodeSalt: body.passcodeSalt as string,
+            passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+            ...(body.recoverySalt
+              ? {
+                  recoverySalt: body.recoverySalt as string,
+                  recoveryKdfIterations: body.recoveryKdfIterations as number,
+                  recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey as string,
+                }
+              : {}),
+            failedAttempts: 0,
+            lockedUntilMs: null,
+            recoveryRequired: false,
+            revisionDate: new Date().toISOString(),
+          };
+          return new Response(JSON.stringify(serverConfig), { status: 200 });
+        }
+
         return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
       }),
     );
@@ -237,8 +262,9 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
     expect(recoveryStatus.data.recoveryRequired).toBe(true);
 
     // Recover using standalone Recovery Key & set new 6-digit PIN
+    // H-BE-3 (integration): recovery requires master-password re-auth.
     const recoverRes = await handleSafeMessage(
-      { type: "SAFE_RECOVER", recoveryKey, newPin: "987654", rotateRecoveryKey: false },
+      { type: "SAFE_RECOVER", recoveryKey, newPin: "987654", rotateRecoveryKey: false, masterPassword: "test-master-password" },
       deps,
     );
     expect(recoverRes.ok).toBe(true);

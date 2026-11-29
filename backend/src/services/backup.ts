@@ -12,7 +12,6 @@ import {
 export interface BackupRunResult {
   key: string;
   sha256: string;
-  userCount: number;
   folderCount: number;
   cipherCount: number;
   safeItemCount: number;
@@ -22,31 +21,74 @@ export interface BackupRunResult {
 }
 
 /**
- * Exports a Zero-Knowledge encrypted vault snapshot from D1 to Cloudflare R2.
- * Deliberately excludes `master_password_hash`, `password_salt`, and `refresh_tokens`
- * while preserving everything required to decrypt or migrate the vault offline:
- * user KDF parameters, `symmetric_key` (Type 2), RSA keys, folders, ciphers, and Vault+ encrypted metadata.
+ * Per-user Zero-Knowledge encrypted vault snapshot, D1 -> Cloudflare R2 (H-BE-2).
+ *
+ * A backup contains ONLY the requesting user's own data. There is no
+ * global snapshot anymore, no cross-user listing, and no global
+ * `userCount` / `cipherCount` anywhere in the API responses.
+ *
+ * ---------------------------------------------------------------------------
+ * HONEST LIMITATION — READ BEFORE OPERATING THIS:
+ * This file is NOT additionally encrypted with the user's key, and the
+ * server CANNOT encrypt it that way: in this zero-knowledge design the
+ * server never holds the user's master key or any key that could wrap the
+ * snapshot. What the file does contain is the user's own vault material in
+ * exactly the form the server already stores it — ciphers, folders and
+ * Vault+ metadata that are already encrypted with keys only the user
+ * holds, plus the KDF parameters and wrapped (encrypted) symmetric /
+ * private keys needed to restore offline. It deliberately EXCLUDES
+ * `master_password_hash`, `password_salt`, `security_stamp` and
+ * `refresh_tokens`.
+ * Consequence: anyone who obtains a backup file can offline brute-force
+ * the owner's master password using the bundled KDF parameters, with no
+ * rate limit. The backup's confidentiality therefore rests ENTIRELY on
+ * the R2 bucket staying PRIVATE: no public bucket access, no r2.dev /
+ * custom-domain public serving, no presigned GET route (none exists).
+ * If the bucket ever becomes public, treat every backup as compromised
+ * and have every user change their master password.
+ * ---------------------------------------------------------------------------
  */
 export async function runEncryptedR2Backup(
   env: AppEnv,
   trigger: "cron" | "manual",
+  userId: string,
 ): Promise<BackupRunResult> {
   const now = new Date();
   const createdAt = now.toISOString();
   const datePrefix = createdAt.slice(0, 10);
   const safeTs = createdAt.replace(/[:.]/g, "-");
 
-  const [usersRes, foldersRes, ciphersRes, safeConfigsRes, safeItemsRes] = await Promise.all([
+  const [userRes, foldersRes, ciphersRes, safeConfigsRes, safeItemsRes] = await Promise.all([
     env.DB.prepare(
-      "SELECT id, email, name, master_password_hint, symmetric_key, public_key, private_key, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, revision_date, created_at, updated_at FROM users",
-    ).all<Omit<UserRow, "master_password_hash" | "password_salt" | "server_kdf_iterations" | "security_stamp">>(),
-    env.DB.prepare("SELECT * FROM folders ORDER BY created_at ASC").all<FolderRow>(),
-    env.DB.prepare("SELECT * FROM ciphers ORDER BY created_at ASC").all<CipherRow>(),
-    env.DB.prepare("SELECT * FROM personal_safe_configs ORDER BY created_at ASC").all<SafeConfigRow>(),
-    env.DB.prepare("SELECT * FROM personal_safe_items WHERE status = 'ready' ORDER BY created_at ASC").all<SafeItemRow>(),
+      "SELECT id, email, name, master_password_hint, symmetric_key, public_key, private_key, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, revision_date, created_at, updated_at FROM users WHERE id = ?",
+    )
+      .bind(userId)
+      .first<
+        Omit<
+          UserRow,
+          "master_password_hash" | "password_salt" | "server_kdf_iterations" | "security_stamp"
+        >
+      >(),
+    env.DB.prepare("SELECT * FROM folders WHERE user_id = ? ORDER BY created_at ASC")
+      .bind(userId)
+      .all<FolderRow>(),
+    env.DB.prepare("SELECT * FROM ciphers WHERE user_id = ? ORDER BY created_at ASC")
+      .bind(userId)
+      .all<CipherRow>(),
+    env.DB.prepare("SELECT * FROM personal_safe_configs WHERE user_id = ? ORDER BY created_at ASC")
+      .bind(userId)
+      .all<SafeConfigRow>(),
+    env.DB.prepare(
+      "SELECT * FROM personal_safe_items WHERE user_id = ? AND status = 'ready' ORDER BY created_at ASC",
+    )
+      .bind(userId)
+      .all<SafeItemRow>(),
   ]);
 
-  const users = usersRes.results ?? [];
+  const user = userRes;
+  if (!user) {
+    throw new Error("Backup requested for unknown user");
+  }
   const folders = foldersRes.results ?? [];
   const ciphers = ciphersRes.results ?? [];
   const safeConfigs = safeConfigsRes.results ?? [];
@@ -57,21 +99,22 @@ export async function runEncryptedR2Backup(
     format: "openvault-zero-knowledge-snapshot",
     createdAt,
     trigger,
-    users: users.map((u) => ({
-      id: u.id,
-      email: u.email,
-      name: u.name,
-      masterPasswordHint: u.master_password_hint,
-      key: u.symmetric_key,
-      publicKey: u.public_key,
-      privateKey: u.private_key,
-      kdf: u.kdf_type,
-      kdfIterations: u.kdf_iterations,
-      kdfMemory: u.kdf_memory,
-      kdfParallelism: u.kdf_parallelism,
-      revisionDate: u.revision_date,
-      createdAt: u.created_at,
-    })),
+    userId: user.id,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      masterPasswordHint: user.master_password_hint,
+      key: user.symmetric_key,
+      publicKey: user.public_key,
+      privateKey: user.private_key,
+      kdf: user.kdf_type,
+      kdfIterations: user.kdf_iterations,
+      kdfMemory: user.kdf_memory,
+      kdfParallelism: user.kdf_parallelism,
+      revisionDate: user.revision_date,
+      createdAt: user.created_at,
+    },
     folders: folders.map((f) => ({
       userId: f.user_id,
       ...serializeFolder(f),
@@ -115,7 +158,8 @@ export async function runEncryptedR2Backup(
 
   const payload = JSON.stringify(snapshot);
   const sha256 = await sha256Hex(payload);
-  const key = `backups/${datePrefix}/openvault-${safeTs}.json`;
+  // Per-user prefix: a user can only ever list / trigger their own keys.
+  const key = `backups/${userId}/${datePrefix}/openvault-${safeTs}.json`;
 
   await env.BACKUPS.put(key, payload, {
     httpMetadata: {
@@ -130,14 +174,14 @@ export async function runEncryptedR2Backup(
     },
   });
 
-  // Retention pruning: remove backups older than BACKUP_RETENTION_DAYS
+  // Retention pruning, scoped to this user's prefix only.
   const retentionDays = Math.max(1, Number.parseInt(env.BACKUP_RETENTION_DAYS || "30", 10) || 30);
   const cutoffMs = now.getTime() - retentionDays * 24 * 60 * 60 * 1000;
   let prunedCount = 0;
 
   let cursor: string | undefined;
   do {
-    const listed = await env.BACKUPS.list({ prefix: "backups/", cursor, limit: 100 });
+    const listed = await env.BACKUPS.list({ prefix: `backups/${userId}/`, cursor, limit: 100 });
     const expiredKeys = listed.objects
       .filter((obj) => obj.key !== key && obj.uploaded.getTime() < cutoffMs)
       .map((obj) => obj.key);
@@ -152,7 +196,6 @@ export async function runEncryptedR2Backup(
   return {
     key,
     sha256,
-    userCount: users.length,
     folderCount: folders.length,
     cipherCount: ciphers.length,
     safeItemCount: safeItems.length,
@@ -160,6 +203,21 @@ export async function runEncryptedR2Backup(
     prunedCount,
     createdAt,
   };
+}
+
+/** Cron entry point: one per-user snapshot per registered user. */
+export async function runAllUserBackups(
+  env: AppEnv,
+  trigger: "cron" | "manual",
+): Promise<BackupRunResult[]> {
+  const usersRes = await env.DB.prepare("SELECT id FROM users ORDER BY created_at ASC").all<{
+    id: string;
+  }>();
+  const results: BackupRunResult[] = [];
+  for (const u of usersRes.results ?? []) {
+    results.push(await runEncryptedR2Backup(env, trigger, u.id));
+  }
+  return results;
 }
 
 export interface BackupListItem {
@@ -171,9 +229,14 @@ export interface BackupListItem {
   cipherCount?: string;
 }
 
-export async function listR2Backups(env: AppEnv, limit = 30): Promise<BackupListItem[]> {
+/** List backups for ONE user only (H-BE-2). Counts are that user's own. */
+export async function listR2Backups(
+  env: AppEnv,
+  userId: string,
+  limit = 30,
+): Promise<BackupListItem[]> {
   const listed = await env.BACKUPS.list({
-    prefix: "backups/",
+    prefix: `backups/${userId}/`,
     limit: Math.min(Math.max(1, limit), 100),
     include: ["customMetadata"],
   });

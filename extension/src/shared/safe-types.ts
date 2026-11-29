@@ -44,7 +44,16 @@ export interface SafeLockoutState {
   lockedUntilMs: number | null;
   recoveryRequired: boolean;
   cachedRevisionDate?: string | null;
+  /**
+   * H-CR-2: this cached config is METADATA ONLY. It must never contain the
+   * wrapped Safe key (`passcodeEncryptedSafeKey` / `passcodeSalt`) or the
+   * recovery wrapped key — those are fetched from the server on every unlock
+   * attempt, so the server-side lockout cannot be bypassed with a local
+   * cache. Trade-off: Vault+ unlock no longer works offline.
+   */
   cachedConfig?: SafeConfigDto | null;
+  /** Whether a recovery key exists (tracked separately — see cachedConfig). */
+  hasRecoveryConfig?: boolean;
 }
 
 export interface SafeSessionSecrets {
@@ -84,14 +93,15 @@ export interface DecryptedSafeItem {
 }
 
 export interface SafePrepareUploadResult {
-  serverUrl: string;
-  accessToken: string;
+  /** M-EX-3: the access token is NEVER returned to the UI anymore. */
   itemId: string;
   fileKeyB64: string;
   thumbKeyB64: string | null;
 }
 
-export interface SafeBlobAuthResult {
-  serverUrl: string;
-  accessToken: string;
+/** Decrypted Vault+ blob bytes (base64), returned by the background (M-EX-3). */
+export interface SafeDownloadBlobResult {
+  /** Base64 of the decrypted file bytes. */
+  dataB64: string;
+  mimeType: string;
 }

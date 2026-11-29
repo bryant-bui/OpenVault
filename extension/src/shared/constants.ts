@@ -14,6 +14,10 @@ export const LOCAL_KEYS = {
   SAFE_LOCKOUT: "ov_safe_lockout",
   SAFE_FOLDERS: "ov_safe_folders",
   SAFE_UI_PREFS: "ov_safe_ui_prefs",
+  /** Hosts (origins) the user explicitly approved for HTTP Basic Auth autofill (H-EX-3). */
+  BASIC_AUTH_CONFIRMED_HOSTS: "ov_basic_auth_confirmed_hosts",
+  /** Consecutive failed Master Password unlocks, for progressive delay/lockout (L-EX-6). */
+  UNLOCK_FAILURES: "ov_unlock_failures",
 } as const;
 
 export const SESSION_KEYS = {
@@ -22,6 +26,17 @@ export const SESSION_KEYS = {
   PIN_SESSION: "ov_pin_session",
   BASIC_AUTH_ATTEMPTS: "ov_basic_auth_attempts",
   SAFE_SECRETS: "ov_safe_secrets",
+  /**
+   * Refresh token lives ONLY in chrome.storage.session (L-EX-6): it never
+   * touches disk, so closing the browser forces a fresh login. Trade-off
+   * accepted deliberately — a stolen profile copy must not yield a live
+   * refresh token. (The token alone still cannot decrypt the vault; it only
+   * calls the API, but it can read/write/delete vault data, so it is kept
+   * out of persistent storage.)
+   */
+  REFRESH_TOKEN: "ov_refresh_token",
+  /** Last plaintext the extension wrote to the clipboard (L-EX-3). */
+  CLIPBOARD_EXPECTED: "ov_clipboard_expected",
 } as const;
 
 export const ALARMS = {
@@ -50,9 +65,15 @@ export const DEFAULT_SETTINGS = {
   autoCopyGeneratedPassword: false,
   passkeySaveEnabled: true,
   passkeyAuthEnabled: true,
-  defaultBrowserPasswordManager: false,
+  // L-EX-9: ON by default for new users — Chrome's built-in password manager
+  // is not end-to-end encrypted, so OpenVault asks Chrome to stop offering to
+  // save passwords/addresses/cards while OpenVault manages them instead.
+  // Existing users keep whatever they previously chose.
+  defaultBrowserPasswordManager: true,
   promptSaveCredentials: true,
-  showFavicons: true,
+  // L-EX-2: OFF by default — fetching a favicon tells Google (S2) every
+  // domain stored in the vault. Users can opt in explicitly in Settings.
+  showFavicons: false,
   language: "en" as "en" | "vi",
   accountAvatarBase64: null as string | null,
 };

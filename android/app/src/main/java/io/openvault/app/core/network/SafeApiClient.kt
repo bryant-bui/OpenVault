@@ -60,6 +60,18 @@ class SafeApiClient(
             executeJson(req)
         }
 
+    // H-BE-3: recovery moved to its own endpoint; the old PUT with
+    // mode="recovery" is rejected server-side (400 use_recovery_endpoint).
+    suspend fun recoverSafe(payload: SafeRecoverRequest): SafeConfigDto =
+        core.authedRequest { token ->
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/openvault/safe/recover")
+                .header("Authorization", "Bearer $token")
+                .post(json.encodeToString(payload).toRequestBody(jsonMediaType))
+                .build()
+            executeJson(req)
+        }
+
     suspend fun patchAutoLock(autoLockMinutes: Int) {
         core.authedRequest { token ->
             val req = Request.Builder()

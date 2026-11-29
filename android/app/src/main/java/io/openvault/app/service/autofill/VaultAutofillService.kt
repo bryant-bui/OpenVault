@@ -91,6 +91,10 @@ class VaultAutofillService : AutofillService() {
                     passwordIds = parsed.passwordIds,
                     otpIds = parsed.otpIds,
                 )
+                // FLAG_MUTABLE is kept deliberately: the Autofill framework fires this
+                // authentication IntentSender with fill-in extras for the request, and
+                // the target activity is exported=false and carries no secret in extras.
+                // (Same reasoning as VaultCredentialProviderService.createPendingIntent.)
                 val sender = PendingIntent.getActivity(
                     this@VaultAutofillService,
                     1001,
@@ -162,6 +166,7 @@ class VaultAutofillService : AutofillService() {
                 this@VaultAutofillService,
                 2999,
                 pickerIntent,
+                // FLAG_MUTABLE: see the note on the auth PendingIntent above.
                 PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ).intentSender
 
@@ -187,9 +192,15 @@ class VaultAutofillService : AutofillService() {
             }
             responseBuilder.addDataset(pickerBuilder.build())
 
-            // Copy TOTP automatically if there's an exact single match with 2FA
-            matches.firstOrNull()?.login?.totp?.takeIf { it.isNotBlank() }?.let { totp ->
-                if (parsed.otpIds.isEmpty() && matches.size == 1) {
+            // Copy TOTP automatically ONLY for an exact single match (audit M-AN-8):
+            // a base-domain (75) or heuristic match must never silently put a 2FA code
+            // in the clipboard for a subdomain / lookalike app the user did not verify.
+            val topMatch = matches.firstOrNull()
+            val topScore = topMatch?.let {
+                container.repository.bestAutofillScore(it, parsed.webDomain, parsed.packageName)
+            } ?: 0
+            topMatch?.login?.totp?.takeIf { it.isNotBlank() }?.let { totp ->
+                if (parsed.otpIds.isEmpty() && matches.size == 1 && topScore >= 100) {
                     TotpEngine.generateFromInput(totp)?.code?.let { code ->
                         container.clipboard.copy("Mã 2FA OpenVault", code, isSensitive = true)
                     }

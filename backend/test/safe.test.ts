@@ -42,7 +42,7 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
 }
 
 async function registerAndLogin(email = "safe-owner@openvault.test", masterPassword = "Master-Password!2026") {
-  const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 };
+  const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
   const masterKey = await deriveMasterKey(masterPassword, email, kdfConfig);
   const masterPasswordHash = await deriveMasterPasswordHash(masterKey, masterPassword, 1);
   const stretched = await stretchMasterKey(masterKey);
@@ -111,7 +111,7 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
     // Setup Vault+ with 6-digit PIN + Recovery Key
     const safeKey = generateSafeKey();
     const recovery = generateRecoveryKey();
-    const pinKdf = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 };
+    const pinKdf = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
     const pinWrapped = await protectSafeKeyWithPin(safeKey, "135790", pinKdf);
     const recWrapped = await protectSafeKeyWithRecoveryKey(safeKey, recovery.formatted);
 
@@ -323,7 +323,7 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
 
     const safeKey = generateSafeKey();
     const recovery = generateRecoveryKey();
-    const pinKdf = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 };
+    const pinKdf = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
     const pinWrapped = await protectSafeKeyWithPin(safeKey, "246810", pinKdf);
     const recWrapped = await protectSafeKeyWithRecoveryKey(safeKey, recovery.formatted);
 
@@ -436,7 +436,8 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
     });
     expect(locked423.status).toBe(423);
 
-    // Recover using standalone Recovery Key and set a new 6-digit PIN
+    // Recover via the dedicated endpoint (H-BE-3): Recovery Key flow is
+    // separate from passcode change and requires master-password re-auth.
     const recoveredSafeKey = await unprotectSafeKeyWithRecoveryKey(
       lockedOutCfg.recoveryEncryptedSafeKey,
       recovery.formatted,
@@ -445,11 +446,11 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
     );
     const newPinWrapped = await protectSafeKeyWithPin(recoveredSafeKey, "987654", pinKdf);
 
-    const recoverRes = await apiFetch("/api/openvault/safe/passcode", {
-      method: "PUT",
+    const recoverRes = await apiFetch("/api/openvault/safe/recover", {
+      method: "POST",
       headers: authHeaders,
       body: JSON.stringify({
-        mode: "recovery",
+        masterPasswordHash,
         kdfType: newPinWrapped.kdfConfig.kdf,
         kdfIterations: newPinWrapped.kdfConfig.kdfIterations,
         passcodeSalt: newPinWrapped.saltB64,
@@ -521,7 +522,7 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
     const rec = generateRecoveryKey();
     const pinWrapped = await protectSafeKeyWithPin(safeKey, "112233", {
       kdf: KdfType.PBKDF2_SHA256,
-      kdfIterations: 100_000,
+      kdfIterations: 600_000,
     });
     const recWrapped = await protectSafeKeyWithRecoveryKey(safeKey, rec.formatted);
 

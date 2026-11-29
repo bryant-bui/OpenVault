@@ -139,7 +139,16 @@ export function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * Best-effort zeroization of sensitive key material in memory.
+ * Best-effort zeroization of sensitive key material in memory (audit L-CR-5).
+ *
+ * LIMITS — this is NOT a guarantee in JS/TS: strings are immutable and cannot
+ * be wiped; the engine/GC may retain copies of a buffer; WebCrypto and
+ * `hash-wasm` may copy inputs internally; swapping / crash dumps can preserve
+ * bytes. Zeroize still shrinks the exposure window (the live buffer is wiped
+ * as soon as it is no longer needed, in `finally` on every path), but it must
+ * never be presented as "the key is gone from memory". Callers must also
+ * minimise how long keys live (short sessions, lock on timeout) — see
+ * `createEphemeralSafeKeySession` and the threat model (spec §11).
  */
 export function zeroize(...buffers: (Uint8Array | null | undefined)[]): void {
   for (const buf of buffers) {
