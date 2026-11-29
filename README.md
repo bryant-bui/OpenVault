@@ -183,6 +183,39 @@ rm .secrets.tmp.json
 
 > **Tip:** After registering your personal account, set `ALLOW_SIGNUP: bindings.text("false")` in [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) and run `cf deploy` again to lock down public signup permanently.
 
+### Production secrets checklist (read before every deploy)
+
+No secret values are printed, logged, or pasted anywhere in this process —
+only names and lengths are ever checked. The Worker **fails fast at
+startup** if a required secret is missing or too short
+(`validateRequiredSecrets` in `backend/src/security/env-validation.ts`),
+so a deploy that serves traffic has already proven the length floors
+below. Use this list to verify and rotate:
+
+- [ ] `JWT_SIGNING_SECRET` — at least 32 characters, random, unique to
+      this instance. Generate with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` and set with `cf secret put JWT_SIGNING_SECRET` (never paste the value into chat, a file, or a log).
+- [ ] `PASSWORD_PEPPER` — at least 32 characters, random, different from
+      the JWT secret. Same generation/storage as above. A missing pepper
+      used to silently degrade to the literal string `"undefined"` — that
+      fail-open is gone, the Worker now refuses to start instead.
+- [ ] `JWT_SIGNING_SECRET_PREVIOUS` — only when rotating the JWT secret:
+      set it to the *old* secret (also ≥32 chars when set) **before**
+      deploying the new `JWT_SIGNING_SECRET`, so tokens issued just
+      before the rotation still verify. Remove it on the next deploy.
+- [ ] Rotation: generate a fresh secret, `cf secret put` the new value,
+      deploy, confirm login still works, then revoke the old value. All
+      existing JWTs are invalidated when the signing secret changes (users
+      log in again once); changing the pepper invalidates the stored
+      server-side password hashes, so rotate the pepper only together
+      with a master-password change.
+- [ ] `ALLOW_SIGNUP=false` in production (see tip above) and
+      `MAX_USERS=1` unless you deliberately run a multi-user instance.
+- [ ] R2 bucket **not public** — verify on the Cloudflare dashboard
+      (not verifiable from code). See [`docs/backup-encryption.md`](docs/backup-encryption.md).
+- [ ] Test secrets are test-only: the values in `backend/vitest.config.ts`
+      exist solely so the miniflare test worker passes startup validation
+      and must never be copied to a real deployment.
+
 ### Chrome extension
 
 ```bash

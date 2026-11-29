@@ -94,7 +94,9 @@ class VaultAutofillService : AutofillService() {
                 // FLAG_MUTABLE is kept deliberately: the Autofill framework fires this
                 // authentication IntentSender with fill-in extras for the request, and
                 // the target activity is exported=false and carries no secret in extras.
-                // (Same reasoning as VaultCredentialProviderService.createPendingIntent.)
+                // Re-checked in the 2026-11-29 follow-up (see H-AN-2 in
+                // VaultCredentialProviderService): FLAG_IMMUTABLE would stop the framework
+                // from attaching the request, so there is no immutable alternative here.
                 val sender = PendingIntent.getActivity(
                     this@VaultAutofillService,
                     1001,

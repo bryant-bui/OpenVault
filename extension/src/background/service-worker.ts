@@ -9,12 +9,15 @@ import {
   bytesToBase64Url,
   createPasskeyCredential,
   decryptCipher,
+  decryptClientBackup,
   decryptFolder,
   decryptString,
   deriveMasterKey,
   deriveMasterPasswordHash,
   encryptCipher,
+  encryptClientBackup,
   encryptString,
+  generateKdfSalt,
   generatePassword,
   generateProtectedRsaKeyPair,
   generateTotp,
@@ -83,6 +86,8 @@ import {
   type SerializedCreateResponseData,
   type SerializedGetResponseData,
 } from "../shared/passkey-bridge.js";
+import { resolveSenderPageUrl } from "../shared/sender-url.js";
+import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import type {
   AutofillContextResponse,
   BgRequest,
@@ -314,33 +319,6 @@ async function setConfirmedBasicAuthHosts(hosts: string[]): Promise<void> {
   await chrome.storage.local.set({ [LOCAL_KEYS.BASIC_AUTH_CONFIRMED_HOSTS]: hosts });
 }
 
-/**
- * H-EX-2: never trust the URL a content script claims. The page URL is
- * derived from Chrome-attested sender data only:
- * - top frame (frameId 0): `sender.tab.url`
- * - subframe: `chrome.webNavigation.getFrame()` (authoritative frame URL),
- *   falling back to `sender.url` (also Chrome-attested, never page-controlled)
- * Returns null when no trustworthy URL can be determined — callers must then
- * refuse to match/fill anything.
- */
-async function resolveSenderPageUrl(
-  sender: chrome.runtime.MessageSender,
-): Promise<string | null> {
-  const tabId = sender.tab?.id;
-  const frameId = sender.frameId ?? 0;
-  if (frameId !== 0 && typeof tabId === "number") {
-    try {
-      const frame = await chrome.webNavigation?.getFrame({ tabId, frameId });
-      if (frame?.url) return frame.url;
-    } catch {
-      // Fall through to sender.url below
-    }
-  }
-  if (frameId === 0) {
-    return sender.tab?.url ?? sender.url ?? null;
-  }
-  return sender.url ?? sender.tab?.url ?? null;
-}
 
 /** L-EX-6: consecutive failed Master Password unlocks (local UX rate-limit). */
 interface UnlockFailureState {
@@ -1021,7 +999,25 @@ async function handleMessage(
       const email = request.email.trim().toLowerCase();
       const kdfConfig = DEFAULT_ARGON2ID_CONFIG;
 
-      const masterKey = await deriveMasterKey(request.masterPassword, email, kdfConfig);
+      // L-CR-1 follow-up: new accounts use a random KDF salt — but ONLY
+      // when the server advertises support (prelogin `kdfSaltSupported`).
+      // A random salt the server does not store would make the account
+      // unreachable from any other device, so without that signal the
+      // account stays on the legacy email-derived salt. The probe failure
+      // (offline, old server) is not fatal: it just means legacy salt.
+      let kdfSalt: Uint8Array | undefined;
+      let kdfSaltB64: string | undefined;
+      try {
+        const probe = await apiPrelogin(serverUrl, email);
+        if (probe.kdfSaltSupported) {
+          kdfSalt = generateKdfSalt();
+          kdfSaltB64 = bytesToBase64(kdfSalt);
+        }
+      } catch {
+        // Legacy salt below.
+      }
+
+      const masterKey = await deriveMasterKey(request.masterPassword, email, kdfConfig, kdfSalt);
       const masterPasswordHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
       const stretched = await stretchMasterKey(masterKey);
       const userKey = generateUserSymmetricKey();
@@ -1038,6 +1034,7 @@ async function handleMessage(
         kdfIterations: kdfConfig.kdfIterations,
         kdfMemory: kdfConfig.kdfMemory,
         kdfParallelism: kdfConfig.kdfParallelism,
+        ...(kdfSaltB64 ? { kdfSalt: kdfSaltB64 } : {}),
         userAsymmetricKeys: rsa,
       });
 
@@ -1049,6 +1046,7 @@ async function handleMessage(
         email,
         name: request.name.trim() || null,
         kdfConfig,
+        ...(kdfSaltB64 ? { kdfSaltB64 } : {}),
         protectedKey: token.Key,
         encryptedPrivateKey: token.PrivateKey,
         lastRevisionMs: 0,
@@ -1074,9 +1072,21 @@ async function handleMessage(
     case "LOGIN": {
       const serverUrl = normalizeServerUrl(request.serverUrl || DEFAULT_SERVER_URL);
       const email = request.email.trim().toLowerCase();
-      const kdfConfig = await apiPrelogin(serverUrl, email);
+      const prelogin = await apiPrelogin(serverUrl, email);
+      const kdfConfig = prelogin.kdf;
+      // L-CR-1: server salt wins; fall back to the salt cached from a
+      // previous login on this device (same email only); else legacy.
+      const previousAccount = await getAccount();
+      const cachedSaltB64 =
+        previousAccount?.email === email ? previousAccount.kdfSaltB64 : undefined;
+      const kdfSaltB64 = prelogin.kdfSaltB64 ?? cachedSaltB64;
 
-      const masterKey = await deriveMasterKey(request.masterPassword, email, kdfConfig);
+      const masterKey = await deriveMasterKey(
+        request.masterPassword,
+        email,
+        kdfConfig,
+        resolveKdfSalt(prelogin.kdfSaltB64, cachedSaltB64),
+      );
       const masterPasswordHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
       const stretched = await stretchMasterKey(masterKey);
 
@@ -1094,6 +1104,7 @@ async function handleMessage(
           kdfMemory: token.KdfMemory,
           kdfParallelism: token.KdfParallelism,
         },
+        ...(kdfSaltB64 ? { kdfSaltB64 } : {}),
         protectedKey: token.Key,
         encryptedPrivateKey: token.PrivateKey,
         lastRevisionMs: 0,
@@ -1141,6 +1152,7 @@ async function handleMessage(
         request.masterPassword,
         account.email,
         account.kdfConfig,
+        resolveKdfSalt(undefined, account.kdfSaltB64),
       );
       const stretched = await stretchMasterKey(masterKey);
 
@@ -1542,6 +1554,103 @@ async function handleMessage(
       return { ok: true, data: JSON.stringify(backup, null, 2) };
     }
 
+    case "EXPORT_CLIENT_ENCRYPTED_BACKUP": {
+      // H-BE-2 follow-up: the R2 snapshot is generated server-side and
+      // cannot be client-encrypted (zero-knowledge — the server never holds
+      // the user key). This is the encrypted alternative: the whole backup
+      // payload is sealed client-side under a fresh random backup key
+      // wrapped by the UserKey (OVBK:v1, see backup-crypto.ts) BEFORE it
+      // leaves the extension. The server never receives this file and
+      // cannot read it; only an unlocked vault with the same Master
+      // Password can restore it.
+      const { account, key } = await getUnlockedKey();
+      const cache = (await getVaultCache()) ?? (await syncEncryptedVaultFromServer(true));
+      const backup = {
+        format: "openvault-encrypted-export",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        email: account.email,
+        kdf: account.kdfConfig,
+        protectedKey: account.protectedKey,
+        folders: cache.folders,
+        ciphers: cache.ciphers,
+      };
+      const envelope = await encryptClientBackup(JSON.stringify(backup), key, account.email);
+      return { ok: true, data: envelope };
+    }
+
+    case "RESTORE_CLIENT_ENCRYPTED_BACKUP": {
+      const { account, key } = await getUnlockedKey();
+      if (request.envelopeJson.length > IMPORT_MAX_DECOMPRESSED_BYTES) {
+        return { ok: false, error: "Tệp sao lưu vượt quá 50 MB." };
+      }
+      const decrypted = await decryptClientBackup(request.envelopeJson, key);
+      let inner: {
+        format?: unknown;
+        version?: unknown;
+        email?: unknown;
+        folders?: unknown;
+        ciphers?: unknown;
+      };
+      try {
+        inner = JSON.parse(decrypted.payloadJson) as typeof inner;
+      } catch {
+        return { ok: false, error: "Bản sao lưu mã hoá không đọc được (nội dung hỏng)." };
+      }
+      if (inner.format !== "openvault-encrypted-export" || inner.version !== 1) {
+        return { ok: false, error: "Định dạng bản sao lưu không được hỗ trợ." };
+      }
+      if (inner.email !== account.email) {
+        return {
+          ok: false,
+          error: "Bản sao lưu này thuộc về tài khoản khác — đăng nhập đúng tài khoản để khôi phục.",
+        };
+      }
+      if (!Array.isArray(inner.folders) || !Array.isArray(inner.ciphers)) {
+        return { ok: false, error: "Bản sao lưu thiếu thư mục hoặc mục vault." };
+      }
+      if (inner.ciphers.length > IMPORT_MAX_ITEMS) {
+        return { ok: false, error: "Bản sao lưu vượt quá 10.000 mục." };
+      }
+      // Re-import as NEW items: strip ids (the server assigns fresh ones)
+      // and remap folder ids to the folders created below.
+      const folders = inner.folders as { id?: string; name: string }[];
+      const ciphers = inner.ciphers as CipherPayload[];
+      const folderIdMap = new Map<string, string>();
+      for (const folder of folders) {
+        if (typeof folder.name !== "string") continue;
+        const created = await withValidAccessToken((url, token) =>
+          apiCreateFolder(url, token, folder.name),
+        );
+        if (folder.id && created.id) folderIdMap.set(folder.id, created.id);
+      }
+      const ciphersToUpload: CipherPayload[] = ciphers.map((cipher) => {
+        const { id: _droppedId, ...rest } = cipher;
+        return {
+          ...rest,
+          folderId: cipher.folderId ? (folderIdMap.get(cipher.folderId) ?? null) : null,
+        };
+      });
+      let importedCiphers = 0;
+      const CHUNK_SIZE = 40;
+      for (let i = 0; i < ciphersToUpload.length; i += CHUNK_SIZE) {
+        const res = await withValidAccessToken((url, token) =>
+          apiImportVault(url, token, {
+            folders: [],
+            ciphers: ciphersToUpload.slice(i, i + CHUNK_SIZE),
+            folderRelationships: [],
+          }),
+        );
+        importedCiphers += res.importedCiphers;
+      }
+      await syncEncryptedVaultFromServer(true);
+      await refreshActiveTabBadge();
+      return {
+        ok: true,
+        data: { importedFolders: folderIdMap.size, importedCiphers },
+      };
+    }
+
     case "TRIGGER_R2_BACKUP": {
       await getUnlockedKey();
       const result = await withValidAccessToken((url, token) => apiTriggerR2Backup(url, token));
@@ -1643,7 +1752,7 @@ async function handleMessage(
       // H-EX-2: ignore request.url — the URL comes from the sender (Chrome-
       // attested tab/frame), so a malicious iframe cannot claim another
       // site's URL to harvest its credentials.
-      const pageUrl = await resolveSenderPageUrl(sender);
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
       if (!pageUrl) {
         return { ok: true, data: { unlocked: true, disabled: false, matches: [] } };
       }
@@ -1724,7 +1833,7 @@ async function handleMessage(
 
       // H-EX-2: the page URL is derived from the sender, never from
       // request.url. If it cannot be determined, nothing matches.
-      const pageUrl = await resolveSenderPageUrl(sender);
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
       if (!pageUrl) {
         return { ok: true, data: baseEmpty };
       }
@@ -1768,7 +1877,7 @@ async function handleMessage(
     case "GET_CARD_FULL": {
       // H-EX-4: full card details only after explicit per-item selection,
       // and only to a real http(s) frame (never to a chrome:// or about page).
-      const pageUrl = await resolveSenderPageUrl(sender);
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
       if (!pageUrl || (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://"))) {
         return { ok: false, error: "Không thể xác định trang yêu cầu." };
       }
@@ -1782,7 +1891,7 @@ async function handleMessage(
     }
 
     case "GET_IDENTITY_FULL": {
-      const pageUrl = await resolveSenderPageUrl(sender);
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
       if (!pageUrl || (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://"))) {
         return { ok: false, error: "Không thể xác định trang yêu cầu." };
       }
@@ -1881,7 +1990,7 @@ async function handleMessage(
       // H-EX-2: attribute the captured credentials to the tab's real URL
       // (Chrome-attested), never to the URL the content script claims, so a
       // malicious iframe cannot plant a save prompt for another site.
-      const senderUrl = await resolveSenderPageUrl(sender);
+      const senderUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
       if (!senderUrl) {
         return { ok: true, data: { prompt: false } };
       }

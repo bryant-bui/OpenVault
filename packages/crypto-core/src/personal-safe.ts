@@ -424,6 +424,79 @@ export async function unprotectSafeKeyWithPassphrase(
   }
 }
 
+/**
+ * Domain-separation label for the Vault+ PIN verifier (follow-up to
+ * audit H-BE-4 — see spec §9.6). The verifier is an HMAC of this label
+ * under the PIN-derived wrapping key, so it proves knowledge of the PIN
+ * without revealing the wrapping key itself: the HMAC output cannot be
+ * turned back into the key, and the wrapped Safe key cannot be derived
+ * from the verifier.
+ */
+export const SAFE_PIN_VERIFIER_DOMAIN = "OV-SAFE-PIN-VERIFIER-v1";
+
+/**
+ * Derives the Vault+ PIN verifier the client sends to
+ * `POST /api/openvault/safe/unlock-attempt` (follow-up to audit H-BE-4).
+ *
+ * This is deliberately NOT OPAQUE/SRP (too large for one PR): the design
+ * is a verifier-hash scheme, and its limits are documented in spec §9.6.
+ *
+ * How it works:
+ * - The client derives the SAME PIN wrapping key as for
+ *   `protectSafeKeyWithPin` (same PIN, same `saltB64`, same `kdfConfig`)
+ *   and computes `verifier = HMAC-SHA256(key = wrappingKey.macKey,
+ *   data = UTF8("OV-SAFE-PIN-VERIFIER-v1"))`, returned Base64 (44 chars).
+ * - The server stores only `SHA-256(UTF8(verifierBase64))` (hex) — never
+ *   the verifier itself — and compares it in constant time. A database
+ *   leak therefore does NOT hand out a replayable verifier: the attacker
+ *   must still brute-force the PIN (Argon2id cost per guess) to produce
+ *   a verifier whose hash matches.
+ * - The server, not the client, decides success/failure from that
+ *   comparison and enforces the 5-fail cooldown / 15-fail lockout. On
+ *   success it returns the PIN-wrapped Safe key; verifier-enabled
+ *   accounts NEVER receive that key from `GET /safe/config`.
+ *
+ * Honest limits (read spec §9.6 before relying on this):
+ * - The verifier itself IS replayable if observed in transit or in a
+ *   log: it is a bearer proof until the PIN changes. It must only ever
+ *   travel over HTTPS inside an authenticated request, and must NEVER
+ *   be logged (client or server) or put in a URL.
+ * - Offline brute-force of a 6-digit PIN is still bounded only by PIN
+ *   entropy x Argon2id cost — the verifier does not add entropy. Prefer
+ *   the Vault+ passphrase (§9.1) for real security.
+ * - `kind` selects the same validation as the wrap/unwrap pair
+ *   ("pin" = exactly 6 digits, "passphrase" = 8–128 chars); the caller
+ *   must use the same kind the record was created with.
+ */
+export async function deriveSafePinVerifier(
+  pin: string,
+  saltB64: string,
+  kdfConfig: KdfConfig,
+  kind: "pin" | "passphrase" = "pin",
+): Promise<string> {
+  const salt = base64ToBytes(saltB64);
+  const wrappingKey = await deriveSafePinWrappingKey(pin, salt, kdfConfig, kind);
+  try {
+    const hmacKey = await crypto.subtle.importKey(
+      "raw",
+      toArrayBufferView(wrappingKey.macKey),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const verifier = new Uint8Array(
+      await crypto.subtle.sign(
+        "HMAC",
+        hmacKey,
+        utf8ToBytes(SAFE_PIN_VERIFIER_DOMAIN),
+      ),
+    );
+    return bytesToBase64(verifier);
+  } finally {
+    zeroize(wrappingKey.encKey, wrappingKey.macKey, wrappingKey.raw);
+  }
+}
+
 async function deriveRecoveryWrappingKey(
   recoveryKeyInput: string | Uint8Array,
   saltBytes: Uint8Array,

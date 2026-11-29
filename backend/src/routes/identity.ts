@@ -11,6 +11,7 @@ import {
 import { validateNewKdfConfig } from "../security/kdf.js";
 import {
   WORKER_MAX_PBKDF2_ITERATIONS,
+  decodeBase64,
   generateOpaqueToken,
   generateSaltB64,
   hashServerPassword,
@@ -100,17 +101,18 @@ async function handlePrelogin(db: D1Database, rawBody: unknown) {
 
   const email = parsed.data.email.toLowerCase();
   const user = await db
-    .prepare("SELECT kdf_type, kdf_iterations, kdf_memory, kdf_parallelism FROM users WHERE email = ?")
+    .prepare("SELECT kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt FROM users WHERE email = ?")
     .bind(email)
     .first<{
       kdf_type: number;
       kdf_iterations: number;
       kdf_memory: number | null;
       kdf_parallelism: number | null;
+      kdf_salt: string | null;
     }>();
 
   if (!user) {
-    return { status: 200 as const, body: await dummyKdfConfig(email) };
+    return { status: 200 as const, body: { ...(await dummyKdfConfig(email)), kdfSalt: null, kdfSaltSupported: true } };
   }
 
   return {
@@ -120,6 +122,15 @@ async function handlePrelogin(db: D1Database, rawBody: unknown) {
       kdfIterations: user.kdf_iterations,
       kdfMemory: user.kdf_memory,
       kdfParallelism: user.kdf_parallelism,
+      // Follow-up L-CR-1 (spec §2.5): the random per-account salt for
+      // new accounts (NULL for legacy email-salt accounts). Public, like
+      // the KDF parameters themselves — the client needs it before login
+      // to derive the master key.
+      kdfSalt: user.kdf_salt ?? null,
+      // The server stores per-account random salts (migration 0003), so
+      // new accounts may register with one — the extension gates its
+      // random-salt path on this flag (see kdf-salt.ts).
+      kdfSaltSupported: true,
     },
   };
 }
@@ -187,17 +198,6 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
   }
 
   const maxUsers = Math.max(1, parseIntOr(env.MAX_USERS, 1));
-  const countRow = await env.DB.prepare("SELECT COUNT(*) as cnt FROM users").first<{ cnt: number }>();
-  if ((countRow?.cnt ?? 0) >= maxUsers) {
-    return {
-      status: 403 as const,
-      body: {
-        error: "max_users_reached",
-        message: "This personal OpenVault instance has reached its user limit",
-      },
-    };
-  }
-
   const email = data.email.toLowerCase();
   const serverIterations = Math.min(
     parseIntOr(env.SERVER_KDF_ITERATIONS, WORKER_MAX_PBKDF2_ITERATIONS),
@@ -216,6 +216,30 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
   const securityStamp = crypto.randomUUID();
   const keyPair = data.userAsymmetricKeys ?? data.keys ?? null;
 
+  // Follow-up L-CR-1 (spec §2.5): a random per-account KDF salt for new
+  // accounts. The schema already constrains the shape (Base64 of 16/32
+  // bytes); verify the decoded length here and store it. Absent = legacy
+  // email-derived salt; prelogin returns NULL for those accounts.
+  let kdfSalt: string | null = null;
+  if (data.kdfSalt !== undefined && data.kdfSalt !== null) {
+    let decoded: Uint8Array;
+    try {
+      decoded = decodeBase64(data.kdfSalt);
+    } catch {
+      return {
+        status: 400 as const,
+        body: { error: "validation_error", message: "Invalid KDF salt encoding" },
+      };
+    }
+    if (decoded.byteLength !== 16 && decoded.byteLength !== 32) {
+      return {
+        status: 400 as const,
+        body: { error: "validation_error", message: "KDF salt must be 16 or 32 bytes" },
+      };
+    }
+    kdfSalt = data.kdfSalt;
+  }
+
   // No separate "does this email exist?" pre-check (M-BE-4): the UNIQUE
   // constraint on users.email is the atomic guard (M-BE-8), and a
   // violation is answered with a GENERIC 409 that never says `email_taken`.
@@ -223,13 +247,23 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
   // gets 409, so a determined prober can still distinguish them by status
   // code. Fully closing that needs an always-200 + email-verification
   // flow, which this server does not have.
+  //
+  // Follow-up M-BE-8: the old COUNT-then-INSERT for MAX_USERS was a
+  // check-then-act race — two concurrent registrations could both see
+  // COUNT=0 and both insert. The cap is now enforced by the INSERT
+  // itself: `INSERT ... SELECT ... WHERE (SELECT COUNT(*) FROM users)
+  // < ?` inserts 0 rows when the cap is already reached, and the
+  // affected-row count is the decision. A 0-row result is then
+  // disambiguated (cap reached -> 403, email taken -> generic 409).
+  let inserted = 0;
   try {
-    await env.DB.prepare(
+    const res = await env.DB.prepare(
       `INSERT INTO users (
         id, email, name, master_password_hash, password_salt, server_kdf_iterations,
         master_password_hint, symmetric_key, public_key, private_key, security_stamp,
-        kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, revision_date, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt, revision_date, created_at, updated_at
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE (SELECT COUNT(*) FROM users) < ?`,
     )
       .bind(
         userId,
@@ -247,11 +281,14 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
         data.kdfIterations,
         data.kdf === 1 ? (data.kdfMemory ?? 64) : null,
         data.kdf === 1 ? (data.kdfParallelism ?? 4) : null,
+        kdfSalt,
         now,
         now,
         now,
+        maxUsers,
       )
       .run();
+    inserted = d1Changes(res);
   } catch (err) {
     // L-BE-6: UNIQUE violation (email race / duplicate) -> 409, not 500.
     if (err instanceof Error && err.message.includes("UNIQUE")) {
@@ -264,6 +301,26 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
       };
     }
     throw err;
+  }
+
+  if (inserted === 0) {
+    const countRow = await env.DB.prepare("SELECT COUNT(*) as cnt FROM users").first<{ cnt: number }>();
+    if ((countRow?.cnt ?? 0) >= maxUsers) {
+      return {
+        status: 403 as const,
+        body: {
+          error: "max_users_reached",
+          message: "This personal OpenVault instance has reached its user limit",
+        },
+      };
+    }
+    return {
+      status: 409 as const,
+      body: {
+        error: "registration_failed",
+        message: "Registration could not be completed",
+      },
+    };
   }
 
   const ipHash = await sha256Hex(ip);

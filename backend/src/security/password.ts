@@ -43,6 +43,11 @@ function fromBase64(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** Decodes Base64, throwing on malformed input. Used to validate client-supplied salts. */
+export function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
+  return fromBase64(b64);
+}
+
 export function generateSaltB64(): string {
   const salt = new Uint8Array(new ArrayBuffer(16));
   crypto.getRandomValues(salt);
