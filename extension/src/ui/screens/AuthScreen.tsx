@@ -1,6 +1,7 @@
 import { estimatePasswordStrength } from "@openvault/crypto-core";
 import { Eye, EyeOff, Globe, Lock } from "lucide-react";
 import { useState } from "react";
+import { isInsecureServerUrl } from "../../shared/api.js";
 import { DEFAULT_SERVER_URL } from "../../shared/constants.js";
 import type { AppLanguage } from "../../shared/i18n.js";
 import { OpenVaultLogo } from "../components/OpenVaultLogo.js";
@@ -33,10 +34,21 @@ export function AuthScreen({
   const [error, setError] = useState<string | null>(null);
 
   const strength = estimatePasswordStrength(masterPassword);
+  // M-EX-5: refuse plaintext http:// servers (except loopback for local dev).
+  const serverUrlInsecure = isInsecureServerUrl(serverUrl);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (serverUrlInsecure) {
+      setError(
+        isVi
+          ? "Máy chủ phải dùng HTTPS — kết nối http:// sẽ lộ token và hash mật khẩu chính. Chỉ cho phép http:// với localhost/127.0.0.1."
+          : "Server must use HTTPS — http:// would expose your token and master password hash. Only localhost/127.0.0.1 may use http://.",
+      );
+      return;
+    }
 
     if (!email.trim() || !masterPassword) {
       setError(
@@ -286,7 +298,7 @@ export function AuthScreen({
             </span>
           </button>
           {showServerConfig ? (
-            <div className="mt-2">
+            <div className="mt-2 flex flex-col gap-1.5">
               <input
                 type="url"
                 className="ov-input text-[12px]"
@@ -295,6 +307,13 @@ export function AuthScreen({
                 placeholder="https://openvault-api.your-account.workers.dev"
                 required
               />
+              {serverUrlInsecure ? (
+                <div className="px-2.5 py-2 rounded-[8px] bg-[var(--danger-soft)] text-[var(--danger)] text-[11.5px] font-medium leading-snug">
+                  {isVi
+                    ? "⚠ Máy chủ http:// không an toàn: token đăng nhập và hash mật khẩu chính sẽ đi qua mạng dưới dạng plaintext. Hãy dùng HTTPS (chỉ localhost/127.0.0.1 được phép dùng http://)."
+                    : "⚠ An http:// server is insecure: your login token and master password hash would travel in plaintext. Use HTTPS (only localhost/127.0.0.1 may use http://)."}
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

@@ -25,6 +25,7 @@ import io.openvault.app.core.network.SafeItemCreateRequest
 import io.openvault.app.core.network.SafeItemDto
 import io.openvault.app.core.network.SafeItemUpdateRequest
 import io.openvault.app.core.network.SafePasscodeUpdateRequest
+import io.openvault.app.core.network.SafeRecoverRequest
 import io.openvault.app.core.network.SafeSetupRequest
 import io.openvault.app.core.security.AppPreferences
 import io.openvault.app.core.security.BiometricKeyManager
@@ -355,7 +356,15 @@ class SafeRepository(
 
         val activeCfg = cfg
             ?: return@withContext SafePinUnlockOutcome(false, "Chưa thể tải cấu hình Vault+. Kiểm tra kết nối mạng.")
-        val encryptedSafeKey = activeCfg.passcodeEncryptedSafeKey
+        // Audit H-CR-2: the locally cached wrapped Safe key is Keystore-sealed at rest
+        // (see toEntity). Unseal it here; if the Keystore key is gone, re-fetch the
+        // server copy (the server always holds the original wrapped key).
+        var encryptedSafeKey = unsealWrappedSafeKey(activeCfg.passcodeEncryptedSafeKey)
+        if (encryptedSafeKey.isNullOrBlank()) {
+            runCatching { syncSafe() }
+            val refreshed = safeDao.getConfigOnce()
+            encryptedSafeKey = unsealWrappedSafeKey(refreshed?.passcodeEncryptedSafeKey)
+        }
         val saltB64 = activeCfg.passcodeSalt
         if (encryptedSafeKey.isNullOrBlank() || saltB64.isNullOrBlank()) {
             return@withContext SafePinUnlockOutcome(false, "Vault+ hiện đang bị khóa tạm thời.")
@@ -506,7 +515,10 @@ class SafeRepository(
         session.setLockOnExit(enabled)
     }
 
-    suspend fun changePin(currentPin: String, newPin: String) = withContext(Dispatchers.IO) {
+    // H-BE-3 (integration): backend PUT /api/openvault/safe/passcode now
+    // requires re-auth with the CURRENT master password hash. The UI collects
+    // the master password for this call only; it is never stored.
+    suspend fun changePin(currentPin: String, newPin: String, masterPassword: String) = withContext(Dispatchers.IO) {
         SafeCrypto.validateSafePin(currentPin)
         SafeCrypto.validateSafePin(newPin)
 
@@ -518,9 +530,16 @@ class SafeRepository(
 
         val safeKey = session.getActiveKey() ?: error("Vault+ đang bị khóa.")
         val wrapped = SafeCrypto.protectSafeKeyWithPin(safeKey, newPin)
+        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, preferences.email, preferences.kdfConfig)
+        val authHash = try {
+            BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
+        } finally {
+            masterKey.fill(0)
+        }
         val updated = api.updatePasscode(
             SafePasscodeUpdateRequest(
                 mode = "change",
+                masterPasswordHash = authHash,
                 kdfType = wrapped.kdfConfig.kdfType,
                 kdfIterations = wrapped.kdfConfig.iterations,
                 kdfMemory = wrapped.kdfConfig.memoryMiB,
@@ -533,10 +552,14 @@ class SafeRepository(
         preferences.saveSafeLockoutState(SafeLockoutLocalState(0, null, false))
     }
 
+    // H-BE-3 (integration): recovery moved to POST /api/openvault/safe/recover
+    // and requires master-password re-auth. The old PUT with mode="recovery"
+    // is rejected server-side (400 use_recovery_endpoint).
     suspend fun recoverWithRecoveryKey(
         recoveryKeyInput: String,
         newPin: String,
         rotateRecoveryKey: Boolean,
+        masterPassword: String,
     ): String? = withContext(Dispatchers.IO) {
         SafeCrypto.validateSafePin(newPin)
         var cfg = safeDao.getConfigOnce()
@@ -545,12 +568,19 @@ class SafeRepository(
             cfg = safeDao.getConfigOnce()
         }
         val activeCfg = cfg ?: error("Không tìm thấy cấu hình Vault+ trên máy chủ.")
-        val recEnc = activeCfg.recoveryEncryptedSafeKey ?: error("Thiếu khóa khôi phục.")
+        // Audit H-CR-2: unseal the Keystore-wrapped recovery key (see toEntity). If the
+        // local Keystore copy is unreadable, re-sync from the server before giving up.
+        var recEnc = unsealWrappedSafeKey(activeCfg.recoveryEncryptedSafeKey)
+        if (recEnc.isNullOrBlank()) {
+            runCatching { syncSafe() }
+            recEnc = unsealWrappedSafeKey(safeDao.getConfigOnce()?.recoveryEncryptedSafeKey)
+        }
+        val recEncRequired = recEnc ?: error("Thiếu khóa khôi phục.")
         val recSalt = activeCfg.recoverySalt ?: error("Thiếu salt khôi phục.")
 
         val safeKey = try {
             SafeCrypto.unprotectSafeKeyWithRecoveryKey(
-                encryptedSafeKey = recEnc,
+                encryptedSafeKey = recEncRequired,
                 recoveryKeyFormatted = recoveryKeyInput,
                 saltB64 = recSalt,
                 iterations = activeCfg.recoveryKdfIterations,
@@ -566,9 +596,15 @@ class SafeRepository(
                 SafeCrypto.protectSafeKeyWithRecoveryKey(safeKey, it.formatted)
             }
 
-            val updated = api.updatePasscode(
-                SafePasscodeUpdateRequest(
-                    mode = "recovery",
+            val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, preferences.email, preferences.kdfConfig)
+            val authHash = try {
+                BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
+            } finally {
+                masterKey.fill(0)
+            }
+            val updated = api.recoverSafe(
+                SafeRecoverRequest(
+                    masterPasswordHash = authHash,
                     kdfType = pinWrapped.kdfConfig.kdfType,
                     kdfIterations = pinWrapped.kdfConfig.iterations,
                     kdfMemory = pinWrapped.kdfConfig.memoryMiB,
@@ -1007,6 +1043,35 @@ class SafeRepository(
         }
     }
 
+    /**
+     * Audit H-CR-2: the wrapped Safe key must not sit in Room as a bare value that any
+     * process able to read the DB file can take straight to offline PIN brute-force.
+     * It is sealed with the hardware Keystore key (`ks1:` prefix) before it is cached
+     * locally. Trade-offs, recorded explicitly:
+     * - The value is ALREADY encrypted under the PIN/recovery-derived key, so this
+     *   Keystore layer is defence-in-depth, not the only protection. If sealing fails
+     *   (Keystore broken), the still-encrypted value is stored as-is rather than
+     *   breaking Safe setup/sync — unlike bearer tokens (H-AN-3), this is not a
+     *   plaintext secret, so failing open to the PIN-encrypted form is acceptable.
+     * - Offline unlock still works: the Keystore is on-device, so no server round-trip
+     *   is needed. But if the Keystore key is ever invalidated, the local cache becomes
+     *   unreadable and unlock falls back to re-fetching the wrapped key from the server
+     *   (see unlockWithPin / recoverWithRecoveryKey) — offline unlock is lost in that
+     *   case until the next successful sync.
+     */
+    private fun sealWrappedSafeKey(raw: String?): String? {
+        if (raw.isNullOrBlank()) return raw
+        return runCatching { "ks1:" + BiometricKeyManager.sealStringForDisk(raw) }
+            .getOrDefault(raw)
+    }
+
+    /** Inverse of [sealWrappedSafeKey]; legacy (unprefixed) rows pass through unchanged. */
+    private fun unsealWrappedSafeKey(stored: String?): String? {
+        if (stored.isNullOrBlank()) return stored
+        if (!stored.startsWith("ks1:")) return stored
+        return BiometricKeyManager.unsealStringFromDisk(stored.removePrefix("ks1:"))
+    }
+
     private fun SafeConfigDto.toEntity(
         mergedFailed: Int,
         mergedLockedUntil: Long?,
@@ -1019,10 +1084,10 @@ class SafeRepository(
         kdfMemory = kdfMemory,
         kdfParallelism = kdfParallelism,
         passcodeSalt = passcodeSalt,
-        passcodeEncryptedSafeKey = passcodeEncryptedSafeKey,
+        passcodeEncryptedSafeKey = sealWrappedSafeKey(passcodeEncryptedSafeKey),
         recoverySalt = recoverySalt,
         recoveryKdfIterations = recoveryKdfIterations,
-        recoveryEncryptedSafeKey = recoveryEncryptedSafeKey,
+        recoveryEncryptedSafeKey = sealWrappedSafeKey(recoveryEncryptedSafeKey),
         autoLockMinutes = autoLockMinutes,
         failedAttempts = mergedFailed,
         lockedUntilMs = mergedLockedUntil,

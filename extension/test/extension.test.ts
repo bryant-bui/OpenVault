@@ -12,6 +12,11 @@ import {
   scoreUriMatch,
 } from "../src/shared/domain-match.js";
 import { classifyField, formatTotpCode, maskCardNumber } from "../src/shared/field-classifier.js";
+import { isInsecureServerUrl, normalizeServerUrl } from "../src/shared/api.js";
+import {
+  getCustomIconDataUrl,
+  isAllowedImageDataUrl,
+} from "../src/shared/media.js";
 import { isValidRpIdForOrigin } from "../src/shared/passkey-bridge.js";
 import {
   RECOVERY_CODES_DEFAULT_SLOTS,
@@ -35,11 +40,42 @@ describe("OpenVault Extension — Domain & URI Matching", () => {
     expect(extractDisplayDomain("https://www.cloudflare.com/login")).toBe("cloudflare.com");
   });
 
-  it("scores exact host > www match > subdomain match and ranks favorites higher", () => {
-    expect(scoreUriMatch("https://github.com/login", "https://github.com")).toBe(100);
-    expect(scoreUriMatch("https://www.github.com/login", "https://github.com")).toBe(95);
-    expect(scoreUriMatch("https://gist.github.com", "https://github.com")).toBe(75);
-    expect(scoreUriMatch("https://evilgithub.com", "https://github.com")).toBe(0);
+  it("scores exact host > www match, and subdomain only with explicit opt-in (H-EX-3)", () => {
+    expect(scoreUriMatch("https://github.com/login", "https://github.com").score).toBe(100);
+    expect(scoreUriMatch("https://www.github.com/login", "https://github.com").score).toBe(95);
+    // Subdomain is OFF by default — an item for github.com must not fill on gist.github.com.
+    expect(scoreUriMatch("https://gist.github.com", "https://github.com").score).toBe(0);
+    expect(
+      scoreUriMatch("https://gist.github.com", "https://github.com", { allowSubdomain: true })
+        .score,
+    ).toBe(75);
+    expect(scoreUriMatch("https://evilgithub.com", "https://github.com").score).toBe(0);
+
+    // Scheme rules: never downgrade https -> http; http -> https matches with a warning.
+    expect(scoreUriMatch("http://github.com/login", "https://github.com").score).toBe(0);
+    const upgraded = scoreUriMatch("https://github.com/login", "http://github.com");
+    expect(upgraded.score).toBe(100);
+    expect(upgraded.schemeWarning).toBe(true);
+
+    // URI match modes: Never (5) and RegEx (4) never match; Exact (3) needs the full URL.
+    expect(scoreUriMatch("https://github.com", "https://github.com", { match: 5 }).score).toBe(0);
+    expect(scoreUriMatch("https://github.com", "https://github.com", { match: 4 }).score).toBe(0);
+    expect(
+      scoreUriMatch("https://github.com/settings", "https://github.com/settings", { match: 3 })
+        .score,
+    ).toBe(100);
+    expect(
+      scoreUriMatch("https://github.com/other", "https://github.com/settings", { match: 3 })
+        .score,
+    ).toBe(0);
+
+    // Public-suffix hosting: two different github.io tenants never share a base domain.
+    expect(getBaseDomain("attacker.github.io")).toBe("attacker.github.io");
+    expect(
+      scoreUriMatch("https://victim.github.io", "https://attacker.github.io", {
+        allowSubdomain: true,
+      }).score,
+    ).toBe(0);
 
     const ciphers: CipherPayload[] = [
       {
@@ -50,6 +86,7 @@ describe("OpenVault Extension — Domain & URI Matching", () => {
         login: {
           username: "sub@test.io",
           password: "pw1",
+          totp: null,
           uris: [{ uri: "https://gist.github.com" }],
         },
       },
@@ -73,16 +110,64 @@ describe("OpenVault Extension — Domain & URI Matching", () => {
         login: {
           username: "old@test.io",
           password: "pw3",
+          totp: null,
           uris: [{ uri: "https://github.com" }],
         },
       },
     ];
 
+    // By default only the exact-host item matches github.com/session.
     const matches = findMatchingLogins(ciphers, "https://github.com/session");
-    expect(matches).toHaveLength(2);
+    expect(matches).toHaveLength(1);
     expect(matches[0]!.id).toBe("2");
     expect(matches[0]!.totp).toBe("JBSWY3DPEHPK3PXP");
-    expect(matches[1]!.id).toBe("1");
+
+    // With the per-item _ov_allow_subdomain opt-in, an item for github.com
+    // also matches its subdomains.
+    const optedIn: CipherPayload[] = [
+      {
+        id: "4",
+        type: CipherType.Login,
+        name: "GitHub (subdomains allowed)",
+        favorite: false,
+        fields: [{ name: "_ov_allow_subdomain", value: "true", type: 0 }],
+        login: {
+          username: "main@test.io",
+          password: "pw4",
+          totp: null,
+          uris: [{ uri: "https://github.com" }],
+        },
+      },
+    ];
+    const subMatches = findMatchingLogins(optedIn, "https://gist.github.com/x");
+    expect(subMatches).toHaveLength(1);
+    expect(subMatches[0]!.id).toBe("4");
+  });
+});
+
+describe("OpenVault Extension — Image data: URL allowlist & server URL rules", () => {
+  it("only allows raster image data: URLs for custom icons/avatars (L-EX-1)", () => {
+    expect(isAllowedImageDataUrl("data:image/png;base64,iVBORw0=")).toBe(true);
+    expect(isAllowedImageDataUrl("data:image/webp;base64,UklGRg==")).toBe(true);
+    expect(isAllowedImageDataUrl("data:image/jpeg;base64,/9j/")).toBe(true);
+    expect(isAllowedImageDataUrl("data:image/gif;base64,R0lGOD==")).toBe(true);
+    expect(isAllowedImageDataUrl("data:image/svg+xml;base64,PHN2Zz4=")).toBe(false);
+    expect(isAllowedImageDataUrl("data:text/html;base64,PHNjcmlwdD4=")).toBe(false);
+    expect(isAllowedImageDataUrl(null)).toBe(false);
+
+    const svgFields = [{ name: "_ov_icon", value: "data:image/svg+xml;base64,PHN2Zz4=", type: 0 }];
+    expect(getCustomIconDataUrl(svgFields)).toBeNull();
+    const pngFields = [{ name: "_ov_icon", value: "data:image/png;base64,iVBORw0=", type: 0 }];
+    expect(getCustomIconDataUrl(pngFields)).toBe("data:image/png;base64,iVBORw0=");
+  });
+
+  it("refuses plaintext http:// servers except loopback (M-EX-5)", () => {
+    expect(normalizeServerUrl("https://vault.example.com/")).toBe("https://vault.example.com");
+    expect(normalizeServerUrl("http://localhost:8787")).toBe("http://localhost:8787");
+    expect(normalizeServerUrl("http://127.0.0.1:8787/")).toBe("http://127.0.0.1:8787");
+    expect(() => normalizeServerUrl("http://vault.example.com")).toThrow();
+    expect(isInsecureServerUrl("http://vault.example.com")).toBe(true);
+    expect(isInsecureServerUrl("https://vault.example.com")).toBe(false);
   });
 });
 
@@ -117,6 +202,12 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
     expect(manifest.permissions).toContain("privacy");
     expect(manifest.permissions).toContain("webRequest");
     expect(manifest.permissions).toContain("webRequestAuthProvider");
+    // M-EX-8: chrome.scripting.* is never used, so the permission is gone.
+    expect(manifest.permissions).not.toContain("scripting");
+    // H-EX-2: webNavigation verifies subframe URLs from the sender.
+    expect(manifest.permissions).toContain("webNavigation");
+    // L-EX-3: clipboardRead lets the offscreen document compare before clearing.
+    expect(manifest.permissions).toContain("clipboardRead");
     expect(manifest.content_security_policy.extension_pages).toContain("wasm-unsafe-eval");
     expect(fs.existsSync(path.join(EXT_ROOT, "sidepanel.html"))).toBe(false);
 

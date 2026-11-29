@@ -9,6 +9,7 @@ import {
   SAFE_MAX_TOTAL_FAILS,
   base64ToBytes,
   bytesToBase64,
+  decryptSafeFileBinary,
   decryptSafeMetadata,
   deriveMasterKey,
   deriveMasterPasswordHash,
@@ -26,13 +27,16 @@ import {
   type SymmetricKey,
 } from "@openvault/crypto-core";
 import { ApiError } from "../shared/api.js";
+import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import { ALARMS, LOCAL_KEYS, SESSION_KEYS } from "../shared/constants.js";
 import {
   apiCreateSafeItem,
+  apiDownloadSafeBinary,
   apiGetSafeConfig,
   apiHardDeleteSafeItem,
   apiListSafeItems,
   apiPatchSafeSettings,
+  apiRecoverSafe,
   apiReportSafeUnlockAttempt,
   apiResetSafe,
   apiRestoreSafeItem,
@@ -40,11 +44,12 @@ import {
   apiSoftDeleteSafeItem,
   apiUpdateSafeItem,
   apiUpdateSafePasscode,
+  apiUploadSafeBinary,
 } from "../shared/safe-api.js";
 import type {
   DecryptedSafeItem,
-  SafeBlobAuthResult,
   SafeConfigDto,
+  SafeDownloadBlobResult,
   SafeLockoutState,
   SafePrepareUploadResult,
   SafeSessionSecrets,
@@ -65,7 +70,8 @@ export type SafeBgRequest = Extract<
       | "SAFE_LOCK"
       | "SAFE_LIST_ITEMS"
       | "SAFE_PREPARE_UPLOAD"
-      | "SAFE_GET_AUTH_FOR_BLOB"
+      | "SAFE_UPLOAD_BLOB"
+      | "SAFE_DOWNLOAD_BLOB"
       | "SAFE_UPDATE_ITEM"
       | "SAFE_DELETE_ITEM"
       | "SAFE_RESTORE_ITEM"
@@ -164,8 +170,30 @@ async function getLocalLockout(): Promise<SafeLockoutState> {
       recoveryRequired: false,
       cachedRevisionDate: null,
       cachedConfig: null,
+      hasRecoveryConfig: false,
     }
   );
+}
+
+/**
+ * H-CR-2: strip every wrapped-key field before a server config is cached
+ * locally. The local cache keeps only metadata (auto-lock, usage, revision,
+ * lockout state) — the `passcodeEncryptedSafeKey` that makes offline PIN
+ * brute-force possible never touches disk.
+ */
+function stripSafeConfigSecrets(cfg: SafeConfigDto): SafeConfigDto {
+  return {
+    ...cfg,
+    passcodeSalt: null,
+    passcodeEncryptedSafeKey: null,
+    recoverySalt: null,
+    recoveryEncryptedSafeKey: null,
+  };
+}
+
+/** Fetch the FULL server config (including wrapped keys) for one operation. */
+async function fetchServerSafeConfig(deps: SafeHostDeps): Promise<SafeConfigDto> {
+  return deps.withValidAccessToken((url, token) => apiGetSafeConfig(url, token));
 }
 
 async function setLocalLockout(state: SafeLockoutState): Promise<void> {
@@ -207,7 +235,8 @@ function mergeConfigWithLocal(
       lockedUntilMs: null,
       recoveryRequired: false,
       cachedRevisionDate: null,
-      cachedConfig: serverCfg,
+      cachedConfig: stripSafeConfigSecrets(serverCfg),
+      hasRecoveryConfig: false,
     };
   }
 
@@ -234,7 +263,8 @@ function mergeConfigWithLocal(
     lockedUntilMs,
     recoveryRequired,
     cachedRevisionDate: serverCfg.revisionDate ?? null,
-    cachedConfig: serverCfg,
+    cachedConfig: stripSafeConfigSecrets(serverCfg),
+    hasRecoveryConfig: Boolean(serverCfg.recoveryEncryptedSafeKey),
   };
 }
 
@@ -263,7 +293,7 @@ function buildStatusResponse(
     usedBytes: cfg?.usedBytes ?? 0,
     itemCount: cfg?.itemCount ?? 0,
     maxFileBytes: cfg?.maxFileBytes ?? SAFE_MAX_FILE_BYTES,
-    hasRecoveryConfig: Boolean(cfg?.recoveryEncryptedSafeKey),
+    hasRecoveryConfig: merged.hasRecoveryConfig ?? Boolean(cfg?.recoveryEncryptedSafeKey),
   };
 }
 
@@ -275,9 +305,7 @@ async function fetchAndMergeConfig(
   if (!forceSync && local.cachedConfig) {
     return local;
   }
-  const serverCfg = await deps.withValidAccessToken((url, token) =>
-    apiGetSafeConfig(url, token),
-  );
+  const serverCfg = await fetchServerSafeConfig(deps);
   const merged = mergeConfigWithLocal(serverCfg, local);
   await setLocalLockout(merged);
   if (!serverCfg.initialized || merged.recoveryRequired || merged.lockedUntilMs) {
@@ -341,7 +369,13 @@ export async function handleSafeMessage(
         return {
           ok: true,
           data: buildStatusResponse(
-            { failedAttempts: 0, lockedUntilMs: null, recoveryRequired: false, cachedConfig: null },
+            {
+              failedAttempts: 0,
+              lockedUntilMs: null,
+              recoveryRequired: false,
+              cachedConfig: null,
+              hasRecoveryConfig: false,
+            },
             null,
           ),
         };
@@ -392,7 +426,9 @@ export async function handleSafeMessage(
           lockedUntilMs: null,
           recoveryRequired: false,
           cachedRevisionDate: created.revisionDate ?? null,
-          cachedConfig: created,
+          // H-CR-2: cache metadata only — the wrapped key stays server-side.
+          cachedConfig: stripSafeConfigSecrets(created),
+          hasRecoveryConfig: Boolean(created.recoveryEncryptedSafeKey),
         };
         await setLocalLockout(merged);
 
@@ -410,7 +446,18 @@ export async function handleSafeMessage(
 
     case "SAFE_UNLOCK_PIN": {
       validateSafePin(request.pin);
-      let lockout = await fetchAndMergeConfig(deps, false);
+      // H-CR-2: the wrapped Safe key is NEVER taken from the local cache.
+      // Lockout state may come from local metadata, but the key itself is
+      // fetched from the server on every attempt, so the server-side
+      // 5-fail cooldown / 15-fail recovery lockout cannot be bypassed with
+      // a copied profile. Trade-off: Vault+ unlock requires network.
+      let lockout = await getLocalLockout();
+      try {
+        lockout = await fetchAndMergeConfig(deps, true);
+      } catch {
+        // Offline: fall back to local lockout metadata only. Unlock itself
+        // still needs the server-held wrapped key (fetched below).
+      }
       const now = Date.now();
 
       if (lockout.recoveryRequired) {
@@ -423,20 +470,26 @@ export async function handleSafeMessage(
         return { ok: false, error: "Đang trong thời gian tạm khóa 15 phút." };
       }
 
-      if (
-        !lockout.cachedConfig?.passcodeEncryptedSafeKey ||
-        !lockout.cachedConfig?.passcodeSalt
-      ) {
-        lockout = await fetchAndMergeConfig(deps, true);
-        if (lockout.recoveryRequired) {
-          return { ok: false, error: "Đã nhập sai quá 15 lần. Cần Recovery Key." };
-        }
-        if (lockout.lockedUntilMs && lockout.lockedUntilMs > Date.now()) {
-          return { ok: false, error: "Đang trong thời gian tạm khóa 15 phút." };
-        }
+      let serverCfg: SafeConfigDto;
+      try {
+        serverCfg = await fetchServerSafeConfig(deps);
+      } catch {
+        return {
+          ok: false,
+          error: "Cần kết nối mạng để mở Vault+ (khóa đã bọc chỉ lưu trên máy chủ).",
+        };
       }
+      // Re-check the authoritative server lockout state for this attempt.
+      if (serverCfg.recoveryRequired) {
+        return { ok: false, error: "Đã nhập sai quá 15 lần. Cần Recovery Key." };
+      }
+      if (serverCfg.lockedUntilMs && serverCfg.lockedUntilMs > Date.now()) {
+        return { ok: false, error: "Đang trong thời gian tạm khóa 15 phút." };
+      }
+      lockout = mergeConfigWithLocal(serverCfg, lockout);
+      await setLocalLockout(lockout);
 
-      const cfg = lockout.cachedConfig;
+      const cfg = serverCfg;
       if (!cfg?.initialized || !cfg.passcodeEncryptedSafeKey || !cfg.passcodeSalt) {
         return { ok: false, error: "Vault+ chưa sẵn sàng hoặc đang bị khóa tạm thời." };
       }
@@ -501,8 +554,9 @@ export async function handleSafeMessage(
 
     case "SAFE_RECOVER": {
       validateSafePin(request.newPin);
-      const lockout = await fetchAndMergeConfig(deps, true);
-      const cfg = lockout.cachedConfig;
+      // H-CR-2: wrapped keys come fresh from the server, never from cache.
+      await fetchAndMergeConfig(deps, true).catch(() => undefined);
+      const cfg = await fetchServerSafeConfig(deps);
       if (!cfg?.initialized || !cfg.recoveryEncryptedSafeKey || !cfg.recoverySalt) {
         return { ok: false, error: "Không tìm thấy thông tin khôi phục Vault+." };
       }
@@ -526,9 +580,27 @@ export async function handleSafeMessage(
           ? await protectSafeKeyWithRecoveryKey(safeKey, rotated.formatted)
           : null;
 
+        // H-BE-3 (integration): recovery moved to its own endpoint and
+        // requires master-password re-auth. The master password is collected
+        // in the extension popup only, never inside a web page.
+        const account = await deps.getAccount();
+        if (!account) return { ok: false, error: "Chưa đăng nhập." };
+        const masterKey = await deriveMasterKey(
+          request.masterPassword,
+          account.email,
+          account.kdfConfig,
+          resolveKdfSalt(undefined, account.kdfSaltB64),
+        );
+        let masterPasswordHash: string;
+        try {
+          masterPasswordHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
+        } finally {
+          zeroize(masterKey);
+        }
+
         const updatedCfg = await deps.withValidAccessToken((url, token) =>
-          apiUpdateSafePasscode(url, token, {
-            mode: "recovery",
+          apiRecoverSafe(url, token, {
+            masterPasswordHash,
             kdfType: pinWrapped.kdfConfig.kdf,
             kdfIterations: pinWrapped.kdfConfig.kdfIterations,
             kdfMemory: pinWrapped.kdfConfig.kdfMemory,
@@ -560,7 +632,8 @@ export async function handleSafeMessage(
           lockedUntilMs: null,
           recoveryRequired: false,
           cachedRevisionDate: updatedCfg.revisionDate ?? null,
-          cachedConfig: updatedCfg,
+          cachedConfig: stripSafeConfigSecrets(updatedCfg),
+          hasRecoveryConfig: Boolean(updatedCfg.recoveryEncryptedSafeKey),
         };
         await setLocalLockout(nextLockout);
 
@@ -581,7 +654,8 @@ export async function handleSafeMessage(
       validateSafePin(request.newPin);
       const { key: activeSafeKey } = await touchSafeSession();
       const lockout = await fetchAndMergeConfig(deps, true);
-      const cfg = lockout.cachedConfig;
+      // H-CR-2: verify the current PIN against the server-held wrapped key.
+      const cfg = await fetchServerSafeConfig(deps);
       if (!cfg?.passcodeEncryptedSafeKey || !cfg.passcodeSalt) {
         return { ok: false, error: "Không thể xác minh mã PIN hiện tại." };
       }
@@ -609,9 +683,27 @@ export async function handleSafeMessage(
 
       try {
         const wrapped = await protectSafeKeyWithPin(activeSafeKey, request.newPin, DEFAULT_SAFE_KDF_CONFIG);
+        // H-BE-3 (integration): backend PUT /api/openvault/safe/passcode
+        // requires re-auth with the CURRENT master password hash. The master
+        // password is collected in the extension popup only.
+        const account = await deps.getAccount();
+        if (!account) return { ok: false, error: "Chưa đăng nhập." };
+        const masterKey = await deriveMasterKey(
+          request.masterPassword,
+          account.email,
+          account.kdfConfig,
+          resolveKdfSalt(undefined, account.kdfSaltB64),
+        );
+        let masterPasswordHash: string;
+        try {
+          masterPasswordHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
+        } finally {
+          zeroize(masterKey);
+        }
         const updatedCfg = await deps.withValidAccessToken((url, token) =>
           apiUpdateSafePasscode(url, token, {
             mode: "change",
+            masterPasswordHash,
             kdfType: wrapped.kdfConfig.kdf,
             kdfIterations: wrapped.kdfConfig.kdfIterations,
             kdfMemory: wrapped.kdfConfig.kdfMemory,
@@ -625,7 +717,9 @@ export async function handleSafeMessage(
           lockedUntilMs: null,
           recoveryRequired: false,
           cachedRevisionDate: updatedCfg.revisionDate ?? null,
-          cachedConfig: updatedCfg,
+          cachedConfig: stripSafeConfigSecrets(updatedCfg),
+          hasRecoveryConfig:
+            lockout.hasRecoveryConfig ?? Boolean(updatedCfg.recoveryEncryptedSafeKey),
         });
         return { ok: true, data: { updated: true } };
       } finally {
@@ -732,9 +826,9 @@ export async function handleSafeMessage(
             encryptedMetadata,
             favorite: request.favorite ?? false,
           });
+          // M-EX-3: the UI never receives serverUrl/accessToken anymore —
+          // the background performs the blob upload itself (SAFE_UPLOAD_BLOB).
           resultPayload = {
-            serverUrl,
-            accessToken,
             itemId: created.id,
             fileKeyB64,
             thumbKeyB64,
@@ -750,14 +844,66 @@ export async function handleSafeMessage(
       }
     }
 
-    case "SAFE_GET_AUTH_FOR_BLOB": {
+    case "SAFE_UPLOAD_BLOB": {
+      // M-EX-3: the UI encrypts the file locally (it holds the file key) and
+      // hands the OVSF bytes to the background, which performs the fetch with
+      // the Bearer token. The token never crosses into the popup context.
       const { key } = await touchSafeSession();
       zeroize(key.encKey, key.macKey, key.raw);
-      let auth: SafeBlobAuthResult | null = null;
-      await deps.withValidAccessToken(async (serverUrl, accessToken) => {
-        auth = { serverUrl, accessToken };
-      });
-      return { ok: true, data: auth! };
+      const ovsfBytes = base64ToBytes(request.dataB64);
+      try {
+        const uploaded = await deps.withValidAccessToken((serverUrl, accessToken) =>
+          apiUploadSafeBinary(serverUrl, accessToken, request.itemId, request.kind, ovsfBytes),
+        );
+        return { ok: true, data: uploaded };
+      } finally {
+        zeroize(ovsfBytes);
+      }
+    }
+
+    case "SAFE_DOWNLOAD_BLOB": {
+      // M-EX-3: the background downloads the encrypted blob with the Bearer
+      // token AND decrypts it — the UI only ever receives plaintext bytes.
+      const { key } = await touchSafeSession();
+      try {
+        const items = await deps.withValidAccessToken((url, token) =>
+          apiListSafeItems(url, token),
+        );
+        const target = items.find((i) => i.id === request.id);
+        if (!target) {
+          return { ok: false, error: "Không tìm thấy tài liệu." };
+        }
+        const metadata = await decryptSafeMetadata(target.encryptedMetadata, key);
+        const fileKeyB64 =
+          request.kind === "thumbnail" ? metadata.thumbKeyB64 : metadata.fileKeyB64;
+        if (!fileKeyB64) {
+          return { ok: false, error: "Không tìm thấy khóa giải mã tài liệu." };
+        }
+        const encrypted = await deps.withValidAccessToken((url, token) =>
+          apiDownloadSafeBinary(url, token, request.id, request.kind),
+        );
+        const fileKey = base64ToBytes(fileKeyB64);
+        try {
+          const ovsfKind = request.kind === "thumbnail" ? "thumb" : "blob";
+          const plain = await decryptSafeFileBinary(encrypted, fileKey, request.id, ovsfKind);
+          try {
+            const result: SafeDownloadBlobResult = {
+              dataB64: bytesToBase64(plain),
+              mimeType:
+                request.kind === "thumbnail"
+                  ? "image/jpeg"
+                  : metadata.mimeType || "application/octet-stream",
+            };
+            return { ok: true, data: result };
+          } finally {
+            zeroize(plain);
+          }
+        } finally {
+          zeroize(fileKey);
+        }
+      } finally {
+        zeroize(key.encKey, key.macKey, key.raw);
+      }
     }
 
     case "SAFE_UPDATE_ITEM": {
@@ -937,6 +1083,7 @@ export async function handleSafeMessage(
         request.masterPassword,
         account.email,
         account.kdfConfig,
+        resolveKdfSalt(undefined, account.kdfSaltB64),
       );
       let masterPasswordHash: string;
       try {

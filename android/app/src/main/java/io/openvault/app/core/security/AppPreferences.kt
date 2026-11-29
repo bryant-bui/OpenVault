@@ -6,6 +6,8 @@ import io.openvault.app.BuildConfig
 import io.openvault.app.core.crypto.KdfConfig
 import io.openvault.app.core.crypto.PinCrypto
 import io.openvault.app.core.crypto.PinProtectedRecord
+import io.openvault.app.core.network.CertificatePinning
+import io.openvault.app.core.network.ServerUrlValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +79,8 @@ data class SecuritySettings(
     val pinMaxAttempts: Int = PinCrypto.DEFAULT_PIN_MAX_ATTEMPTS,
     val pinFailedAttempts: Int = 0,
     val showWebsiteIcons: Boolean = true,
+    val allowThirdPartyFavicons: Boolean = false,
+    val certificatePinningEnabled: Boolean = true,
     val prefillUsername: Boolean = true,
     val checkWeakPasswords: Boolean = true,
     val checkReusedPasswords: Boolean = true,
@@ -104,6 +108,26 @@ data class SafeLockoutLocalState(
     val recoveryRequired: Boolean = false,
 )
 
+/** Local master-password unlock throttling (audit H-AN-4). Local-only: never locks the account. */
+data class MasterPasswordLockoutState(
+    val failedAttempts: Int = 0,
+    val lockedUntilMs: Long? = null,
+) {
+    companion object {
+        const val MAX_ATTEMPTS = 5
+        const val LOCKOUT_MS = 15 * 60_000L // 15 minutes, same as the Safe/PIN policy
+        const val MAX_DELAY_SECONDS = 16L
+
+        /** Progressive delay before answering a failed attempt: 1s, 2s, 4s, 8s, 16s (capped). */
+        fun delaySecondsFor(failedAttempts: Int): Long {
+            if (failedAttempts <= 0) return 0L
+            var delay = 1L
+            repeat((failedAttempts - 1).coerceAtMost(4)) { delay *= 2 }
+            return delay.coerceAtMost(MAX_DELAY_SECONDS)
+        }
+    }
+}
+
 data class AccountMeta(
     val serverUrl: String = AppPreferences.DEFAULT_SERVER_URL,
     val email: String = "",
@@ -122,7 +146,8 @@ class AppPreferences(context: Context) {
         const val AUTO_LOCK_IMMEDIATELY = -1
         const val AUTO_LOCK_NEVER = 0
 
-        private const val PREF_NAME = "openvault_prefs_v1"
+        // Legacy plaintext file name lives in LegacyPrefsMigration.LEGACY_PREF_NAME;
+        // the live prefs file is EncryptedPrefs.ENCRYPTED_PREF_NAME.
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_EMAIL = "user_email"
         private const val KEY_KDF_TYPE = "kdf_type"
@@ -138,6 +163,14 @@ class AppPreferences(context: Context) {
         private const val KEY_PIN_RECORD = "pin_record_json"
         private const val KEY_PIN_MAX_ATTEMPTS = "pin_max_attempts"
         private const val KEY_PIN_FAILED = "pin_failed_attempts"
+        private const val KEY_MP_FAILED = "mp_failed_attempts"
+        private const val KEY_MP_LOCKED_UNTIL_MS = "mp_locked_until_ms"
+        private const val KEY_CERT_PINNING_ENABLED = "certificate_pinning_enabled"
+        private const val KEY_CERT_PINS_JSON = "certificate_pins_json"
+        private const val KEY_ALLOW_3P_FAVICONS = "allow_third_party_favicons"
+        private const val KEY_CLIPBOARD_PENDING_HASH = "clipboard_pending_hash"
+        private const val KEY_CLIPBOARD_PENDING_EXPIRES_MS = "clipboard_pending_expires_ms"
+        private const val KEY_CLIPBOARD_PENDING_LABEL = "clipboard_pending_label"
         private const val KEY_BIO_BLOB = "bio_blob_json"
         private const val KEY_AUTO_LOCK_MIN = "auto_lock_minutes"
         private const val KEY_CLIPBOARD_SEC = "clipboard_clear_seconds"
@@ -169,8 +202,17 @@ class AppPreferences(context: Context) {
         private const val KEY_SAFE_SORT_MODE = "safe_sort_mode"
     }
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = run {
+        // Audit M-AN-5 (follow-up): ALL prefs now live in EncryptedSharedPreferences
+        // (AES-256-SIV keys / AES-256-GCM values, Keystore master key). The legacy
+        // plaintext file is migrated once — values copied, verified, then the
+        // plaintext file is deleted (see LegacyPrefsMigration). Values already
+        // Keystore-sealed inside prefs (`ks1:`-tagged tokens, PIN record,
+        // avatar/profile) are copied verbatim and keep working unchanged.
+        val encrypted = EncryptedPrefs.create(context.applicationContext)
+        LegacyPrefsMigration.migrateIfNeeded(context.applicationContext, encrypted)
+        encrypted
+    }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -199,7 +241,9 @@ class AppPreferences(context: Context) {
             ?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER_URL
 
     fun setServerUrl(url: String) {
-        val clean = url.trim().removeSuffix("/").ifBlank { DEFAULT_SERVER_URL }
+        // Audit M-AN-6: reject non-HTTPS servers here (and in ServerUrlValidator) instead of
+        // letting the request fail obscurely inside OkHttp / the network security config.
+        val clean = ServerUrlValidator.validate(url).ifBlank { DEFAULT_SERVER_URL }
         prefs.edit().putString(KEY_SERVER_URL, clean).apply()
         _account.value = readAccountMeta()
     }
@@ -212,12 +256,12 @@ class AppPreferences(context: Context) {
         accessToken: String,
         refreshToken: String?,
     ) {
-        val cleanUrl = serverUrl.trim().removeSuffix("/").ifBlank { DEFAULT_SERVER_URL }
-        val sealedAccess = runCatching { BiometricKeyManager.sealStringForDisk(accessToken) }
-            .getOrDefault(accessToken)
-        val sealedRefresh = refreshToken?.let {
-            runCatching { BiometricKeyManager.sealStringForDisk(it) }.getOrDefault(it)
-        }
+        val cleanUrl = ServerUrlValidator.validate(serverUrl).ifBlank { DEFAULT_SERVER_URL }
+        // Audit H-AN-3 (fail-closed): if the Keystore cannot seal a token, the login/refresh
+        // FAILS with a clear error instead of silently writing the bearer token in plaintext.
+        // No fallback to plaintext exists anywhere in this file anymore.
+        val sealedAccess = sealTokenOrThrow(accessToken, "access")
+        val sealedRefresh = refreshToken?.let { sealTokenOrThrow(it, "refresh") }
         prefs.edit()
             .putString(KEY_SERVER_URL, cleanUrl)
             .putString(KEY_EMAIL, email.trim().lowercase())
@@ -235,15 +279,30 @@ class AppPreferences(context: Context) {
     }
 
     fun updateTokens(accessToken: String, refreshToken: String?) {
-        val sealedAccess = runCatching { BiometricKeyManager.sealStringForDisk(accessToken) }
-            .getOrDefault(accessToken)
+        // Audit H-AN-3: fail-closed, see saveAccountSession. A seal failure aborts the
+        // refresh; the caller must surface the error and ask the user to sign in again.
+        val sealedAccess = sealTokenOrThrow(accessToken, "access")
         val editor = prefs.edit().putString(KEY_ACCESS_TOKEN, sealedAccess)
         if (!refreshToken.isNullOrBlank()) {
-            val sealedRefresh = runCatching { BiometricKeyManager.sealStringForDisk(refreshToken) }
-                .getOrDefault(refreshToken)
+            val sealedRefresh = sealTokenOrThrow(refreshToken, "refresh")
             editor.putString(KEY_REFRESH_TOKEN, sealedRefresh)
         }
         editor.apply()
+    }
+
+    /**
+     * Seals a bearer token with the Keystore token key. Throws [BiometricKeyManager.TokenSealException]
+     * on failure — callers must NOT catch this and store the token in plaintext.
+     * The exception message never contains the token itself.
+     */
+    private fun sealTokenOrThrow(token: String, kind: String): String {
+        return runCatching { BiometricKeyManager.sealStringForDisk(token) }.getOrElse { cause ->
+            // Never log the token; only the (sanitised) cause class/message.
+            throw BiometricKeyManager.TokenSealException(
+                "Không thể mã hóa ${kind} token bằng Keystore (${cause::class.simpleName}). " +
+                    "Phiên đăng nhập đã bị hủy để tránh lưu token dạng plaintext — vui lòng đăng nhập lại.",
+            )
+        }
     }
 
     fun getAccessToken(): String? =
@@ -259,9 +318,39 @@ class AppPreferences(context: Context) {
         _account.value = readAccountMeta()
     }
 
+    /**
+     * Seals a value with the Keystore token key and tags it with a `ks1:` prefix so sealed
+     * values are unambiguously distinguishable from legacy plaintext rows (which never
+     * carry the prefix). Returns the sealed string, or null on failure.
+     */
+    private fun sealOrNull(plaintext: String): String? =
+        runCatching { BiometricKeyManager.sealStringForDisk(plaintext) }.getOrNull()
+            ?.let { "ks1:$it" }
+
+    /**
+     * Unseals a `ks1:`-tagged value; passes legacy plaintext values through unchanged;
+     * returns null when a sealed value can no longer be unsealed (Keystore key lost or
+     * invalidated — the caller must treat the value as absent, never as plaintext).
+     */
+    private fun unsealOrLegacy(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        if (!raw.startsWith("ks1:")) return raw
+        return BiometricKeyManager.unsealStringFromDisk(raw.removePrefix("ks1:"))
+    }
+
     fun savePinRecord(record: PinProtectedRecord) {
+        // Audit H-CR-1: the PIN record is wrapped with the hardware Keystore key before it
+        // touches disk. The record itself is already PIN-encrypted (PBKDF2 600k), so the
+        // Keystore layer is defence-in-depth against offline brute-force of a copied file.
+        // Fail-closed: if the Keystore cannot seal, enabling PIN fails instead of writing
+        // the record unsealed. The user can still unlock with the master password.
+        val rawJson = json.encodeToString(record)
+        val stored = sealOrNull(rawJson)
+            ?: throw BiometricKeyManager.TokenSealException(
+                "Không thể bọc mã PIN bằng Keystore. Mã PIN chưa được bật — hãy thử lại.",
+            )
         prefs.edit()
-            .putString(KEY_PIN_RECORD, json.encodeToString(record))
+            .putString(KEY_PIN_RECORD, stored)
             .putInt(KEY_PIN_FAILED, 0)
             .apply()
         _settings.value = readSettings()
@@ -269,7 +358,21 @@ class AppPreferences(context: Context) {
 
     fun getPinRecord(): PinProtectedRecord? {
         val raw = prefs.getString(KEY_PIN_RECORD, null) ?: return null
-        return runCatching { json.decodeFromString<PinProtectedRecord>(raw) }.getOrNull()
+        // Sealed rows (ks1:…) need unsealing first; legacy rows are plain JSON.
+        val decodedJson = if (raw.startsWith("ks1:")) {
+            BiometricKeyManager.unsealStringFromDisk(raw.removePrefix("ks1:"))
+                ?: return null // Keystore key lost/invalidated → PIN unusable; use master password.
+        } else {
+            // Best-effort migration: re-wrap the legacy record so it is sealed from now on.
+            runCatching {
+                val parsed = json.decodeFromString<PinProtectedRecord>(raw)
+                sealOrNull(raw)?.let { sealed ->
+                    prefs.edit().putString(KEY_PIN_RECORD, sealed).apply()
+                }
+                return parsed
+            }.getOrNull() ?: return null
+        }
+        return runCatching { json.decodeFromString<PinProtectedRecord>(decodedJson) }.getOrNull()
     }
 
     fun clearPinRecord() {
@@ -483,20 +586,38 @@ class AppPreferences(context: Context) {
         _settings.value = readSettings()
     }
 
-    fun setAccountAvatarBase64(b64: String?) {
-        prefs.edit().apply {
-            if (b64.isNullOrBlank()) remove(KEY_ACCOUNT_AVATAR_B64) else putString(KEY_ACCOUNT_AVATAR_B64, b64)
-        }.apply()
+    /**
+     * Audit M-AN-5 (follow-up): the avatar (Base64 image) and the account profile
+     * (name, birth date, phone, address, bio) are PII. They are sealed with the
+     * Keystore key before they touch disk AND the whole prefs file is now
+     * EncryptedSharedPreferences (see the `prefs` init above + EncryptedPrefs),
+     * so the PII is protected twice. Returns false when sealing fails — the value
+     * is NOT stored (callers keep the previous value; the E2EE profile cipher
+     * on the server stays the source of truth).
+     */
+    fun setAccountAvatarBase64(b64: String?): Boolean {
+        val editor = prefs.edit()
+        if (b64.isNullOrBlank()) {
+            editor.remove(KEY_ACCOUNT_AVATAR_B64)
+        } else {
+            val sealed = sealOrNull(b64) ?: return false
+            editor.putString(KEY_ACCOUNT_AVATAR_B64, sealed)
+        }
+        editor.apply()
         _settings.value = readSettings()
+        return true
     }
 
-    fun setAccountProfile(profile: AccountProfileInfo) {
-        prefs.edit().putString(KEY_ACCOUNT_PROFILE_JSON, json.encodeToString(profile)).apply()
+    fun setAccountProfile(profile: AccountProfileInfo): Boolean {
+        val sealed = sealOrNull(json.encodeToString(profile)) ?: return false
+        prefs.edit().putString(KEY_ACCOUNT_PROFILE_JSON, sealed).apply()
         _settings.value = readSettings()
+        return true
     }
 
     private fun readAccountProfile(): AccountProfileInfo {
-        val raw = prefs.getString(KEY_ACCOUNT_PROFILE_JSON, null) ?: return AccountProfileInfo()
+        val raw = unsealOrLegacy(prefs.getString(KEY_ACCOUNT_PROFILE_JSON, null))
+            ?: return AccountProfileInfo()
         return runCatching { json.decodeFromString<AccountProfileInfo>(raw) }.getOrDefault(AccountProfileInfo())
     }
 
@@ -525,6 +646,108 @@ class AppPreferences(context: Context) {
         prefs.edit().putBoolean(KEY_ONBOARDING_SEEN, seen).apply()
     }
 
+    // --- Master-password unlock throttling (audit H-AN-4) ---
+    // Local-only lockout: after 5 wrong master passwords the LOCAL unlock is frozen for
+    // 15 minutes. The account itself is never locked; the user can still sign in on
+    // another device / after the cooldown, or unlock with PIN/biometrics if configured.
+
+    fun getMasterPasswordLockoutState(): MasterPasswordLockoutState {
+        val lockedRaw = prefs.getLong(KEY_MP_LOCKED_UNTIL_MS, 0L)
+        return MasterPasswordLockoutState(
+            failedAttempts = prefs.getInt(KEY_MP_FAILED, 0),
+            lockedUntilMs = lockedRaw.takeIf { it > 0L },
+        )
+    }
+
+    fun recordMasterPasswordFailure(nowMs: Long = System.currentTimeMillis()): MasterPasswordLockoutState {
+        val nextFailed = getMasterPasswordLockoutState().failedAttempts + 1
+        val lockedUntil = if (nextFailed >= MasterPasswordLockoutState.MAX_ATTEMPTS) {
+            nowMs + MasterPasswordLockoutState.LOCKOUT_MS
+        } else {
+            null
+        }
+        prefs.edit()
+            .putInt(KEY_MP_FAILED, nextFailed)
+            .putLong(KEY_MP_LOCKED_UNTIL_MS, lockedUntil ?: 0L)
+            .apply()
+        return MasterPasswordLockoutState(nextFailed, lockedUntil)
+    }
+
+    fun resetMasterPasswordFailures() {
+        prefs.edit()
+            .putInt(KEY_MP_FAILED, 0)
+            .putLong(KEY_MP_LOCKED_UNTIL_MS, 0L)
+            .apply()
+    }
+
+    // --- Certificate pinning (audit M-AN-1) ---
+
+    fun isCertificatePinningEnabled(): Boolean =
+        prefs.getBoolean(KEY_CERT_PINNING_ENABLED, true)
+
+    fun setCertificatePinningEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CERT_PINNING_ENABLED, enabled).apply()
+        _settings.value = readSettings()
+    }
+
+    /** User-configured SPKI pins: host -> list of `sha256/<base64>` pins. */
+    fun getCertificatePins(): Map<String, List<String>> {
+        val raw = prefs.getString(KEY_CERT_PINS_JSON, null) ?: return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, List<String>>>(raw) }
+            .getOrDefault(emptyMap())
+            .mapKeys { it.key.lowercase().trimEnd('.') }
+            .mapValues { (_, pins) -> pins.map { it.trim() }.filter { it.startsWith("sha256/") } }
+            .filterValues { it.isNotEmpty() }
+    }
+
+    fun setCertificatePins(pins: Map<String, List<String>>) {
+        val clean = pins
+            .mapKeys { it.key.trim().lowercase().trimEnd('.') }
+            // Full SPKI validation (44-char base64 = 32-byte SHA-256), not just the
+            // "sha256/" prefix — a malformed pin must never be stored, or the app
+            // would refuse to connect to that host until the user fixes it.
+            .mapValues { (_, v) -> v.map { it.trim() }.filter { CertificatePinning.validatePin(it) }.distinct() }
+            .filterKeys { it.isNotBlank() }
+            .filterValues { it.isNotEmpty() }
+        prefs.edit().putString(KEY_CERT_PINS_JSON, json.encodeToString(clean)).apply()
+        _settings.value = readSettings()
+    }
+
+    // --- Favicon privacy (audit L-AN-2) ---
+
+    fun setAllowThirdPartyFavicons(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ALLOW_3P_FAVICONS, enabled).apply()
+        _settings.value = readSettings()
+    }
+
+    // --- Durable clipboard auto-clear (audit M-AN-8) ---
+    // Only the SHA-256 hash of the copied secret is persisted — never the secret itself —
+    // together with its expiry, so an AlarmManager alarm (or an app restart) can still
+    // clear the clipboard after the process dies.
+
+    fun setPendingClipboardClear(secretHashHex: String, expiresAtMs: Long, label: String?) {
+        prefs.edit()
+            .putString(KEY_CLIPBOARD_PENDING_HASH, secretHashHex)
+            .putLong(KEY_CLIPBOARD_PENDING_EXPIRES_MS, expiresAtMs)
+            .putString(KEY_CLIPBOARD_PENDING_LABEL, label)
+            .apply()
+    }
+
+    fun getPendingClipboardClear(): Triple<String, Long, String?>? {
+        val hash = prefs.getString(KEY_CLIPBOARD_PENDING_HASH, null) ?: return null
+        val expires = prefs.getLong(KEY_CLIPBOARD_PENDING_EXPIRES_MS, 0L)
+        if (expires <= 0L) return null
+        return Triple(hash, expires, prefs.getString(KEY_CLIPBOARD_PENDING_LABEL, null))
+    }
+
+    fun clearPendingClipboardClear() {
+        prefs.edit()
+            .remove(KEY_CLIPBOARD_PENDING_HASH)
+            .remove(KEY_CLIPBOARD_PENDING_EXPIRES_MS)
+            .remove(KEY_CLIPBOARD_PENDING_LABEL)
+            .apply()
+    }
+
     fun clearSessionForLogout() {
         val savedServer = getServerUrl()
         val savedTheme = _settings.value.themeMode
@@ -540,6 +763,11 @@ class AppPreferences(context: Context) {
             .remove(KEY_LAST_REV)
             .remove(KEY_PIN_RECORD)
             .remove(KEY_PIN_FAILED)
+            .remove(KEY_MP_FAILED)
+            .remove(KEY_MP_LOCKED_UNTIL_MS)
+            .remove(KEY_CLIPBOARD_PENDING_HASH)
+            .remove(KEY_CLIPBOARD_PENDING_EXPIRES_MS)
+            .remove(KEY_CLIPBOARD_PENDING_LABEL)
             .remove(KEY_BIO_BLOB)
             .remove(KEY_SAFE_BIO_BLOB)
             .remove(KEY_SAFE_FAILED_ATTEMPTS)
@@ -622,13 +850,15 @@ class AppPreferences(context: Context) {
             pinMaxAttempts = prefs.getInt(KEY_PIN_MAX_ATTEMPTS, PinCrypto.DEFAULT_PIN_MAX_ATTEMPTS),
             pinFailedAttempts = prefs.getInt(KEY_PIN_FAILED, 0),
             showWebsiteIcons = prefs.getBoolean(KEY_SHOW_WEBSITE_ICONS, true),
+            allowThirdPartyFavicons = prefs.getBoolean(KEY_ALLOW_3P_FAVICONS, false),
+            certificatePinningEnabled = prefs.getBoolean(KEY_CERT_PINNING_ENABLED, true),
             prefillUsername = prefs.getBoolean(KEY_PREFILL_USERNAME, true),
             checkWeakPasswords = prefs.getBoolean(KEY_WT_WEAK, true),
             checkReusedPasswords = prefs.getBoolean(KEY_WT_REUSED, true),
             checkTwoFactor = prefs.getBoolean(KEY_WT_2FA, true),
             defaultIdentityId = prefs.getString(KEY_DEFAULT_IDENTITY_ID, null),
             defaultCardId = prefs.getString(KEY_DEFAULT_CARD_ID, null),
-            accountAvatarBase64 = prefs.getString(KEY_ACCOUNT_AVATAR_B64, null),
+            accountAvatarBase64 = unsealOrLegacy(prefs.getString(KEY_ACCOUNT_AVATAR_B64, null)),
             accountProfile = readAccountProfile(),
             homeSections = readHomeSections(),
         )

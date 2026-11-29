@@ -1,6 +1,5 @@
 import {
   base64ToBytes,
-  decryptSafeFileBinary,
   zeroize,
   type SafeDocumentCategory,
 } from "@openvault/crypto-core";
@@ -19,8 +18,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getStrings, type AppLanguage } from "../../../shared/i18n.js";
-import { apiDownloadSafeBinary } from "../../../shared/safe-api.js";
-import type { DecryptedSafeItem, SafeBlobAuthResult } from "../../../shared/safe-types.js";
+import type {
+  DecryptedSafeItem,
+  SafeDownloadBlobResult,
+} from "../../../shared/safe-types.js";
 import { sendBg } from "../../components/bridge.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.js";
 
@@ -44,10 +45,29 @@ const CATEGORIES: { value: SafeDocumentCategory; en: string; vi: string }[] = [
   { value: "other", en: "Other", vi: "Khác" },
 ];
 
+/**
+ * M-EX-4: hard preview allowlist. Only PDF (sandboxed iframe) and raster
+ * images (PNG/JPEG/WebP/GIF via <img>) are previewed inline. SVG is refused
+ * outright (it can carry script when navigated to) and every other MIME type
+ * is download-only — never rendered.
+ */
+export const PREVIEWABLE_IMAGE_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+export function isPreviewableMimeType(mimeType: string): boolean {
+  return mimeType === "application/pdf" || PREVIEWABLE_IMAGE_MIMES.has(mimeType);
+}
+
 export function resolveEffectiveMimeType(mimeType: string | undefined, fileName: string | undefined): string {
   const raw = (mimeType ?? "").trim().toLowerCase();
   if (raw && raw !== "application/octet-stream") {
-    return raw;
+    // Refuse SVG/HTML and anything outside the preview allowlist: it can
+    // still be downloaded, but never rendered inline.
+    return isPreviewableMimeType(raw) ? raw : "application/octet-stream";
   }
   const lowerName = (fileName ?? "").trim().toLowerCase();
   if (lowerName.endsWith(".pdf")) return "application/pdf";
@@ -55,9 +75,7 @@ export function resolveEffectiveMimeType(mimeType: string | undefined, fileName:
   if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) return "image/jpeg";
   if (lowerName.endsWith(".webp")) return "image/webp";
   if (lowerName.endsWith(".gif")) return "image/gif";
-  if (lowerName.endsWith(".svg")) return "image/svg+xml";
-  if (lowerName.endsWith(".bmp")) return "image/bmp";
-  return raw || "application/octet-stream";
+  return "application/octet-stream";
 }
 
 export function SafePreviewModal({
@@ -115,7 +133,6 @@ export function SafePreviewModal({
 
   useEffect(() => {
     let cancelled = false;
-    const controller = new AbortController();
 
     const revokeActive = () => {
       if (activeUrlRef.current) {
@@ -132,30 +149,31 @@ export function SafePreviewModal({
 
     void (async () => {
       try {
-        const auth = await sendBg<SafeBlobAuthResult>({ type: "SAFE_GET_AUTH_FOR_BLOB" });
-        const encrypted = await apiDownloadSafeBinary(
-          auth.serverUrl,
-          auth.accessToken,
-          item.id,
-          "blob",
-          controller.signal,
-        );
-        const fileKey = base64ToBytes(item.metadata.fileKeyB64);
-        const plain = await decryptSafeFileBinary(encrypted, fileKey, item.id, "blob");
-        zeroize(fileKey);
+        // M-EX-3: the background downloads (with the Bearer token) AND
+        // decrypts — the popup only receives plaintext bytes, never a token.
+        const downloaded = await sendBg<SafeDownloadBlobResult>({
+          type: "SAFE_DOWNLOAD_BLOB",
+          id: item.id,
+          kind: "blob",
+        });
+        const plain = base64ToBytes(downloaded.dataB64);
+        try {
+          if (cancelled) {
+            zeroize(plain);
+            return;
+          }
 
-        if (cancelled) {
+          const blob = new Blob([plain], { type: effectiveMime });
           zeroize(plain);
-          return;
+          const url = URL.createObjectURL(blob);
+          activeUrlRef.current = url;
+          setObjectUrl(url);
+        } catch {
+          zeroize(plain);
+          throw new Error("Failed to decrypt document");
         }
-
-        const blob = new Blob([plain], { type: effectiveMime });
-        zeroize(plain);
-        const url = URL.createObjectURL(blob);
-        activeUrlRef.current = url;
-        setObjectUrl(url);
       } catch (err) {
-        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) {
+        if (cancelled) {
           return;
         }
         const msg = err instanceof Error ? err.message : "Failed to decrypt document";
@@ -172,7 +190,6 @@ export function SafePreviewModal({
 
     return () => {
       cancelled = true;
-      controller.abort();
       window.removeEventListener("beforeunload", revokeActive);
       revokeActive();
     };
@@ -267,6 +284,8 @@ export function SafePreviewModal({
   };
 
   const isPdf = effectiveMime === "application/pdf";
+  // M-EX-4: only PDF (sandboxed iframe) and raster images are previewed.
+  const isPreviewableImage = PREVIEWABLE_IMAGE_MIMES.has(effectiveMime);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3">
@@ -283,7 +302,7 @@ export function SafePreviewModal({
             </div>
           </div>
 
-          {!isPdf && !imgLoadError && objectUrl ? (
+          {!isPdf && isPreviewableImage && !imgLoadError && objectUrl ? (
             <>
               <button
                 type="button"
@@ -469,9 +488,10 @@ export function SafePreviewModal({
             <iframe
               src={objectUrl}
               title={item.metadata.title}
+              sandbox=""
               className="w-full h-full border-0 rounded-[8px] bg-white"
             />
-          ) : objectUrl && !imgLoadError ? (
+          ) : objectUrl && isPreviewableImage && !imgLoadError ? (
             <img
               src={objectUrl}
               alt={item.metadata.title}

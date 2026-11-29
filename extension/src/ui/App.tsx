@@ -527,7 +527,7 @@ export function App() {
     : null;
 
   const isCurrentSiteMatch = Boolean(
-    selectedCipher?.login?.uris?.some((u) => scoreUriMatch(currentTabUrl, u.uri) > 0),
+    selectedCipher?.login?.uris?.some((u) => scoreUriMatch(currentTabUrl, u.uri).score > 0),
   );
 
   const canAutofillSelected = Boolean(

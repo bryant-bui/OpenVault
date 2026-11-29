@@ -66,6 +66,21 @@ object TotpEngine {
         return if (outIdx == out.size) out else out.copyOf(outIdx)
     }
 
+    /**
+     * Minimum TOTP secret length: 80 bits (10 bytes = 16 Base32 chars), matching the
+     * TypeScript crypto-core floor (audit L-CR-4). Shorter secrets are rejected when a
+     * TOTP is ADDED (QR scan / manual entry) and when a code is generated, so legacy items
+     * with shorter secrets stop producing codes — re-add them with a proper secret.
+     */
+    const val MIN_SECRET_BYTES = 10
+
+    fun requireMinSecretLength(secretBase32: String) {
+        val bytes = base32Decode(secretBase32)
+        require(bytes.size >= MIN_SECRET_BYTES) {
+            "TOTP secret quá ngắn: ${bytes.size * 8} bit (tối thiểu 80 bit)."
+        }
+    }
+
     fun parseTotpInput(rawInput: String): TotpConfig {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
@@ -101,6 +116,10 @@ object TotpEngine {
             val period = params["period"]?.toIntOrNull()?.takeIf { it in 5..120 } ?: 30
             val issuer = params["issuer"]?.takeIf { it.isNotBlank() } ?: labelIssuer
 
+            // Audit L-CR-4: reject short secrets at entry time (digits 6-8, period 5-120
+            // already match the TS range; the 80-bit floor is new).
+            requireMinSecretLength(secret)
+
             return TotpConfig(
                 secretBase32 = secret,
                 issuer = issuer,
@@ -111,8 +130,8 @@ object TotpEngine {
             )
         }
 
-        // Plain Base32 secret (validate decodable)
-        base32Decode(trimmed)
+        // Plain Base32 secret (validate decodable + minimum 80-bit length, audit L-CR-4)
+        requireMinSecretLength(trimmed)
         return TotpConfig(secretBase32 = trimmed)
     }
 
@@ -120,6 +139,9 @@ object TotpEngine {
         config: TotpConfig,
         unixSeconds: Long = System.currentTimeMillis() / 1000L,
     ): TotpCode {
+        require(config.digits in 6..8) { "TOTP digits phải nằm trong khoảng 6-8." }
+        require(config.period in 5..120) { "TOTP period phải nằm trong khoảng 5-120 giây." }
+        requireMinSecretLength(config.secretBase32)
         val keyBytes = base32Decode(config.secretBase32)
         val counter = Math.floorDiv(unixSeconds, config.period.toLong())
         val counterBytes = ByteArray(8)

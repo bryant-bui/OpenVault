@@ -26,6 +26,8 @@ object ClipboardNotificationHelper {
     const val CHANNEL_ID = "openvault_clipboard_v1"
     const val NOTIFICATION_ID = 4102
     const val ACTION_CLEAR_CLIPBOARD_NOW = "io.openvault.app.action.CLEAR_CLIPBOARD_NOW"
+    const val ACTION_CLEAR_CLIPBOARD_EXPIRED = "io.openvault.app.action.CLEAR_CLIPBOARD_EXPIRED"
+    const val ALARM_REQUEST_CODE = 4103
     private const val ACCENT_COLOR = 0xFF0C74F2.toInt()
 
     fun ensureChannel(context: Context) {
@@ -239,8 +241,16 @@ object ClipboardNotificationHelper {
 
 class ClipboardClearReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.action != ClipboardNotificationHelper.ACTION_CLEAR_CLIPBOARD_NOW) return
         val app = context.applicationContext as? OpenVaultApplication ?: return
-        app.container.clipboard.clearNow(force = true)
+        when (intent?.action) {
+            ClipboardNotificationHelper.ACTION_CLEAR_CLIPBOARD_NOW -> {
+                app.container.clipboard.clearNow(force = true)
+            }
+            // AlarmManager fallback (audit M-AN-8): fires even if the app process was killed
+            // before the in-process coroutine could clear the clipboard.
+            ClipboardNotificationHelper.ACTION_CLEAR_CLIPBOARD_EXPIRED -> {
+                app.container.clipboard.clearExpiredClipboardIfNeeded()
+            }
+        }
     }
 }

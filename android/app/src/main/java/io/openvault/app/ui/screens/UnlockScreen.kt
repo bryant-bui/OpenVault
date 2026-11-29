@@ -209,13 +209,15 @@ fun UnlockScreen(
         busy = true
         errorMessage = null
         scope.launch {
-            val ok = repository.unlockWithMasterPassword(masterPassword)
+            val outcome = repository.unlockWithMasterPassword(masterPassword)
             busy = false
-            if (ok) {
+            if (outcome.success) {
                 masterPassword = ""
                 onUnlocked()
             } else {
-                errorMessage = if (s.isVi) "Mật khẩu chính không đúng." else "Incorrect master password."
+                // Audit H-AN-4: the repository now reports remaining attempts / lockout.
+                errorMessage = outcome.errorMessage
+                    ?: if (s.isVi) "Mật khẩu chính không đúng." else "Incorrect master password."
                 triggerShake()
             }
         }

@@ -9,12 +9,15 @@ import {
   bytesToBase64Url,
   createPasskeyCredential,
   decryptCipher,
+  decryptClientBackup,
   decryptFolder,
   decryptString,
   deriveMasterKey,
   deriveMasterPasswordHash,
   encryptCipher,
+  encryptClientBackup,
   encryptString,
+  generateKdfSalt,
   generatePassword,
   generateProtectedRsaKeyPair,
   generateTotp,
@@ -72,6 +75,7 @@ import {
   ACCOUNT_AVATAR_FIELD_NAME,
   PROFILE_SYNC_CIPHER_NAME,
   getSyncedAvatarFromCiphers,
+  isAllowedImageDataUrl,
   isInternalProfileCipher,
 } from "../shared/media.js";
 import {
@@ -82,6 +86,8 @@ import {
   type SerializedCreateResponseData,
   type SerializedGetResponseData,
 } from "../shared/passkey-bridge.js";
+import { resolveSenderPageUrl } from "../shared/sender-url.js";
+import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import type {
   AutofillContextResponse,
   BgRequest,
@@ -107,6 +113,22 @@ import {
 } from "./safe-handler.js";
 
 // --- Storage Helpers (Zero mutable global state in MV3 Service Worker) ---
+
+/**
+ * L-EX-5: absolute maximum session length. The sliding auto-lock alarm can
+ * otherwise keep a session alive forever; once 12h have passed since unlock
+ * the vault locks even if the user is still active.
+ */
+const MAX_SESSION_MS = 12 * 60 * 60 * 1000;
+
+/** L-EX-6: Master Password unlock brute-force mitigation (client-side UX layer). */
+const UNLOCK_MAX_FAILURES_BEFORE_LOCKOUT = 10;
+const UNLOCK_LOCKOUT_MS = 15 * 60 * 1000;
+const UNLOCK_MAX_DELAY_MS = 30_000;
+
+/** M-EX-6: import size/count caps enforced again in the background. */
+const IMPORT_MAX_DECOMPRESSED_BYTES = 50 * 1024 * 1024;
+const IMPORT_MAX_ITEMS = 10_000;
 
 const UNLOCKED_ICON_PATHS: Record<string, string> = {
   16: "icons/icon-16.png",
@@ -162,7 +184,34 @@ async function getSettings(): Promise<ExtensionSettings> {
 
 async function getAccount(): Promise<StoredAccount | null> {
   const res = await chrome.storage.local.get(LOCAL_KEYS.ACCOUNT);
-  return (res[LOCAL_KEYS.ACCOUNT] as StoredAccount | undefined) ?? null;
+  const stored = (res[LOCAL_KEYS.ACCOUNT] as StoredAccount | undefined) ?? null;
+  if (!stored) return null;
+  // L-EX-6 migration: a refresh token stored by an older version lives in
+  // local storage — move it into session storage once, then wipe it from disk.
+  if (stored.refreshToken) {
+    const legacy = stored.refreshToken;
+    const { refreshToken: _dropped, ...rest } = stored;
+    await Promise.all([
+      chrome.storage.session.set({ [SESSION_KEYS.REFRESH_TOKEN]: legacy }),
+      chrome.storage.local.set({ [LOCAL_KEYS.ACCOUNT]: rest }),
+    ]);
+    return rest;
+  }
+  return stored;
+}
+
+async function getRefreshToken(): Promise<string | null> {
+  const res = await chrome.storage.session.get(SESSION_KEYS.REFRESH_TOKEN);
+  const token = res[SESSION_KEYS.REFRESH_TOKEN] as string | undefined;
+  return token ?? null;
+}
+
+async function setRefreshToken(token: string | null): Promise<void> {
+  if (!token) {
+    await chrome.storage.session.remove(SESSION_KEYS.REFRESH_TOKEN);
+    return;
+  }
+  await chrome.storage.session.set({ [SESSION_KEYS.REFRESH_TOKEN]: token });
 }
 
 async function setAccount(account: StoredAccount | null): Promise<void> {
@@ -175,7 +224,19 @@ async function setAccount(account: StoredAccount | null): Promise<void> {
 
 async function getSessionSecrets(): Promise<SessionSecrets | null> {
   const res = await chrome.storage.session.get(SESSION_KEYS.SECRETS);
-  return (res[SESSION_KEYS.SECRETS] as SessionSecrets | undefined) ?? null;
+  const secrets = (res[SESSION_KEYS.SECRETS] as SessionSecrets | undefined) ?? null;
+  if (!secrets) return null;
+  // L-EX-5: absolute session cap — lock even with recent activity.
+  if (Date.now() - secrets.unlockedAtMs > MAX_SESSION_MS) {
+    await Promise.all([
+      chrome.storage.session.remove(SESSION_KEYS.SECRETS),
+      clearSafeSession(),
+      chrome.storage.session.remove(SESSION_KEYS.PENDING_SAVE),
+      chrome.storage.session.remove(SESSION_KEYS.BASIC_AUTH_ATTEMPTS),
+    ]);
+    return null;
+  }
+  return secrets;
 }
 
 async function setSessionSecrets(secrets: SessionSecrets | null): Promise<void> {
@@ -234,6 +295,75 @@ async function clearAllPinData(): Promise<void> {
   ]);
 }
 
+/**
+ * M-EX-1: everything a lock must wipe from session storage. LOGOUT already
+ * removed PENDING_SAVE; LOCK and AUTO_LOCK must do the same, otherwise a
+ * captured plaintext password survives in `chrome.storage.session` after
+ * the vault is locked. BASIC_AUTH_ATTEMPTS is wiped too so a locked vault
+ * cannot silently resume Basic Auth attempts.
+ */
+async function clearLockSessionData(): Promise<void> {
+  await Promise.all([
+    chrome.storage.session.remove(SESSION_KEYS.PENDING_SAVE),
+    chrome.storage.session.remove(SESSION_KEYS.BASIC_AUTH_ATTEMPTS),
+  ]);
+}
+
+async function getConfirmedBasicAuthHosts(): Promise<string[]> {
+  const res = await chrome.storage.local.get(LOCAL_KEYS.BASIC_AUTH_CONFIRMED_HOSTS);
+  const raw = res[LOCAL_KEYS.BASIC_AUTH_CONFIRMED_HOSTS];
+  return Array.isArray(raw) ? raw.filter((h): h is string => typeof h === "string") : [];
+}
+
+async function setConfirmedBasicAuthHosts(hosts: string[]): Promise<void> {
+  await chrome.storage.local.set({ [LOCAL_KEYS.BASIC_AUTH_CONFIRMED_HOSTS]: hosts });
+}
+
+
+/** L-EX-6: consecutive failed Master Password unlocks (local UX rate-limit). */
+interface UnlockFailureState {
+  count: number;
+  lockedUntilMs: number | null;
+}
+
+async function getUnlockFailures(): Promise<UnlockFailureState> {
+  const res = await chrome.storage.local.get(LOCAL_KEYS.UNLOCK_FAILURES);
+  return (
+    (res[LOCAL_KEYS.UNLOCK_FAILURES] as UnlockFailureState | undefined) ?? {
+      count: 0,
+      lockedUntilMs: null,
+    }
+  );
+}
+
+async function recordUnlockFailure(): Promise<UnlockFailureState> {
+  const prev = await getUnlockFailures();
+  const now = Date.now();
+  const next: UnlockFailureState = {
+    count: prev.count + 1,
+    lockedUntilMs:
+      prev.count + 1 >= UNLOCK_MAX_FAILURES_BEFORE_LOCKOUT
+        ? now + UNLOCK_LOCKOUT_MS
+        : prev.lockedUntilMs && prev.lockedUntilMs > now
+          ? prev.lockedUntilMs
+          : null,
+  };
+  await chrome.storage.local.set({ [LOCAL_KEYS.UNLOCK_FAILURES]: next });
+  return next;
+}
+
+async function resetUnlockFailures(): Promise<void> {
+  await chrome.storage.local.remove(LOCAL_KEYS.UNLOCK_FAILURES);
+}
+
+function unlockFailureDelayMs(failures: number): number {
+  // Progressive delay after the 5th consecutive failure: 2s, 4s, 8s, 16s, 30s cap.
+  if (failures < 5) return 0;
+  return Math.min(UNLOCK_MAX_DELAY_MS, 1000 * 2 ** (failures - 4));
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 async function scheduleAutoLock(): Promise<void> {
   const settings = await getSettings();
   await chrome.alarms.clear(ALARMS.AUTO_LOCK);
@@ -263,7 +393,11 @@ async function getUnlockedKey(): Promise<{ key: SymmetricKey; secrets: SessionSe
 async function withValidAccessToken<T>(
   operation: (serverUrl: string, accessToken: string) => Promise<T>,
 ): Promise<T> {
-  const [account, secrets] = await Promise.all([getAccount(), getSessionSecrets()]);
+  const [account, secrets, refreshToken] = await Promise.all([
+    getAccount(),
+    getSessionSecrets(),
+    getRefreshToken(),
+  ]);
   if (!account || !secrets) {
     throw new Error("Vault đang khóa.");
   }
@@ -271,10 +405,10 @@ async function withValidAccessToken<T>(
   let currentToken = secrets.accessToken;
   const needsRefresh = Date.now() >= secrets.accessTokenExpiresAtMs - 60_000;
 
-  if (needsRefresh && account.refreshToken) {
-    const refreshed = await apiRefreshToken(account.serverUrl, account.refreshToken);
+  if (needsRefresh && refreshToken) {
+    const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
     currentToken = refreshed.access_token;
-    await setAccount({ ...account, refreshToken: refreshed.refresh_token });
+    await setRefreshToken(refreshed.refresh_token);
     await setSessionSecrets({
       ...secrets,
       accessToken: refreshed.access_token,
@@ -285,9 +419,9 @@ async function withValidAccessToken<T>(
   try {
     return await operation(account.serverUrl, currentToken);
   } catch (err) {
-    if (err instanceof ApiError && err.status === 401 && account.refreshToken) {
-      const refreshed = await apiRefreshToken(account.serverUrl, account.refreshToken);
-      await setAccount({ ...account, refreshToken: refreshed.refresh_token });
+    if (err instanceof ApiError && err.status === 401 && refreshToken) {
+      const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
+      await setRefreshToken(refreshed.refresh_token);
       await setSessionSecrets({
         ...secrets,
         accessToken: refreshed.access_token,
@@ -463,6 +597,11 @@ async function writeClipboardViaOffscreen(text: string): Promise<boolean> {
       type: "OV_OFFSCREEN_CLIPBOARD",
       text,
     })) as { ok?: boolean } | undefined;
+    // L-EX-3: remember exactly what we wrote so the timed clear only wipes
+    // our own content, never text the user copied afterwards.
+    if (res?.ok) {
+      await chrome.storage.session.set({ [SESSION_KEYS.CLIPBOARD_EXPECTED]: text });
+    }
     return Boolean(res?.ok);
   } catch {
     return false;
@@ -470,6 +609,45 @@ async function writeClipboardViaOffscreen(text: string): Promise<boolean> {
     if (createdHere) {
       await chrome.offscreen.closeDocument().catch(() => undefined);
     }
+  }
+}
+
+async function clearClipboardIfOurs(): Promise<void> {
+  // L-EX-3: only clear when the clipboard still holds exactly what the
+  // extension wrote. The offscreen document compares and no-ops otherwise,
+  // so a user's own copy is never destroyed.
+  const res = await chrome.storage.session.get(SESSION_KEYS.CLIPBOARD_EXPECTED);
+  const expected = res[SESSION_KEYS.CLIPBOARD_EXPECTED] as string | undefined;
+  if (expected === undefined) return;
+  await chrome.storage.session.remove(SESSION_KEYS.CLIPBOARD_EXPECTED);
+  if (!chrome.offscreen) return;
+  const offscreenUrl = chrome.runtime.getURL("offscreen.html");
+  try {
+    const existing = await chrome.runtime.getContexts({
+      contextTypes: [chrome.runtime.ContextType.OFFSCREEN_DOCUMENT],
+      documentUrls: [offscreenUrl],
+    });
+    if (existing.length === 0) {
+      try {
+        await chrome.offscreen.createDocument({
+          url: "offscreen.html",
+          reasons: [chrome.offscreen.Reason.CLIPBOARD],
+          justification: "Clear sensitive passwords from clipboard automatically.",
+        });
+      } catch {
+        return;
+      }
+      await chrome.runtime
+        .sendMessage({ target: "offscreen", type: "OV_OFFSCREEN_CLIPBOARD_CLEAR", expected })
+        .catch(() => undefined);
+      await chrome.offscreen.closeDocument().catch(() => undefined);
+    } else {
+      await chrome.runtime
+        .sendMessage({ target: "offscreen", type: "OV_OFFSCREEN_CLIPBOARD_CLEAR", expected })
+        .catch(() => undefined);
+    }
+  } catch {
+    // Offscreen unavailable — leave the clipboard untouched (safe default).
   }
 }
 
@@ -520,6 +698,19 @@ async function reconcileBrowserPasswordManagerPreference(
   }
 }
 
+function cardLast4(number: string): string {
+  return number.replace(/\D/g, "").slice(-4);
+}
+
+/**
+ * H-EX-4: Card/Identity ciphers carry no URIs in the Bitwarden data model,
+ * so true domain filtering is impossible for them. Mitigation instead:
+ * - the dropdown list only ever receives NON-SENSITIVE metadata (name, brand,
+ *   last-4, expiry; name + fullName for identities);
+ * - the full card number / CVV and the full identity are only returned by
+ *   GET_CARD_FULL / GET_IDENTITY_FULL after the user explicitly picks that
+ *   one item on that page.
+ */
 function buildCardCandidates(ciphers: CipherPayload[]): CardAutofillCandidate[] {
   return ciphers
     .filter((c) => !c.deletedDate && c.type === CipherType.Card && c.card && c.id)
@@ -528,12 +719,31 @@ function buildCardCandidates(ciphers: CipherPayload[]): CardAutofillCandidate[] 
       name: c.name,
       cardholderName: c.card?.cardholderName ?? "",
       brand: c.card?.brand ?? "",
-      number: c.card?.number ?? "",
+      number: "",
+      last4: cardLast4(c.card?.number ?? ""),
       expMonth: c.card?.expMonth ?? "",
       expYear: c.card?.expYear ?? "",
-      code: c.card?.code ?? "",
+      code: "",
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function buildFullCardCandidate(cipher: CipherPayload): CardAutofillCandidate | null {
+  if (cipher.deletedDate || cipher.type !== CipherType.Card || !cipher.card || !cipher.id) {
+    return null;
+  }
+  const number = cipher.card.number ?? "";
+  return {
+    id: cipher.id,
+    name: cipher.name,
+    cardholderName: cipher.card.cardholderName ?? "",
+    brand: cipher.card.brand ?? "",
+    number,
+    last4: cardLast4(number),
+    expMonth: cipher.card.expMonth ?? "",
+    expYear: cipher.card.expYear ?? "",
+    code: cipher.card.code ?? "",
+  };
 }
 
 function buildIdentityCandidates(ciphers: CipherPayload[]): IdentityAutofillCandidate[] {
@@ -552,18 +762,46 @@ function buildIdentityCandidates(ciphers: CipherPayload[]): IdentityAutofillCand
         middleName,
         lastName,
         fullName,
-        email: idn.email ?? "",
-        phone: idn.phone ?? "",
-        company: idn.company ?? "",
-        address1: idn.address1 ?? "",
-        address2: idn.address2 ?? "",
-        city: idn.city ?? "",
-        state: idn.state ?? "",
-        postalCode: idn.postalCode ?? "",
-        country: idn.country ?? "",
+        email: "",
+        phone: "",
+        company: "",
+        address1: "",
+        address2: "",
+        city: "",
+        state: "",
+        postalCode: "",
+        country: "",
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function buildFullIdentityCandidate(cipher: CipherPayload): IdentityAutofillCandidate | null {
+  if (cipher.deletedDate || cipher.type !== CipherType.Identity || !cipher.identity || !cipher.id) {
+    return null;
+  }
+  const idn = cipher.identity;
+  const firstName = idn.firstName ?? "";
+  const middleName = idn.middleName ?? "";
+  const lastName = idn.lastName ?? "";
+  const fullName = [firstName, middleName, lastName].filter(Boolean).join(" ").trim() || cipher.name;
+  return {
+    id: cipher.id,
+    name: cipher.name,
+    firstName,
+    middleName,
+    lastName,
+    fullName,
+    email: idn.email ?? "",
+    phone: idn.phone ?? "",
+    company: idn.company ?? "",
+    address1: idn.address1 ?? "",
+    address2: idn.address2 ?? "",
+    city: idn.city ?? "",
+    state: idn.state ?? "",
+    postalCode: idn.postalCode ?? "",
+    country: idn.country ?? "",
+  };
 }
 
 async function buildTotpCandidates(
@@ -627,30 +865,24 @@ async function autofillCandidateInTab(tabId: number, cipherId?: string): Promise
   if (!target) return false;
 
   if (target.type === CipherType.Card && target.card && target.id) {
-    const card: CardAutofillCandidate = {
-      id: target.id,
-      name: target.name,
-      cardholderName: target.card.cardholderName ?? "",
-      brand: target.card.brand ?? "",
-      number: target.card.number ?? "",
-      expMonth: target.card.expMonth ?? "",
-      expYear: target.card.expYear ?? "",
-      code: target.card.code ?? "",
-    };
+    const card = buildFullCardCandidate(target);
+    if (!card) return false;
+    // H-EX-2: address the top frame explicitly — never broadcast credentials
+    // to every frame in the tab.
     const res = (await chrome.tabs.sendMessage(tabId, {
       type: "OV_FILL_CARD",
       card,
-    })) as { ok?: boolean } | undefined;
+    }, { frameId: 0 })) as { ok?: boolean } | undefined;
     return Boolean(res?.ok);
   }
 
   if (target.type === CipherType.Identity && target.identity && target.id) {
-    const [identity] = buildIdentityCandidates([target]);
+    const identity = buildFullIdentityCandidate(target);
     if (!identity) return false;
     const res = (await chrome.tabs.sendMessage(tabId, {
       type: "OV_FILL_IDENTITY",
       identity,
-    })) as { ok?: boolean } | undefined;
+    }, { frameId: 0 })) as { ok?: boolean } | undefined;
     return Boolean(res?.ok);
   }
 
@@ -665,7 +897,7 @@ async function autofillCandidateInTab(tabId: number, cipherId?: string): Promise
     totp: target.login.totp ?? null,
     copiedTotpCode,
     itemName: target.name,
-  })) as { ok?: boolean } | undefined;
+  }, { frameId: 0 })) as { ok?: boolean } | undefined;
   return Boolean(res?.ok ?? true);
 }
 
@@ -767,7 +999,25 @@ async function handleMessage(
       const email = request.email.trim().toLowerCase();
       const kdfConfig = DEFAULT_ARGON2ID_CONFIG;
 
-      const masterKey = await deriveMasterKey(request.masterPassword, email, kdfConfig);
+      // L-CR-1 follow-up: new accounts use a random KDF salt — but ONLY
+      // when the server advertises support (prelogin `kdfSaltSupported`).
+      // A random salt the server does not store would make the account
+      // unreachable from any other device, so without that signal the
+      // account stays on the legacy email-derived salt. The probe failure
+      // (offline, old server) is not fatal: it just means legacy salt.
+      let kdfSalt: Uint8Array | undefined;
+      let kdfSaltB64: string | undefined;
+      try {
+        const probe = await apiPrelogin(serverUrl, email);
+        if (probe.kdfSaltSupported) {
+          kdfSalt = generateKdfSalt();
+          kdfSaltB64 = bytesToBase64(kdfSalt);
+        }
+      } catch {
+        // Legacy salt below.
+      }
+
+      const masterKey = await deriveMasterKey(request.masterPassword, email, kdfConfig, kdfSalt);
       const masterPasswordHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
       const stretched = await stretchMasterKey(masterKey);
       const userKey = generateUserSymmetricKey();
@@ -784,6 +1034,7 @@ async function handleMessage(
         kdfIterations: kdfConfig.kdfIterations,
         kdfMemory: kdfConfig.kdfMemory,
         kdfParallelism: kdfConfig.kdfParallelism,
+        ...(kdfSaltB64 ? { kdfSalt: kdfSaltB64 } : {}),
         userAsymmetricKeys: rsa,
       });
 
@@ -795,12 +1046,13 @@ async function handleMessage(
         email,
         name: request.name.trim() || null,
         kdfConfig,
+        ...(kdfSaltB64 ? { kdfSaltB64 } : {}),
         protectedKey: token.Key,
         encryptedPrivateKey: token.PrivateKey,
-        refreshToken: token.refresh_token,
         lastRevisionMs: 0,
         lastSyncAt: null,
       });
+      await setRefreshToken(token.refresh_token);
       await setSessionSecrets({
         userKeyB64: bytesToBase64(userKey.raw),
         accessToken: token.access_token,
@@ -820,9 +1072,21 @@ async function handleMessage(
     case "LOGIN": {
       const serverUrl = normalizeServerUrl(request.serverUrl || DEFAULT_SERVER_URL);
       const email = request.email.trim().toLowerCase();
-      const kdfConfig = await apiPrelogin(serverUrl, email);
+      const prelogin = await apiPrelogin(serverUrl, email);
+      const kdfConfig = prelogin.kdf;
+      // L-CR-1: server salt wins; fall back to the salt cached from a
+      // previous login on this device (same email only); else legacy.
+      const previousAccount = await getAccount();
+      const cachedSaltB64 =
+        previousAccount?.email === email ? previousAccount.kdfSaltB64 : undefined;
+      const kdfSaltB64 = prelogin.kdfSaltB64 ?? cachedSaltB64;
 
-      const masterKey = await deriveMasterKey(request.masterPassword, email, kdfConfig);
+      const masterKey = await deriveMasterKey(
+        request.masterPassword,
+        email,
+        kdfConfig,
+        resolveKdfSalt(prelogin.kdfSaltB64, cachedSaltB64),
+      );
       const masterPasswordHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
       const stretched = await stretchMasterKey(masterKey);
 
@@ -840,12 +1104,13 @@ async function handleMessage(
           kdfMemory: token.KdfMemory,
           kdfParallelism: token.KdfParallelism,
         },
+        ...(kdfSaltB64 ? { kdfSaltB64 } : {}),
         protectedKey: token.Key,
         encryptedPrivateKey: token.PrivateKey,
-        refreshToken: token.refresh_token,
         lastRevisionMs: 0,
         lastSyncAt: null,
       });
+      await setRefreshToken(token.refresh_token);
       await setSessionSecrets({
         userKeyB64: bytesToBase64(userKey.raw),
         accessToken: token.access_token,
@@ -868,10 +1133,26 @@ async function handleMessage(
         return { ok: false, error: "Chưa có tài khoản. Vui lòng đăng nhập." };
       }
 
+      // L-EX-6: progressive delay + lockout after consecutive failures.
+      // NOTE: this is a client-side UX mitigation only — the Argon2id KDF
+      // cost is the real offline barrier, and a local attacker who copies
+      // the profile can reset this counter. It stops casual guessing and
+      // automated retries through the UI.
+      const failures = await getUnlockFailures();
+      if (failures.lockedUntilMs && failures.lockedUntilMs > Date.now()) {
+        const minutes = Math.ceil((failures.lockedUntilMs - Date.now()) / 60_000);
+        return {
+          ok: false,
+          error: `Đã nhập sai Master Password quá nhiều lần. Vui lòng thử lại sau ${minutes} phút.`,
+        };
+      }
+      await sleep(unlockFailureDelayMs(failures.count));
+
       const masterKey = await deriveMasterKey(
         request.masterPassword,
         account.email,
         account.kdfConfig,
+        resolveKdfSalt(undefined, account.kdfSaltB64),
       );
       const stretched = await stretchMasterKey(masterKey);
 
@@ -879,18 +1160,28 @@ async function handleMessage(
       try {
         userKey = await unprotectSymmetricKey(account.protectedKey, stretched);
       } catch {
-        return { ok: false, error: "Master Password không chính xác." };
+        const next = await recordUnlockFailure();
+        const remaining = UNLOCK_MAX_FAILURES_BEFORE_LOCKOUT - next.count;
+        return {
+          ok: false,
+          error:
+            next.lockedUntilMs && next.lockedUntilMs > Date.now()
+              ? "Master Password không chính xác. Đã tạm khóa mở khóa 15 phút sau quá nhiều lần sai."
+              : `Master Password không chính xác (còn ${Math.max(0, remaining)} lần thử trước khi tạm khóa).`,
+        };
       }
+      await resetUnlockFailures();
 
       // Refresh access token if online; allow offline unlock with cached vault if network fails
       let accessToken = "";
       let expiresAtMs = 0;
       try {
-        if (account.refreshToken) {
-          const refreshed = await apiRefreshToken(account.serverUrl, account.refreshToken);
+        const refreshToken = await getRefreshToken();
+        if (refreshToken) {
+          const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
           accessToken = refreshed.access_token;
           expiresAtMs = Date.now() + refreshed.expires_in * 1000;
-          await setAccount({ ...account, refreshToken: refreshed.refresh_token });
+          await setRefreshToken(refreshed.refresh_token);
         } else {
           const mpHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
           const token = await apiLoginPassword(
@@ -901,7 +1192,7 @@ async function handleMessage(
           );
           accessToken = token.access_token;
           expiresAtMs = Date.now() + token.expires_in * 1000;
-          await setAccount({ ...account, refreshToken: token.refresh_token });
+          await setRefreshToken(token.refresh_token);
         }
       } catch {
         // Offline unlock still works against locally cached encrypted vault
@@ -949,9 +1240,23 @@ async function handleMessage(
     }
 
     case "SET_PIN": {
+      // M-EX-2: PIN must be at least 6 digits (a 4-digit PIN is only 10,000
+      // combinations). crypto-core still accepts 4–32 chars, so the
+      // extension enforces the stronger floor here.
+      if (!/^\d{6,32}$/.test(request.pin)) {
+        return {
+          ok: false,
+          error: "Mã PIN phải gồm ít nhất 6 chữ số (tối đa 32).",
+        };
+      }
+      // M-EX-2: default to requireMasterOnRestart=true for new PINs — the
+      // PIN record is then encrypted with the UserKey instead of lying
+      // plaintext in chrome.storage.local, so a copied profile cannot be
+      // brute-forced offline without the Master Password.
+      const requireMasterOnRestart = request.requireMasterOnRestart ?? true;
       const [{ key }, settings] = await Promise.all([getUnlockedKey(), getSettings()]);
       const record = await protectUserKeyWithPin(key, request.pin);
-      const encryptedSessionRecord = request.requireMasterOnRestart
+      const encryptedSessionRecord = requireMasterOnRestart
         ? await encryptString(JSON.stringify(record), key)
         : null;
       const maxAttempts = Math.min(
@@ -959,15 +1264,15 @@ async function handleMessage(
         Math.max(3, request.maxAttempts ?? settings.pinMaxAttempts ?? MAX_PIN_ATTEMPTS),
       );
       const nextLocalState: StoredPinState = {
-        record: request.requireMasterOnRestart ? null : record,
+        record: requireMasterOnRestart ? null : record,
         encryptedSessionRecord,
-        requireMasterOnRestart: request.requireMasterOnRestart,
+        requireMasterOnRestart,
         failedAttempts: 0,
         maxAttempts,
         pinLength: request.pin.length,
       };
       await chrome.storage.local.set({ [LOCAL_KEYS.PIN_LOCAL]: nextLocalState });
-      if (request.requireMasterOnRestart) {
+      if (requireMasterOnRestart) {
         await chrome.storage.session.set({ [SESSION_KEYS.PIN_SESSION]: record });
       } else {
         await chrome.storage.session.remove(SESSION_KEYS.PIN_SESSION);
@@ -1037,11 +1342,12 @@ async function handleMessage(
       let accessToken = "";
       let expiresAtMs = 0;
       try {
-        if (account.refreshToken) {
-          const refreshed = await apiRefreshToken(account.serverUrl, account.refreshToken);
+        const refreshToken = await getRefreshToken();
+        if (refreshToken) {
+          const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
           accessToken = refreshed.access_token;
           expiresAtMs = Date.now() + refreshed.expires_in * 1000;
-          await setAccount({ ...account, refreshToken: refreshed.refresh_token });
+          await setRefreshToken(refreshed.refresh_token);
         }
       } catch {
         // Offline unlock still works against locally cached encrypted vault
@@ -1066,28 +1372,35 @@ async function handleMessage(
     case "LOCK": {
       await setSessionSecrets(null);
       await clearSafeSession();
+      await clearLockSessionData();
       await chrome.alarms.clear(ALARMS.AUTO_LOCK);
       await refreshActiveTabBadge();
       return { ok: true, data: { locked: true } };
     }
 
     case "LOGOUT": {
-      const [account, secrets] = await Promise.all([getAccount(), getSessionSecrets()]);
+      const [account, secrets, refreshToken] = await Promise.all([
+        getAccount(),
+        getSessionSecrets(),
+        getRefreshToken(),
+      ]);
       if (account && secrets?.accessToken) {
         await apiLogout(
           account.serverUrl,
           secrets.accessToken,
-          account.refreshToken,
+          refreshToken ?? "",
           request.allDevices ?? false,
         ).catch(() => undefined);
       }
       await Promise.all([
         setSessionSecrets(null),
+        setRefreshToken(null),
         clearSafeAllLocal(),
         setAccount(null),
         setVaultCache(null),
         clearAllPinData(),
         chrome.storage.session.remove(SESSION_KEYS.PENDING_SAVE),
+        chrome.storage.session.remove(SESSION_KEYS.BASIC_AUTH_ATTEMPTS),
         chrome.alarms.clearAll(),
       ]);
       await refreshActiveTabBadge();
@@ -1165,7 +1478,16 @@ async function handleMessage(
 
     case "IMPORT_BITWARDEN_JSON": {
       const { key } = await getUnlockedKey();
+      // M-EX-6: caps enforced in the background as well as the UI — a raw
+      // string here is already decompressed text, so this is the post-
+      // decompression size limit (50 MB) plus a hard item-count cap.
+      if (request.rawJson.length > IMPORT_MAX_DECOMPRESSED_BYTES) {
+        return { ok: false, error: "Tệp nhập vượt quá 50 MB sau khi giải nén." };
+      }
       const prepared = await prepareUniversalVaultImport(request.rawJson, key);
+      if (prepared.payload.ciphers.length > IMPORT_MAX_ITEMS) {
+        return { ok: false, error: "Tệp nhập vượt quá 10.000 mục." };
+      }
       const { folders: encFolders, ciphers: encCiphers, folderRelationships } = prepared.payload;
 
       // 1. Create folders first so large imports can be safely chunked within Cloudflare Workers CPU budget
@@ -1232,6 +1554,103 @@ async function handleMessage(
       return { ok: true, data: JSON.stringify(backup, null, 2) };
     }
 
+    case "EXPORT_CLIENT_ENCRYPTED_BACKUP": {
+      // H-BE-2 follow-up: the R2 snapshot is generated server-side and
+      // cannot be client-encrypted (zero-knowledge — the server never holds
+      // the user key). This is the encrypted alternative: the whole backup
+      // payload is sealed client-side under a fresh random backup key
+      // wrapped by the UserKey (OVBK:v1, see backup-crypto.ts) BEFORE it
+      // leaves the extension. The server never receives this file and
+      // cannot read it; only an unlocked vault with the same Master
+      // Password can restore it.
+      const { account, key } = await getUnlockedKey();
+      const cache = (await getVaultCache()) ?? (await syncEncryptedVaultFromServer(true));
+      const backup = {
+        format: "openvault-encrypted-export",
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        email: account.email,
+        kdf: account.kdfConfig,
+        protectedKey: account.protectedKey,
+        folders: cache.folders,
+        ciphers: cache.ciphers,
+      };
+      const envelope = await encryptClientBackup(JSON.stringify(backup), key, account.email);
+      return { ok: true, data: envelope };
+    }
+
+    case "RESTORE_CLIENT_ENCRYPTED_BACKUP": {
+      const { account, key } = await getUnlockedKey();
+      if (request.envelopeJson.length > IMPORT_MAX_DECOMPRESSED_BYTES) {
+        return { ok: false, error: "Tệp sao lưu vượt quá 50 MB." };
+      }
+      const decrypted = await decryptClientBackup(request.envelopeJson, key);
+      let inner: {
+        format?: unknown;
+        version?: unknown;
+        email?: unknown;
+        folders?: unknown;
+        ciphers?: unknown;
+      };
+      try {
+        inner = JSON.parse(decrypted.payloadJson) as typeof inner;
+      } catch {
+        return { ok: false, error: "Bản sao lưu mã hoá không đọc được (nội dung hỏng)." };
+      }
+      if (inner.format !== "openvault-encrypted-export" || inner.version !== 1) {
+        return { ok: false, error: "Định dạng bản sao lưu không được hỗ trợ." };
+      }
+      if (inner.email !== account.email) {
+        return {
+          ok: false,
+          error: "Bản sao lưu này thuộc về tài khoản khác — đăng nhập đúng tài khoản để khôi phục.",
+        };
+      }
+      if (!Array.isArray(inner.folders) || !Array.isArray(inner.ciphers)) {
+        return { ok: false, error: "Bản sao lưu thiếu thư mục hoặc mục vault." };
+      }
+      if (inner.ciphers.length > IMPORT_MAX_ITEMS) {
+        return { ok: false, error: "Bản sao lưu vượt quá 10.000 mục." };
+      }
+      // Re-import as NEW items: strip ids (the server assigns fresh ones)
+      // and remap folder ids to the folders created below.
+      const folders = inner.folders as { id?: string; name: string }[];
+      const ciphers = inner.ciphers as CipherPayload[];
+      const folderIdMap = new Map<string, string>();
+      for (const folder of folders) {
+        if (typeof folder.name !== "string") continue;
+        const created = await withValidAccessToken((url, token) =>
+          apiCreateFolder(url, token, folder.name),
+        );
+        if (folder.id && created.id) folderIdMap.set(folder.id, created.id);
+      }
+      const ciphersToUpload: CipherPayload[] = ciphers.map((cipher) => {
+        const { id: _droppedId, ...rest } = cipher;
+        return {
+          ...rest,
+          folderId: cipher.folderId ? (folderIdMap.get(cipher.folderId) ?? null) : null,
+        };
+      });
+      let importedCiphers = 0;
+      const CHUNK_SIZE = 40;
+      for (let i = 0; i < ciphersToUpload.length; i += CHUNK_SIZE) {
+        const res = await withValidAccessToken((url, token) =>
+          apiImportVault(url, token, {
+            folders: [],
+            ciphers: ciphersToUpload.slice(i, i + CHUNK_SIZE),
+            folderRelationships: [],
+          }),
+        );
+        importedCiphers += res.importedCiphers;
+      }
+      await syncEncryptedVaultFromServer(true);
+      await refreshActiveTabBadge();
+      return {
+        ok: true,
+        data: { importedFolders: folderIdMap.size, importedCiphers },
+      };
+    }
+
     case "TRIGGER_R2_BACKUP": {
       await getUnlockedKey();
       const result = await withValidAccessToken((url, token) => apiTriggerR2Backup(url, token));
@@ -1270,6 +1689,10 @@ async function handleMessage(
     case "SET_ACCOUNT_AVATAR": {
       const current = await getSettings();
       const cleaned = request.avatarBase64?.trim() ? request.avatarBase64.trim() : null;
+      // L-EX-1: refuse SVG/HTML data: URLs — only raster image data is allowed.
+      if (cleaned && cleaned.startsWith("data:") && !isAllowedImageDataUrl(cleaned)) {
+        return { ok: false, error: "Định dạng ảnh đại diện không được hỗ trợ." };
+      }
       const next = { ...current, accountAvatarBase64: cleaned };
       await chrome.storage.local.set({ [LOCAL_KEYS.SETTINGS]: next });
 
@@ -1326,9 +1749,16 @@ async function handleMessage(
       if (!account || !secrets || !cache) {
         return { ok: true, data: { unlocked: false, disabled: false, matches: [] } };
       }
+      // H-EX-2: ignore request.url — the URL comes from the sender (Chrome-
+      // attested tab/frame), so a malicious iframe cannot claim another
+      // site's URL to harvest its credentials.
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
+      if (!pageUrl) {
+        return { ok: true, data: { unlocked: true, disabled: false, matches: [] } };
+      }
       const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
       const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
-      const matches = findMatchingLogins(decrypted.ciphers, request.url);
+      const matches = findMatchingLogins(decrypted.ciphers, pageUrl);
       return { ok: true, data: { unlocked: true, disabled: false, matches } };
     }
 
@@ -1401,27 +1831,107 @@ async function handleMessage(
         return { ok: true, data: baseEmpty };
       }
 
+      // H-EX-2: the page URL is derived from the sender, never from
+      // request.url. If it cannot be determined, nothing matches.
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
+      if (!pageUrl) {
+        return { ok: true, data: baseEmpty };
+      }
+
       const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
       const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
 
       if (kind === "login") {
-        baseEmpty.matches = findMatchingLogins(decrypted.ciphers, request.url);
+        baseEmpty.matches = findMatchingLogins(decrypted.ciphers, pageUrl);
       } else if (kind === "new-password") {
         baseEmpty.matches = settings.showInlineAutofill
-          ? findMatchingLogins(decrypted.ciphers, request.url)
+          ? findMatchingLogins(decrypted.ciphers, pageUrl)
           : [];
       } else if (kind === "totp") {
-        baseEmpty.totpMatches = await buildTotpCandidates(decrypted.ciphers, request.url);
+        baseEmpty.totpMatches = await buildTotpCandidates(decrypted.ciphers, pageUrl);
       } else if (kind === "card") {
+        // H-EX-4: list candidates carry metadata only (no number/CVV).
         baseEmpty.cards = buildCardCandidates(decrypted.ciphers);
       } else if (kind === "identity") {
+        // H-EX-4: list candidates carry name only; full details on selection.
         baseEmpty.identities = buildIdentityCandidates(decrypted.ciphers);
       }
 
       return { ok: true, data: baseEmpty };
     }
 
+    case "OPEN_POPUP": {
+      // H-EX-1: content scripts cannot call chrome.action.openPopup()
+      // themselves — the background does it on their behalf after a user
+      // click. Chrome requires a user gesture; when there is none (or no
+      // popup is configured) this rejects and the content script falls back
+      // to telling the user to click the toolbar icon.
+      try {
+        await chrome.action.openPopup();
+        return { ok: true, data: { opened: true } };
+      } catch {
+        return { ok: false, error: "Không thể mở popup tự động." };
+      }
+    }
+
+    case "GET_CARD_FULL": {
+      // H-EX-4: full card details only after explicit per-item selection,
+      // and only to a real http(s) frame (never to a chrome:// or about page).
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
+      if (!pageUrl || (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://"))) {
+        return { ok: false, error: "Không thể xác định trang yêu cầu." };
+      }
+      const { key, account } = await getUnlockedKey();
+      const cache = (await getVaultCache()) ?? (await syncEncryptedVaultFromServer(true));
+      const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
+      const target = decrypted.ciphers.find((c) => c.id === request.id);
+      const card = target ? buildFullCardCandidate(target) : null;
+      if (!card) return { ok: false, error: "Không tìm thấy thẻ." };
+      return { ok: true, data: card };
+    }
+
+    case "GET_IDENTITY_FULL": {
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
+      if (!pageUrl || (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://"))) {
+        return { ok: false, error: "Không thể xác định trang yêu cầu." };
+      }
+      const { key, account } = await getUnlockedKey();
+      const cache = (await getVaultCache()) ?? (await syncEncryptedVaultFromServer(true));
+      const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
+      const target = decrypted.ciphers.find((c) => c.id === request.id);
+      const identity = target ? buildFullIdentityCandidate(target) : null;
+      if (!identity) return { ok: false, error: "Không tìm thấy danh tính." };
+      return { ok: true, data: identity };
+    }
+
+    case "BASIC_AUTH_CONFIRM_HOST": {
+      const host = request.host.trim().toLowerCase();
+      if (!host) return { ok: false, error: "Host không hợp lệ." };
+      const hosts = await getConfirmedBasicAuthHosts();
+      if (!hosts.includes(host)) {
+        await setConfirmedBasicAuthHosts([...hosts, host]);
+      }
+      return { ok: true, data: { confirmed: true } };
+    }
+
+    case "GET_BASIC_AUTH_HOSTS": {
+      return { ok: true, data: await getConfirmedBasicAuthHosts() };
+    }
+
+    case "REVOKE_BASIC_AUTH_HOST": {
+      const host = request.host.trim().toLowerCase();
+      const hosts = await getConfirmedBasicAuthHosts();
+      await setConfirmedBasicAuthHosts(hosts.filter((h) => h !== host));
+      return { ok: true, data: { revoked: true } };
+    }
+
     case "GENERATE_INLINE_PASSWORD": {
+      // L-EX-8: generating/copying a password from the page is only available
+      // once an account exists — it must not work on a fresh install with no
+      // account, where the vault was never set up.
+      if (!(await getAccount())) {
+        return { ok: false, error: "Chưa có tài khoản OpenVault." };
+      }
       const password = generatePassword({
         length: 20,
         lowercase: true,
@@ -1450,6 +1960,10 @@ async function handleMessage(
     }
 
     case "SCHEDULE_CLIPBOARD_CLEAR": {
+      // L-EX-8: same account gate as GENERATE_INLINE_PASSWORD.
+      if (!(await getAccount())) {
+        return { ok: false, error: "Chưa có tài khoản OpenVault." };
+      }
       if (typeof request.copyText === "string") {
         await writeClipboardViaOffscreen(request.copyText);
       }
@@ -1473,14 +1987,29 @@ async function handleMessage(
         return { ok: true, data: { prompt: false } };
       }
 
+      // H-EX-2: attribute the captured credentials to the tab's real URL
+      // (Chrome-attested), never to the URL the content script claims, so a
+      // malicious iframe cannot plant a save prompt for another site.
+      const senderUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
+      if (!senderUrl) {
+        return { ok: true, data: { prompt: false } };
+      }
+      let senderOrigin = request.payload.origin;
+      try {
+        senderOrigin = new URL(senderUrl).origin;
+      } catch {
+        // Keep the claimed origin if the sender URL cannot be parsed
+      }
+      const payload = { ...request.payload, url: senderUrl, origin: senderOrigin };
+
       // Check if an existing Login matches this domain + username/email/filled cipher
       const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
       const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
-      const existingMatches = findMatchingLogins(decrypted.ciphers, request.payload.url);
+      const existingMatches = findMatchingLogins(decrypted.ciphers, payload.url);
       const alreadySaved = existingMatches.some(
         (m) =>
-          m.username.trim().toLowerCase() === request.payload.username.trim().toLowerCase() &&
-          m.password === request.payload.password,
+          m.username.trim().toLowerCase() === payload.username.trim().toLowerCase() &&
+          m.password === payload.password,
       );
       if (alreadySaved) {
         return { ok: true, data: { prompt: false } };
@@ -1488,17 +2017,17 @@ async function handleMessage(
 
       const matchedCipher = findMatchingLoginCipher(
         decrypted.ciphers,
-        request.payload.url,
-        request.payload.username,
-        request.payload.preferredCipherId,
+        payload.url,
+        payload.username,
+        payload.preferredCipherId,
       );
-      if (matchedCipher?.login?.password === request.payload.password) {
+      if (matchedCipher?.login?.password === payload.password) {
         return { ok: true, data: { prompt: false } };
       }
 
       const pending: PendingSaveCredential = {
-        ...request.payload,
-        username: request.payload.username || matchedCipher?.login?.username || "",
+        ...payload,
+        username: payload.username || matchedCipher?.login?.username || "",
         existingCipherId: matchedCipher?.id ?? null,
         existingCipherName: matchedCipher?.name ?? null,
         detectedAt: Date.now(),
@@ -1507,10 +2036,15 @@ async function handleMessage(
 
       if (sender.tab?.id) {
         await chrome.tabs
-          .sendMessage(sender.tab.id, {
-            type: "OV_SHOW_SAVE_BANNER",
-            pending,
-          })
+          .sendMessage(
+            sender.tab.id,
+            {
+              type: "OV_SHOW_SAVE_BANNER",
+              pending,
+            },
+            // H-EX-2: deliver only to the frame that submitted the form.
+            { frameId: sender.frameId ?? 0 },
+          )
           .catch(() => undefined);
       }
       return { ok: true, data: { prompt: true } };
@@ -1852,7 +2386,8 @@ async function handleMessage(
     case "SAFE_LOCK":
     case "SAFE_LIST_ITEMS":
     case "SAFE_PREPARE_UPLOAD":
-    case "SAFE_GET_AUTH_FOR_BLOB":
+    case "SAFE_UPLOAD_BLOB":
+    case "SAFE_DOWNLOAD_BLOB":
     case "SAFE_UPDATE_ITEM":
     case "SAFE_DELETE_ITEM":
     case "SAFE_RESTORE_ITEM":
@@ -1898,11 +2433,14 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === ALARMS.AUTO_LOCK) {
       await setSessionSecrets(null);
       await clearSafeSession();
+      await clearLockSessionData();
       await refreshActiveTabBadge();
     } else if (alarm.name === ALARMS.SAFE_AUTO_LOCK) {
       await clearSafeSession();
     } else if (alarm.name === ALARMS.CLEAR_CLIPBOARD) {
-      await writeClipboardViaOffscreen("");
+      // L-EX-3: only wipes the clipboard when it still holds exactly what
+      // the extension wrote; the user's own copies are left untouched.
+      await clearClipboardIfOurs();
     } else if (alarm.name === ALARMS.SYNC_POLL) {
       const secrets = await getSessionSecrets();
       if (secrets) {
@@ -1914,6 +2452,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 
 // HTTP Basic Authentication Autofill (requires webRequest + webRequestAuthProvider)
+// H-EX-3: credentials are NEVER sent automatically on first contact with a
+// host. The user must confirm that host once (in-page banner); confirmed
+// hosts are remembered in local storage and can be revoked in Settings.
+// webRequest/webRequestAuthProvider are therefore kept, but only ever act on
+// a host the user explicitly approved. The URL here is Chrome-attested
+// (webRequest details), never content-script supplied.
 if (chrome.webRequest?.onAuthRequired) {
   chrome.webRequest.onAuthRequired.addListener(
     (details, asyncCallback) => {
@@ -1948,12 +2492,50 @@ if (chrome.webRequest?.onAuthRequired) {
             return;
           }
 
+          let host = "";
+          try {
+            host = new URL(details.url).hostname.toLowerCase();
+          } catch {
+            done({});
+            return;
+          }
+          // Never send Basic Auth credentials over plaintext http (except loopback).
+          const isHttps = details.url.startsWith("https://");
+          const isLoopback = host === "localhost" || host === "127.0.0.1";
+          if (!isHttps && !isLoopback) {
+            done({});
+            return;
+          }
+
           const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
           const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
+          // Strict domain rules apply here too (exact/www only by default,
+          // never https-stored credentials on an http page).
           const matches = findMatchingLogins(decrypted.ciphers, details.url);
           const top = matches.find((m) => m.username && m.password);
 
           if (!top) {
+            done({});
+            return;
+          }
+
+          const confirmedHosts = await getConfirmedBasicAuthHosts();
+          if (!confirmedHosts.includes(host)) {
+            // First contact with this host: do NOT send credentials. Ask the
+            // user once via an in-page banner (this request falls through to
+            // Chrome's native prompt); later 401s auto-fill after approval.
+            const askedMarker = `asked:${host}`;
+            if (!triedList.includes(askedMarker) && typeof details.tabId === "number" && details.tabId >= 0) {
+              const nextTried = [...triedList.slice(-48), details.requestId, askedMarker];
+              await chrome.storage.session.set({ [SESSION_KEYS.BASIC_AUTH_ATTEMPTS]: nextTried });
+              await chrome.tabs
+                .sendMessage(
+                  details.tabId,
+                  { type: "OV_BASIC_AUTH_CONFIRM_REQUEST", host },
+                  { frameId: details.frameId ?? 0 },
+                )
+                .catch(() => undefined);
+            }
             done({});
             return;
           }
@@ -2019,13 +2601,13 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           await chrome.tabs.sendMessage(tab.id, {
             type: "OV_SHOW_TOAST",
             message: "Không tìm thấy tài khoản khớp cho trang này",
-          });
+          }, { frameId: 0 });
         }
       } catch {
         await chrome.tabs.sendMessage(tab.id, {
           type: "OV_SHOW_TOAST",
           message: "Vui lòng mở khóa OpenVault trước khi điền",
-        });
+        }, { frameId: 0 });
       }
       return;
     }
@@ -2042,7 +2624,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           type: "OV_COPY_AND_TOAST",
           text: pw,
           message: "Đã tạo và sao chép mật khẩu mạnh 20 ký tự",
-        })
+        }, { frameId: 0 })
         .catch(() => undefined);
       await scheduleClipboardClear();
     }

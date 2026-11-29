@@ -1,7 +1,6 @@
 import {
   classifyField,
   formatTotpCode,
-  maskCardNumber,
   type FieldDescriptor,
 } from "../shared/field-classifier.js";
 import {
@@ -669,216 +668,63 @@ function ensureOverlay(): ShadowOverlay {
     .ov-divider { height: 1px; background: #e2e8f0; margin: 4px 8px; }
     .ov-empty { padding: 12px 14px; font-size: 12px; color: #5b687c; text-align: center; line-height: 1.45; }
 
-    /* Inline Unlock Popup (PIN 3+3 auto-unlock & Master Password directly next to form field) */
-    .ov-unlock-box {
+    /* Open-popup panel (H-EX-1): when the vault is locked the page NEVER
+       asks for a Master Password/PIN — it only offers a button that opens
+       the extension popup, where unlocking happens in trusted UI. */
+    .ov-open-popup-box {
       padding: 12px 13px 11px;
       display: flex;
       flex-direction: column;
       gap: 9px;
     }
-    .ov-unlock-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .ov-unlock-brand {
+    .ov-open-popup-head {
       display: flex;
       align-items: center;
       gap: 8px;
-      min-width: 0;
     }
-    .ov-unlock-logo {
-      width: 24px;
-      height: 24px;
-      border-radius: 7px;
-      background: linear-gradient(135deg, #0C74F2, #0558C9);
-      color: #ffffff;
+    .ov-open-popup-logo {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: #0b66d6;
       display: flex;
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
     }
-    .ov-unlock-title {
-      font-size: 12.5px;
+    .ov-open-popup-title {
+      font-size: 13.5px;
       font-weight: 700;
-      line-height: 1.2;
-      color: inherit;
+      color: #0a1a33;
     }
-    .ov-unlock-email {
-      font-size: 11px;
-      color: #64748b;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 195px;
-    }
-    .ov-unlock-close {
-      width: 22px;
-      height: 22px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: #64748b;
-      cursor: pointer;
-      font-size: 14px;
-      line-height: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .ov-unlock-close:hover { background: #f1f5f9; color: #0a1a33; }
-
-    .ov-unlock-pin-label {
+    .ov-open-popup-email {
       font-size: 11.5px;
       color: #5b687c;
-      text-align: center;
-      font-weight: 500;
     }
-    .ov-unlock-pin-wrap {
-      position: relative;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      cursor: text;
-      padding: 2px 0;
-    }
-    .ov-unlock-pin-native {
-      position: absolute;
-      inset: 0;
+    .ov-open-popup-btn {
       width: 100%;
-      height: 100%;
-      opacity: 0;
-      cursor: text;
-      z-index: 2;
-      font-size: 16px;
-    }
-    .ov-unlock-pin-slots {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      pointer-events: none;
-    }
-    .ov-unlock-pin-gap { width: 8px; }
-    .ov-unlock-pin-slot {
-      width: 34px;
-      height: 40px;
+      border: 0;
       border-radius: 9px;
-      border: 1.5px solid #cbd5e1;
-      background: #f8fafc;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
-    }
-    .ov-unlock-pin-slot[data-active="true"] {
-      border-color: #0572EC;
-      background: #ffffff;
-      box-shadow: 0 0 0 2.5px rgba(5, 114, 236, 0.22);
-    }
-    .ov-unlock-pin-slot[data-filled="true"] {
-      border-color: #93c5fd;
-    }
-    .ov-unlock-pin-slot[data-error="true"] {
-      border-color: #e11d48;
-      box-shadow: 0 0 0 2px rgba(225, 29, 72, 0.2);
-    }
-    .ov-unlock-pin-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 999px;
-      background: #0a1a33;
-    }
-    .ov-unlock-pin-caret {
-      width: 1.5px;
-      height: 16px;
-      border-radius: 999px;
-      background: #0572EC;
-      animation: ovCaretBlink 1s steps(1) infinite;
-    }
-    .ov-unlock-shake {
-      animation: ovShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
-    }
-
-    .ov-unlock-form {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
-    .ov-unlock-input-wrap {
-      position: relative;
-      flex: 1;
-      min-width: 0;
-    }
-    .ov-unlock-input {
-      width: 100%;
-      height: 34px;
-      padding: 0 30px 0 10px;
-      border-radius: 8px;
-      border: 1.5px solid #cbd5e1;
-      background: #f8fafc;
-      color: #0a1a33;
-      font-size: 12.5px;
-      outline: none;
-    }
-    .ov-unlock-input:focus {
-      border-color: #0572EC;
-      background: #ffffff;
-      box-shadow: 0 0 0 2.5px rgba(5, 114, 236, 0.18);
-    }
-    .ov-unlock-eye {
-      position: absolute;
-      right: 4px;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 24px;
-      height: 24px;
-      border: 0;
-      border-radius: 6px;
-      background: transparent;
-      color: #64748b;
+      background: #0b66d6;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 9px 10px;
       cursor: pointer;
-      font-size: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
     }
-    .ov-unlock-submit {
-      height: 34px;
-      padding: 0 12px;
-      border: 0;
-      border-radius: 8px;
-      background: #0572EC;
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .ov-unlock-submit:hover:not(:disabled) { background: #045DC2; }
-    .ov-unlock-submit:disabled { opacity: 0.55; cursor: not-allowed; }
-    .ov-unlock-err {
+    .ov-open-popup-btn:hover:not(:disabled) { background: #045DC2; }
+    .ov-open-popup-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .ov-open-popup-note {
       font-size: 11.5px;
-      color: #e11d48;
+      color: #5b687c;
+      line-height: 1.45;
       text-align: center;
-      line-height: 1.35;
     }
-    .ov-unlock-footer {
-      display: flex;
-      justify-content: center;
+    .ov-open-popup-err {
+      font-size: 12px;
+      color: #dc2626;
+      line-height: 1.4;
     }
-    .ov-unlock-link {
-      border: 0;
-      background: transparent;
-      color: #0572EC;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-      padding: 2px 6px;
-      border-radius: 6px;
-    }
-    .ov-unlock-link:hover { text-decoration: underline; }
 
     /* Save Password Banner */
     .ov-banner {
@@ -1164,16 +1010,9 @@ function ensureOverlay(): ShadowOverlay {
       }
       .ov-banner-sub { color: #94a3b8; }
       .ov-btn-ghost { background: #222a3a; color: #e2e8f0; }
-      .ov-unlock-email, .ov-unlock-pin-label, .ov-unlock-close { color: #94a3b8; }
-      .ov-unlock-close:hover { background: #222a3a; color: #f1f5f9; }
-      .ov-unlock-pin-slot { border-color: #334155; background: #1e2534; }
-      .ov-unlock-pin-slot[data-active="true"] { border-color: #60a5fa; background: #232c3e; box-shadow: 0 0 0 2.5px rgba(96, 165, 250, 0.25); }
-      .ov-unlock-pin-dot { background: #f8fafc; }
-      .ov-unlock-pin-caret { background: #60a5fa; }
-      .ov-unlock-input { border-color: #334155; background: #1e2534; color: #f1f5f9; }
-      .ov-unlock-input:focus { border-color: #60a5fa; background: #161b24; }
-      .ov-unlock-link { color: #60a5fa; }
-      .ov-unlock-err { color: #fb7185; }
+      .ov-open-popup-title { color: #f1f5f9; }
+      .ov-open-popup-email, .ov-open-popup-note { color: #94a3b8; }
+      .ov-open-popup-err { color: #fb7185; }
       .ov-pk-target-select { border-color: #334155; background: #1e2534; color: #f1f5f9; }
       .ov-pk-target-select:focus { border-color: #8b5cf6; background: #161b24; }
     }
@@ -1210,19 +1049,6 @@ function hideDropdown(): void {
   interactingWithOverlay = false;
   if (!overlayRef) return;
   overlayRef.container.querySelector(".ov-dropdown")?.remove();
-}
-
-function stopPageKeyLeak(el: HTMLElement): void {
-  for (const evtName of ["keydown", "keyup", "keypress", "input", "beforeinput"]) {
-    el.addEventListener(evtName, (e) => {
-      if (evtName === "keydown" && (e as KeyboardEvent).key === "Escape") {
-        e.stopPropagation();
-        hideDropdown();
-        return;
-      }
-      e.stopPropagation();
-    });
-  }
 }
 
 function createKeyholeSvg(size = 14): SVGSVGElement {
@@ -1359,28 +1185,27 @@ function createCreditCardSvg(size = 15): SVGSVGElement {
   return svg;
 }
 
-interface UnlockWidgetOptions {
-  hasAccount: boolean;
-  email: string | null;
-  pinAvailableNow: boolean;
-  pinLength: number;
-  autoFocusField: boolean;
-  showHeader?: boolean;
-  onClose?: () => void;
-  onUnlocked: () => Promise<void>;
-}
-
-function createUnlockWidget(opts: UnlockWidgetOptions): HTMLDivElement {
+/**
+ * H-EX-1: when the vault is locked, the page shows ONLY a button that opens
+ * the extension popup (via the background, which owns chrome.action).
+ * No Master Password / PIN input is ever rendered inside a web page: a
+ * `keydown` listener on a hostile page runs in the capture phase before the
+ * target and can keylog anything typed there, even inside a closed Shadow DOM.
+ */
+function buildOpenPopupPanel(
+  ctx: AutofillContextResponse,
+  opts?: { compact?: boolean; onPopupOpened?: () => void },
+): HTMLDivElement {
   const box = document.createElement("div");
-  box.className = "ov-unlock-box";
-  if (opts.showHeader === false) {
+  box.className = "ov-open-popup-box";
+  if (opts?.compact) {
     box.style.padding = "4px 2px 2px";
   }
   box.addEventListener("pointerdown", () => {
     interactingWithOverlay = true;
   });
 
-  if (!opts.hasAccount) {
+  if (!ctx.hasAccount) {
     const empty = document.createElement("div");
     empty.className = "ov-empty";
     empty.textContent =
@@ -1389,400 +1214,67 @@ function createUnlockWidget(opts: UnlockWidgetOptions): HTMLDivElement {
     return box;
   }
 
-  let mode: "pin" | "master" = opts.pinAvailableNow ? "pin" : "master";
-  let pinAvailable = opts.pinAvailableNow;
-  const pinLen = Math.min(12, Math.max(4, opts.pinLength || 6));
-  let busy = false;
-  let errorText = "";
-
-  if (opts.showHeader !== false) {
+  if (!opts?.compact) {
     const head = document.createElement("div");
-    head.className = "ov-unlock-head";
-
-    const brand = document.createElement("div");
-    brand.className = "ov-unlock-brand";
+    head.className = "ov-open-popup-head";
     const logo = document.createElement("div");
-    logo.className = "ov-unlock-logo";
+    logo.className = "ov-open-popup-logo";
     logo.appendChild(createKeyholeSvg(13));
     const titleWrap = document.createElement("div");
     const titleEl = document.createElement("div");
-    titleEl.className = "ov-unlock-title";
-    titleEl.textContent = "Mở khóa OpenVault";
+    titleEl.className = "ov-open-popup-title";
+    titleEl.textContent = "OpenVault đang khóa";
     const emailEl = document.createElement("div");
-    emailEl.className = "ov-unlock-email";
-    emailEl.textContent = opts.email ?? "";
+    emailEl.className = "ov-open-popup-email";
+    emailEl.textContent = ctx.email ?? "";
     titleWrap.appendChild(titleEl);
-    if (opts.email) titleWrap.appendChild(emailEl);
-    brand.appendChild(logo);
-    brand.appendChild(titleWrap);
-
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.className = "ov-unlock-close";
-    closeBtn.setAttribute("aria-label", "Đóng");
-    closeBtn.textContent = "×";
-    closeBtn.addEventListener("click", () => {
-      if (opts.onClose) {
-        opts.onClose();
-      } else {
-        hideDropdown();
-      }
-    });
-
-    head.appendChild(brand);
-    head.appendChild(closeBtn);
+    if (ctx.email) titleWrap.appendChild(emailEl);
+    head.appendChild(logo);
+    head.appendChild(titleWrap);
     box.appendChild(head);
   }
 
-  const bodySlot = document.createElement("div");
-  bodySlot.style.cssText = "display:flex;flex-direction:column;gap:8px;";
-  box.appendChild(bodySlot);
+  const errEl = document.createElement("div");
+  errEl.className = "ov-open-popup-err";
+  errEl.style.display = "none";
 
-  async function onUnlockSucceeded(): Promise<void> {
-    await opts.onUnlocked();
-  }
-
-  function renderBody(shouldFocus: boolean): void {
-    bodySlot.textContent = "";
-
-    if (mode === "pin" && pinAvailable) {
-      let pinValue = "";
-      let isFocused = false;
-
-      const label = document.createElement("div");
-      label.className = "ov-unlock-pin-label";
-      label.textContent = `Nhập mã PIN (${pinLen} số) để mở khóa ngay`;
-      bodySlot.appendChild(label);
-
-      const wrap = document.createElement("div");
-      wrap.className = "ov-unlock-pin-wrap";
-
-      const nativeInput = document.createElement("input");
-      nativeInput.type = "text";
-      nativeInput.inputMode = "numeric";
-      nativeInput.autocomplete = "one-time-code";
-      nativeInput.setAttribute("autocorrect", "off");
-      nativeInput.setAttribute("autocapitalize", "none");
-      nativeInput.spellcheck = false;
-      nativeInput.maxLength = pinLen;
-      nativeInput.className = "ov-unlock-pin-native";
-      nativeInput.setAttribute("aria-label", `Nhập mã PIN ${pinLen} số`);
-      stopPageKeyLeak(nativeInput);
-
-      const slotsRow = document.createElement("div");
-      slotsRow.className = "ov-unlock-pin-slots";
-      const splitAt = pinLen === 6 ? 3 : -1;
-      const slotEls: HTMLDivElement[] = [];
-
-      for (let i = 0; i < pinLen; i++) {
-        if (i === splitAt) {
-          const gap = document.createElement("span");
-          gap.className = "ov-unlock-pin-gap";
-          slotsRow.appendChild(gap);
-        }
-        const slot = document.createElement("div");
-        slot.className = "ov-unlock-pin-slot";
-        slotsRow.appendChild(slot);
-        slotEls.push(slot);
-      }
-
-      const errEl = document.createElement("div");
-      errEl.className = "ov-unlock-err";
-      errEl.style.display = errorText ? "block" : "none";
-      errEl.textContent = errorText;
-
-      const syncSlots = () => {
-        for (let i = 0; i < slotEls.length; i++) {
-          const slot = slotEls[i]!;
-          const filled = i < pinValue.length;
-          const active = isFocused && !busy && i === Math.min(pinValue.length, pinLen - 1) && !filled;
-          slot.dataset.filled = String(filled);
-          slot.dataset.active = String(active);
-          slot.dataset.error = String(Boolean(errorText));
-          slot.textContent = "";
-          if (filled) {
-            const dot = document.createElement("span");
-            dot.className = "ov-unlock-pin-dot";
-            slot.appendChild(dot);
-          } else if (active) {
-            const caret = document.createElement("span");
-            caret.className = "ov-unlock-pin-caret";
-            slot.appendChild(caret);
-          }
-        }
-      };
-
-      const submitPin = async (code: string) => {
-        if (busy) return;
-        busy = true;
-        errorText = "";
-        errEl.style.display = "none";
-        label.textContent = "Đang giải mã kho...";
-        nativeInput.disabled = true;
-        syncSlots();
-
-        try {
-          const res = (await chrome.runtime.sendMessage({
-            type: "UNLOCK_WITH_PIN",
-            pin: code,
-          })) as BgResponse;
-          if (res?.ok) {
-            await onUnlockSucceeded();
-            return;
-          }
-          errorText = res?.error || "Mã PIN không chính xác.";
-          if (errorText.includes("hủy mã PIN") || errorText.includes("chưa sẵn sàng")) {
-            pinAvailable = false;
-            mode = "master";
-            busy = false;
-            renderBody(true);
-            return;
-          }
-        } catch {
-          errorText = "Không thể kết nối OpenVault.";
-        }
-
-        busy = false;
-        pinValue = "";
-        nativeInput.disabled = false;
-        nativeInput.value = "";
-        label.textContent = `Nhập mã PIN (${pinLen} số) để mở khóa ngay`;
-        errEl.textContent = errorText;
-        errEl.style.display = "block";
-        slotsRow.classList.remove("ov-unlock-shake");
-        void slotsRow.offsetWidth;
-        slotsRow.classList.add("ov-unlock-shake");
-        syncSlots();
-        window.requestAnimationFrame(() => nativeInput.focus());
-      };
-
-      nativeInput.addEventListener("focus", () => {
-        isFocused = true;
-        interactingWithOverlay = true;
-        syncSlots();
-      });
-      nativeInput.addEventListener("blur", () => {
-        isFocused = false;
-        syncSlots();
-      });
-      nativeInput.addEventListener("input", () => {
-        const cleaned = nativeInput.value.replace(/\D/g, "").slice(0, pinLen);
-        nativeInput.value = cleaned;
-        pinValue = cleaned;
-        if (errorText) {
-          errorText = "";
-          errEl.style.display = "none";
-        }
-        syncSlots();
-        if (cleaned.length === pinLen) {
-          void submitPin(cleaned);
-        }
-      });
-
-      const focusPinNow = () => {
-        isFocused = true;
-        interactingWithOverlay = true;
-        nativeInput.focus({ preventScroll: true });
-        syncSlots();
-        window.requestAnimationFrame(() => {
-          if (overlayRef?.shadow.activeElement !== nativeInput) {
-            nativeInput.focus({ preventScroll: true });
-          }
-          isFocused = true;
-          syncSlots();
-        });
-      };
-
-      wrap.addEventListener("pointerdown", () => {
-        interactingWithOverlay = true;
-      });
-      wrap.addEventListener("click", () => focusPinNow());
-      wrap.appendChild(nativeInput);
-      wrap.appendChild(slotsRow);
-      bodySlot.appendChild(wrap);
-      bodySlot.appendChild(errEl);
-
-      const footer = document.createElement("div");
-      footer.className = "ov-unlock-footer";
-      const switchBtn = document.createElement("button");
-      switchBtn.type = "button";
-      switchBtn.className = "ov-unlock-link";
-      switchBtn.textContent = "Dùng mật khẩu chính";
-      switchBtn.addEventListener("click", () => {
-        mode = "master";
-        errorText = "";
-        renderBody(true);
-      });
-      footer.appendChild(switchBtn);
-      bodySlot.appendChild(footer);
-
-      if (shouldFocus) {
-        isFocused = true;
-      }
-      syncSlots();
-      if (shouldFocus) {
-        focusPinNow();
-      }
-    } else {
-      const form = document.createElement("form");
-      form.className = "ov-unlock-form";
-
-      const inputWrap = document.createElement("div");
-      inputWrap.className = "ov-unlock-input-wrap";
-
-      const pwInput = document.createElement("input");
-      pwInput.type = "password";
-      pwInput.placeholder = "Nhập mật khẩu chính...";
-      pwInput.className = "ov-unlock-input";
-      pwInput.autocomplete = "current-password";
-      stopPageKeyLeak(pwInput);
-      pwInput.addEventListener("focus", () => {
-        interactingWithOverlay = true;
-      });
-
-      const eyeBtn = document.createElement("button");
-      eyeBtn.type = "button";
-      eyeBtn.className = "ov-unlock-eye";
-      eyeBtn.title = "Hiện/Ẩn mật khẩu";
-      eyeBtn.appendChild(createEyeSvg(14));
-      eyeBtn.addEventListener("click", () => {
-        pwInput.type = pwInput.type === "password" ? "text" : "password";
-        pwInput.focus();
-      });
-
-      inputWrap.appendChild(pwInput);
-      inputWrap.appendChild(eyeBtn);
-
-      const submitBtn = document.createElement("button");
-      submitBtn.type = "submit";
-      submitBtn.className = "ov-unlock-submit";
-      submitBtn.textContent = "Mở khóa";
-
-      const errEl = document.createElement("div");
-      errEl.className = "ov-unlock-err";
-      errEl.style.display = errorText ? "block" : "none";
-      errEl.textContent = errorText;
-
-      form.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const pw = pwInput.value;
-        if (!pw || busy) return;
-        busy = true;
-        errorText = "";
-        errEl.style.display = "none";
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Đang mở...";
-
-        void (async () => {
-          try {
-            const res = (await chrome.runtime.sendMessage({
-              type: "UNLOCK",
-              masterPassword: pw,
-            })) as BgResponse;
-            if (res?.ok) {
-              pwInput.value = "";
-              await onUnlockSucceeded();
-              return;
-            }
-            errorText = res?.error || "Mật khẩu chính không đúng.";
-          } catch {
-            errorText = "Không thể kết nối OpenVault.";
-          }
-          busy = false;
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Mở khóa";
-          errEl.textContent = errorText;
-          errEl.style.display = "block";
-          pwInput.select();
-        })();
-      });
-
-      form.appendChild(inputWrap);
-      form.appendChild(submitBtn);
-      bodySlot.appendChild(form);
-      bodySlot.appendChild(errEl);
-
-      if (pinAvailable) {
-        const footer = document.createElement("div");
-        footer.className = "ov-unlock-footer";
-        const switchBtn = document.createElement("button");
-        switchBtn.type = "button";
-        switchBtn.className = "ov-unlock-link";
-        switchBtn.textContent = "Dùng mã PIN";
-        switchBtn.addEventListener("click", () => {
-          mode = "pin";
-          errorText = "";
-          renderBody(true);
-        });
-        footer.appendChild(switchBtn);
-        bodySlot.appendChild(footer);
-      }
-
-      if (shouldFocus) {
-        pwInput.focus({ preventScroll: true });
-        window.requestAnimationFrame(() => {
-          if (overlayRef?.shadow.activeElement !== pwInput) {
-            pwInput.focus({ preventScroll: true });
-          }
-        });
-      }
-    }
-  }
-
-  renderBody(opts.autoFocusField);
-  return box;
-}
-
-function buildInlineUnlockPanel(
-  input: HTMLInputElement,
-  ctx: AutofillContextResponse,
-  autoFocusField: boolean,
-): HTMLDivElement {
-  return createUnlockWidget({
-    hasAccount: ctx.hasAccount,
-    email: ctx.email,
-    pinAvailableNow: ctx.pinAvailableNow,
-    pinLength: ctx.pinLength,
-    autoFocusField,
-    showHeader: true,
-    onClose: () => hideDropdown(),
-    onUnlocked: async () => {
-      showToast("Đã mở khóa OpenVault");
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "ov-open-popup-btn";
+  openBtn.textContent = "Mở OpenVault để mở khóa";
+  openBtn.addEventListener("click", () => {
+    openBtn.disabled = true;
+    openBtn.textContent = "Đang mở...";
+    void (async () => {
       try {
-        if (pendingConditionalPasskey) {
-          const pkPrep = (await chrome.runtime
-            .sendMessage({
-              type: "PASSKEY_PREPARE_GET",
-              origin: pendingConditionalPasskey.req.origin,
-              rpId: pendingConditionalPasskey.req.rpId,
-              allowCredentialIds: pendingConditionalPasskey.req.allowCredentialIds,
-            })
-            .catch(() => null)) as BgResponse<PasskeyPrepareGetResponse> | null;
-          if (pkPrep?.ok) {
-            pendingConditionalPasskey = {
-              req: pendingConditionalPasskey.req,
-              prep: pkPrep.data,
-            };
-          }
-        }
-        const refreshed = (await chrome.runtime.sendMessage({
-          type: "GET_AUTOFILL_CONTEXT",
-          url: window.location.href,
-          fieldKind: ctx.fieldKind,
-        })) as BgResponse<AutofillContextResponse>;
-        if (refreshed?.ok && !refreshed.data.disabled) {
-          if (input.maxLength !== 1) {
-            showInlineTriggerForContext(input, refreshed.data);
-          }
-          showDropdownForContext(input, refreshed.data, false);
+        const res = (await chrome.runtime.sendMessage({
+          type: "OPEN_POPUP",
+        })) as BgResponse<{ opened: boolean }>;
+        if (res?.ok) {
+          opts?.onPopupOpened?.();
+          hideDropdown();
           return;
         }
+        throw new Error(res?.error || "Không thể mở popup tự động.");
       } catch {
-        // Fallback
+        errEl.textContent =
+          "Trình duyệt chặn mở popup tự động — hãy nhấn biểu tượng OpenVault trên thanh công cụ để mở khóa, rồi quay lại trang này.";
+        errEl.style.display = "block";
       }
-      hideDropdown();
-    },
+      openBtn.disabled = false;
+      openBtn.textContent = "Mở OpenVault để mở khóa";
+    })();
   });
+  box.appendChild(openBtn);
+
+  const note = document.createElement("div");
+  note.className = "ov-open-popup-note";
+  note.textContent =
+    "Vì an toàn, OpenVault không bao giờ hỏi mật khẩu chính ngay trong trang web. Sau khi mở khóa, nhấn lại vào ô để điền.";
+  box.appendChild(note);
+  box.appendChild(errEl);
+
+  return box;
 }
 
 function hideTrigger(): void {
@@ -1871,12 +1363,17 @@ function appendLoginItems(
   matches: AutofillCandidate[],
 ): void {
   for (const item of matches) {
+    // H-EX-3: warn when the item was saved from plain http:// but the page
+    // is https:// (the reverse — https item on an http page — never matches).
+    const badge = [item.totp ? "2FA" : "", item.schemeWarning ? "HTTP!" : ""]
+      .filter(Boolean)
+      .join(" · ");
     const btn = createDropdownItem(
       (item.name.trim()[0] ?? "O").toUpperCase(),
       "",
       item.name,
       item.username || "(Không có username)",
-      item.totp ? "2FA" : undefined,
+      badge || undefined,
     );
 
     btn.addEventListener("mousedown", (e) => {
@@ -1914,7 +1411,6 @@ function appendLoginItems(
 function showDropdownForContext(
   input: HTMLInputElement,
   ctx: AutofillContextResponse,
-  focusUnlockField = false,
 ): void {
   const rect = input.getBoundingClientRect();
   if (rect.width === 0 || rect.height === 0) return;
@@ -2032,7 +1528,7 @@ function showDropdownForContext(
     if (itemCount > 0) {
       dropdown.appendChild(list);
     }
-    dropdown.appendChild(buildInlineUnlockPanel(input, ctx, focusUnlockField));
+    dropdown.appendChild(buildOpenPopupPanel(ctx));
     if (ctx.fieldKind === "login" && pendingConditionalPasskey) {
       const divider = document.createElement("div");
       divider.className = "ov-divider";
@@ -2147,7 +1643,9 @@ function showDropdownForContext(
 
       for (const card of ctx.cards) {
         const exp = card.expMonth && card.expYear ? `${card.expMonth}/${card.expYear.slice(-2)}` : "";
-        const sub = [card.brand, maskCardNumber(card.number), exp].filter(Boolean).join(" · ");
+        const sub = [card.brand, card.last4 ? `•••• ${card.last4}` : "", exp]
+          .filter(Boolean)
+          .join(" · ");
         const btn = createDropdownItem(
           createCreditCardSvg(15),
           "ov-avatar-amber",
@@ -2157,9 +1655,20 @@ function showDropdownForContext(
         );
         btn.addEventListener("mousedown", (e) => {
           e.preventDefault();
-          fillCardFields(card, input);
-          hideDropdown();
-          showToast(`Đã điền thẻ ${card.name}`);
+          // H-EX-4: the list only carries metadata — the full number/CVV is
+          // fetched from the background only after the user picks this card.
+          void (async () => {
+            const res = (await chrome.runtime
+              .sendMessage({ type: "GET_CARD_FULL", id: card.id })
+              .catch(() => null)) as BgResponse<CardAutofillCandidate> | null;
+            if (!res?.ok) {
+              showToast(res?.error || "Không thể lấy thông tin thẻ.");
+              return;
+            }
+            fillCardFields(res.data, input);
+            hideDropdown();
+            showToast(`Đã điền thẻ ${card.name}`);
+          })();
         });
         list.appendChild(btn);
         itemCount++;
@@ -2179,14 +1688,25 @@ function showDropdownForContext(
           (idn.fullName[0] ?? "D").toUpperCase(),
           "ov-avatar-violet",
           idn.name,
-          sub || idn.address1 || "Danh tính cá nhân",
+          sub || idn.fullName || "Danh tính cá nhân",
           "Danh tính",
         );
         btn.addEventListener("mousedown", (e) => {
           e.preventDefault();
-          fillIdentityFields(idn, input);
-          hideDropdown();
-          showToast(`Đã điền danh tính ${idn.name}`);
+          // H-EX-4: the list only carries name/fullName — full details are
+          // fetched from the background only after the user picks this item.
+          void (async () => {
+            const res = (await chrome.runtime
+              .sendMessage({ type: "GET_IDENTITY_FULL", id: idn.id })
+              .catch(() => null)) as BgResponse<IdentityAutofillCandidate> | null;
+            if (!res?.ok) {
+              showToast(res?.error || "Không thể lấy thông tin danh tính.");
+              return;
+            }
+            fillIdentityFields(res.data, input);
+            hideDropdown();
+            showToast(`Đã điền danh tính ${idn.name}`);
+          })();
         });
         list.appendChild(btn);
         itemCount++;
@@ -2255,7 +1775,7 @@ function showInlineTriggerForContext(
     if (dropdownOpen) {
       hideDropdown();
     } else {
-      showDropdownForContext(input, ctx, !ctx.unlocked);
+      showDropdownForContext(input, ctx);
     }
   });
 
@@ -2328,6 +1848,73 @@ function showSaveBanner(pending: PendingSaveCredential): void {
   container.appendChild(banner);
 }
 
+/**
+ * H-EX-3: first-contact Basic Auth confirmation. When the browser asks for
+ * HTTP Basic Auth on a host the user never approved, the background refuses
+ * to send credentials and asks the content script to show this banner.
+ * Approving stores the host (revocable in Settings); the current request
+ * still goes through Chrome's native prompt — only later 401s auto-fill.
+ */
+function showBasicAuthConfirmBanner(host: string): void {
+  const { container } = ensureOverlay();
+  container.querySelector(".ov-banner")?.remove();
+
+  const banner = document.createElement("div");
+  banner.className = "ov-banner";
+
+  const title = document.createElement("div");
+  title.className = "ov-banner-title";
+  const dot = document.createElement("span");
+  dot.className = "ov-dot";
+  const text = document.createElement("span");
+  text.textContent = `Cho phép OpenVault tự điền Basic Auth cho "${host}"?`;
+  title.appendChild(dot);
+  title.appendChild(text);
+
+  const sub = document.createElement("div");
+  sub.className = "ov-banner-sub";
+  sub.textContent =
+    "Trang này đang yêu cầu xác thực HTTP Basic. OpenVault chỉ tự gửi mật khẩu sau khi bạn đồng ý cho host này.";
+
+  const actions = document.createElement("div");
+  actions.className = "ov-actions";
+
+  const dismissBtn = document.createElement("button");
+  dismissBtn.type = "button";
+  dismissBtn.className = "ov-btn ov-btn-ghost";
+  dismissBtn.textContent = "Không, hỏi lại sau";
+  dismissBtn.addEventListener("click", () => banner.remove());
+
+  const allowBtn = document.createElement("button");
+  allowBtn.type = "button";
+  allowBtn.className = "ov-btn ov-btn-primary";
+  allowBtn.textContent = "Cho phép host này";
+  allowBtn.addEventListener("click", async () => {
+    allowBtn.disabled = true;
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: "BASIC_AUTH_CONFIRM_HOST",
+        host,
+      })) as BgResponse;
+      banner.remove();
+      showToast(
+        res?.ok
+          ? `Đã cho phép tự điền Basic Auth cho ${host}`
+          : "Không thể lưu lựa chọn",
+      );
+    } catch {
+      banner.remove();
+    }
+  });
+
+  actions.appendChild(dismissBtn);
+  actions.appendChild(allowBtn);
+  banner.appendChild(title);
+  banner.appendChild(sub);
+  banner.appendChild(actions);
+  container.appendChild(banner);
+}
+
 // --- Input Binding & Submission Capture ---
 
 async function handleInputFocus(input: HTMLInputElement): Promise<void> {
@@ -2347,12 +1934,34 @@ async function handleInputFocus(input: HTMLInputElement): Promise<void> {
     if (activeInput !== input) return;
     const ctx = res.data;
 
+    // After unlocking in the extension popup, a held conditional-passkey
+    // preparation is stale (unlocked=false) — refresh it so passkeys show
+    // again without the user having to reload the page.
+    if (pendingConditionalPasskey && !pendingConditionalPasskey.prep.unlocked) {
+      try {
+        const pkPrep = (await chrome.runtime.sendMessage({
+          type: "PASSKEY_PREPARE_GET",
+          origin: pendingConditionalPasskey.req.origin,
+          rpId: pendingConditionalPasskey.req.rpId,
+          allowCredentialIds: pendingConditionalPasskey.req.allowCredentialIds,
+        })) as BgResponse<PasskeyPrepareGetResponse> | null;
+        if (pkPrep?.ok) {
+          pendingConditionalPasskey = {
+            req: pendingConditionalPasskey.req,
+            prep: pkPrep.data,
+          };
+        }
+      } catch {
+        // Keep the stale preparation; the dropdown still works for logins.
+      }
+    }
+
     // By default show ONLY the subtle corner icon trigger; clicking the icon opens the unlock PIN or autofill list.
     // Exception: tiny split 1-char OTP boxes (<input maxLength=1>) open directly ONLY when already unlocked with TOTP matches.
     if (input.maxLength !== 1) {
       showInlineTriggerForContext(input, ctx);
     } else if (ctx.unlocked && ctx.totpMatches.length > 0) {
-      showDropdownForContext(input, ctx, false);
+      showDropdownForContext(input, ctx);
     }
   } catch {
     // Extension reloaded
@@ -2466,14 +2075,16 @@ function captureFormSubmission(form: HTMLFormElement): void {
 // --- WebAuthn / Passkeys Bridge (ISOLATED <-> MAIN) & 1Password Slide-3 Prompt ---
 
 function postWebAuthnResponse(payload: SerializedWebAuthnResponse): void {
+  // M-EX-7 / L-EX-4: never postMessage("*"). On opaque origins ("null" —
+  // sandboxed iframes, file: pages) there is no safe target origin, so the
+  // response is dropped and the MAIN-world side falls back natively.
+  if (window.location.origin === "null") return;
   const envelope: WebAuthnBridgeResponseEnvelope = {
     channel: WEBAUTHN_BRIDGE_CHANNEL,
     direction: "isolated-to-main",
     payload,
   };
-  const targetOrigin =
-    window.location.origin && window.location.origin !== "null" ? window.location.origin : "*";
-  window.postMessage(envelope, targetOrigin);
+  window.postMessage(envelope, window.location.origin);
 }
 
 function createPasskeyGlyphSvg(): SVGSVGElement {
@@ -2624,6 +2235,75 @@ function buildPasskeyCardShell(
   return { card, body, errBox };
 }
 
+/**
+ * H-EX-1 for Passkeys: when the vault is locked, the passkey card shows the
+ * same open-popup panel (never a PIN/password input in the page). After the
+ * user unlocks in the popup, this polls the background until the vault is
+ * unlocked (bounded ~100s, inside the 120s bridge timeout) and re-renders.
+ * Returns a stop function so the poll dies when the flow finishes/cancels.
+ */
+function appendPasskeyPopupUnlock<T>(
+  body: HTMLDivElement,
+  ctx: { hasAccount: boolean; email: string | null },
+  rePrepare: () => Promise<BgResponse<T> | null>,
+  isUnlocked: (prep: T) => boolean,
+  onUnlocked: (prep: T) => void,
+  onGiveUp: () => void,
+): () => void {
+  let stopped = false;
+  let timer: number | null = null;
+  let attempts = 0;
+  const stop = () => {
+    stopped = true;
+    if (timer !== null) window.clearInterval(timer);
+    timer = null;
+  };
+  const panel = buildOpenPopupPanel(
+    {
+      hasAccount: ctx.hasAccount,
+      email: ctx.email,
+      unlocked: false,
+      disabled: false,
+      pinAvailableNow: false,
+      pinLength: 6,
+      pinRemainingAttempts: 0,
+      pinMaxAttempts: 5,
+      fieldKind: "login",
+      matches: [],
+      totpMatches: [],
+      cards: [],
+      identities: [],
+      suggestedPassword: null,
+      autoCopyGeneratedPassword: false,
+      autoCopyTotp: false,
+    },
+    {
+      compact: true,
+      onPopupOpened: () => {
+        timer = window.setInterval(() => {
+          if (stopped) return;
+          attempts += 1;
+          if (attempts > 50) {
+            stop();
+            onGiveUp();
+            return;
+          }
+          void (async () => {
+            const next = await rePrepare().catch(() => null);
+            if (stopped) return;
+            if (next?.ok && isUnlocked(next.data)) {
+              stop();
+              onUnlocked(next.data);
+            }
+          })();
+        }, 2000);
+      },
+    },
+  );
+  body.appendChild(panel);
+  return stop;
+}
+
 async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void> {
   const prepareRes = (await chrome.runtime
     .sendMessage({
@@ -2647,9 +2327,11 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
   }
 
   let settled = false;
+  let stopUnlockPoll: (() => void) | null = null;
   const finish = (response: SerializedWebAuthnResponse) => {
     if (settled) return;
     settled = true;
+    stopUnlockPoll?.();
     removePasskeyPrompt();
     postWebAuthnResponse(response);
   };
@@ -2663,16 +2345,12 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
     );
 
     if (!prep.unlocked) {
-      const unlockWidget = createUnlockWidget({
-        hasAccount: prep.hasAccount,
-        email: prep.email,
-        pinAvailableNow: prep.pinAvailableNow,
-        pinLength: prep.pinLength,
-        autoFocusField: true,
-        showHeader: false,
-        onUnlocked: async () => {
-          showToast("Đã mở khóa OpenVault");
-          const next = (await chrome.runtime
+      // H-EX-1: unlock happens in the extension popup, never in the page.
+      stopUnlockPoll = appendPasskeyPopupUnlock(
+        body,
+        prep,
+        () =>
+          chrome.runtime
             .sendMessage({
               type: "PASSKEY_PREPARE_CREATE",
               origin: req.origin,
@@ -2681,15 +2359,14 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
               userDisplayName: req.userDisplayName,
               excludeCredentialIds: req.excludeCredentialIds,
             })
-            .catch(() => null)) as BgResponse<PasskeyPrepareCreateResponse> | null;
-          if (!next?.ok || !next.data.unlocked) {
-            finish({ requestId: req.requestId, action: "fallback" });
-            return;
-          }
-          renderState(next.data);
+            .catch(() => null) as Promise<BgResponse<PasskeyPrepareCreateResponse> | null>,
+        (next) => next.unlocked,
+        (next) => {
+          showToast("Đã mở khóa OpenVault");
+          renderState(next);
         },
-      });
-      body.appendChild(unlockWidget);
+        () => finish({ requestId: req.requestId, action: "fallback" }),
+      );
       return;
     }
 
@@ -2847,9 +2524,11 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
   }
 
   let settled = false;
+  let stopUnlockPoll: (() => void) | null = null;
   const finish = (response: SerializedWebAuthnResponse) => {
     if (settled) return;
     settled = true;
+    stopUnlockPoll?.();
     if (activeModalPasskey?.requestId === req.requestId) {
       activeModalPasskey = null;
     }
@@ -2875,31 +2554,26 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
     );
 
     if (!prep.unlocked) {
-      const unlockWidget = createUnlockWidget({
-        hasAccount: prep.hasAccount,
-        email: prep.email,
-        pinAvailableNow: prep.pinAvailableNow,
-        pinLength: prep.pinLength,
-        autoFocusField: true,
-        showHeader: false,
-        onUnlocked: async () => {
-          showToast("Đã mở khóa OpenVault");
-          const next = (await chrome.runtime
+      // H-EX-1: unlock happens in the extension popup, never in the page.
+      stopUnlockPoll = appendPasskeyPopupUnlock(
+        body,
+        prep,
+        () =>
+          chrome.runtime
             .sendMessage({
               type: "PASSKEY_PREPARE_GET",
               origin: req.origin,
               rpId: req.rpId,
               allowCredentialIds: req.allowCredentialIds,
             })
-            .catch(() => null)) as BgResponse<PasskeyPrepareGetResponse> | null;
-          if (!next?.ok || !next.data.unlocked || next.data.matches.length === 0) {
-            finish({ requestId: req.requestId, action: "fallback" });
-            return;
-          }
-          renderState(next.data);
+            .catch(() => null) as Promise<BgResponse<PasskeyPrepareGetResponse> | null>,
+        (next) => next.unlocked && next.matches.length > 0,
+        (next) => {
+          showToast("Đã mở khóa OpenVault");
+          renderState(next);
         },
-      });
-      body.appendChild(unlockWidget);
+        () => finish({ requestId: req.requestId, action: "fallback" }),
+      );
       return;
     }
 
@@ -2982,6 +2656,11 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
 // Register WebAuthn bridge synchronously at document_start before page scripts run
 window.addEventListener("message", (event: MessageEvent) => {
   if (event.source !== window) return;
+  // M-EX-7: only accept bridge messages from our own origin. Opaque origins
+  // ("null") are dropped entirely, and the claimed request origin must match
+  // this page — otherwise a page could forge an `{kind:"abort"}` to cancel a
+  // real flow or trigger a prompt for another site.
+  if (window.location.origin === "null" || event.origin !== window.location.origin) return;
   const msg = event.data as Partial<WebAuthnBridgeRequestEnvelope> | null | undefined;
   if (
     !msg ||
@@ -2992,6 +2671,10 @@ window.addEventListener("message", (event: MessageEvent) => {
     return;
   }
   const req = msg.payload as SerializedWebAuthnRequest;
+  // Strict requestId: only IDs the MAIN-world script generated (ov-pk-c-… /
+  // ov-pk-g-…) are honored; anything else is dropped.
+  if (typeof req.requestId !== "string" || !/^ov-pk-[cg]-/.test(req.requestId)) return;
+  if (req.kind !== "abort" && req.origin !== window.location.origin) return;
   if (req.kind === "create") {
     void handleWebAuthnCreate(req);
   } else if (req.kind === "get") {
@@ -3120,6 +2803,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       const ok = fillIdentityFields(identity, activeInput);
       if (ok) showToast(`Đã điền danh tính ${identity.name}`);
       sendResponse({ ok });
+      return;
+    }
+
+    if (message?.type === "OV_BASIC_AUTH_CONFIRM_REQUEST" && typeof message.host === "string") {
+      showBasicAuthConfirmBanner(message.host);
+      sendResponse({ ok: true });
       return;
     }
 

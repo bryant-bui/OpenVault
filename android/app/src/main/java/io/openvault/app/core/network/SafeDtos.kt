@@ -43,6 +43,8 @@ data class SafeSetupRequest(
 @Serializable
 data class SafePasscodeUpdateRequest(
     val mode: String = "change",
+    // H-BE-3: backend requires re-auth with the CURRENT master password hash.
+    val masterPasswordHash: String,
     val kdfType: Int,
     val kdfIterations: Int,
     val kdfMemory: Int? = null,
@@ -54,6 +56,29 @@ data class SafePasscodeUpdateRequest(
     val recoveryEncryptedSafeKey: String? = null,
 )
 
+// H-BE-3: separate recovery endpoint — the ONLY endpoint allowed to clear
+// the Safe lockout counters, and only after master-password re-auth.
+@Serializable
+data class SafeRecoverRequest(
+    val masterPasswordHash: String,
+    val kdfType: Int,
+    val kdfIterations: Int,
+    val kdfMemory: Int? = null,
+    val kdfParallelism: Int? = null,
+    val passcodeSalt: String,
+    val passcodeEncryptedSafeKey: String,
+    val recoverySalt: String? = null,
+    val recoveryKdfIterations: Int? = null,
+    val recoveryEncryptedSafeKey: String? = null,
+)
+
+// H-BE-4 (follow-up note): this is a CLIENT REPORT, not a server-side PIN
+// check — the server never sees the PIN and cannot verify `success`. The
+// counters returned here are only as trustworthy as the reporting client.
+// A future PIN-verifier endpoint (OPAQUE/SRP, see
+// android/docs/safe-pin-verifier-sync.md) must replace this shape; until the
+// backend ships it, do NOT add client-side fields the server does not accept
+// (unknown fields are rejected by the zod schema with 400).
 @Serializable
 data class SafeUnlockAttemptRequest(
     val success: Boolean,

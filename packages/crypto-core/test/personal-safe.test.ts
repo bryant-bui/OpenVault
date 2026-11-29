@@ -21,13 +21,20 @@ import {
   generateSafeKey,
   hexToBytes,
   parseRecoveryKey,
+  createEphemeralSafeKeySession,
+  deriveSafePinVerifier,
+  isSafeConfigCacheable,
+  protectSafeKeyWithPassphrase,
   protectSafeKeyWithPin,
   protectSafeKeyWithRecoveryKey,
   sha256HexBytes,
   splitSymmetricKey,
+  stripPasscodeWrappedKeyForCache,
+  unprotectSafeKeyWithPassphrase,
   unprotectSafeKeyWithPin,
   unprotectSafeKeyWithRecoveryKey,
   utf8ToBytes,
+  validateSafePassphrase,
   validateSafePin,
 } from "../src/index.js";
 
@@ -253,5 +260,121 @@ describe("@openvault/crypto-core — Vault+ (Personal Safe)", () => {
     expect(decMeta.category).toBe("id_card");
     expect(decMeta.originalSha256).toBe(sha);
     expect(decMeta.expiresAt).toBe("2035-08-19");
+  });
+});
+
+describe("@openvault/crypto-core — Vault+ audit fixes 2026-11-29 (H-CR-2)", () => {
+  it("H-CR-2: Vault+ passphrase wraps/unwraps the Safe key; short passphrases rejected", async () => {
+    const safeKey = generateSafeKey();
+    expect(() => validateSafePassphrase("short")).toThrow();
+    expect(() => validateSafePassphrase("correct horse battery staple")).not.toThrow();
+
+    const record = await protectSafeKeyWithPassphrase(safeKey, "correct horse battery staple");
+    expect(record.encryptedSafeKey.startsWith("2.")).toBe(true);
+    const recovered = await unprotectSafeKeyWithPassphrase(
+      record.encryptedSafeKey,
+      "correct horse battery staple",
+      record.saltB64,
+      record.kdfConfig,
+    );
+    expect(bytesToHex(recovered.raw)).toBe(bytesToHex(safeKey.raw));
+    await expect(
+      unprotectSafeKeyWithPassphrase(record.encryptedSafeKey, "wrong horse battery staple", record.saltB64, record.kdfConfig),
+    ).rejects.toThrow(MacVerificationError);
+    // A passphrase record cannot be opened with the PIN path (validation differs).
+    await expect(
+      unprotectSafeKeyWithPin(record.encryptedSafeKey, "correct horse battery staple", record.saltB64, record.kdfConfig),
+    ).rejects.toThrow();
+  });
+
+  it("H-CR-2: cached safe configs must not contain the PIN-wrapped key; session is memory-only", async () => {
+    const serverConfig = {
+      passcodeEncryptedSafeKey: "2.xxxx|yyyy|zzzz",
+      recoveryEncryptedSafeKey: "2.aaaa|bbbb|cccc",
+      cooldownUntilMs: 0,
+    };
+    expect(isSafeConfigCacheable(serverConfig)).toBe(false);
+    const cacheable = stripPasscodeWrappedKeyForCache(serverConfig);
+    expect(cacheable.passcodeEncryptedSafeKey).toBeNull();
+    expect(cacheable.recoveryEncryptedSafeKey).toBe("2.aaaa|bbbb|cccc");
+    expect(isSafeConfigCacheable(cacheable)).toBe(true);
+    // The server object itself is untouched.
+    expect(serverConfig.passcodeEncryptedSafeKey).toBe("2.xxxx|yyyy|zzzz");
+
+    const session = createEphemeralSafeKeySession(60_000);
+    expect(session.get()).toBeNull();
+    expect(session.isExpired()).toBe(true);
+    const safeKey = generateSafeKey();
+    session.set(safeKey);
+    expect(session.isExpired()).toBe(false);
+    expect(bytesToHex(session.get()!.raw)).toBe(bytesToHex(safeKey.raw));
+    session.clear();
+    expect(session.get()).toBeNull();
+    // The session owns a copy: clearing it must NOT wipe the caller's key.
+    expect(safeKey.raw.some((b) => b !== 0)).toBe(true);
+    // Re-setting after clear works.
+    session.set(safeKey);
+    expect(bytesToHex(session.get()!.raw)).toBe(bytesToHex(safeKey.raw));
+    session.clear();
+  });
+});
+
+describe("@openvault/crypto-core — Vault+ PIN verifier (follow-up H-BE-4, spec §9.6)", () => {
+  it("derives a deterministic verifier from PIN+salt+KDF; a wrong PIN gives a different verifier", async () => {
+    const safeKey = generateSafeKey();
+    const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const wrapped = await protectSafeKeyWithPin(safeKey, "135790", kdfConfig);
+
+    const verifier = await deriveSafePinVerifier("135790", wrapped.saltB64, wrapped.kdfConfig);
+    expect(verifier).toMatch(/^[A-Za-z0-9+/]{43}=$/); // Base64 of 32 bytes
+    const again = await deriveSafePinVerifier("135790", wrapped.saltB64, wrapped.kdfConfig);
+    expect(again).toBe(verifier);
+
+    const wrongPin = await deriveSafePinVerifier("135791", wrapped.saltB64, wrapped.kdfConfig);
+    expect(wrongPin).not.toBe(verifier);
+    const wrongSalt = await deriveSafePinVerifier(
+      "135790",
+      Buffer.from("different-salt!!").toString("base64"),
+      wrapped.kdfConfig,
+    );
+    expect(wrongSalt).not.toBe(verifier);
+
+    // The verifier proves the PIN, not the Safe key: wrapping a different
+    // Safe key under the SAME PIN and SAME salt yields the same verifier.
+    const fixedSalt = base64ToBytes(wrapped.saltB64);
+    const otherKey = generateSafeKey();
+    await protectSafeKeyWithPin(otherKey, "135790", kdfConfig, fixedSalt);
+    const verifierSameSalt = await deriveSafePinVerifier(
+      "135790",
+      wrapped.saltB64,
+      wrapped.kdfConfig,
+    );
+    expect(verifierSameSalt).toBe(verifier);
+  });
+
+  it("verifier works for the passphrase kind too, and rejects short PINs", async () => {
+    const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const record = await protectSafeKeyWithPassphrase(
+      generateSafeKey(),
+      "correct horse battery staple",
+      kdfConfig,
+    );
+    const verifier = await deriveSafePinVerifier(
+      "correct horse battery staple",
+      record.saltB64,
+      record.kdfConfig,
+      "passphrase",
+    );
+    expect(verifier).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+    const wrong = await deriveSafePinVerifier(
+      "wrong horse battery staple",
+      record.saltB64,
+      record.kdfConfig,
+      "passphrase",
+    );
+    expect(wrong).not.toBe(verifier);
+    await expect(
+      deriveSafePinVerifier("123", record.saltB64, record.kdfConfig),
+    ).rejects.toThrow();
   });
 });

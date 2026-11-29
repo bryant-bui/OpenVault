@@ -1,9 +1,17 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env.js";
+import { enforceIpRateLimit } from "../middleware/rate-limit.js";
 import { preloginSchema, registerSchema } from "../schemas/bitwarden.js";
-import { signAccessToken } from "../security/jwt.js";
+import { getClientIp } from "../security/client-ip.js";
+import {
+  clampAccessTtlSeconds,
+  hashSecurityStamp,
+  signAccessToken,
+} from "../security/jwt.js";
+import { validateNewKdfConfig } from "../security/kdf.js";
 import {
   WORKER_MAX_PBKDF2_ITERATIONS,
+  decodeBase64,
   generateOpaqueToken,
   generateSaltB64,
   hashServerPassword,
@@ -13,6 +21,7 @@ import {
 import {
   checkRateLimit,
   clearRateLimit,
+  d1Changes,
   makeRateLimitKey,
   recordFailedAttempt,
 } from "../security/rate-limit.js";
@@ -20,11 +29,20 @@ import type { UserRow } from "../services/serializer.js";
 
 const DUMMY_SALT_B64 = "AAAAAAAAAAAAAAAAAAAAAA==";
 
-export const identityRoutes = new Hono<{ Bindings: AppEnv }>();
+// Registration is off by default (H-BE-1, ALLOW_SIGNUP="false") and, when
+// enabled, throttled per IP so an attacker cannot spray registrations to
+// occupy the instance's user slots.
+const REGISTER_IP_MAX_PER_HOUR = 5;
+const REGISTER_IP_WINDOW_MS = 60 * 60 * 1000;
+// Refresh-token grants are throttled per IP on top of the replay/family
+// protections below (M-BE-3).
+const REFRESH_IP_MAX_PER_MINUTE = 60;
+const REFRESH_IP_WINDOW_MS = 60 * 1000;
+const MAX_REFRESH_DAYS = 30;
+const DEFAULT_REFRESH_FAMILY_MAX_AGE_DAYS = 90;
+const MAX_DEVICE_FIELD_CHARS = 200;
 
-function getClientIp(headers: Headers): string {
-  return headers.get("CF-Connecting-IP") ?? headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
-}
+export const identityRoutes = new Hono<{ Bindings: AppEnv }>();
 
 function parseIntOr(value: string | undefined, fallback: number): number {
   const n = Number.parseInt(value ?? "", 10);
@@ -55,6 +73,26 @@ function buildTokenResponse(
   };
 }
 
+/**
+ * Anti-enumeration dummy KDF config (M-BE-4).
+ *
+ * The old dummy always returned the single default Argon2id config, so any
+ * real user whose KDF differed from the default was trivially revealed as
+ * "this email exists" by prelogin. The dummy is now derived deterministically
+ * from the queried email's hash, spanning the same plausible configs real
+ * accounts use (~80% Argon2id t=3/m=64/p=4, ~20% PBKDF2 600k). An attacker
+ * seeing a response cannot tell a dummy from a real user's config, and
+ * repeated probes of the same email always return the same answer.
+ */
+async function dummyKdfConfig(email: string) {
+  const hash = await sha256Hex(email.toLowerCase());
+  const bucket = Number.parseInt(hash.slice(0, 2), 16);
+  if (bucket % 5 === 0) {
+    return { kdf: 0, kdfIterations: 600_000, kdfMemory: null, kdfParallelism: null };
+  }
+  return { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 };
+}
+
 async function handlePrelogin(db: D1Database, rawBody: unknown) {
   const parsed = preloginSchema.safeParse(rawBody);
   if (!parsed.success) {
@@ -63,26 +101,18 @@ async function handlePrelogin(db: D1Database, rawBody: unknown) {
 
   const email = parsed.data.email.toLowerCase();
   const user = await db
-    .prepare("SELECT kdf_type, kdf_iterations, kdf_memory, kdf_parallelism FROM users WHERE email = ?")
+    .prepare("SELECT kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt FROM users WHERE email = ?")
     .bind(email)
     .first<{
       kdf_type: number;
       kdf_iterations: number;
       kdf_memory: number | null;
       kdf_parallelism: number | null;
+      kdf_salt: string | null;
     }>();
 
   if (!user) {
-    // Return plausible default KDF config to prevent account enumeration
-    return {
-      status: 200 as const,
-      body: {
-        kdf: 1,
-        kdfIterations: 3,
-        kdfMemory: 64,
-        kdfParallelism: 4,
-      },
-    };
+    return { status: 200 as const, body: { ...(await dummyKdfConfig(email)), kdfSalt: null, kdfSaltSupported: true } };
   }
 
   return {
@@ -92,6 +122,15 @@ async function handlePrelogin(db: D1Database, rawBody: unknown) {
       kdfIterations: user.kdf_iterations,
       kdfMemory: user.kdf_memory,
       kdfParallelism: user.kdf_parallelism,
+      // Follow-up L-CR-1 (spec §2.5): the random per-account salt for
+      // new accounts (NULL for legacy email-salt accounts). Public, like
+      // the KDF parameters themselves — the client needs it before login
+      // to derive the master key.
+      kdfSalt: user.kdf_salt ?? null,
+      // The server stores per-account random salts (migration 0003), so
+      // new accounts may register with one — the extension gates its
+      // random-salt path on this flag (see kdf-salt.ts).
+      kdfSaltSupported: true,
     },
   };
 }
@@ -109,7 +148,10 @@ identityRoutes.post("/api/accounts/prelogin", async (c) => {
 });
 
 async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAgent: string) {
-  if (env.ALLOW_SIGNUP !== "true") {
+  // NB: the generated Env type narrows ALLOW_SIGNUP to the literal
+  // default "false", so compare via String() — at runtime the binding
+  // can be "true" (e.g. temporarily enabled, or test overrides).
+  if (String(env.ALLOW_SIGNUP) !== "true") {
     return {
       status: 403 as const,
       body: {
@@ -140,41 +182,23 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
     };
   }
 
-  // Enforce KDF parameter bounds matching Bitwarden security minimums
-  if (data.kdf === 0 && (data.kdfIterations < 100_000 || data.kdfIterations > 2_000_000)) {
+  // KDF floors for NEW accounts (M-BE-6): PBKDF2 >= 600k, Argon2id t>=3 /
+  // m>=64 MiB. Legacy accounts keep their stored config at login.
+  const kdfError = validateNewKdfConfig(
+    data.kdf,
+    data.kdfIterations,
+    data.kdfMemory,
+    data.kdfParallelism,
+  );
+  if (kdfError) {
     return {
       status: 400 as const,
-      body: { error: "validation_error", message: "PBKDF2 iterations must be between 100,000 and 2,000,000" },
-    };
-  }
-  if (data.kdf === 1 && (data.kdfIterations < 1 || data.kdfIterations > 10)) {
-    return {
-      status: 400 as const,
-      body: { error: "validation_error", message: "Argon2id iterations must be between 1 and 10" },
+      body: { error: "validation_error", message: kdfError },
     };
   }
 
   const maxUsers = Math.max(1, parseIntOr(env.MAX_USERS, 1));
-  const countRow = await env.DB.prepare("SELECT COUNT(*) as cnt FROM users").first<{ cnt: number }>();
-  if ((countRow?.cnt ?? 0) >= maxUsers) {
-    return {
-      status: 403 as const,
-      body: {
-        error: "max_users_reached",
-        message: "This personal OpenVault instance has reached its user limit",
-      },
-    };
-  }
-
   const email = data.email.toLowerCase();
-  const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
-  if (existing) {
-    return {
-      status: 409 as const,
-      body: { error: "email_taken", message: "An account with this email already exists" },
-    };
-  }
-
   const serverIterations = Math.min(
     parseIntOr(env.SERVER_KDF_ITERATIONS, WORKER_MAX_PBKDF2_ITERATIONS),
     WORKER_MAX_PBKDF2_ITERATIONS,
@@ -192,34 +216,112 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
   const securityStamp = crypto.randomUUID();
   const keyPair = data.userAsymmetricKeys ?? data.keys ?? null;
 
-  await env.DB.prepare(
-    `INSERT INTO users (
-      id, email, name, master_password_hash, password_salt, server_kdf_iterations,
-      master_password_hint, symmetric_key, public_key, private_key, security_stamp,
-      kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, revision_date, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      userId,
-      email,
-      data.name ?? null,
-      serverHash,
-      saltB64,
-      serverIterations,
-      data.masterPasswordHint ?? null,
-      symmetricKey,
-      keyPair?.publicKey ?? null,
-      keyPair?.encryptedPrivateKey ?? null,
-      securityStamp,
-      data.kdf,
-      data.kdfIterations,
-      data.kdf === 1 ? (data.kdfMemory ?? 64) : null,
-      data.kdf === 1 ? (data.kdfParallelism ?? 4) : null,
-      now,
-      now,
-      now,
+  // Follow-up L-CR-1 (spec §2.5): a random per-account KDF salt for new
+  // accounts. The schema already constrains the shape (Base64 of 16/32
+  // bytes); verify the decoded length here and store it. Absent = legacy
+  // email-derived salt; prelogin returns NULL for those accounts.
+  let kdfSalt: string | null = null;
+  if (data.kdfSalt !== undefined && data.kdfSalt !== null) {
+    let decoded: Uint8Array;
+    try {
+      decoded = decodeBase64(data.kdfSalt);
+    } catch {
+      return {
+        status: 400 as const,
+        body: { error: "validation_error", message: "Invalid KDF salt encoding" },
+      };
+    }
+    if (decoded.byteLength !== 16 && decoded.byteLength !== 32) {
+      return {
+        status: 400 as const,
+        body: { error: "validation_error", message: "KDF salt must be 16 or 32 bytes" },
+      };
+    }
+    kdfSalt = data.kdfSalt;
+  }
+
+  // No separate "does this email exist?" pre-check (M-BE-4): the UNIQUE
+  // constraint on users.email is the atomic guard (M-BE-8), and a
+  // violation is answered with a GENERIC 409 that never says `email_taken`.
+  // Residual, documented oracle: a fresh email gets 200 while a taken one
+  // gets 409, so a determined prober can still distinguish them by status
+  // code. Fully closing that needs an always-200 + email-verification
+  // flow, which this server does not have.
+  //
+  // Follow-up M-BE-8: the old COUNT-then-INSERT for MAX_USERS was a
+  // check-then-act race — two concurrent registrations could both see
+  // COUNT=0 and both insert. The cap is now enforced by the INSERT
+  // itself: `INSERT ... SELECT ... WHERE (SELECT COUNT(*) FROM users)
+  // < ?` inserts 0 rows when the cap is already reached, and the
+  // affected-row count is the decision. A 0-row result is then
+  // disambiguated (cap reached -> 403, email taken -> generic 409).
+  let inserted = 0;
+  try {
+    const res = await env.DB.prepare(
+      `INSERT INTO users (
+        id, email, name, master_password_hash, password_salt, server_kdf_iterations,
+        master_password_hint, symmetric_key, public_key, private_key, security_stamp,
+        kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt, revision_date, created_at, updated_at
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+        WHERE (SELECT COUNT(*) FROM users) < ?`,
     )
-    .run();
+      .bind(
+        userId,
+        email,
+        data.name ?? null,
+        serverHash,
+        saltB64,
+        serverIterations,
+        data.masterPasswordHint ?? null,
+        symmetricKey,
+        keyPair?.publicKey ?? null,
+        keyPair?.encryptedPrivateKey ?? null,
+        securityStamp,
+        data.kdf,
+        data.kdfIterations,
+        data.kdf === 1 ? (data.kdfMemory ?? 64) : null,
+        data.kdf === 1 ? (data.kdfParallelism ?? 4) : null,
+        kdfSalt,
+        now,
+        now,
+        now,
+        maxUsers,
+      )
+      .run();
+    inserted = d1Changes(res);
+  } catch (err) {
+    // L-BE-6: UNIQUE violation (email race / duplicate) -> 409, not 500.
+    if (err instanceof Error && err.message.includes("UNIQUE")) {
+      return {
+        status: 409 as const,
+        body: {
+          error: "registration_failed",
+          message: "Registration could not be completed",
+        },
+      };
+    }
+    throw err;
+  }
+
+  if (inserted === 0) {
+    const countRow = await env.DB.prepare("SELECT COUNT(*) as cnt FROM users").first<{ cnt: number }>();
+    if ((countRow?.cnt ?? 0) >= maxUsers) {
+      return {
+        status: 403 as const,
+        body: {
+          error: "max_users_reached",
+          message: "This personal OpenVault instance has reached its user limit",
+        },
+      };
+    }
+    return {
+      status: 409 as const,
+      body: {
+        error: "registration_failed",
+        message: "Registration could not be completed",
+      },
+    };
+  }
 
   const ipHash = await sha256Hex(ip);
   await env.DB.prepare(
@@ -245,18 +347,33 @@ for (const path of [
   "/api/accounts/register",
 ]) {
   identityRoutes.post(path, async (c) => {
+    const ip = getClientIp(c.req.raw.headers);
+    const rl = await enforceIpRateLimit(c, "register", ip, REGISTER_IP_MAX_PER_HOUR, REGISTER_IP_WINDOW_MS);
+    if (!rl.allowed) {
+      c.header("Retry-After", String(rl.retryAfterSeconds));
+      return c.json(
+        { error: "too_many_requests", message: "Too many registration attempts. Try again later." },
+        429,
+      );
+    }
     const body = await c.req.json().catch(() => null);
     const res = await handleRegister(
       c.env,
       body,
-      getClientIp(c.req.raw.headers),
+      ip,
       c.req.header("User-Agent") ?? "unknown",
     );
     return c.json(res.body, res.status);
   });
 }
 
-async function parseTokenForm(req: Request): Promise<Record<string, string>> {
+/**
+ * Strict token-form parsing (M-BE-9): only `application/json` and
+ * `application/x-www-form-urlencoded` are accepted. The old fallback read
+ * the raw body as form data regardless of Content-Type. Returns `null`
+ * for any other Content-Type so the caller can answer 415.
+ */
+async function parseTokenForm(req: Request): Promise<Record<string, string> | null> {
   const contentType = req.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/json")) {
     const json = (await req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -274,23 +391,31 @@ async function parseTokenForm(req: Request): Promise<Record<string, string>> {
     });
     return out;
   }
-  const text = await req.text();
-  const params = new URLSearchParams(text);
-  const out: Record<string, string> = {};
-  for (const [k, v] of params.entries()) {
-    out[k] = v;
-  }
-  return out;
+  return null;
 }
 
 identityRoutes.post("/identity/connect/token", async (c) => {
   const form = await parseTokenForm(c.req.raw);
+  if (form === null) {
+    return c.json(
+      {
+        error: "unsupported_media_type",
+        error_description: "Content-Type must be application/json or application/x-www-form-urlencoded",
+      },
+      415,
+    );
+  }
   const grantType = form["grant_type"];
   const ip = getClientIp(c.req.raw.headers);
   const ipHash = (await sha256Hex(ip)).slice(0, 32);
   const userAgent = (c.req.header("User-Agent") ?? "unknown").slice(0, 200);
-  const ttlSeconds = Math.max(300, parseIntOr(c.env.ACCESS_TOKEN_TTL_SECONDS, 3600));
-  const refreshDays = Math.max(1, parseIntOr(c.env.REFRESH_TOKEN_TTL_DAYS, 30));
+  // M-BE-5: hard caps — access tokens never live longer than 1 hour,
+  // refresh tokens never longer than 30 days per token.
+  const ttlSeconds = clampAccessTtlSeconds(parseIntOr(c.env.ACCESS_TOKEN_TTL_SECONDS, 3600));
+  const refreshDays = Math.min(
+    Math.max(1, parseIntOr(c.env.REFRESH_TOKEN_TTL_DAYS, 30)),
+    MAX_REFRESH_DAYS,
+  );
 
   if (grantType === "password") {
     const username = (form["username"] ?? "").trim().toLowerCase();
@@ -380,11 +505,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
     const accessToken = await signAccessToken(
       {
         sub: user.id,
-        email: user.email,
-        name: user.name ?? user.email,
-        premium: true,
-        sstamp: user.security_stamp,
-        amr: ["Application"],
+        // L-BE-1: only the SHA-256 hash of the stamp goes into the token.
+        sstamp: await hashSecurityStamp(user.security_stamp),
       },
       c.env.JWT_SIGNING_SECRET,
       ttlSeconds,
@@ -405,8 +527,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         user.id,
         refreshHash,
         familyId,
-        form["deviceIdentifier"] ?? null,
-        form["deviceName"] ?? null,
+        (form["deviceIdentifier"] ?? null)?.slice(0, MAX_DEVICE_FIELD_CHARS) ?? null,
+        (form["deviceName"] ?? null)?.slice(0, MAX_DEVICE_FIELD_CHARS) ?? null,
         Number.isFinite(deviceType) ? deviceType : null,
         expiresAt,
         nowIso,
@@ -420,6 +542,21 @@ identityRoutes.post("/identity/connect/token", async (c) => {
   }
 
   if (grantType === "refresh_token") {
+    // One generic error for every refresh failure (M-BE-4): callers must
+    // not be able to distinguish invalid / revoked / expired / unknown /
+    // device-mismatched / family-expired tokens.
+    const invalidRefresh = () =>
+      c.json({ error: "invalid_grant", error_description: "Invalid refresh token" }, 400);
+
+    const rl = await enforceIpRateLimit(c, "refresh_token", ip, REFRESH_IP_MAX_PER_MINUTE, REFRESH_IP_WINDOW_MS);
+    if (!rl.allowed) {
+      c.header("Retry-After", String(rl.retryAfterSeconds));
+      return c.json(
+        { error: "too_many_requests", error_description: "Too many refresh attempts. Try again later." },
+        429,
+      );
+    }
+
     const providedRefresh = form["refresh_token"] ?? "";
     if (!providedRefresh) {
       return c.json({ error: "invalid_request", error_description: "Missing refresh_token" }, 400);
@@ -442,56 +579,94 @@ identityRoutes.post("/identity/connect/token", async (c) => {
       }>();
 
     if (!tokenRow) {
-      return c.json({ error: "invalid_grant", error_description: "Invalid refresh token" }, 400);
+      return invalidRefresh();
     }
 
     const now = new Date();
     const nowIso = now.toISOString();
 
-    // Refresh token reuse / theft detection: revoke the ENTIRE token family
-    if (tokenRow.revoked_at !== null) {
+    const revokeFamily = async (eventType: string) => {
       await c.env.DB.batch([
         c.env.DB.prepare(
           "UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL",
         ).bind(nowIso, tokenRow.family_id),
         c.env.DB.prepare(
           "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        ).bind(
-          crypto.randomUUID(),
-          tokenRow.user_id,
-          "refresh_token_replay_detected",
-          ipHash,
-          userAgent,
-          nowIso,
-        ),
+        ).bind(crypto.randomUUID(), tokenRow.user_id, eventType, ipHash, userAgent, nowIso),
       ]);
-      return c.json({ error: "invalid_grant", error_description: "Refresh token revoked" }, 400);
+    };
+
+    // Refresh token reuse / theft detection: revoke the ENTIRE token family.
+    if (tokenRow.revoked_at !== null) {
+      await revokeFamily("refresh_token_replay_detected");
+      return invalidRefresh();
     }
 
     if (Date.parse(tokenRow.expires_at) <= now.getTime()) {
-      return c.json({ error: "invalid_grant", error_description: "Refresh token expired" }, 400);
+      return invalidRefresh();
+    }
+
+    // M-BE-5: bind the refresh to the device it was issued to, when the
+    // client identifies itself. Clients that send no deviceIdentifier are
+    // unaffected; a mismatched identifier is rejected outright.
+    const presentedDeviceId = form["deviceIdentifier"];
+    if (
+      presentedDeviceId !== undefined &&
+      tokenRow.device_id !== null &&
+      presentedDeviceId !== tokenRow.device_id
+    ) {
+      return invalidRefresh();
+    }
+
+    // M-BE-5: absolute lifetime of a refresh family (default 90 days).
+    // Per-token TTL alone let a family live forever through rotation.
+    const familyMaxAgeDays = Math.max(
+      1,
+      parseIntOr(c.env.REFRESH_FAMILY_MAX_AGE_DAYS, DEFAULT_REFRESH_FAMILY_MAX_AGE_DAYS),
+    );
+    const familyRow = await c.env.DB.prepare(
+      "SELECT MIN(created_at) as oldest FROM refresh_tokens WHERE family_id = ?",
+    )
+      .bind(tokenRow.family_id)
+      .first<{ oldest: string | null }>();
+    if (
+      familyRow?.oldest &&
+      now.getTime() - Date.parse(familyRow.oldest) > familyMaxAgeDays * 24 * 60 * 60 * 1000
+    ) {
+      await revokeFamily("refresh_family_expired");
+      return invalidRefresh();
     }
 
     const user = await c.env.DB.prepare("SELECT * FROM users WHERE id = ?")
       .bind(tokenRow.user_id)
       .first<UserRow>();
     if (!user) {
-      return c.json({ error: "invalid_grant", error_description: "Account not found" }, 400);
+      return invalidRefresh();
     }
 
     const nextRefresh = generateOpaqueToken(32);
     const nextRefreshHash = await sha256Hex(nextRefresh);
     const nextExpiresAt = new Date(now.getTime() + refreshDays * 24 * 60 * 60 * 1000).toISOString();
 
-    await c.env.DB.batch([
-      c.env.DB.prepare("UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?").bind(
-        nowIso,
-        tokenRow.id,
-      ),
-      c.env.DB.prepare(
-        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(
+    // M-BE-8: revoke the old token atomically — the UPDATE only succeeds
+    // while the token is still unrevoked, and the affected-row count is
+    // the decision. Two concurrent refreshes with the same token cannot
+    // both pass this gate; the loser is treated as a replay.
+    const revoked = await c.env.DB.prepare(
+      "UPDATE refresh_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+    )
+      .bind(nowIso, tokenRow.id)
+      .run();
+    if (d1Changes(revoked) === 0) {
+      await revokeFamily("refresh_token_replay_detected");
+      return invalidRefresh();
+    }
+
+    await c.env.DB.prepare(
+      `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
         crypto.randomUUID(),
         user.id,
         nextRefreshHash,
@@ -501,17 +676,13 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         tokenRow.device_type,
         nextExpiresAt,
         nowIso,
-      ),
-    ]);
+      )
+      .run();
 
     const accessToken = await signAccessToken(
       {
         sub: user.id,
-        email: user.email,
-        name: user.name ?? user.email,
-        premium: true,
-        sstamp: user.security_stamp,
-        amr: ["Application"],
+        sstamp: await hashSecurityStamp(user.security_stamp),
       },
       c.env.JWT_SIGNING_SECRET,
       ttlSeconds,

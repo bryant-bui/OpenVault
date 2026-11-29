@@ -1746,6 +1746,9 @@ internal fun SafeChangePinBottomSheet(
     var currentPin by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
+    // H-BE-3 (integration): backend requires master-password re-auth to
+    // change the Safe passcode. Collected here only, never stored.
+    var masterPassword by remember { mutableStateOf("") }
     var revealPins by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -1849,7 +1852,18 @@ internal fun SafeChangePinBottomSheet(
                     Text("${confirmPin.length}/6", color = c.textMuted, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
                 },
                 visualTransformation = vis,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = masterPassword,
+                onValueChange = { masterPassword = it; err = null },
+                label = { Text(if (s.isVi) "Master Password (để xác thực)" else "Master Password (to confirm)") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -1872,7 +1886,7 @@ internal fun SafeChangePinBottomSheet(
             }
 
             Button(
-                enabled = !busy && currentPin.length == 6 && newPin.length == 6 && confirmPin.length == 6,
+                enabled = !busy && currentPin.length == 6 && newPin.length == 6 && confirmPin.length == 6 && masterPassword.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = c.accentButtonBg, contentColor = c.accentButtonFg),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -1886,9 +1900,10 @@ internal fun SafeChangePinBottomSheet(
                     busy = true
                     err = null
                     scope.launch {
-                        runCatching { safeRepository.changePin(currentPin, newPin) }
+                        runCatching { safeRepository.changePin(currentPin, newPin, masterPassword) }
                             .onSuccess {
                                 busy = false
+                                masterPassword = ""
                                 sheetState.hide()
                                 onChanged()
                             }
@@ -2097,6 +2112,9 @@ internal fun SafeRecoveryBottomSheet(
     var recoveryKey by remember { mutableStateOf("") }
     var newPin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
+    // H-BE-3 (integration): backend POST /api/openvault/safe/recover requires
+    // master-password re-auth. Collected here only, never stored.
+    var masterPassword by remember { mutableStateOf("") }
     var rotateKey by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -2166,6 +2184,16 @@ internal fun SafeRecoveryBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
+                value = masterPassword,
+                onValueChange = { masterPassword = it; err = null },
+                label = { Text(if (s.isVi) "Master Password (để xác thực)" else "Master Password (to confirm)") },
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
                 value = newPin,
                 onValueChange = { newPin = it.filter(Char::isDigit).take(6); err = null },
                 label = { Text(if (s.isVi) "Mã PIN mới (6 số)" else "New 6-digit PIN") },
@@ -2210,7 +2238,7 @@ internal fun SafeRecoveryBottomSheet(
                 }
             }
             Button(
-                enabled = !busy && recoveryKey.isNotBlank() && newPin.length == 6 && confirmPin.length == 6,
+                enabled = !busy && recoveryKey.isNotBlank() && newPin.length == 6 && confirmPin.length == 6 && masterPassword.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = c.accentButtonBg, contentColor = c.accentButtonFg),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -2224,9 +2252,10 @@ internal fun SafeRecoveryBottomSheet(
                     busy = true
                     err = null
                     scope.launch {
-                        runCatching { safeRepository.recoverWithRecoveryKey(recoveryKey, newPin, rotateKey) }
+                        runCatching { safeRepository.recoverWithRecoveryKey(recoveryKey, newPin, rotateKey, masterPassword) }
                             .onSuccess { newKey ->
                                 busy = false
+                                masterPassword = ""
                                 sheetState.hide()
                                 onRecovered(newKey)
                             }
