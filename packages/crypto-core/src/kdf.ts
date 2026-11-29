@@ -1,7 +1,9 @@
 import { argon2id } from "hash-wasm";
 import {
+  base64ToBytes,
   bytesToBase64,
   concatBytes,
+  randomBytes,
   toArrayBufferView,
   utf8ToBytes,
 } from "./bytes.js";
@@ -9,6 +11,103 @@ import { KdfType, type KdfConfig, type SymmetricKey } from "./types.js";
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
+}
+
+/**
+ * Random per-account KDF salt (follow-up to audit L-CR-1, §2.5 of the spec).
+ *
+ * Legacy accounts keep the deterministic email-derived salt (Bitwarden
+ * compat — `deriveMasterKey`). NEW accounts should instead generate one
+ * random salt with `generateKdfSaltB64()`, send it at registration
+ * (`kdfSalt`), and derive with `deriveMasterKeyWithRandomSalt()`. The
+ * server stores the salt (it is public, like a username) and returns it
+ * from prelogin, so any client can derive the same master key before
+ * login. A random salt removes the email-precomputation property of the
+ * legacy scheme: the same email + password no longer yields the same
+ * master key on every instance, and an attacker who knows only the email
+ * cannot precompute anything. It does NOT change the login protocol —
+ * the master password hash sent to the server is derived exactly as in
+ * §3, from whichever master key was derived.
+ */
+export const KDF_RANDOM_SALT_BYTES = 16;
+
+export function generateKdfSaltB64(): string {
+  return bytesToBase64(randomBytes(KDF_RANDOM_SALT_BYTES));
+}
+
+/** Alias kept for the extension's salt helpers (same 16-byte value). */
+export const KDF_SALT_BYTES = KDF_RANDOM_SALT_BYTES;
+
+/** Random 16-byte KDF salt as raw bytes (extension helper). */
+export function generateKdfSalt(): Uint8Array<ArrayBuffer> {
+  return randomBytes(KDF_SALT_BYTES);
+}
+
+/** Parses a Base64 KDF salt, rejecting anything that is not 16 bytes. */
+export function parseKdfSaltB64(saltB64: string): Uint8Array<ArrayBuffer> {
+  const salt = base64ToBytes(saltB64);
+  if (salt.byteLength !== KDF_SALT_BYTES) {
+    throw new Error(`Invalid KDF salt: expected ${KDF_SALT_BYTES} bytes`);
+  }
+  return salt;
+}
+
+export function validateKdfSaltB64(saltB64: string): void {
+  if (typeof saltB64 !== "string") {
+    throw new Error("KDF salt must be a Base64 string");
+  }
+  let salt: Uint8Array;
+  try {
+    salt = base64ToBytes(saltB64);
+  } catch {
+    throw new Error("KDF salt is not valid Base64");
+  }
+  if (salt.byteLength !== KDF_RANDOM_SALT_BYTES && salt.byteLength !== 32) {
+    throw new Error(
+      `KDF salt must be ${KDF_RANDOM_SALT_BYTES} or 32 bytes, got ${salt.byteLength}`,
+    );
+  }
+}
+
+/**
+ * Derives the 32-byte master key with an explicit random salt instead of
+ * the email-derived one. PBKDF2 uses the raw salt bytes; Argon2id uses
+ * them directly as well (NOT `SHA-256(email)` as the legacy path does).
+ * Same KDF floors as `deriveMasterKey` (`validateKdfConfig`, legacy tier
+ * for verification; registration flows must use the new-account tier).
+ */
+export async function deriveMasterKeyWithRandomSalt(
+  masterPassword: string,
+  saltB64: string,
+  config: KdfConfig,
+): Promise<Uint8Array<ArrayBuffer>> {
+  validateKdfConfig(config);
+  validateKdfSaltB64(saltB64);
+  const saltBytes = base64ToBytes(saltB64);
+  const passwordBytes = utf8ToBytes(masterPassword);
+  try {
+    if (config.kdf === KdfType.PBKDF2_SHA256) {
+      return await pbkdf2Sha256(passwordBytes, saltBytes, config.kdfIterations, 32);
+    }
+    const memoryKiB = (config.kdfMemory ?? 64) * 1024;
+    const parallelism = config.kdfParallelism ?? 4;
+    const rawHash = await argon2id({
+      // NOTE (L-EX-7): Argon2id runs as WebAssembly (hash-wasm), which is why
+      // the extension manifest keeps `wasm-unsafe-eval` in its CSP. Removing
+      // it breaks Argon2id derivation (PBKDF2-only accounts would still work).
+      // Do not drop the CSP token without replacing Argon2id first.
+      password: passwordBytes,
+      salt: toArrayBufferView(saltBytes),
+      iterations: config.kdfIterations,
+      memorySize: memoryKiB,
+      parallelism,
+      hashLength: 32,
+      outputType: "binary",
+    });
+    return toArrayBufferView(rawHash);
+  } finally {
+    passwordBytes.fill(0);
+  }
 }
 
 /**
@@ -123,6 +222,10 @@ async function pbkdf2Sha256(
  * Derives the 32-byte Bitwarden Master Key client-side.
  * - KdfType.PBKDF2_SHA256 (0): salt = UTF8(normalizedEmail)
  * - KdfType.Argon2id (1): salt = SHA-256(UTF8(normalizedEmail)), memory = kdfMemory * 1024 KiB
+ * - With `saltOverride`: the given random per-account salt replaces the
+ *   email-derived salt for both KDFs (L-CR-1 follow-up — random salt is
+ *   stored by the server and returned by prelogin as `kdfSalt`; see
+ *   `generateKdfSalt` / `deriveMasterKeyWithRandomSalt`).
  *
  * SECURITY (audit L-CR-1 — INTENTIONALLY UNCHANGED): the KDF salt is
  * deterministic from the user's email, NOT a per-account random salt. This is
@@ -144,6 +247,7 @@ export async function deriveMasterKey(
   masterPassword: string,
   email: string,
   config: KdfConfig,
+  saltOverride?: Uint8Array,
 ): Promise<Uint8Array<ArrayBuffer>> {
   validateKdfConfig(config);
   const passwordBytes = utf8ToBytes(masterPassword);
@@ -151,10 +255,12 @@ export async function deriveMasterKey(
 
   try {
     if (config.kdf === KdfType.PBKDF2_SHA256) {
-      return await pbkdf2Sha256(passwordBytes, emailBytes, config.kdfIterations, 32);
+      const salt = saltOverride ?? emailBytes;
+      return await pbkdf2Sha256(passwordBytes, salt, config.kdfIterations, 32);
     }
 
-    const saltDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", emailBytes));
+    const saltDigest =
+      saltOverride ?? new Uint8Array(await crypto.subtle.digest("SHA-256", emailBytes));
     const memoryKiB = (config.kdfMemory ?? 64) * 1024;
     const parallelism = config.kdfParallelism ?? 4;
 

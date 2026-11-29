@@ -160,6 +160,12 @@ export interface ExtStrings {
   browserSection: string;
   securitySection: string;
   backupSection: string;
+  backupEncryptedTitle: string;
+  backupEncryptedDesc: string;
+  backupEncryptedBtn: string;
+  backupRestoreBtn: string;
+  backupStandardWarning: string;
+  backupRestored: (folders: number, ciphers: number) => string;
   aboutSection: string;
   lockNow: string;
   // Vault+
@@ -343,6 +349,15 @@ const EN: ExtStrings = {
   browserSection: "Browser Integration",
   securitySection: "Security & Unlock",
   backupSection: "Backup & Migration",
+  backupEncryptedTitle: "Client-Encrypted Backup (Recommended)",
+  backupEncryptedDesc:
+    "Sealed on this device with a fresh random key wrapped by your vault key (OVBK:v1). The file is opaque — the server never receives it and cannot read it. Only this account's Master Password can restore it.",
+  backupEncryptedBtn: "Download Client-Encrypted Backup",
+  backupRestoreBtn: "Restore Client-Encrypted Backup",
+  backupStandardWarning:
+    "Standard R2 snapshot: generated on the server from your stored vault data. It contains your wrapped keys and KDF parameters, so its safety depends entirely on the R2 bucket staying private.",
+  backupRestored: (folders, ciphers) =>
+    `Restored ${folders} folders and ${ciphers} items from the encrypted backup.`,
   aboutSection: "About OpenVault",
   lockNow: "Lock now",
   vaultPlus: "Vault+",
@@ -525,6 +540,15 @@ const VI: ExtStrings = {
   browserSection: "Thiết Lập Trình Duyệt",
   securitySection: "Bảo Mật & Mở Khóa",
   backupSection: "Sao Lưu & Di Chuyển Dữ Liệu",
+  backupEncryptedTitle: "Sao Lưu Mã Hóa Phía Client (Khuyến Nghị)",
+  backupEncryptedDesc:
+    "Được niêm phong ngay trên thiết bị này bằng khóa ngẫu nhiên mới, bọc bằng khóa vault của anh (OVBK:v1). Tệp hoàn toàn mờ — server không bao giờ nhận được nó và không thể đọc được. Chỉ Master Password của tài khoản này mới khôi phục được.",
+  backupEncryptedBtn: "Tải Xuống Bản Sao Lưu Mã Hóa Phía Client",
+  backupRestoreBtn: "Khôi Phục Bản Sao Lưu Mã Hóa Phía Client",
+  backupStandardWarning:
+    "Snapshot R2 chuẩn: do server tạo từ dữ liệu vault đã lưu. Nó chứa khóa đã bọc và tham số KDF của anh, nên an toàn của nó hoàn toàn phụ thuộc vào việc bucket R2 luôn ở chế độ riêng tư.",
+  backupRestored: (folders, ciphers) =>
+    `Đã khôi phục ${folders} thư mục và ${ciphers} mục từ bản sao lưu mã hóa.`,
   aboutSection: "Giới Thiệu OpenVault",
   lockNow: "Khóa",
   vaultPlus: "Vault+",

@@ -108,6 +108,11 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
 
+    // Audit M-AN-4 (follow-up): SQLCipher encrypts the Room database at rest.
+    // Audit M-AN-5 (follow-up): EncryptedSharedPreferences encrypts the prefs file.
+    implementation(libs.net.zetetic.sqlcipher)
+    implementation(libs.androidx.security.crypto)
+
     implementation(libs.androidx.camera.core)
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)

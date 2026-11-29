@@ -49,11 +49,27 @@ Normalize email before use: `normalizedEmail = email.trim().toLowerCase()`.
 - Registration, account creation, and KDF-change flows MUST call `validateNewAccountKdfConfig` (or `validateKdfConfig(..., { forNewAccount: true })`).
 - Defaults are unchanged and already exceed the new-account floor: PBKDF2 600,000; Argon2id t=3/m=64MiB/p=4.
 
-### 2.4 Deterministic KDF salt (audit L-CR-1 — INTENTIONALLY UNCHANGED)
+### 2.4 Deterministic KDF salt (audit L-CR-1 — INTENTIONALLY UNCHANGED for legacy accounts)
 
 The KDF salt is deterministic from the email (`UTF8(normalizedEmail)` for PBKDF2, its SHA-256 for Argon2id) — NOT a per-account random salt. This is a Bitwarden-compatibility requirement: the salt must be derivable on any client from the email alone, before login. It is unique per user (emails are unique), so there is no shared rainbow table, but an attacker who knows the victim's email can precompute for that specific victim, and the same email + password yields the same master key on every instance. This is accepted and recorded here; a future OpenVault-native format could use a random 16–32B salt stored with the account, at the cost of Bitwarden compatibility.
 
 Output: `masterKey` = **32 bytes** (256-bit).
+
+### 2.5 Random per-account KDF salt for NEW accounts (follow-up to L-CR-1)
+
+The "future format" from §2.4 now exists — alongside the legacy one, not replacing it:
+
+| | Legacy accounts | New accounts (recommended) |
+|---|---|---|
+| Salt | Deterministic from email (§2.4) | Random 16 bytes, `generateKdfSaltB64()` |
+| Derive | `deriveMasterKey(password, email, config)` | `deriveMasterKeyWithRandomSalt(password, saltB64, config)` (PBKDF2: raw salt bytes; Argon2id: raw salt bytes, NOT `SHA-256(email)`) |
+| Stored | Nothing (derived from email) | `users.kdf_salt` (Base64, public like the KDF parameters) |
+| Prelogin | `kdfSalt: null` | Returns the stored `kdfSalt`, so any client can derive before login |
+| Rotation | N/A | Send a new `kdfSalt` with `POST /api/accounts/password` |
+
+- Migration is explicit and lossless: legacy accounts keep working untouched (their `kdf_salt` is `NULL` and prelogin returns `null`); an account moves to the random salt only when the client supplies one at registration or at a password change. There is no server-side migration of existing accounts — the server cannot re-derive a master key it never sees.
+- A random salt removes the email-precomputation property: the same email + password no longer yields the same master key on every instance, and knowing only the email buys an attacker nothing. It does NOT change the login protocol: the `masterPasswordHash` sent to the server (§3) is derived from whichever master key was produced, identically in both modes.
+- The salt is public by design (prelogin returns it to unauthenticated callers, like the KDF parameters). Its secrecy is not load-bearing; its randomness is.
 
 ---
 
@@ -74,6 +90,17 @@ masterPasswordHash = Base64(masterPasswordHashBytes)
 For offline local unlock verification (`localMasterPasswordHash`), run the same operation with `iterations = 2`.
 
 > **SECURITY (audit M-CR-3): `masterPasswordHash` is a credential equivalent to the master password (pass-the-hash).** Anyone who obtains it can log in without knowing the master password, and the server cannot distinguish a stolen hash from a genuine one. It must NEVER be logged, put in a URL, or included in error messages or crash reports. If compromise is suspected, the user must change the master password immediately (that rotates the hash). The protocol is deliberately NOT changed — keeping the Bitwarden-compatible login flow — so the mitigation is handling discipline plus re-authentication (master password or TOTP) for sensitive operations on the server/caller side. A future protocol version could replace it with a client-side proof (SRP/OPAQUE).
+>
+> **Re-authentication is mandatory for these sensitive operations** (the server verifies the CURRENT `masterPasswordHash` again before acting; a stolen JWT alone is not enough):
+> - Changing the master password (`POST /api/accounts/password`).
+> - Changing the Vault+ passcode (`PUT /api/openvault/safe/passcode`).
+> - Vault+ recovery (`POST /api/openvault/safe/recover`) — the only endpoint allowed to clear a PIN lockout.
+> - Wiping Vault+ (`DELETE /api/openvault/safe/reset`).
+> - Downloading a backup file (`POST /api/openvault/backup/download`, follow-up) — POST with a JSON body, never a GET, precisely so the hash never appears in a URL. Wrong guesses are rate-limited like the Safe reset endpoint.
+>
+> **Not** step-up gated, deliberately: ordinary vault sync/CRUD and login itself (the JWT is the credential there — that is the Bitwarden model, and per-operation re-auth would break every client); uploading a client-encrypted backup blob (a write of the caller's own opaque data under a unique key, no read of anyone else's data). The line is: *bulk export / destruction / credential rotation* requires step-up; *normal vault use* does not.
+>
+> **Verified (follow-up):** no logging call in `packages/crypto-core`, `backend/src`, or the worker `onError` handler prints a `masterPasswordHash` (grep for it returns only the authentication code paths themselves). Keep it that way — in particular, never log the PIN verifier either (spec §9.6).
 
 ### Server-Side Password Hash Verification (Cloudflare Workers)
 Because Cloudflare Workers enforces a maximum of `100,000` iterations for Web Crypto `PBKDF2` and a `10ms` CPU budget on the Free tier:
@@ -115,7 +142,7 @@ stretchedMasterKey = stretchedEncKey || stretchedMacKey                       //
 - For full compatibility with official Bitwarden clients, the client also generates an **RSA-2048 OAEP** keypair:
   - `publicKey`: Base64-encoded SPKI DER.
   - `encryptedPrivateKey`: PKCS#8 DER encrypted with `userSymmetricKey` as a Type 2 CipherString.
-- **New keypairs use OAEP-SHA-256** (audit L-CR-3; was OAEP-SHA-1). OAEP-SHA-1 remains available only as an explicit opt-in (`{ hash: "SHA-1" }`) for legacy Bitwarden interop.
+- **New keypairs use OAEP-SHA-256** (audit L-CR-3). OAEP-SHA-1 was removed entirely in the follow-up: `generateProtectedRsaKeyPair` takes no hash option anymore and always uses SHA-256. No code path in the repo ever used SHA-1 (verified by grep + the function-arity test in `crypto-core.test.ts`). (The "SHA-1" in TOTP is HMAC-SHA-1 per RFC 6238 — a different primitive, still standard there — not RSA-OAEP.)
 - **Compat-only:** the RSA keypair exists solely for Bitwarden compatibility. No code in this repo decrypts anything with the RSA private key; if RSA is ever used for real decryption/sharing, that flow must be specified and reviewed separately.
 
 ---
@@ -211,7 +238,9 @@ Vault+ provides an isolated Zero-Knowledge encrypted document storage space insi
 
 ### 9.4 Server-Enforced Lockout Policy
 - **Cooldown:** Every 5 consecutive failed PIN attempts (`5`, `10`), the server sets a **15-minute cooldown** (`locked_until = now + 900000`) and withholds `passcodeEncryptedSafeKey` (`null`).
-- **Permanent PIN Lockout:** At **15 total consecutive failed PIN attempts**, the server sets `recovery_required = 1`, permanently withholds `passcodeEncryptedSafeKey`, and requires either Recovery Key recovery (`PUT /api/openvault/safe/passcode`) or Master Password-verified Vault+ wipe (`DELETE /api/openvault/safe/reset`).
+- **Permanent PIN Lockout:** At **15 total consecutive failed PIN attempts**, the server sets `recovery_required = 1`, permanently withholds `passcodeEncryptedSafeKey`, and requires either Recovery Key recovery (`POST /api/openvault/safe/recover`) or Master Password-verified Vault+ wipe (`DELETE /api/openvault/safe/reset`).
+- **Atomicity (follow-up to M-BE-8):** failure counting and counter resets are single conditional `UPDATE`s (`failed_attempts = failed_attempts + 1` with `CASE` for cooldown/recovery; reset only `WHERE recovery_required = 0 AND (locked_until IS NULL OR locked_until <= now)`), and the affected-row count is the decision. Parallel attempts can no longer both read the same counter and both write the same incremented value.
+- **Which lockout is real depends on the mode (§9.6):** for verifier-enabled configs the server verifies every attempt itself, so the lockout is real enforcement. For legacy configs (no verifier) the server still only counts what the client reports, so the lockout there remains UX-only.
 
 ### 9.5 Fetch-on-demand: NEVER cache the wrapped Safe key locally (audit H-CR-2)
 
@@ -221,6 +250,48 @@ Client rules (TS helpers in `personal-safe.ts`: `stripPasscodeWrappedKeyForCache
 - NEVER persist `passcodeEncryptedSafeKey` locally. Fetch it from the server on every unlock attempt, use it once, drop the reference. Only the stripped config (wrapped key = `null`) may be cached.
 - NEVER persist the unwrapped `safeKey` either — hold it only in the in-memory ephemeral session (auto-cleared after the auto-lock TTL) and clear it on lock/logout.
 - The extension (`safe-handler.ts`) and Android (`SafeRepository.kt`) must adopt this; the change is client-side and is tracked separately from this package.
+
+### 9.6 Vault+ PIN verifier — server-verified attempts WITHOUT learning the PIN (follow-up to H-BE-4)
+
+**Why this exists.** The original `POST /api/openvault/safe/unlock-attempt` trusted the client: it accepted `{ success: true }` and reset the lockout. Anyone holding a stolen JWT could reset the counters at will, and anyone holding the wrapped key could brute-force the PIN offline without the server ever seeing an attempt. A full OPAQUE/SRP protocol would fix this properly but is too large for one PR; this verifier-hash scheme is the deliberate middle step, and its limits are stated below — it is not presented as OPAQUE.
+
+**Protocol.**
+1. The client derives the PIN wrapping key exactly as for `protectSafeKeyWithPin` (same PIN, same `passcodeSalt`, same KDF config — Argon2id t=3/m=64MiB/p=4 by default) and computes:
+   ```text
+   verifier = HMAC-SHA256(key = wrappingKey.macKey,
+                          data = UTF8("OV-SAFE-PIN-VERIFIER-v1"))   // 32 bytes, Base64
+   ```
+   (`deriveSafePinVerifier` in `packages/crypto-core/src/personal-safe.ts`; same derivation, `kind: "passphrase"`, for Vault+ passphrases.)
+2. The client sends `{ verifier }` to `POST /api/openvault/safe/unlock-attempt`. The server stores only `SHA-256(UTF8(verifierBase64))` as hex in `personal_safe_configs.pin_verifier_hash` — never the verifier itself — and compares in constant time (`timingSafeEqual` over the digests). The SERVER then decides success/failure and enforces §9.4.
+3. On success the server resets the counters and returns `passcodeEncryptedSafeKey` + `passcodeSalt` in the unlock-attempt response. For verifier-enabled configs this is the ONLY way to obtain the wrapped key: `GET /api/openvault/safe/config` returns `pinVerifierEnabled: true` and `passcodeEncryptedSafeKey: null` always, so a JWT holder can no longer fetch the wrapped key and brute-force offline.
+4. Failure increments the counters atomically (§9.4) and returns `ok: false` with the new counts; cooldown/recovery states answer 429/423 before any verification.
+
+**Migration (no user is locked out).**
+- `pin_verifier_hash` is `NULL` for all existing configs. Legacy configs keep the old `{ success }` flow (server counts what the client reports; lockout UX-only there) until they upgrade.
+- Upgrade points: Vault+ setup, passcode change, and recovery accept an optional `pinVerifierHash` (SHA-256 hex of the verifier). A passcode change that omits it CLEARS any stored verifier — the old PIN's verifier must not survive a PIN change — and the config falls back to legacy until a newer client supplies one.
+- Clients that do not know the verifier flow keep working against legacy configs; they receive `verifier_required` (400) only if they send `{ success }` to a verifier-enabled config, and `verifier_not_configured` (400) if they send a verifier to a legacy config.
+
+**Honest limits — do not over-claim this.**
+- The verifier is NOT OPAQUE/SRP: it is a static bearer proof. If it is observed in transit or in a log, it can be replayed until the PIN changes. Mitigations: it travels only over HTTPS inside an authenticated request, and it must NEVER be logged (client or server), put in a URL, or included in error messages.
+- A database leak does NOT hand out a replayable verifier (only its SHA-256 hash is stored), but the attacker can still offline brute-force the PIN against the hash at Argon2id cost per guess — the verifier adds no entropy. A 6-digit PIN remains ~20 bits; prefer the Vault+ passphrase (§9.1).
+- The verifier proves knowledge of the PIN-derived key, not of the Safe key itself: the HMAC output cannot be turned back into the wrapping key, and the wrapped Safe key cannot be derived from the verifier.
+
+### 9.7 Client-encrypted backups (follow-up to H-BE-2)
+
+The legacy server-generated R2 snapshot (§11.9) is NOT additionally encrypted with a user key — the server cannot do that under zero-knowledge — so its confidentiality rests entirely on the R2 bucket staying private. The opt-in alternative, for clients that want a backup the server cannot read at all:
+
+- **Envelope (`OVBK` v1, `packages/crypto-core/src/backup-key.ts`):**
+  ```text
+  Bytes 0..3   : Magic ASCII "OVBK" (0x4F 0x56 0x42 0x4B)
+  Byte  4      : Version = 0x01
+  Byte  5      : CipherSuite = 0x01 (AES-256-GCM)
+  Bytes 6..17  : Random 12-byte IV
+  Bytes 18..N  : Ciphertext || 16-byte GCM Authentication Tag
+  AAD          : UTF8("OVBK:v1:" + userId)
+  ```
+- **Key:** a dedicated backup key, random 32 bytes (`generateBackupKey`) or derived from a backup passphrase via Argon2id t=3/m=64MiB/p=4 (`deriveBackupKeyFromPassphrase`, 16-byte random salt). The key NEVER leaves the client. The server receives only the envelope plus the key's SHA-256 fingerprint (`X-Backup-Key-Fingerprint` header), which identifies the key without revealing it.
+- **Flow:** the client builds the snapshot payload itself from its own sync data, encrypts it (`encryptBackupPayload`, plaintext cap 25 MiB), uploads the envelope to `POST /api/openvault/backups/upload` (shares the manual-backup budget, 5/hour/user), and later downloads it via `POST /api/openvault/backup/download` (master-password re-auth, §3) and decrypts locally (`decryptBackupPayload` — wrong key, wrong userId, or any tampering fails the GCM tag). See `docs/backup-encryption.md` for the operator guide.
+- **Trade-off, stated plainly:** LOSE THE BACKUP KEY = LOSE THE BACKUP. There is no recovery flow, by design. And what is deliberately NOT offered: encrypting the snapshot with a SERVER-held key. That would look like an "encrypted backup" while giving the server (and anyone who compromises it) the decryption key — it would destroy the zero-knowledge property for zero real gain.
 
 ## 10. Main-Vault Unlock PIN & Passphrase Generator
 
@@ -244,10 +315,12 @@ Client rules (TS helpers in `personal-safe.ts`: `stripPasscodeWrappedKeyForCache
 What this design does and does not protect against. Anything listed here as "accepted" is a deliberate trade-off, not an oversight — changing it requires a protocol/format decision, not a bug fix.
 
 1. **Offline brute-force of low-entropy secrets is the primary threat.** The server is zero-knowledge (it never sees plaintext), so the attacker model is: someone obtains the encrypted database / R2 backup / a copy of local storage. Master passwords, PINs, and passphrases are then only as strong as their entropy × KDF cost. There is no server-side rate limit that can help offline. This is why PIN minimums, Argon2id, and the EFF passphrase list matter — and why a 6-digit PIN must never be presented as strong.
-2. **Client-side lockout/attempt counters are UX, not security.** Main-vault PIN wipe-after-N-tries and any client-side Vault+ attempt counting can be bypassed by copying the stored record. Only the server-side Vault+ lockout (§9.4) is real enforcement — and only while the wrapped key is NOT cached locally (§9.5).
+2. **Client-side lockout/attempt counters are UX, not security — except the Vault+ verifier mode.** Main-vault PIN wipe-after-N-tries and any client-side Vault+ attempt counting can be bypassed by copying the stored record. The server-side Vault+ lockout (§9.4) is real enforcement ONLY for verifier-enabled configs (§9.6), where the server verifies each attempt itself and withholds the wrapped key until a correct verifier — and only while the wrapped key is NOT cached locally (§9.5). For legacy configs (no verifier) the server still only counts what the client reports, so that lockout remains UX-only.
 3. **Metadata is plaintext on the server (audit L-CR-6, accepted Bitwarden trade-off).** Cipher `type`, `favorite`, `reprompt`, `folderId`, `organizationId`, `revisionDate`, `creationDate`, `deletedDate`, and `Fido2Credential.creationDate` are stored unencrypted (they pass through `...plain` in `vault.ts`). The server — and anyone reading the DB/backup — learns item types, counts, folder graph, timestamps, and which items are favourited, but NOT contents. Hiding metadata would require a different sync format.
 4. **Type 2 CipherStrings have no context binding (audit M-CR-2, accepted while Bitwarden-compatible).** A malicious server/sync writer can transplant a valid encrypted field between ciphers/fields and it will still verify (integrity per-field, not per-context). Type 7 (§6.1) fixes this but is opt-in and off by default because it breaks Bitwarden compatibility.
-5. **KDF salt is deterministic from email (audit L-CR-1, accepted).** See §2.4.
+5. **KDF salt is deterministic from email for legacy accounts (audit L-CR-1, accepted).** See §2.4. New accounts can use a random per-account salt (§2.5) instead; legacy accounts are untouched.
 6. **`masterPasswordHash` is pass-the-hash (audit M-CR-3, accepted).** See §3.
-7. **RSA keypair is compat-only (audit L-CR-3).** See §5. Nothing decrypts with it.
+7. **RSA keypair is compat-only (audit L-CR-3).** See §5. Nothing decrypts with it. OAEP-SHA-1 was removed entirely in the follow-up; only SHA-256 remains.
 8. **Zeroize in JS is best-effort (audit L-CR-5).** `zeroize()` wipes live `Uint8Array` buffers in `finally` on every path (password bytes in `kdf.ts`, PIN bytes + derived keys in `pin.ts`, wrapping keys in `personal-safe.ts`), but JS strings are immutable and cannot be wiped, the GC may retain copies, and WebCrypto/`hash-wasm` may copy buffers internally. Treat zeroize as shrinking the exposure window, not as erasing the key from memory. Minimise key lifetime (short sessions, lock on timeout) as the primary control.
+9. **Legacy R2 backups are not additionally encrypted (audit H-BE-2, accepted with an alternative).** The server-generated snapshot contains the vault as the server already stores it, plus KDF parameters and wrapped keys — anyone who obtains the file can offline brute-force the master password. Its confidentiality rests entirely on the R2 bucket staying private. The client-encrypted alternative (§9.7, `docs/backup-encryption.md`) is the opt-in fix; encrypting with a server-held key was deliberately rejected because it would break zero-knowledge. The legacy snapshot responses now label themselves `legacy-server-snapshot` with a warning instead of implying more.
+10. **`wasm-unsafe-eval` in the extension CSP is kept on purpose (audit L-EX-7).** Argon2id runs via WebAssembly (`hash-wasm`) in `kdf.ts`, `pin.ts`, and `personal-safe.ts` — master-key derivation, PIN wrapping, and Vault+ wrapping all depend on it. Removing `wasm-unsafe-eval` from `extension/public/manifest.json` would break every Argon2id unlock (the extension would have to fall back to PBKDF2-only or fail). The CSP still restricts everything else (`script-src 'self' 'wasm-unsafe-eval'` on extension pages only; no remote scripts, no `eval(` in code — verified: 0 `eval(`/`Function(`/`innerHTML` in extension `src/`).

@@ -61,6 +61,8 @@ export default defineConfig({
       ACCESS_TOKEN_TTL_SECONDS: bindings.text("3600"),
       REFRESH_TOKEN_TTL_DAYS: bindings.text("30"),
       BACKUP_RETENTION_DAYS: bindings.text("30"),
+      // Max bytes for a client-encrypted backup envelope upload (25 MiB)
+      MAX_CLIENT_BACKUP_BYTES: bindings.text("26214400"),
       SAFE_MAX_FILE_BYTES: bindings.text("5242880"),
       SAFE_MAX_THUMB_BYTES: bindings.text("131072"),
       SAFE_TRASH_RETENTION_DAYS: bindings.text("30"),

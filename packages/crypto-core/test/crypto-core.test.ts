@@ -23,6 +23,7 @@ import {
   decryptFolder,
   decryptString,
   deriveMasterKey,
+  deriveMasterKeyWithRandomSalt,
   deriveMasterPasswordHash,
   encryptBytes,
   encryptBytesWithAad,
@@ -33,6 +34,7 @@ import {
   estimatePassphraseEntropyBits,
   estimatePasswordStrength,
   extractVaultTextFromZip,
+  generateKdfSaltB64,
   generatePassphrase,
   generatePassphraseWithEntropy,
   generatePassword,
@@ -678,5 +680,52 @@ describe("@openvault/crypto-core — Audit fixes 2026-11-29 (H-CR-1/2, M-CR-1..4
     await expect(prepareUniversalVaultImport(bigJson, generateUserSymmetricKey())).rejects.toThrow(
       /10_000|10000/,
     );
+  });
+});
+
+describe("@openvault/crypto-core — Follow-up: random KDF salt + RSA SHA-256-only (spec §2.5, §5)", () => {
+  it("random KDF salt: same password+salt derives the same key; different salt/email-salt differ", async () => {
+    const config = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const saltB64 = generateKdfSaltB64();
+    expect(saltB64).toMatch(/^[A-Za-z0-9+/]{22}==$/); // Base64 of 16 bytes
+    expect(generateKdfSaltB64()).not.toBe(saltB64);
+
+    const keyA = await deriveMasterKeyWithRandomSalt("Master-Password!2026", saltB64, config);
+    const keyB = await deriveMasterKeyWithRandomSalt("Master-Password!2026", saltB64, config);
+    expect(bytesToHex(keyA)).toBe(bytesToHex(keyB));
+
+    const otherSalt = generateKdfSaltB64();
+    const keyC = await deriveMasterKeyWithRandomSalt("Master-Password!2026", otherSalt, config);
+    expect(bytesToHex(keyA)).not.toBe(bytesToHex(keyC));
+
+    // Legacy email-derived key differs from the random-salt key.
+    const legacy = await deriveMasterKey("Master-Password!2026", "user@openvault.test", config);
+    expect(bytesToHex(keyA)).not.toBe(bytesToHex(legacy));
+
+    // Argon2id path with a random salt also works and is deterministic.
+    const argonConfig = { kdf: KdfType.Argon2id, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 };
+    const aKeyA = await deriveMasterKeyWithRandomSalt("Master-Password!2026", saltB64, argonConfig);
+    const aKeyB = await deriveMasterKeyWithRandomSalt("Master-Password!2026", saltB64, argonConfig);
+    expect(bytesToHex(aKeyA)).toBe(bytesToHex(aKeyB));
+    expect(bytesToHex(aKeyA)).not.toBe(bytesToHex(keyA));
+
+    await expect(
+      deriveMasterKeyWithRandomSalt("Master-Password!2026", "not-base64!!!", config),
+    ).rejects.toThrow();
+    await expect(
+      deriveMasterKeyWithRandomSalt("Master-Password!2026", bytesToBase64(new Uint8Array(8)), config),
+    ).rejects.toThrow(/16 or 32 bytes/);
+  });
+
+  it("RSA-OAEP SHA-1 opt-in is gone: generateProtectedRsaKeyPair takes only the user key", async () => {
+    // Arity guard: if anyone re-adds an options parameter, this fails.
+    expect(generateProtectedRsaKeyPair.length).toBe(1);
+    const userKey = generateUserSymmetricKey();
+    const rsa = await generateProtectedRsaKeyPair(userKey);
+    expect(rsa.publicKey.length).toBeGreaterThan(100);
+    expect(rsa.encryptedPrivateKey.startsWith("2.")).toBe(true);
+    // The encrypted private key still decrypts under the user key.
+    const raw = await decryptBytes(rsa.encryptedPrivateKey, userKey);
+    expect(raw.byteLength).toBeGreaterThan(1000); // PKCS#8 RSA-2048
   });
 });

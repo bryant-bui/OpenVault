@@ -125,6 +125,21 @@ class PasskeyCryptoEngineTest {
     }
 
     @Test
+    fun rpIdValidationForNativeAppOriginsIsSyntacticOnly() {
+        // Audit H-AN-1: for an `android:apk-key-hash:` origin this function only
+        // checks that the RP ID LOOKS like a registrable domain. It does NOT prove
+        // the calling app is associated with the RP — that is the job of
+        // DigitalAssetLinksVerifier, enforced in PasskeyAuthActivity.
+        val nativeOrigin = PasskeyCryptoEngine.computeAndroidApkKeyHashOrigin("dummy-cert".toByteArray())
+        assertTrue(PasskeyCryptoEngine.isValidRpIdForOrigin("github.com", nativeOrigin))
+        assertTrue(PasskeyCryptoEngine.isValidRpIdForOrigin("sub.github.com", nativeOrigin))
+        assertFalse(PasskeyCryptoEngine.isValidRpIdForOrigin("github.io", nativeOrigin)) // public suffix
+        assertFalse(PasskeyCryptoEngine.isValidRpIdForOrigin("evil", nativeOrigin)) // no dot
+        assertFalse(PasskeyCryptoEngine.isValidRpIdForOrigin("", nativeOrigin))
+        assertFalse(PasskeyCryptoEngine.isValidRpIdForOrigin(".github.com", nativeOrigin))
+    }
+
+    @Test
     fun parsesWebAuthnCreateAndGetRequestJsonCleanly() {
         val createJson = """
             {

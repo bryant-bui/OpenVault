@@ -1,0 +1,64 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const EXT_ROOT = path.resolve(import.meta.dirname, "..");
+const read = (rel: string) => fs.readFileSync(path.join(EXT_ROOT, rel), "utf8");
+/** Source with comments stripped, so doc comments explaining a rule don't trip the assertions. */
+const stripComments = (src: string) =>
+  src
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|\s)\/\/.*$/gm, "$1");
+
+/**
+ * H-EX-1 / H-EX-2 PoC (static, runs in CI): proves the PR #1 fixes are
+ * still in force by asserting on the shipped source. A regression that
+ * re-introduces a password input in the page, or a `request.url` trust,
+ * fails this test before it can ship.
+ */
+describe("H-EX-1 — no Master Password / PIN input is ever rendered in a web page", () => {
+  const autofill = read("src/content/autofill.ts");
+  const worker = read("src/background/service-worker.ts");
+
+  it("content script never creates an <input> element", () => {
+    expect(autofill).not.toContain('createElement("input")');
+    expect(autofill).not.toContain("createElement('input')");
+    // It only READS / FILLS the page's own fields (i.type === "password"
+    // comparisons) — it never assigns a password type to an element it made.
+    expect(autofill).not.toMatch(/\.type\s*=\s*["']password["']/);
+  });
+
+  it("a locked vault only offers to open the extension popup", () => {
+    expect(autofill).toContain('type: "OPEN_POPUP"');
+    expect(worker).toContain('case "OPEN_POPUP"');
+    expect(worker).toContain("chrome.action.openPopup()");
+  });
+
+  it("no Master Password / PIN prompt text is rendered into the page DOM", () => {
+    // After stripping comments, no code (string literal, label, placeholder)
+    // may mention a Master Password prompt — the page must never ask for one.
+    expect(stripComments(autofill)).not.toMatch(/master password/i);
+    expect(stripComments(autofill)).not.toMatch(/enter (your )?pin/i);
+  });
+});
+
+describe("H-EX-2 — background never trusts request.url", () => {
+  const worker = read("src/background/service-worker.ts");
+  const senderUrl = read("src/shared/sender-url.ts");
+
+  it("resolveSenderPageUrl takes no request object at all", () => {
+    expect(stripComments(senderUrl)).not.toContain("request.url");
+    expect(senderUrl).toContain("sender.tab");
+    expect(senderUrl).toContain("getFrame");
+  });
+
+  it("GET_MATCHES_FOR_URL resolves the URL from the sender, not the request", () => {
+    expect(worker).toContain("resolveSenderPageUrl(sender, chrome.webNavigation)");
+    // Any `request.url` left in the file must be inside a comment only.
+    for (const line of worker.split("\n")) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("//") || trimmed.startsWith("*")) continue;
+      expect(line).not.toContain("request.url");
+    }
+  });
+});

@@ -9,6 +9,27 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 
+/**
+ * Vault+ ("Safe") API client.
+ *
+ * API contract, verified against backend `src/routes/safe.ts` +
+ * `src/schemas/safe.ts` at PR #1 (commit fda51b17) — this client matches it:
+ * - `POST /api/openvault/safe/unlock-attempt { success: Boolean }` — the client
+ *   REPORTS the unlock outcome; the server only counts what it is told. This
+ *   lockout is UX, not server-side enforcement (audit H-BE-4): a malicious
+ *   client can report `success: true`, and offline PIN brute-force ignores
+ *   this endpoint entirely. Real enforcement needs a PIN verifier
+ *   (OPAQUE/SRP) on the backend — NOT implemented there yet, and no such
+ *   claim is made here. See `android/docs/safe-pin-verifier-sync.md` for the
+ *   verifier design and the client changes it will require.
+ * - `PUT /api/openvault/safe/passcode` requires `masterPasswordHash`
+ *   (H-BE-3); `POST /api/openvault/safe/recover` is the only endpoint that
+ *   may clear the lockout counters.
+ *
+ * Forward compatibility: the JSON parser ignores unknown keys, so new
+ * server-side fields (e.g. a verifier challenge) will not break this client —
+ * but they will also not be USED until the client is updated for them.
+ */
 class SafeApiClient(
     private val core: BitwardenApiClient,
 ) {

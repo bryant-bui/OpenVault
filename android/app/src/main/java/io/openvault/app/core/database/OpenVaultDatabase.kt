@@ -12,6 +12,7 @@ import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import io.openvault.app.core.security.DatabaseKeyManager
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -244,26 +245,53 @@ abstract class OpenVaultDatabase : RoomDatabase() {
             }
         }
 
-        fun create(context: Context): OpenVaultDatabase =
-            Room.databaseBuilder(
-                context.applicationContext,
+        fun create(context: Context): OpenVaultDatabase {
+            val appContext = context.applicationContext
+            // 1. Recover from an interrupted plaintext→encrypted migration, if any.
+            DatabaseMigration.recoverInterruptedMigrationIfNeeded(appContext)
+            // 2. Database passphrase (Keystore-sealed, StrongBox preferred).
+            //    If the sealed passphrase is unrecoverable, quarantine the
+            //    unreadable encrypted file aside and start fresh — the vault
+            //    re-syncs from the server after sign-in. The quarantined file
+            //    is kept, never deleted.
+            val passphrase = try {
+                DatabaseKeyManager.getOrCreatePassphrase(appContext)
+            } catch (_: DatabaseKeyManager.DatabaseKeyUnrecoverableException) {
+                DatabaseMigration.quarantineUnreadableDatabase(appContext)
+                DatabaseKeyManager.discardSealedKey(appContext)
+                DatabaseKeyManager.getOrCreatePassphrase(appContext)
+            }
+            // 3. Migrate a legacy plaintext database, if one exists. The
+            //    snapshot is read and the file renamed aside BEFORE the
+            //    encrypted instance is built (SQLCipher cannot open a
+            //    plaintext file under the same name).
+            val snapshot = DatabaseMigration.beginPlaintextMigration(appContext)
+            val db = Room.databaseBuilder(
+                appContext,
                 OpenVaultDatabase::class.java,
-                "openvault_encrypted.db",
+                DatabaseMigration.DATABASE_NAME,
             )
                 .addMigrations(MIGRATION_1_2)
-                // Audit M-AN-4: NO fallbackToDestructiveMigration. A missing migration must
-                // FAIL LOUDLY (Room throws) instead of silently wiping the local vault.
-                // Every future schema change needs an explicit Migration object.
+                // Audit M-AN-4 (follow-up): the database is now encrypted at
+                // rest with SQLCipher (net.zetetic:android-database-sqlcipher).
+                // The passphrase is 32 random bytes, sealed with a dedicated
+                // Keystore key (see DatabaseKeyManager). Cipher/folder content
+                // was already E2EE; SQLCipher additionally hides metadata
+                // (types, dates, sizes, Safe blob SHA-256, lockout counters).
                 //
-                // SQLCipher decision (also M-AN-4), recorded honestly: the DB is still NOT
-                // encrypted at rest. The cipher/folder CONTENT is already E2EE (only Type 2
-                // CipherStrings are stored), but metadata (type, dates, sizes, Safe blob
-                // SHA-256, lockout counters) remains plaintext in the file. Adding SQLCipher
-                // needs a new dependency + a Keystore-held database key + a migration of the
-                // existing plaintext DB, which cannot be build-verified in this environment,
-                // so it is NOT claimed as done here. If SQLCipher is added later, the key
-                // must live in the Keystore and the migration must re-key the existing DB
-                // instead of dropping it.
+                // NO fallbackToDestructiveMigration: a missing migration must
+                // FAIL LOUDLY (Room throws) instead of silently wiping the
+                // local vault. Every future schema change needs an explicit
+                // Migration object.
+                .openHelperFactory(net.sqlcipher.database.SupportFactory(passphrase))
                 .build()
+            // 4. Write + verify the migrated snapshot, then shred the
+            //    plaintext backup. A count mismatch throws and keeps the
+            //    backup — no data is deleted before a proven copy exists.
+            if (snapshot != null) {
+                DatabaseMigration.finishPlaintextMigration(appContext, db, snapshot)
+            }
+            return db
+        }
     }
 }

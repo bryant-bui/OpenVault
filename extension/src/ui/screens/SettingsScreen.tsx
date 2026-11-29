@@ -161,6 +161,8 @@ export function SettingsScreen({
   const [systemScheme] = useState<"light" | "dark">(() => getResolvedSystemScheme());
   const [r2Backups, setR2Backups] = useState<R2BackupItem[]>([]);
   const [backingUp, setBackingUp] = useState(false);
+  const [backingUpEncrypted, setBackingUpEncrypted] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const [importing, setImporting] = useState(false);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [showPinSetup, setShowPinSetup] = useState(false);
@@ -174,6 +176,7 @@ export function SettingsScreen({
   const aboutDialogRef = useRef<HTMLDialogElement>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const restoreBackupInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const manifestVersion =
@@ -351,6 +354,49 @@ export function SettingsScreen({
       );
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Export failed", "error");
+    }
+  };
+
+  const handleExportClientEncrypted = async () => {
+    setBackingUpEncrypted(true);
+    try {
+      const envelope = await sendBg<string>({ type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" });
+      const blob = new Blob([envelope], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `openvault-client-encrypted-backup-${new Date().toISOString().slice(0, 10)}.ovbk.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onToast(
+        s.isVi
+          ? "Đã tải xuống bản sao lưu mã hóa phía client — server không đọc được tệp này."
+          : "Downloaded client-encrypted backup — the server cannot read this file.",
+        "success",
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Export failed", "error");
+    } finally {
+      setBackingUpEncrypted(false);
+    }
+  };
+
+  const handleRestoreClientEncryptedFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRestoringBackup(true);
+    try {
+      const envelopeJson = await file.text();
+      const res = await sendBg<{ importedFolders: number; importedCiphers: number }>({
+        type: "RESTORE_CLIENT_ENCRYPTED_BACKUP",
+        envelopeJson,
+      });
+      onToast(s.backupRestored(res.importedFolders, res.importedCiphers), "success");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Restore failed", "error");
+    } finally {
+      setRestoringBackup(false);
+      if (restoreBackupInputRef.current) restoreBackupInputRef.current.value = "";
     }
   };
 
@@ -1037,6 +1083,61 @@ export function SettingsScreen({
                   ))}
                 </div>
               ) : null}
+
+              <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                {s.backupStandardWarning}
+              </p>
+
+              {/* H-BE-2 follow-up: client-encrypted backup (recommended). */}
+              <div className="rounded-[10px] border border-[var(--accent-border)] bg-[var(--surface-subtle)] p-2.5 flex flex-col gap-2">
+                <div className="text-[12px] font-bold text-[var(--text-primary)]">
+                  {s.backupEncryptedTitle}
+                </div>
+                <p className="text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                  {s.backupEncryptedDesc}
+                </p>
+                <button
+                  type="button"
+                  disabled={backingUpEncrypted}
+                  onClick={() => {
+                    void handleExportClientEncrypted();
+                  }}
+                  className="ov-btn-primary w-full py-2.5 inline-flex items-center justify-center gap-2"
+                >
+                  <Download size={15} />
+                  <span>
+                    {backingUpEncrypted
+                      ? s.isVi
+                        ? "Đang Mã Hóa..."
+                        : "Encrypting..."
+                      : s.backupEncryptedBtn}
+                  </span>
+                </button>
+                <input
+                  ref={restoreBackupInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(e) => {
+                    void handleRestoreClientEncryptedFile(e);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={restoringBackup}
+                  onClick={() => restoreBackupInputRef.current?.click()}
+                  className="ov-btn-ghost w-full py-2.5 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Upload size={15} />
+                  <span>
+                    {restoringBackup
+                      ? s.isVi
+                        ? "Đang Khôi Phục..."
+                        : "Restoring..."
+                      : s.backupRestoreBtn}
+                  </span>
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <input

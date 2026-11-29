@@ -89,7 +89,12 @@ object DigitalAssetLinksVerifier {
         }.getOrNull()
     }
 
-    private fun parseAndCheck(
+    /**
+     * Pure statement-matching logic, `internal` so unit tests can cover it without
+     * network access (see DigitalAssetLinksVerifierTest). [verify] is the only
+     * production entry point and adds the fetch + timeouts around this.
+     */
+    internal fun parseAndCheck(
         body: String,
         packageName: String,
         normalizedFingerprint: String,
