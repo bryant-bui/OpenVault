@@ -58,6 +58,14 @@ export interface StoredAccount {
   email: string;
   name: string | null;
   kdfConfig: KdfConfig;
+  /**
+   * L-CR-1 follow-up: random per-account KDF salt (Base64, 16 bytes),
+   * cached locally after a login/register where the server supplied one
+   * (prelogin `kdfSalt`) or accepted one (register). Absent for legacy
+   * accounts — those keep the email-derived salt. This is a cache only:
+   * the server copy (via prelogin) always wins at login time.
+   */
+  kdfSaltB64?: string;
   protectedKey: string;
   encryptedPrivateKey: string | null;
   /**
@@ -263,6 +271,19 @@ export type BgRequest =
   | { type: "DELETE_FOLDER"; id: string }
   | { type: "IMPORT_BITWARDEN_JSON"; rawJson: string }
   | { type: "EXPORT_ENCRYPTED_BACKUP" }
+  /**
+   * H-BE-2 follow-up: client-side encrypted backup. Same inner payload as
+   * EXPORT_ENCRYPTED_BACKUP, wrapped in an OVBK:v1 envelope (AES-256-GCM,
+   * random per-backup key wrapped by the UserKey). The file never goes to
+   * the server — the user downloads it.
+   */
+  | { type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" }
+  /**
+   * Restores a backup produced by EXPORT_CLIENT_ENCRYPTED_BACKUP: decrypts
+   * the envelope with the unlocked vault's UserKey and re-imports the inner
+   * folders/ciphers as NEW items (ids stripped, folders remapped).
+   */
+  | { type: "RESTORE_CLIENT_ENCRYPTED_BACKUP"; envelopeJson: string }
   | { type: "TRIGGER_R2_BACKUP" }
   | { type: "LIST_R2_BACKUPS" }
   | { type: "UPDATE_SETTINGS"; settings: Partial<ExtensionSettings> }

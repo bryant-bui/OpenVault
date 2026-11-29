@@ -404,28 +404,25 @@ export interface ProtectedRsaKeyPair {
  * Generates an RSA-2048 OAEP keypair, private key protected as a Type 2
  * CipherString under the userSymmetricKey.
  *
- * Audit L-CR-3: new keypairs use RSA-OAEP with SHA-256 (was SHA-1, deprecated
- * for OAEP). Pass `{ hash: "SHA-1" }` ONLY when interoperating with a legacy
- * Bitwarden client that requires OAEP-SHA-1.
- *
- * COMPAT-ONLY: this keypair exists solely for Bitwarden compatibility. No code
- * in this repo decrypts anything with the RSA private key (there is no
- * org-sharing decryption path that uses it); the public key is published in
- * the user profile and the encrypted private key is stored, nothing more.
+ * Audit L-CR-3 (follow-up 2026-11-29): RSA-OAEP now ALWAYS uses SHA-256.
+ * The old `{ hash: "SHA-1" }` opt-in was removed outright — a repo-wide
+ * search showed no code path ever passed SHA-1 (the only caller,
+ * extension REGISTER, used the default), and no code in this repo
+ * decrypts anything with the RSA private key at all. The keypair exists
+ * solely for Bitwarden compatibility: the public key is published in the
+ * user profile and the encrypted private key is stored, nothing more.
  * If RSA is ever used for real decryption/sharing, that flow must be
  * specified, reviewed, and tested separately — do not silently start using it.
  */
 export async function generateProtectedRsaKeyPair(
   userSymmetricKey: SymmetricKey,
-  options: { hash?: "SHA-256" | "SHA-1" } = {},
 ): Promise<ProtectedRsaKeyPair> {
-  const hash = options.hash ?? "SHA-256";
   const generated = await crypto.subtle.generateKey(
     {
       name: "RSA-OAEP",
       modulusLength: 2048,
       publicExponent: new Uint8Array([1, 0, 1]),
-      hash,
+      hash: "SHA-256",
     },
     true,
     ["encrypt", "decrypt"],

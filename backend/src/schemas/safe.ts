@@ -17,6 +17,17 @@ const saltB64Schema = z
   .max(64)
   .regex(/^[A-Za-z0-9+/=]+$/, "Invalid Base64 salt");
 
+/**
+ * PIN verifier hash (follow-up to H-BE-4, spec §9.6): the client sends a
+ * Base64 verifier to unlock-attempt; the server stores ONLY its SHA-256
+ * hex digest (64 lowercase hex chars) so a DB leak hands out no
+ * replayable verifier. NULL/absent = legacy config (no verifier yet).
+ */
+export const pinVerifierHashSchema = z
+  .string()
+  .length(64)
+  .regex(/^[0-9a-f]{64}$/, "pinVerifierHash must be a lowercase SHA-256 hex digest");
+
 export const safeSetupSchema = z.object({
   kdfType: z.union([z.literal(0), z.literal(1)]).default(1),
   kdfIterations: z.number().int().min(1).max(2_000_000),
@@ -24,6 +35,7 @@ export const safeSetupSchema = z.object({
   kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
   passcodeSalt: saltB64Schema,
   passcodeEncryptedSafeKey: cipherStringSchema,
+  pinVerifierHash: pinVerifierHashSchema.optional(),
   recoverySalt: saltB64Schema,
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).default(100_000),
   recoveryEncryptedSafeKey: cipherStringSchema,
@@ -42,6 +54,12 @@ export const safePasscodeUpdateSchema = z.object({
   kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
   passcodeSalt: saltB64Schema,
   passcodeEncryptedSafeKey: cipherStringSchema,
+  // Follow-up H-BE-4: a passcode change is the upgrade point for the PIN
+  // verifier. Supplying pinVerifierHash stores it; omitting it CLEARS
+  // any stored verifier (the old PIN's verifier must not survive a PIN
+  // change) and the config falls back to the legacy flow until a newer
+  // client supplies a verifier again.
+  pinVerifierHash: pinVerifierHashSchema.optional(),
   recoverySalt: saltB64Schema.optional(),
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).optional(),
   recoveryEncryptedSafeKey: cipherStringSchema.optional(),
@@ -58,13 +76,48 @@ export const safeRecoverSchema = z.object({
   kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
   passcodeSalt: saltB64Schema,
   passcodeEncryptedSafeKey: cipherStringSchema,
+  pinVerifierHash: pinVerifierHashSchema.optional(),
   recoverySalt: saltB64Schema.optional(),
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).optional(),
   recoveryEncryptedSafeKey: cipherStringSchema.optional(),
 });
 
-export const safeUnlockAttemptSchema = z.object({
-  success: z.boolean(),
+const pinVerifierB64Schema = z
+  .string()
+  .min(40)
+  .max(48)
+  .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 PIN verifier");
+
+/**
+ * Vault+ unlock attempt (follow-up to H-BE-4, spec §9.6). Exactly ONE of
+ * the two fields must be present:
+ * - `{ verifier }` (new): the client sends the Base64 PIN verifier
+ *   derived from the PIN (`deriveSafePinVerifier`); the SERVER decides
+ *   success/failure by comparing its SHA-256 hash to the stored
+ *   `pin_verifier_hash`. Required when the config has a verifier.
+ * - `{ success }` (legacy): the client merely REPORTS the outcome.
+ *   Accepted ONLY for configs without a verifier (old clients / old
+ *   configs); the server cannot verify anything in this mode and the
+ *   lockout remains UX-only there. Sending `success` for a
+ *   verifier-enabled config is rejected with `verifier_required`.
+ * Sending both, or neither, is a validation error.
+ */
+export const safeUnlockAttemptSchema = z
+  .object({
+    success: z.boolean().optional(),
+    verifier: pinVerifierB64Schema.optional(),
+  })
+  .refine((d) => (d.success !== undefined) !== (d.verifier !== undefined), {
+    message: "Exactly one of 'success' (legacy) or 'verifier' must be provided",
+  });
+
+/** Step-up re-auth for downloading a backup file (sensitive export, M-CR-3). */
+export const backupDownloadSchema = z.object({
+  // R2 key, must start with `backups/<own user id>/` — enforced in the handler.
+  key: z.string().min(1).max(512),
+  // Current masterPasswordHash. NEVER put it in a URL/query string; this
+  // endpoint is POST with a JSON body for exactly that reason.
+  masterPasswordHash: z.string().min(16).max(512),
 });
 
 export const safeSettingsPatchSchema = z.object({

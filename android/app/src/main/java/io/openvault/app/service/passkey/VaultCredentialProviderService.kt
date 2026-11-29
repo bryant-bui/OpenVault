@@ -171,16 +171,21 @@ class VaultCredentialProviderService : CredentialProviderService() {
         private fun nextRequestCode(): Int = requestCodeCounter.incrementAndGet()
 
         fun createPendingIntent(context: Context, intent: Intent): PendingIntent =
-            // Audit H-AN-2 — FLAG_MUTABLE is KEPT deliberately, not by oversight:
-            // Credential Manager fills in the ProviderGet/CreateCredentialRequest as
-            // fill-in extras when it fires this PendingIntent (that is how
-            // PendingIntentHandler.retrieveProvider*CredentialRequest() in
-            // PasskeyAuthActivity receives the request). An immutable PendingIntent would
-            // break the flow: the activity would see no request and fail every time.
+            // Audit H-AN-2 — FLAG_MUTABLE is KEPT deliberately, not by oversight.
+            // Re-checked in the 2026-11-29 follow-up: there is NO immutable path.
+            // androidx.credentials 1.5.0 delivers the ProviderGet/CreateCredentialRequest
+            // to this activity via PendingIntent fill-in extras
+            // (PendingIntentHandler.retrieveProvider*CredentialRequest() in
+            // PasskeyAuthActivity reads them back). With FLAG_IMMUTABLE the framework
+            // cannot attach the request, both retrieve calls return null, and every
+            // Credential Manager flow fails. The Autofill framework needs the same
+            // fill-in for its auth IntentSender (see VaultAutofillService). This is a
+            // framework requirement on API 34+, not an app choice.
             // Mitigations for the mutability: the target activity is exported=false and
-            // explicit to this app; the cipherId extra is an unguessable UUID; and
-            // PasskeyAuthActivity re-validates the requesting origin/RP ID and the
-            // item↔origin match before returning any password or signature.
+            // explicit to this app; each PendingIntent gets a unique request code; the
+            // cipherId extra is an unguessable UUID; and PasskeyAuthActivity re-validates
+            // the requesting origin/RP ID and the item↔origin match before returning any
+            // password or signature.
             PendingIntent.getActivity(
                 context,
                 nextRequestCode(),

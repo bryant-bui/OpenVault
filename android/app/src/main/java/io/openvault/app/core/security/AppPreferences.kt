@@ -6,6 +6,7 @@ import io.openvault.app.BuildConfig
 import io.openvault.app.core.crypto.KdfConfig
 import io.openvault.app.core.crypto.PinCrypto
 import io.openvault.app.core.crypto.PinProtectedRecord
+import io.openvault.app.core.network.CertificatePinning
 import io.openvault.app.core.network.ServerUrlValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -145,7 +146,8 @@ class AppPreferences(context: Context) {
         const val AUTO_LOCK_IMMEDIATELY = -1
         const val AUTO_LOCK_NEVER = 0
 
-        private const val PREF_NAME = "openvault_prefs_v1"
+        // Legacy plaintext file name lives in LegacyPrefsMigration.LEGACY_PREF_NAME;
+        // the live prefs file is EncryptedPrefs.ENCRYPTED_PREF_NAME.
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_EMAIL = "user_email"
         private const val KEY_KDF_TYPE = "kdf_type"
@@ -200,8 +202,17 @@ class AppPreferences(context: Context) {
         private const val KEY_SAFE_SORT_MODE = "safe_sort_mode"
     }
 
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = run {
+        // Audit M-AN-5 (follow-up): ALL prefs now live in EncryptedSharedPreferences
+        // (AES-256-SIV keys / AES-256-GCM values, Keystore master key). The legacy
+        // plaintext file is migrated once — values copied, verified, then the
+        // plaintext file is deleted (see LegacyPrefsMigration). Values already
+        // Keystore-sealed inside prefs (`ks1:`-tagged tokens, PIN record,
+        // avatar/profile) are copied verbatim and keep working unchanged.
+        val encrypted = EncryptedPrefs.create(context.applicationContext)
+        LegacyPrefsMigration.migrateIfNeeded(context.applicationContext, encrypted)
+        encrypted
+    }
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -576,14 +587,13 @@ class AppPreferences(context: Context) {
     }
 
     /**
-     * Audit M-AN-5: the avatar (Base64 image) and the account profile (name, birth date,
-     * phone, address, bio) are PII and are now sealed with the Keystore key before they
-     * touch disk. Returns false when sealing fails — the value is NOT stored (callers keep
-     * the previous value; the E2EE profile cipher on the server stays the source of truth).
-     * Full EncryptedSharedPreferences migration is intentionally NOT done in this change:
-     * it needs a new dependency + a prefs-file migration that cannot be build-verified in
-     * this environment; sealing the sensitive values with the existing Keystore key
-     * achieves the same confidentiality goal for the PII without that risk.
+     * Audit M-AN-5 (follow-up): the avatar (Base64 image) and the account profile
+     * (name, birth date, phone, address, bio) are PII. They are sealed with the
+     * Keystore key before they touch disk AND the whole prefs file is now
+     * EncryptedSharedPreferences (see the `prefs` init above + EncryptedPrefs),
+     * so the PII is protected twice. Returns false when sealing fails — the value
+     * is NOT stored (callers keep the previous value; the E2EE profile cipher
+     * on the server stays the source of truth).
      */
     fun setAccountAvatarBase64(b64: String?): Boolean {
         val editor = prefs.edit()
@@ -693,7 +703,10 @@ class AppPreferences(context: Context) {
     fun setCertificatePins(pins: Map<String, List<String>>) {
         val clean = pins
             .mapKeys { it.key.trim().lowercase().trimEnd('.') }
-            .mapValues { (_, v) -> v.map { it.trim() }.filter { it.startsWith("sha256/") }.distinct() }
+            // Full SPKI validation (44-char base64 = 32-byte SHA-256), not just the
+            // "sha256/" prefix — a malformed pin must never be stored, or the app
+            // would refuse to connect to that host until the user fixes it.
+            .mapValues { (_, v) -> v.map { it.trim() }.filter { CertificatePinning.validatePin(it) }.distinct() }
             .filterKeys { it.isNotBlank() }
             .filterValues { it.isNotEmpty() }
         prefs.edit().putString(KEY_CERT_PINS_JSON, json.encodeToString(clean)).apply()
