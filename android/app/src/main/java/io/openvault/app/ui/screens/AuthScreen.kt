@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.openvault.app.core.network.ServerUrlValidator
 import io.openvault.app.core.security.AppPreferences
 import io.openvault.app.data.VaultRepository
 import io.openvault.app.ui.components.OnePassCard
@@ -225,6 +226,21 @@ fun AuthScreen(
                         )
                     }
 
+                    // Audit M-AN-6: only https:// is accepted (http://localhost only in
+                    // debug builds). The error is shown inline before any request is sent.
+                    val serverUrlError = remember(serverUrl) {
+                        runCatching { ServerUrlValidator.validate(serverUrl) }
+                            .exceptionOrNull()?.message
+                    }
+                    if (showServerEditor && serverUrlError != null) {
+                        Text(
+                            text = serverUrlError,
+                            color = c.danger,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it; error = null },
@@ -296,6 +312,12 @@ fun AuthScreen(
 
                     Button(
                         onClick = {
+                            val urlError = runCatching { ServerUrlValidator.validate(serverUrl) }
+                                .exceptionOrNull()?.message
+                            if (urlError != null) {
+                                error = urlError
+                                return@Button
+                            }
                             val cleanEmail = email.trim()
                             if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
                                 error = if (s.isVi) "Vui lòng nhập email hợp lệ." else "Please enter a valid email address."

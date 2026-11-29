@@ -26,6 +26,18 @@ export const registerSchema = z.object({
   kdfIterations: z.number().int().min(1).max(2_000_000),
   kdfMemory: z.number().int().min(15).max(1024).nullable().optional(),
   kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
+  // Follow-up to L-CR-1 (spec §2.5): random per-account KDF salt for NEW
+  // accounts. Base64 of 16 or 32 random bytes (24 or 44 chars); the
+  // handler verifies the decoded length. Absent = legacy email-derived
+  // salt (Bitwarden compat). Stored as-is and returned by prelogin.
+  kdfSalt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 KDF salt")
+    .refine((s) => s.length === 24 || s.length === 44, {
+      message: "KDF salt must be Base64 of 16 or 32 bytes",
+    })
+    .nullable()
+    .optional(),
   keys: z
     .object({
       publicKey: z.string().min(100).max(8192),
@@ -157,6 +169,18 @@ export const changePasswordSchema = z.object({
   newMasterPasswordHash: z.string().min(20).max(512),
   key: cipherStringSchema,
   masterPasswordHint: z.string().max(120).nullable().optional(),
+  // Follow-up to L-CR-1 (spec §2.5): when the client re-derives the
+  // master key under a fresh random salt as part of the password change,
+  // it sends the new salt here; the server stores it (prelogin then
+  // returns it). Absent = keep the currently stored salt.
+  kdfSalt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 KDF salt")
+    .refine((s) => s.length === 24 || s.length === 44, {
+      message: "KDF salt must be Base64 of 16 or 32 bytes",
+    })
+    .nullable()
+    .optional(),
 });
 
 export type CipherInput = z.infer<typeof cipherInputSchema>;

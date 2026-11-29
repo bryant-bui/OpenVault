@@ -52,6 +52,10 @@ class OpenVaultApplication : Application() {
         super.onCreate()
         container = AppContainer(this)
         ClipboardNotificationHelper.ensureChannel(this)
+        // Audit M-AN-8: clear a clipboard secret whose auto-clear timer expired while the
+        // app was dead (the AlarmManager alarm fires the receiver, but a reboot can drop
+        // it — this sweep covers that gap on the next launch).
+        container.clipboard.clearExpiredClipboardIfNeeded()
     }
 }
 

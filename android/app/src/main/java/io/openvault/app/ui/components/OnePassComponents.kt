@@ -122,6 +122,7 @@ import io.openvault.app.ui.theme.LocalAccountAvatar
 import io.openvault.app.ui.theme.LocalAccountDisplayName
 import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
+import io.openvault.app.ui.theme.LocalAllowThirdPartyFavicons
 import io.openvault.app.ui.theme.LocalShowWebsiteIcons
 import io.openvault.app.ui.theme.LocalStrings
 import io.openvault.app.ui.theme.OpenVaultMonoFontFamily
@@ -1350,6 +1351,7 @@ fun ItemIconTile(
     val faviconBitmap = rememberWebsiteFavicon(
         websiteUrl = if (customBitmap == null && type == CipherType.LOGIN) websiteUrl else null,
         enabled = showWebsiteIcons,
+        allowThirdParty = LocalAllowThirdPartyFavicons.current,
     )
 
     val noteCat = if (type == CipherType.SECURE_NOTE) SecureNoteCategory.fromCode(secureNoteType) else null

@@ -161,6 +161,8 @@ export function SettingsScreen({
   const [systemScheme] = useState<"light" | "dark">(() => getResolvedSystemScheme());
   const [r2Backups, setR2Backups] = useState<R2BackupItem[]>([]);
   const [backingUp, setBackingUp] = useState(false);
+  const [backingUpEncrypted, setBackingUpEncrypted] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const [importing, setImporting] = useState(false);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [showPinSetup, setShowPinSetup] = useState(false);
@@ -168,11 +170,13 @@ export function SettingsScreen({
   const [pinConfirm, setPinConfirm] = useState("");
   const [requireMasterOnRestart, setRequireMasterOnRestart] = useState(pinRequireMasterOnRestart);
   const [savingPin, setSavingPin] = useState(false);
+  const [basicAuthHosts, setBasicAuthHosts] = useState<string[]>([]);
 
   const [aboutModal, setAboutModal] = useState<{ title: string; lines: string[] } | null>(null);
   const aboutDialogRef = useRef<HTMLDialogElement>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const restoreBackupInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const manifestVersion =
@@ -223,9 +227,10 @@ export function SettingsScreen({
 
   const handleSavePin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinValue.length < 4) {
+    // M-EX-2: PIN must be at least 6 digits (a 4-digit PIN is 10,000 combos).
+    if (pinValue.length < 6 || !/^\d+$/.test(pinValue)) {
       onToast(
-        s.isVi ? "Mã PIN phải dài ít nhất 4 ký tự." : "PIN must be at least 4 characters.",
+        s.isVi ? "Mã PIN phải gồm ít nhất 6 chữ số." : "PIN must be at least 6 digits.",
         "error",
       );
       return;
@@ -282,6 +287,31 @@ export function SettingsScreen({
     })();
   }, []);
 
+  // H-EX-3: load hosts approved for Basic Auth autofill (revocable list).
+  useEffect(() => {
+    void (async () => {
+      try {
+        const list = await sendBg<string[]>({ type: "GET_BASIC_AUTH_HOSTS" });
+        setBasicAuthHosts(list);
+      } catch {
+        setBasicAuthHosts([]);
+      }
+    })();
+  }, []);
+
+  const handleRevokeBasicAuthHost = async (host: string) => {
+    try {
+      await sendBg({ type: "REVOKE_BASIC_AUTH_HOST", host });
+      setBasicAuthHosts((prev) => prev.filter((h) => h !== host));
+      onToast(
+        s.isVi ? `Đã thu hồi quyền Basic Auth của ${host}.` : `Revoked Basic Auth for ${host}.`,
+        "info",
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Failed", "error");
+    }
+  };
+
   const handleThemeChange = (pref: ColorSchemePreference) => {
     setSchemePref(pref);
     applyColorScheme(pref);
@@ -327,11 +357,68 @@ export function SettingsScreen({
     }
   };
 
+  const handleExportClientEncrypted = async () => {
+    setBackingUpEncrypted(true);
+    try {
+      const envelope = await sendBg<string>({ type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" });
+      const blob = new Blob([envelope], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `openvault-client-encrypted-backup-${new Date().toISOString().slice(0, 10)}.ovbk.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onToast(
+        s.isVi
+          ? "Đã tải xuống bản sao lưu mã hóa phía client — server không đọc được tệp này."
+          : "Downloaded client-encrypted backup — the server cannot read this file.",
+        "success",
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Export failed", "error");
+    } finally {
+      setBackingUpEncrypted(false);
+    }
+  };
+
+  const handleRestoreClientEncryptedFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRestoringBackup(true);
+    try {
+      const envelopeJson = await file.text();
+      const res = await sendBg<{ importedFolders: number; importedCiphers: number }>({
+        type: "RESTORE_CLIENT_ENCRYPTED_BACKUP",
+        envelopeJson,
+      });
+      onToast(s.backupRestored(res.importedFolders, res.importedCiphers), "success");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Restore failed", "error");
+    } finally {
+      setRestoringBackup(false);
+      if (restoreBackupInputRef.current) restoreBackupInputRef.current.value = "";
+    }
+  };
+
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setImporting(true);
     try {
+      // M-EX-6: caps before reading anything into memory — 20 MB file,
+      // 50 MB after decompression, 10,000 items max (zip-bomb protection).
+      const IMPORT_MAX_FILE_BYTES = 20 * 1024 * 1024;
+      const IMPORT_MAX_TEXT_BYTES = 50 * 1024 * 1024;
+      const IMPORT_MAX_ITEMS = 10_000;
+      if (file.size > IMPORT_MAX_FILE_BYTES) {
+        onToast(
+          s.isVi
+            ? "Tệp nhập vượt quá 20 MB."
+            : "Import file exceeds 20 MB.",
+          "error",
+        );
+        return;
+      }
       let rawText: string;
       const isZip = file.name.toLowerCase().endsWith(".zip");
       if (isZip) {
@@ -341,6 +428,15 @@ export function SettingsScreen({
       } else {
         rawText = await file.text();
       }
+      if (rawText.length > IMPORT_MAX_TEXT_BYTES) {
+        onToast(
+          s.isVi
+            ? "Tệp nhập vượt quá 50 MB sau khi giải nén."
+            : "Import exceeds 50 MB after decompression.",
+          "error",
+        );
+        return;
+      }
 
       const preview = parseUniversalVaultImport(rawText);
       const itemCount = preview.exportData.items?.length ?? 0;
@@ -349,6 +445,15 @@ export function SettingsScreen({
           s.isVi
             ? "Không tìm thấy mục mật khẩu nào trong tệp đã chọn."
             : "No items found in selected file.",
+          "error",
+        );
+        return;
+      }
+      if (itemCount > IMPORT_MAX_ITEMS) {
+        onToast(
+          s.isVi
+            ? "Tệp nhập vượt quá 10.000 mục."
+            : "Import exceeds 10,000 items.",
           "error",
         );
         return;
@@ -560,7 +665,11 @@ export function SettingsScreen({
                 <div className="pt-2 border-t border-[var(--border)]">
                   <ToggleRow
                     title={s.isVi ? "Hiển Thị Biểu Tượng Website" : "Show Website Icons"}
-                    description={s.isVi ? "Tải favicon rõ nét cho trang web đã lưu." : "Fetch crisp favicons for saved websites."}
+                    description={
+                      s.isVi
+                        ? "Tải favicon cho trang web đã lưu. Mặc định TẮT: khi bật, mỗi domain trong kho sẽ được gửi tới Google (dịch vụ favicon S2)."
+                        : "Fetch favicons for saved websites. OFF by default: when on, every domain in your vault is sent to Google (S2 favicon service)."
+                    }
                     checked={settings.showFavicons}
                     onChange={(v) => {
                       void onUpdateSettings({ showFavicons: v });
@@ -659,8 +768,8 @@ export function SettingsScreen({
                     title={s.isVi ? "Đặt Làm Trình Quản Lý Mặc Định" : "Default Browser Password Manager"}
                     description={
                       s.isVi
-                        ? "Tắt trình quản lý mật khẩu & popup Passkey mặc định của Chrome."
-                        : "Suppress Chrome's built-in password & conditional passkey prompts."
+                        ? "Tắt trình quản lý mật khẩu & popup Passkey mặc định của Chrome. Nên bật: mật khẩu Chrome lưu không được mã hóa đầu-cuối như OpenVault, nên đừng để Chrome hỏi lưu mật khẩu song song."
+                        : "Suppress Chrome's built-in password & conditional passkey prompts. Recommended: Chrome-saved passwords are not end-to-end encrypted like OpenVault, so Chrome should not offer to save them in parallel."
                     }
                     checked={settings.defaultBrowserPasswordManager}
                     onChange={(v) => {
@@ -688,6 +797,38 @@ export function SettingsScreen({
                     </div>
                   ) : null}
                 </div>
+              </div>
+
+              {/* H-EX-3: hosts approved for HTTP Basic Auth autofill (revocable) */}
+              <div className="ov-card p-3.5 flex flex-col gap-2">
+                <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                  {s.isVi ? "Host đã cho phép tự điền Basic Auth" : "Hosts approved for Basic Auth autofill"}
+                </div>
+                <div className="text-[12px] text-[var(--text-muted)] leading-snug">
+                  {s.isVi
+                    ? "OpenVault chỉ tự gửi mật khẩu cho HTTP Basic Auth sau khi bạn đồng ý cho host đó lần đầu. Thu hồi tại đây để lần sau phải hỏi lại."
+                    : "OpenVault only auto-sends passwords for HTTP Basic Auth after you approve a host once. Revoke here to be asked again."}
+                </div>
+                {basicAuthHosts.length === 0 ? (
+                  <div className="text-[12px] text-[var(--text-muted)]">
+                    {s.isVi ? "Chưa có host nào được cho phép." : "No hosts approved yet."}
+                  </div>
+                ) : (
+                  basicAuthHosts.map((host) => (
+                    <div key={host} className="flex items-center justify-between gap-2">
+                      <span className="text-[12.5px] font-mono-code text-[var(--text-primary)] truncate">
+                        {host}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevokeBasicAuthHost(host)}
+                        className="ov-btn-ghost px-2 py-1 text-[12px] shrink-0"
+                      >
+                        {s.isVi ? "Thu hồi" : "Revoke"}
+                      </button>
+                    </div>
+                  ))
+                )}
               </div>
             </>
           ) : null}
@@ -942,6 +1083,61 @@ export function SettingsScreen({
                   ))}
                 </div>
               ) : null}
+
+              <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                {s.backupStandardWarning}
+              </p>
+
+              {/* H-BE-2 follow-up: client-encrypted backup (recommended). */}
+              <div className="rounded-[10px] border border-[var(--accent-border)] bg-[var(--surface-subtle)] p-2.5 flex flex-col gap-2">
+                <div className="text-[12px] font-bold text-[var(--text-primary)]">
+                  {s.backupEncryptedTitle}
+                </div>
+                <p className="text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                  {s.backupEncryptedDesc}
+                </p>
+                <button
+                  type="button"
+                  disabled={backingUpEncrypted}
+                  onClick={() => {
+                    void handleExportClientEncrypted();
+                  }}
+                  className="ov-btn-primary w-full py-2.5 inline-flex items-center justify-center gap-2"
+                >
+                  <Download size={15} />
+                  <span>
+                    {backingUpEncrypted
+                      ? s.isVi
+                        ? "Đang Mã Hóa..."
+                        : "Encrypting..."
+                      : s.backupEncryptedBtn}
+                  </span>
+                </button>
+                <input
+                  ref={restoreBackupInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(e) => {
+                    void handleRestoreClientEncryptedFile(e);
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={restoringBackup}
+                  onClick={() => restoreBackupInputRef.current?.click()}
+                  className="ov-btn-ghost w-full py-2.5 inline-flex items-center justify-center gap-1.5"
+                >
+                  <Upload size={15} />
+                  <span>
+                    {restoringBackup
+                      ? s.isVi
+                        ? "Đang Khôi Phục..."
+                        : "Restoring..."
+                      : s.backupRestoreBtn}
+                  </span>
+                </button>
+              </div>
 
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <input

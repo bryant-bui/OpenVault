@@ -148,6 +148,7 @@ private val LightOnePassColors = OpenVaultColors(
 
 val LocalOpenVaultColors = staticCompositionLocalOf { DarkOnePassColors }
 val LocalShowWebsiteIcons = staticCompositionLocalOf { true }
+val LocalAllowThirdPartyFavicons = staticCompositionLocalOf { false }
 val LocalAccountAvatar = compositionLocalOf<String?> { null }
 val LocalAccountDisplayName = compositionLocalOf<String?> { null }
 
@@ -204,6 +205,7 @@ fun OpenVaultTheme(
     themeMode: AppThemeMode = AppThemeMode.DARK,
     language: AppLanguage = AppLanguage.SYSTEM,
     showWebsiteIcons: Boolean = true,
+    allowThirdPartyFavicons: Boolean = false,
     accountAvatarBase64: String? = null,
     accountDisplayName: String? = null,
     content: @Composable () -> Unit,
@@ -250,6 +252,7 @@ fun OpenVaultTheme(
         LocalOpenVaultColors provides ovColors,
         LocalStrings provides strings,
         LocalShowWebsiteIcons provides showWebsiteIcons,
+        LocalAllowThirdPartyFavicons provides allowThirdPartyFavicons,
         LocalAccountAvatar provides accountAvatarBase64,
         LocalAccountDisplayName provides accountDisplayName,
     ) {

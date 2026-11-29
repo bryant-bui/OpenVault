@@ -35,8 +35,9 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
 }
 
 async function registerAndLogin(email = "owner@openvault.test", masterPassword = "Master-Password!2026") {
-  // Use PBKDF2 100,000 inside Worker tests (fast in workerd while still matching Bitwarden spec)
-  const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 100_000 };
+  // PBKDF2 600,000: the server now enforces the Bitwarden default as the
+  // floor for NEW accounts (M-BE-6), so tests register with it too.
+  const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
   const masterKey = await deriveMasterKey(masterPassword, email, kdfConfig);
   const masterPasswordHash = await deriveMasterPasswordHash(masterKey, masterPassword, 1);
   const stretched = await stretchMasterKey(masterKey);
@@ -115,18 +116,38 @@ describe("OpenVault Backend — Bitwarden Zero-Knowledge API + D1 + R2", () => {
     expect(configRes.status).toBe(200);
     const cfg = (await configRes.json()) as { server: { name: string }; featureStates: Record<string, boolean> };
     expect(cfg.server.name).toBe("OpenVault");
-    expect(cfg.featureStates["fido2-vault-credentials"]).toBe(true);
+    // L-BE-2: no version / gitHash on the public config endpoint.
+    expect(cfg).not.toHaveProperty("version");
+    expect(cfg).not.toHaveProperty("gitHash");
+    // Server never verifies FIDO2 — must not advertise the capability.
+    expect(cfg.featureStates["fido2-vault-credentials"]).toBe(false);
 
-    // Unknown email still returns plausible default KDF config (prevents account enumeration)
+    // Unknown email returns a plausible KDF config (anti-enumeration).
+    // The dummy is deterministic per email (M-BE-4): repeated probes
+    // return the same config, and it spans the same plausible configs
+    // real accounts use, so it cannot be told apart from a real one.
     const preloginRes = await apiFetch("/identity/accounts/prelogin", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: "nonexistent@example.com" }),
     });
     expect(preloginRes.status).toBe(200);
-    const prelogin = (await preloginRes.json()) as { kdf: number; kdfIterations: number };
-    expect(prelogin.kdf).toBe(1);
-    expect(prelogin.kdfIterations).toBe(3);
+    const prelogin = (await preloginRes.json()) as { kdf: number; kdfIterations: number; kdfMemory: number | null };
+    expect([0, 1]).toContain(prelogin.kdf);
+    if (prelogin.kdf === 0) {
+      expect(prelogin.kdfIterations).toBe(600_000);
+    } else {
+      expect(prelogin.kdfIterations).toBe(3);
+      expect(prelogin.kdfMemory).toBe(64);
+    }
+    const preloginAgain = (await (
+      await apiFetch("/identity/accounts/prelogin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "nonexistent@example.com" }),
+      })
+    ).json()) as unknown;
+    expect(preloginAgain).toEqual(prelogin);
   });
 
   it("completes full Zero-Knowledge vault lifecycle (Login + TOTP + Passkey + Folder + Sync + Trash)", async () => {

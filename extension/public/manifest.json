@@ -42,11 +42,12 @@
     "storage",
     "alarms",
     "tabs",
-    "scripting",
     "clipboardWrite",
+    "clipboardRead",
     "contextMenus",
     "offscreen",
     "privacy",
+    "webNavigation",
     "webRequest",
     "webRequestAuthProvider"
   ],

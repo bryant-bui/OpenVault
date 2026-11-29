@@ -24,12 +24,28 @@ export function getSyncedAvatarFromCiphers(ciphers: CipherPayload[]): string | n
   return raw ? raw : null;
 }
 
+/**
+ * L-EX-1: hard allowlist for image data: URLs. SVG (can carry script when
+ * navigated to / rendered outside an <img>) and HTML data: URLs are refused.
+ * Only raster images that <img> can render safely are accepted.
+ */
+const ALLOWED_IMAGE_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,/i;
+
+export function isAllowedImageDataUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return ALLOWED_IMAGE_DATA_URL.test(value.trim());
+}
+
 export function getCustomIconDataUrl(fields?: CipherField[] | null): string | null {
   if (!fields || fields.length === 0) return null;
   const match = fields.find((f) => f.name === OV_CUSTOM_ICON_FIELD && f.value?.trim());
   if (!match?.value) return null;
   const raw = match.value.trim();
-  return raw.startsWith("data:") ? raw : `data:image/webp;base64,${raw}`;
+  if (raw.startsWith("data:")) {
+    // Stored data: URL — only allow raster image types (L-EX-1).
+    return isAllowedImageDataUrl(raw) ? raw : null;
+  }
+  return `data:image/webp;base64,${raw}`;
 }
 
 export function getRawCustomIconBase64(fields?: CipherField[] | null): string | null {
@@ -44,14 +60,21 @@ export function getRawCustomIconBase64(fields?: CipherField[] | null): string | 
 export function getVisibleCustomFields(fields?: CipherField[] | null): CipherField[] {
   if (!fields || fields.length === 0) return [];
   return fields.filter(
-    (f) => f.name !== OV_CUSTOM_ICON_FIELD && f.name !== ACCOUNT_AVATAR_FIELD_NAME,
+    (f) =>
+      f.name !== OV_CUSTOM_ICON_FIELD &&
+      f.name !== ACCOUNT_AVATAR_FIELD_NAME &&
+      f.name !== "_ov_allow_subdomain",
   );
 }
 
 export function normalizeAvatarDataUrl(base64?: string | null): string | null {
   if (!base64 || !base64.trim()) return null;
   const raw = base64.trim();
-  return raw.startsWith("data:") ? raw : `data:image/webp;base64,${raw}`;
+  if (raw.startsWith("data:")) {
+    // Stored data: URL — only allow raster image types (L-EX-1).
+    return isAllowedImageDataUrl(raw) ? raw : null;
+  }
+  return `data:image/webp;base64,${raw}`;
 }
 
 /**

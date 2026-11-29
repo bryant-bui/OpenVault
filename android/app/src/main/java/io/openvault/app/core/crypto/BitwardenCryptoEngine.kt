@@ -178,6 +178,41 @@ object BitwardenCryptoEngine {
         }
     }
 
+    /**
+     * Validates a KDF configuration against the floors shared with the TypeScript crypto-core
+     * (audit L-CR-2 / M-BE-6). Rejects weak configs instead of silently deriving with them.
+     *
+     * - Argon2id: iterations >= 2 and memory >= 32 MiB (server floor is t>=1/m>=15 MiB, so a
+     *   config below this floor is weaker than anything the server should have issued).
+     * - PBKDF2: >= 100_000 iterations for legacy accounts, >= 600_000 for new accounts.
+     *
+     * BREAKING: accounts whose stored KDF config is below these floors can no longer sign in
+     * from this app version until their KDF is upgraded server-side (the server default is
+     * Argon2id t=3/m=64 MiB, so normally-configured accounts are unaffected).
+     */
+    fun validateKdfConfig(config: KdfConfig, isNewAccount: Boolean = false) {
+        when (config.kdfType) {
+            KdfConfig.KDF_ARGON2ID -> {
+                require(config.iterations >= 2) {
+                    "KDF Argon2id quá yếu: iterations=${config.iterations} (tối thiểu 2)."
+                }
+                require((config.memoryMiB ?: 0) >= 32) {
+                    "KDF Argon2id quá yếu: memory=${config.memoryMiB} MiB (tối thiểu 32 MiB)."
+                }
+                require((config.parallelism ?: 0) >= 1) {
+                    "KDF Argon2id không hợp lệ: parallelism=${config.parallelism} (tối thiểu 1)."
+                }
+            }
+            KdfConfig.KDF_PBKDF2 -> {
+                val minimum = if (isNewAccount) 600_000 else 100_000
+                require(config.iterations >= minimum) {
+                    "KDF PBKDF2 quá yếu: iterations=${config.iterations} (tối thiểu $minimum)."
+                }
+            }
+            else -> throw IllegalArgumentException("Unsupported KDF type: ${config.kdfType}")
+        }
+    }
+
     fun deriveMasterKey(
         masterPassword: String,
         email: String,

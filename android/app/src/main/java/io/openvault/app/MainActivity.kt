@@ -42,9 +42,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -71,6 +73,7 @@ import io.openvault.app.core.crypto.CipherType
 import io.openvault.app.core.crypto.VaultItem
 import io.openvault.app.core.security.AppThemeMode
 import io.openvault.app.core.security.ClipboardNotificationHelper
+import io.openvault.app.core.security.DeviceIntegrityChecker
 import io.openvault.app.core.security.VaultLockState
 import io.openvault.app.ui.components.MainTab
 import io.openvault.app.ui.components.OnePassBottomBar
@@ -108,6 +111,17 @@ class MainActivity : FragmentActivity() {
 
         val container = (application as OpenVaultApplication).container
 
+        // Audit L-AN-4: FLAG_SECURE must be set BEFORE setContent() draws the first
+        // frame — the old LaunchedEffect ran after the first frame, leaving a window
+        // where vault content could land in a recent-apps thumbnail / screenshot.
+        // The Compose effect below still adjusts the flag per setting/tab afterwards.
+        if (container.preferences.settings.value.flagSecureEnabled) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE,
+            )
+        }
+
         setContent {
             val settings by container.preferences.settings.collectAsState()
             val darkActive = when (settings.themeMode) {
@@ -141,6 +155,7 @@ class MainActivity : FragmentActivity() {
                 themeMode = settings.themeMode,
                 language = settings.language,
                 showWebsiteIcons = settings.showWebsiteIcons,
+                allowThirdPartyFavicons = settings.allowThirdPartyFavicons,
                 accountAvatarBase64 = settings.accountAvatarBase64,
                 accountDisplayName = settings.accountProfile.displayName.takeIf { it.isNotBlank() },
             ) {
@@ -214,6 +229,11 @@ private fun OpenVaultRootApp(
             container.clipboard.refreshActiveNotification()
         }
     }
+
+    // Audit L-AN-1: warn (never block) when the device looks rooted / emulated / debugged.
+    // Checked once per process launch; the user dismisses it and keeps using the app.
+    val integrityIssues = remember { DeviceIntegrityChecker.detectIssues(activity) }
+    var showIntegrityWarning by remember { mutableStateOf(integrityIssues.isNotEmpty()) }
 
     // First-launch 5-slide onboarding state when logged out
     var showingOnboarding by remember { mutableStateOf(!container.preferences.hasSeenOnboarding()) }
@@ -882,6 +902,57 @@ private fun OpenVaultRootApp(
                     )
                 }
             }
+        }
+
+        // ── 5. DEVICE INTEGRITY WARNING (audit L-AN-1: warning only, never a block) ──
+        if (showIntegrityWarning) {
+            AlertDialog(
+                onDismissRequest = { showIntegrityWarning = false },
+                title = {
+                    Text(
+                        if (s.isVi) "Thiết bị có rủi ro bảo mật" else "Device security risk",
+                        color = c.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (s.isVi) {
+                                "OpenVault vẫn hoạt động bình thường, nhưng thiết bị này đang ở trạng thái rủi ro hơn bình thường:"
+                            } else {
+                                "OpenVault still works normally, but this device is in a riskier state than usual:"
+                            },
+                            color = c.textSecondary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                        )
+                        integrityIssues.forEach { issue ->
+                            Text(
+                                text = "• ${issue.message}",
+                                color = c.textSecondary,
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                            )
+                        }
+                        Text(
+                            text = if (s.isVi) {
+                                "Kho vẫn được mã hóa đầu-cuối, nhưng trên thiết bị root/emulator/debug thì mọi biện pháp bảo vệ phía app đều có thể bị vượt qua."
+                            } else {
+                                "The vault stays end-to-end encrypted, but on a rooted/emulated/debugged device any app-side protection can be bypassed."
+                            },
+                            color = c.textSecondary,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showIntegrityWarning = false }) {
+                        Text(if (s.isVi) "Đã hiểu" else "Understood", color = c.accent, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+            )
         }
     }
 }

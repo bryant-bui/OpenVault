@@ -5,11 +5,14 @@ import {
   safeItemCreateSchema,
   safeItemUpdateSchema,
   safePasscodeUpdateSchema,
+  safeRecoverSchema,
   safeResetSchema,
   safeSettingsPatchSchema,
   safeSetupSchema,
   safeUnlockAttemptSchema,
 } from "../schemas/safe.js";
+import { getClientIp } from "../security/client-ip.js";
+import { validateNewKdfConfig } from "../security/kdf.js";
 import { sha256Hex, verifyServerPassword } from "../security/password.js";
 import {
   checkRateLimit,
@@ -33,6 +36,12 @@ export interface SafeConfigRow {
   kdf_parallelism: number | null;
   passcode_salt: string;
   passcode_encrypted_safe_key: string;
+  // Follow-up H-BE-4 (spec §9.6): SHA-256 hex of the client-derived PIN
+  // verifier. NULL = legacy config with no verifier (unlock-attempt still
+  // accepts client-reported `success` there). Non-NULL = the server
+  // decides success/failure from the verifier and never hands the
+  // wrapped key out via GET /safe/config.
+  pin_verifier_hash: string | null;
   recovery_salt: string;
   recovery_kdf_iterations: number;
   recovery_encrypted_safe_key: string;
@@ -68,38 +77,216 @@ function parseIntOr(value: string | undefined, fallback: number): number {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function getClientIp(headers: Headers): string {
-  return (
-    headers.get("CF-Connecting-IP") ??
-    headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
-    "unknown"
-  );
-}
-
+// KDF floors for Vault+ (H-BE-4 / M-BE-6): new setups and passcode changes
+// must meet the same floors as new accounts — Argon2id t>=3 / m>=64 MiB,
+// PBKDF2 >= 600k. Legacy configs already stored keep working.
 function validateSafeKdfBounds(
   kdfType: number,
   kdfIterations: number,
   kdfMemory: number | null | undefined,
   kdfParallelism: number | null | undefined,
 ): string | null {
-  if (kdfType === 0) {
-    if (kdfIterations < 100_000 || kdfIterations > 2_000_000) {
-      return "PBKDF2 iterations must be between 100,000 and 2,000,000";
-    }
-    return null;
+  return validateNewKdfConfig(kdfType, kdfIterations, kdfMemory, kdfParallelism);
+}
+
+const DEFAULT_MAX_SAFE_BYTES_PER_USER = 100 * 1024 * 1024; // 100 MiB total per user
+
+/** Constant-time comparison of two hex strings (same pattern as verifyServerPassword). */
+async function timingSafeEqualHex(a: string, b: string): Promise<boolean> {
+  const encoder = new TextEncoder();
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(a)),
+    crypto.subtle.digest("SHA-256", encoder.encode(b)),
+  ]);
+  return crypto.subtle.timingSafeEqual(da, db);
+}
+
+function d1ChangesOf(result: unknown): number {
+  const changes = (result as { meta?: { changes?: number } } | null)?.meta?.changes;
+  return typeof changes === "number" ? changes : 0;
+}
+
+/**
+ * Atomically records ONE failed Vault+ PIN attempt (follow-up H-BE-4 /
+ * M-BE-8). A single conditional UPDATE increments the counter and derives
+ * cooldown / recovery lockout from the OLD counter value, so two parallel
+ * failures can no longer both read the same count and both write the same
+ * incremented value (lost update). The UPDATE only fires while the config
+ * is not already recovery-locked and not cooling down — callers check
+ * those states first and re-check the returned row. Returns the fresh row.
+ */
+async function recordSafePinFailure(
+  db: D1Database,
+  userId: string,
+  nowMs: number,
+  nowIso: string,
+  ipHash: string,
+  userAgent: string,
+): Promise<SafeConfigRow> {
+  const nextLockedUntil = nowMs + SAFE_COOLDOWN_MS;
+  await db
+    .prepare(
+      `UPDATE personal_safe_configs
+       SET failed_attempts = failed_attempts + 1,
+           locked_until = CASE
+             WHEN failed_attempts + 1 >= ? THEN NULL
+             WHEN (failed_attempts + 1) % ? = 0 THEN ?
+             ELSE locked_until END,
+           recovery_required = CASE WHEN failed_attempts + 1 >= ? THEN 1 ELSE recovery_required END,
+           updated_at = ?
+       WHERE user_id = ? AND recovery_required = 0
+         AND (locked_until IS NULL OR locked_until <= ?)`,
+    )
+    .bind(
+      SAFE_MAX_TOTAL_FAILS,
+      SAFE_COOLDOWN_AFTER_FAILS,
+      nextLockedUntil,
+      SAFE_MAX_TOTAL_FAILS,
+      nowIso,
+      userId,
+      nowMs,
+    )
+    .run();
+
+  const row = (await db
+    .prepare("SELECT * FROM personal_safe_configs WHERE user_id = ?")
+    .bind(userId)
+    .first<SafeConfigRow>())!;
+
+  const hitCooldown =
+    row.recovery_required === 0 &&
+    row.failed_attempts % SAFE_COOLDOWN_AFTER_FAILS === 0 &&
+    row.locked_until !== null &&
+    row.locked_until > nowMs;
+  if (row.recovery_required === 1 || hitCooldown) {
+    await db
+      .prepare(
+        "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        userId,
+        row.recovery_required === 1 ? "safe_recovery_lockout" : "safe_pin_cooldown",
+        ipHash,
+        userAgent,
+        nowIso,
+      )
+      .run();
   }
-  if (kdfType === 1) {
-    if (kdfIterations < 1 || kdfIterations > 10) {
-      return "Argon2id iterations must be between 1 and 10";
-    }
-    const mem = kdfMemory ?? 64;
-    const par = kdfParallelism ?? 4;
-    if (mem < 15 || mem > 1024 || par < 1 || par > 16) {
-      return "Invalid Argon2id memory or parallelism parameters";
-    }
-    return null;
+  return row;
+}
+
+/**
+ * Atomically resets the Vault+ PIN counters on a verified success. The
+ * conditional UPDATE only fires while the config is not recovery-locked
+ * and not cooling down; returns the number of rows changed (0 = a
+ * concurrent request already locked the config — the caller re-reads
+ * and answers 423/429 instead of trusting its stale read).
+ */
+async function resetSafePinCounters(
+  db: D1Database,
+  userId: string,
+  nowMs: number,
+  nowIso: string,
+): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE personal_safe_configs
+       SET failed_attempts = 0, locked_until = NULL, updated_at = ?
+       WHERE user_id = ? AND recovery_required = 0
+         AND (locked_until IS NULL OR locked_until <= ?)`,
+    )
+    .bind(nowIso, userId, nowMs)
+    .run();
+  return d1ChangesOf(res);
+}
+
+export interface SafeUploadFinalizeInput {
+  itemId: string;
+  userId: string;
+  kind: "blob" | "thumb";
+  /** Size of the just-uploaded object (bytes). */
+  newSizeBytes: number;
+  /** Blob SHA-256 (blob uploads only). */
+  sha256?: string;
+  /** R2 thumb key (thumbnail uploads only). */
+  r2ThumbKey?: string;
+  maxBytes: number;
+  nowIso: string;
+}
+
+/**
+ * Atomically finalises a Safe blob/thumbnail upload under the per-user
+ * storage quota (follow-up to M-BE-8). The pre-check in the route handler
+ * is only a fast path: two concurrent uploads can both pass it when one
+ * slot of quota is left. This conditional UPDATE is the real enforcement
+ * — it only applies when the user's TOTAL usage after replacing the old
+ * object size is still within quota, and the affected-row count is the
+ * decision. Returns false when the quota was exceeded (the caller must
+ * then delete the just-uploaded R2 object and answer 413).
+ */
+export async function tryFinalizeSafeUpload(
+  db: D1Database,
+  input: SafeUploadFinalizeInput,
+): Promise<boolean> {
+  let res;
+  if (input.kind === "blob") {
+    res = await db
+      .prepare(
+        `UPDATE personal_safe_items
+         SET status = 'ready', blob_size_bytes = ?, blob_sha256 = ?, revision_date = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?
+           AND (SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0)
+                FROM personal_safe_items WHERE user_id = ? AND deleted_at IS NULL)
+             - CASE WHEN status = 'ready' THEN blob_size_bytes ELSE 0 END
+             + ? <= ?`,
+      )
+      .bind(
+        input.newSizeBytes,
+        input.sha256 ?? null,
+        input.nowIso,
+        input.nowIso,
+        input.itemId,
+        input.userId,
+        input.userId,
+        input.newSizeBytes,
+        input.maxBytes,
+      )
+      .run();
+  } else {
+    res = await db
+      .prepare(
+        `UPDATE personal_safe_items
+         SET r2_thumb_key = ?, thumb_size_bytes = ?, revision_date = ?, updated_at = ?
+         WHERE id = ? AND user_id = ?
+           AND (SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0)
+                FROM personal_safe_items WHERE user_id = ? AND deleted_at IS NULL)
+             - thumb_size_bytes + ? <= ?`,
+      )
+      .bind(
+        input.r2ThumbKey ?? null,
+        input.newSizeBytes,
+        input.nowIso,
+        input.nowIso,
+        input.itemId,
+        input.userId,
+        input.userId,
+        input.newSizeBytes,
+        input.maxBytes,
+      )
+      .run();
   }
-  return "Unsupported KDF type";
+  return d1ChangesOf(res) > 0;
+}
+
+async function safeUsageBytes(db: D1Database, userId: string): Promise<number> {
+  const row = await db
+    .prepare(
+      "SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0) AS used_bytes FROM personal_safe_items WHERE user_id = ? AND deleted_at IS NULL",
+    )
+    .bind(userId)
+    .first<{ used_bytes: number }>();
+  return Number(row?.used_bytes ?? 0);
 }
 
 function serializeSafeConfig(
@@ -110,7 +297,15 @@ function serializeSafeConfig(
 ) {
   const isCoolingDown = row.locked_until !== null && row.locked_until > nowMs;
   const recoveryRequired = row.recovery_required === 1;
-  const withholdPasscodeKey = isCoolingDown || recoveryRequired;
+  // Follow-up H-BE-4: for verifier-enabled configs the wrapped key is
+  // NEVER returned by GET /safe/config — it is only returned by a
+  // successful POST /safe/unlock-attempt that proved the PIN. Otherwise
+  // any JWT holder could fetch the wrapped key and brute-force the PIN
+  // offline, bypassing the server lockout entirely (the original hole).
+  // Legacy configs (no verifier) keep the old behaviour so old clients
+  // keep working until they upgrade via a passcode change.
+  const pinVerifierEnabled = row.pin_verifier_hash !== null && row.pin_verifier_hash !== undefined;
+  const withholdPasscodeKey = isCoolingDown || recoveryRequired || pinVerifierEnabled;
 
   return {
     initialized: true,
@@ -121,6 +316,7 @@ function serializeSafeConfig(
     kdfParallelism: row.kdf_parallelism,
     passcodeSalt: withholdPasscodeKey ? null : row.passcode_salt,
     passcodeEncryptedSafeKey: withholdPasscodeKey ? null : row.passcode_encrypted_safe_key,
+    pinVerifierEnabled,
     recoverySalt: row.recovery_salt,
     recoveryKdfIterations: row.recovery_kdf_iterations,
     recoveryEncryptedSafeKey: row.recovery_encrypted_safe_key,
@@ -390,42 +586,58 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
   const kdfMemory = data.kdfType === 1 ? (data.kdfMemory ?? 64) : null;
   const kdfParallelism = data.kdfType === 1 ? (data.kdfParallelism ?? 4) : null;
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO personal_safe_configs (
-        user_id, version, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism,
-        passcode_salt, passcode_encrypted_safe_key,
-        recovery_salt, recovery_kdf_iterations, recovery_encrypted_safe_key,
-        auto_lock_minutes, failed_attempts, locked_until, recovery_required,
-        revision_date, created_at, updated_at
-      ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?, ?)`,
-    ).bind(
-      user.id,
-      data.kdfType,
-      data.kdfIterations,
-      kdfMemory,
-      kdfParallelism,
-      data.passcodeSalt,
-      data.passcodeEncryptedSafeKey,
-      data.recoverySalt,
-      data.recoveryKdfIterations,
-      data.recoveryEncryptedSafeKey,
-      data.autoLockMinutes,
-      now,
-      now,
-      now,
-    ),
-    c.env.DB.prepare(
-      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    ).bind(
-      crypto.randomUUID(),
-      user.id,
-      "safe_initialized",
-      (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 16),
-      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
-      now,
-    ),
-  ]);
+  // L-BE-6: the pre-check above can race a parallel setup; the PRIMARY KEY
+  // on personal_safe_configs is the atomic guard and its violation maps
+  // to the same 409 instead of a generic 500.
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `INSERT INTO personal_safe_configs (
+          user_id, version, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism,
+          passcode_salt, passcode_encrypted_safe_key, pin_verifier_hash,
+          recovery_salt, recovery_kdf_iterations, recovery_encrypted_safe_key,
+          auto_lock_minutes, failed_attempts, locked_until, recovery_required,
+          revision_date, created_at, updated_at
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?, ?)`,
+      ).bind(
+        user.id,
+        data.kdfType,
+        data.kdfIterations,
+        kdfMemory,
+        kdfParallelism,
+        data.passcodeSalt,
+        data.passcodeEncryptedSafeKey,
+        // Follow-up H-BE-4: store the verifier hash when the client
+        // supplies one (new clients do); NULL keeps the legacy flow.
+        data.pinVerifierHash ?? null,
+        data.recoverySalt,
+        data.recoveryKdfIterations,
+        data.recoveryEncryptedSafeKey,
+        data.autoLockMinutes,
+        now,
+        now,
+        now,
+      ),
+      c.env.DB.prepare(
+        "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(
+        crypto.randomUUID(),
+        user.id,
+        "safe_initialized",
+        (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 32),
+        (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+        now,
+      ),
+    ]);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("UNIQUE")) {
+      return c.json(
+        { error: "already_initialized", message: "Vault+ is already configured" },
+        409,
+      );
+    }
+    throw err;
+  }
 
   const created = await c.env.DB.prepare(
     "SELECT * FROM personal_safe_configs WHERE user_id = ?",
@@ -444,6 +656,31 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
 });
 
 safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
+  // ------------------------------------------------------------------
+  // H-BE-4 — PIN VERIFIER (follow-up, spec §9.6). Two modes, decided by
+  // whether the config stores a `pin_verifier_hash`:
+  //
+  // VERIFIER MODE (new): the client sends `verifier` — an HMAC of a
+  // domain label under the PIN-derived wrapping key
+  // (`deriveSafePinVerifier` in crypto-core). The server stores only
+  // SHA-256(verifier) and compares it in constant time, then ITSELF
+  // decides success/failure and enforces the counters. On success it
+  // returns the PIN-wrapped Safe key (the ONLY way a verifier-enabled
+  // config ever yields that key — GET /safe/config withholds it).
+  // The server never learns the PIN, and a DB leak hands out no
+  // replayable verifier. This is NOT OPAQUE/SRP: the verifier is
+  // replayable if observed in transit (TLS + never log it), and a
+  // 6-digit PIN is still only ~20 bits x Argon2id cost offline.
+  //
+  // LEGACY MODE (configs with no verifier — old clients / old configs):
+  // the client merely REPORTS `success: true/false` and the server
+  // cannot verify anything. The lockout there is still UX-only, exactly
+  // as before: a stolen JWT can report `success: true` to reset the
+  // counters, and anyone holding the wrapped key can brute-force the
+  // PIN offline. Do NOT present the legacy lockout as a server-enforced
+  // boundary. Legacy configs upgrade to verifier mode on the next
+  // passcode change / recovery by a client that sends `pinVerifierHash`.
+  // ------------------------------------------------------------------
   const user = c.get("user");
   const parsed = safeUnlockAttemptSchema.safeParse(
     await c.req.json().catch(() => null),
@@ -494,13 +731,109 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
     );
   }
 
-  if (parsed.data.success) {
-    await c.env.DB.prepare(
-      "UPDATE personal_safe_configs SET failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE user_id = ?",
-    )
-      .bind(nowIso, user.id)
-      .run();
+  const ipHash = (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 32);
+  const userAgent = (c.req.header("User-Agent") ?? "unknown").slice(0, 200);
 
+  // The reset helpers are conditional UPDATEs: if a concurrent request
+  // already locked the config, `changed` is 0 and we re-read instead of
+  // trusting the stale pre-check above.
+  const lockedOutResponse = async () => {
+    const fresh = (await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_configs WHERE user_id = ?",
+    )
+      .bind(user.id)
+      .first<SafeConfigRow>())!;
+    if (fresh.recovery_required === 1) {
+      return c.json(
+        {
+          error: "safe_recovery_required",
+          message: "PIN attempts exhausted. Recovery Key or reset required.",
+          failedAttempts: fresh.failed_attempts,
+          lockedUntilMs: null,
+          recoveryRequired: true,
+        },
+        423,
+      );
+    }
+    return c.json(
+      {
+        error: "safe_cooldown_active",
+        message: "Too many failed PIN attempts. Cooldown active.",
+        failedAttempts: fresh.failed_attempts,
+        lockedUntilMs: fresh.locked_until,
+        recoveryRequired: false,
+        retryAfterSeconds:
+          fresh.locked_until !== null
+            ? Math.ceil((fresh.locked_until - Date.now()) / 1000)
+            : 0,
+      },
+      429,
+    );
+  };
+
+  const verifierEnabled = row.pin_verifier_hash !== null && row.pin_verifier_hash !== undefined;
+
+  if (verifierEnabled) {
+    if (parsed.data.verifier === undefined) {
+      return c.json(
+        {
+          error: "verifier_required",
+          message: "This Vault+ config requires a PIN verifier. Send { verifier } instead of { success }.",
+        },
+        400,
+      );
+    }
+    // NEVER log the verifier: it is a bearer proof until the PIN
+    // changes (spec §9.6). Only its SHA-256 hash is compared/stored.
+    const presentedHash = await sha256Hex(parsed.data.verifier);
+    const valid = await timingSafeEqualHex(presentedHash, row.pin_verifier_hash!);
+
+    if (valid) {
+      const changed = await resetSafePinCounters(c.env.DB, user.id, nowMs, nowIso);
+      if (changed === 0) return lockedOutResponse();
+      return c.json({
+        ok: true,
+        failedAttempts: 0,
+        lockedUntilMs: null,
+        recoveryRequired: false,
+        passcodeEncryptedSafeKey: row.passcode_encrypted_safe_key,
+        passcodeSalt: row.passcode_salt,
+      });
+    }
+
+    const updated = await recordSafePinFailure(
+      c.env.DB,
+      user.id,
+      nowMs,
+      nowIso,
+      ipHash,
+      userAgent,
+    );
+    return c.json({
+      ok: false,
+      failedAttempts: updated.failed_attempts,
+      lockedUntilMs:
+        updated.locked_until !== null && updated.locked_until > nowMs
+          ? updated.locked_until
+          : null,
+      recoveryRequired: updated.recovery_required === 1,
+    });
+  }
+
+  // --- Legacy mode: no verifier stored. ---
+  if (parsed.data.verifier !== undefined) {
+    return c.json(
+      {
+        error: "verifier_not_configured",
+        message: "This Vault+ config has no PIN verifier yet. Change the passcode with a client that sends pinVerifierHash to upgrade.",
+      },
+      400,
+    );
+  }
+
+  if (parsed.data.success) {
+    const changed = await resetSafePinCounters(c.env.DB, user.id, nowMs, nowIso);
+    if (changed === 0) return lockedOutResponse();
     return c.json({
       ok: true,
       failedAttempts: 0,
@@ -509,50 +842,43 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
     });
   }
 
-  const nextAttempts = row.failed_attempts + 1;
-  const hitRecoveryLockout = nextAttempts >= SAFE_MAX_TOTAL_FAILS;
-  const hitCooldown =
-    !hitRecoveryLockout && nextAttempts % SAFE_COOLDOWN_AFTER_FAILS === 0;
-  const nextLockedUntil = hitCooldown ? nowMs + SAFE_COOLDOWN_MS : null;
-  const nextRecoveryRequired = hitRecoveryLockout ? 1 : 0;
-
-  const statements: D1PreparedStatement[] = [
-    c.env.DB.prepare(
-      "UPDATE personal_safe_configs SET failed_attempts = ?, locked_until = ?, recovery_required = ?, updated_at = ? WHERE user_id = ?",
-    ).bind(
-      nextAttempts,
-      nextLockedUntil,
-      nextRecoveryRequired,
-      nowIso,
-      user.id,
-    ),
-  ];
-
-  if (hitRecoveryLockout || hitCooldown) {
-    statements.push(
-      c.env.DB.prepare(
-        "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(
-        crypto.randomUUID(),
-        user.id,
-        hitRecoveryLockout ? "safe_recovery_lockout" : "safe_pin_cooldown",
-        (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 16),
-        (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
-        nowIso,
-      ),
-    );
-  }
-
-  await c.env.DB.batch(statements);
-
+  const updated = await recordSafePinFailure(
+    c.env.DB,
+    user.id,
+    nowMs,
+    nowIso,
+    ipHash,
+    userAgent,
+  );
   return c.json({
     ok: false,
-    failedAttempts: nextAttempts,
-    lockedUntilMs: nextLockedUntil,
-    recoveryRequired: hitRecoveryLockout,
+    failedAttempts: updated.failed_attempts,
+    lockedUntilMs:
+      updated.locked_until !== null && updated.locked_until > nowMs
+        ? updated.locked_until
+        : null,
+    recoveryRequired: updated.recovery_required === 1,
   });
 });
 
+/**
+ * Change the Vault+ passcode when the user KNOWS the current PIN (H-BE-3).
+ *
+ * Requires re-authentication with the master password hash — exactly like
+ * changing the master password and resetting Vault+ — because the new
+ * wrapped key overwrites the only copy of the Safe key. A stolen JWT
+ * alone must not be enough to destroy the user's Vault+ data.
+ *
+ * The handler deliberately does NOT touch `failed_attempts`,
+ * `locked_until` or `recovery_required`: a passcode change must never
+ * clear a lockout by itself (that was the old bug). While a cooldown is
+ * active the change is rejected (429); while `recovery_required` is set
+ * the user must use POST /api/openvault/safe/recover instead.
+ *
+ * BREAKING CHANGE for clients: `masterPasswordHash` is now required, and
+ * `mode: "recovery"` is rejected here — recovery moved to its own
+ * endpoint below.
+ */
 safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
   const user = c.get("user");
   const maxFileBytes = parseIntOr(c.env.SAFE_MAX_FILE_BYTES, 5 * 1024 * 1024);
@@ -561,6 +887,207 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
   const parsed = safePasscodeUpdateSchema.safeParse(
     await c.req.json().catch(() => null),
   );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+
+  const data = parsed.data;
+  if (data.mode === "recovery") {
+    return c.json(
+      {
+        error: "use_recovery_endpoint",
+        message: "Recovery Key flows must use POST /api/openvault/safe/recover",
+      },
+      400,
+    );
+  }
+
+  const kdfError = validateSafeKdfBounds(
+    data.kdfType,
+    data.kdfIterations,
+    data.kdfMemory,
+    data.kdfParallelism,
+  );
+  if (kdfError) {
+    return c.json({ error: "validation_error", message: kdfError }, 400);
+  }
+
+  const hasAnyRecoveryField =
+    data.recoverySalt !== undefined ||
+    data.recoveryKdfIterations !== undefined ||
+    data.recoveryEncryptedSafeKey !== undefined;
+  const hasAllRecoveryFields =
+    data.recoverySalt !== undefined &&
+    data.recoveryKdfIterations !== undefined &&
+    data.recoveryEncryptedSafeKey !== undefined;
+  if (hasAnyRecoveryField && !hasAllRecoveryFields) {
+    return c.json(
+      {
+        error: "validation_error",
+        message: "All recovery key wrapping fields must be provided together",
+      },
+      400,
+    );
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first<SafeConfigRow>();
+  if (!existing) {
+    return c.json({ error: "not_initialized" }, 404);
+  }
+
+  const nowMs = Date.now();
+  if (existing.recovery_required === 1) {
+    return c.json(
+      {
+        error: "safe_recovery_required",
+        message: "PIN attempts exhausted. Use Recovery Key flow instead.",
+        failedAttempts: existing.failed_attempts,
+        recoveryRequired: true,
+      },
+      423,
+    );
+  }
+  if (existing.locked_until !== null && existing.locked_until > nowMs) {
+    return c.json(
+      {
+        error: "safe_cooldown_active",
+        message: "Too many failed PIN attempts. Cooldown active.",
+        failedAttempts: existing.failed_attempts,
+        lockedUntilMs: existing.locked_until,
+        recoveryRequired: false,
+        retryAfterSeconds: Math.ceil((existing.locked_until - nowMs) / 1000),
+      },
+      429,
+    );
+  }
+
+  // The passcode endpoint is a master-password oracle: rate-limit wrong
+  // guesses exactly like the Safe reset endpoint does.
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("safe_passcode", ip, user.id);
+  const rl = await checkRateLimit(c.env.DB, rlKey);
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      {
+        error: "rate_limited",
+        message: `Too many passcode change attempts. Try again in ${rl.retryAfterSeconds}s`,
+      },
+      429,
+    );
+  }
+
+  const valid = await verifyServerPassword(
+    data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_password", message: "Master Password is incorrect" },
+      400,
+    );
+  }
+  await clearRateLimit(c.env.DB, rlKey);
+
+  const now = new Date().toISOString();
+  const kdfMemory = data.kdfType === 1 ? (data.kdfMemory ?? 64) : null;
+  const kdfParallelism = data.kdfType === 1 ? (data.kdfParallelism ?? 4) : null;
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE personal_safe_configs
+       SET kdf_type = ?, kdf_iterations = ?, kdf_memory = ?, kdf_parallelism = ?,
+           passcode_salt = ?, passcode_encrypted_safe_key = ?,
+           pin_verifier_hash = ?,
+           recovery_salt = COALESCE(?, recovery_salt),
+           recovery_kdf_iterations = COALESCE(?, recovery_kdf_iterations),
+           recovery_encrypted_safe_key = COALESCE(?, recovery_encrypted_safe_key),
+           revision_date = ?, updated_at = ?
+       WHERE user_id = ?`,
+    ).bind(
+      data.kdfType,
+      data.kdfIterations,
+      kdfMemory,
+      kdfParallelism,
+      data.passcodeSalt,
+      data.passcodeEncryptedSafeKey,
+      // Follow-up H-BE-4: upgrade (or clear) the PIN verifier on every
+      // passcode change — the old PIN's verifier must not survive.
+      data.pinVerifierHash ?? null,
+      data.recoverySalt ?? null,
+      data.recoveryKdfIterations ?? null,
+      data.recoveryEncryptedSafeKey ?? null,
+      now,
+      now,
+      user.id,
+    ),
+    c.env.DB.prepare(
+      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      user.id,
+      "safe_passcode_changed",
+      (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 32),
+      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+      now,
+    ),
+  ]);
+
+  const [updated, usageRow] = await Promise.all([
+    c.env.DB.prepare("SELECT * FROM personal_safe_configs WHERE user_id = ?")
+      .bind(user.id)
+      .first<SafeConfigRow>(),
+    c.env.DB.prepare(
+      "SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0) AS used_bytes, COUNT(*) AS item_count FROM personal_safe_items WHERE user_id = ? AND status = 'ready'",
+    )
+      .bind(user.id)
+      .first<{ used_bytes: number; item_count: number }>(),
+  ]);
+
+  return c.json(
+    serializeSafeConfig(
+      updated!,
+      {
+        usedBytes: Number(usageRow?.used_bytes ?? 0),
+        itemCount: Number(usageRow?.item_count ?? 0),
+      },
+      { maxFileBytes, maxThumbBytes },
+    ),
+  );
+});
+
+/**
+ * Recover Vault+ with the Recovery Key (H-BE-3, second endpoint).
+ *
+ * Separate from the passcode change on purpose: this is the ONLY endpoint
+ * allowed to clear `failed_attempts` / `locked_until` /
+ * `recovery_required`, and only after re-authentication with the master
+ * password hash. It requires `recovery_required = 1` — a recovery while
+ * the PIN still works must go through the normal change flow.
+ *
+ * Honest limitation: the server cannot verify possession of the Recovery
+ * Key itself (zero-knowledge — the key never leaves the client). The
+ * client proves it locally by unwrapping `recoveryEncryptedSafeKey`.
+ * What the server verifies here is account ownership via the master
+ * password hash, the same bar as a full Safe reset.
+ */
+safeRoutes.post("/api/openvault/safe/recover", async (c) => {
+  const user = c.get("user");
+  const maxFileBytes = parseIntOr(c.env.SAFE_MAX_FILE_BYTES, 5 * 1024 * 1024);
+  const maxThumbBytes = parseIntOr(c.env.SAFE_MAX_THUMB_BYTES, 128 * 1024);
+
+  const parsed = safeRecoverSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json(
       { error: "validation_error", details: parsed.error.flatten().fieldErrors },
@@ -605,6 +1132,45 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
   if (!existing) {
     return c.json({ error: "not_initialized" }, 404);
   }
+  if (existing.recovery_required !== 1) {
+    return c.json(
+      {
+        error: "recovery_not_required",
+        message: "Vault+ is not in recovery state. Use the passcode change endpoint instead.",
+      },
+      409,
+    );
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("safe_recover", ip, user.id);
+  const rl = await checkRateLimit(c.env.DB, rlKey);
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      {
+        error: "rate_limited",
+        message: `Too many recovery attempts. Try again in ${rl.retryAfterSeconds}s`,
+      },
+      429,
+    );
+  }
+
+  const valid = await verifyServerPassword(
+    data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_password", message: "Master Password is incorrect" },
+      400,
+    );
+  }
+  await clearRateLimit(c.env.DB, rlKey);
 
   const now = new Date().toISOString();
   const kdfMemory = data.kdfType === 1 ? (data.kdfMemory ?? 64) : null;
@@ -615,6 +1181,7 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
       `UPDATE personal_safe_configs
        SET kdf_type = ?, kdf_iterations = ?, kdf_memory = ?, kdf_parallelism = ?,
            passcode_salt = ?, passcode_encrypted_safe_key = ?,
+           pin_verifier_hash = ?,
            recovery_salt = COALESCE(?, recovery_salt),
            recovery_kdf_iterations = COALESCE(?, recovery_kdf_iterations),
            recovery_encrypted_safe_key = COALESCE(?, recovery_encrypted_safe_key),
@@ -628,6 +1195,9 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
       kdfParallelism,
       data.passcodeSalt,
       data.passcodeEncryptedSafeKey,
+      // Follow-up H-BE-4: recovery also (re)stores the verifier, so a
+      // recovered config is verifier-enabled when the client supplies one.
+      data.pinVerifierHash ?? null,
       data.recoverySalt ?? null,
       data.recoveryKdfIterations ?? null,
       data.recoveryEncryptedSafeKey ?? null,
@@ -640,8 +1210,8 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
     ).bind(
       crypto.randomUUID(),
       user.id,
-      data.mode === "recovery" ? "safe_recovered" : "safe_passcode_changed",
-      (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 16),
+      "safe_recovered",
+      (await sha256Hex(getClientIp(c.req.raw.headers))).slice(0, 32),
       (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
       now,
     ),
@@ -790,6 +1360,21 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
     return c.json({ error: read.error, message: read.message }, read.status);
   }
 
+  // M-BE-7: total Safe storage quota per user (counts blobs + thumbnails
+  // of all non-deleted items; re-uploading replaces the old blob size).
+  const maxSafeBytes = Math.max(
+    1,
+    parseIntOr(c.env.MAX_SAFE_BYTES_PER_USER, DEFAULT_MAX_SAFE_BYTES_PER_USER),
+  );
+  const usedBytes = await safeUsageBytes(c.env.DB, user.id);
+  const replacedBytes = row.status === "ready" ? row.blob_size_bytes : 0;
+  if (usedBytes - replacedBytes + read.bytes.byteLength > maxSafeBytes) {
+    return c.json(
+      { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
+      413,
+    );
+  }
+
   await c.env.SAFE_FILES.put(row.r2_blob_key, read.bytes, {
     httpMetadata: {
       contentType: "application/octet-stream",
@@ -803,13 +1388,26 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
   });
 
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    `UPDATE personal_safe_items
-     SET status = 'ready', blob_size_bytes = ?, blob_sha256 = ?, revision_date = ?, updated_at = ?
-     WHERE id = ? AND user_id = ?`,
-  )
-    .bind(read.bytes.byteLength, read.sha256, now, now, itemId, user.id)
-    .run();
+  // M-BE-7 + follow-up M-BE-8: the pre-check above is only a fast path.
+  // tryFinalizeSafeUpload is the atomic enforcement — if a concurrent
+  // upload consumed the remaining quota first, it returns false and the
+  // just-uploaded R2 object is removed again instead of overshooting.
+  const finalized = await tryFinalizeSafeUpload(c.env.DB, {
+    itemId,
+    userId: user.id,
+    kind: "blob",
+    newSizeBytes: read.bytes.byteLength,
+    sha256: read.sha256,
+    maxBytes: maxSafeBytes,
+    nowIso: now,
+  });
+  if (!finalized) {
+    await c.env.SAFE_FILES.delete(row.r2_blob_key);
+    return c.json(
+      { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
+      413,
+    );
+  }
 
   return c.json(
     serializeSafeItem({
@@ -845,6 +1443,19 @@ safeRoutes.put("/api/openvault/safe/items/:id/thumbnail", async (c) => {
     return c.json({ error: read.error, message: read.message }, read.status);
   }
 
+  // M-BE-7: total Safe storage quota per user (see blob upload above).
+  const maxSafeBytes = Math.max(
+    1,
+    parseIntOr(c.env.MAX_SAFE_BYTES_PER_USER, DEFAULT_MAX_SAFE_BYTES_PER_USER),
+  );
+  const usedBytes = await safeUsageBytes(c.env.DB, user.id);
+  if (usedBytes - row.thumb_size_bytes + read.bytes.byteLength > maxSafeBytes) {
+    return c.json(
+      { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
+      413,
+    );
+  }
+
   const r2ThumbKey = `safe/${user.id}/${itemId}.thumb.ovsf`;
   await c.env.SAFE_FILES.put(r2ThumbKey, read.bytes, {
     httpMetadata: {
@@ -859,11 +1470,23 @@ safeRoutes.put("/api/openvault/safe/items/:id/thumbnail", async (c) => {
   });
 
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    "UPDATE personal_safe_items SET r2_thumb_key = ?, thumb_size_bytes = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-  )
-    .bind(r2ThumbKey, read.bytes.byteLength, now, now, itemId, user.id)
-    .run();
+  // M-BE-7 + follow-up M-BE-8: atomic quota enforcement (see blob upload).
+  const finalized = await tryFinalizeSafeUpload(c.env.DB, {
+    itemId,
+    userId: user.id,
+    kind: "thumb",
+    newSizeBytes: read.bytes.byteLength,
+    r2ThumbKey,
+    maxBytes: maxSafeBytes,
+    nowIso: now,
+  });
+  if (!finalized) {
+    await c.env.SAFE_FILES.delete(r2ThumbKey);
+    return c.json(
+      { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
+      413,
+    );
+  }
 
   return c.json({
     ok: true,
@@ -1126,7 +1749,7 @@ safeRoutes.delete("/api/openvault/safe/reset", async (c) => {
       crypto.randomUUID(),
       user.id,
       "safe_reset",
-      (await sha256Hex(ip)).slice(0, 16),
+      (await sha256Hex(ip)).slice(0, 32),
       (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
       now,
     ),

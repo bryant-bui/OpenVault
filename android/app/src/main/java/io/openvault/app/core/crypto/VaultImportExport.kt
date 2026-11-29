@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.util.zip.ZipInputStream
 
@@ -42,6 +43,16 @@ data class ImportVaultSummary(
 )
 
 object VaultImportExport {
+
+    /**
+     * Import size limits (audit L-AN-3): a crafted ZIP/JSON can otherwise be read fully into
+     * RAM (zip bomb / oversized file → OOM). The compressed file itself is capped at
+     * [MAX_IMPORT_FILE_BYTES]; each ZIP entry and the total decompressed output are capped
+     * separately because a small ZIP can expand enormously.
+     */
+    const val MAX_IMPORT_FILE_BYTES = 25 * 1024 * 1024 // 25 MiB compressed / raw file
+    const val MAX_IMPORT_UNCOMPRESSED_BYTES = 50 * 1024 * 1024 // 50 MiB total after decompression
+    const val MAX_IMPORT_ENTRY_BYTES = 25 * 1024 * 1024 // 25 MiB per ZIP entry
 
     private val prettyJson = Json {
         prettyPrint = true
@@ -186,27 +197,60 @@ object VaultImportExport {
     }
 
     fun parseUniversalImport(bytes: ByteArray, fileName: String = ""): ParsedVaultImport {
+        require(bytes.size <= MAX_IMPORT_FILE_BYTES) {
+            "Tệp import quá lớn (${bytes.size / 1_048_576} MB, tối đa ${MAX_IMPORT_FILE_BYTES / 1_048_576} MB)."
+        }
         val isZip = (bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()) ||
             fileName.endsWith(".zip", ignoreCase = true)
         val rawText = if (isZip) extractTextFromZip(bytes) else bytes.toString(Charsets.UTF_8)
         return parseUniversalVaultText(rawText)
     }
 
+    /** Reads one ZIP entry with a hard cap; throws instead of growing unboundedly. */
+    private fun readCappedEntryBytes(zis: ZipInputStream, maxBytes: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = zis.read(buf)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalArgumentException("Mục trong file ZIP vượt quá giới hạn ${maxBytes / 1_048_576} MB.")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     private fun extractTextFromZip(zipBytes: ByteArray): String {
         var jsonCandidate: Pair<String, String>? = null
         var csvCandidate: String? = null
+        var totalUncompressed = 0L
         ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
             var entry = zis.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
+                    // ZipInputStream entry.size is untrusted (may be -1 or forged), so the
+                    // real guard is the capped read below plus the running total.
                     val lower = entry.name.lowercase()
                     if (lower.endsWith("data.json") || lower.endsWith(".json")) {
-                        val content = zis.readBytes().toString(Charsets.UTF_8)
+                        val contentBytes = readCappedEntryBytes(zis, MAX_IMPORT_ENTRY_BYTES)
+                        totalUncompressed += contentBytes.size
+                        if (totalUncompressed > MAX_IMPORT_UNCOMPRESSED_BYTES) {
+                            throw IllegalArgumentException("File ZIP giải nén vượt quá giới hạn ${MAX_IMPORT_UNCOMPRESSED_BYTES / 1_048_576} MB.")
+                        }
+                        val content = contentBytes.toString(Charsets.UTF_8)
                         if (jsonCandidate == null || lower.endsWith("data.json")) {
                             jsonCandidate = lower to content
                         }
                     } else if (lower.endsWith(".csv") && csvCandidate == null) {
-                        csvCandidate = zis.readBytes().toString(Charsets.UTF_8)
+                        val contentBytes = readCappedEntryBytes(zis, MAX_IMPORT_ENTRY_BYTES)
+                        totalUncompressed += contentBytes.size
+                        if (totalUncompressed > MAX_IMPORT_UNCOMPRESSED_BYTES) {
+                            throw IllegalArgumentException("File ZIP giải nén vượt quá giới hạn ${MAX_IMPORT_UNCOMPRESSED_BYTES / 1_048_576} MB.")
+                        }
+                        csvCandidate = contentBytes.toString(Charsets.UTF_8)
                     }
                 }
                 entry = zis.nextEntry

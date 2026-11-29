@@ -17,6 +17,39 @@ import io.openvault.app.core.crypto.PasskeyCryptoEngine
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 object PrivilegedBrowserAllowlist {
 
+    /** Native-app caller identity needed for Digital Asset Links verification (H-AN-1). */
+    data class NativeAppInfo(
+        val packageName: String,
+        /** SHA-256 fingerprint of the signing cert, colon-separated uppercase hex. */
+        val certFingerprintHex: String,
+        val origin: String,
+    )
+
+    /** Returns the caller's package name + signing-cert fingerprint, or null for browsers / unknown callers. */
+    fun resolveNativeAppInfo(context: Context, callingAppInfo: CallingAppInfo): NativeAppInfo? {
+        val packageName = callingAppInfo.packageName ?: return null
+        // Privileged browsers are web origins, not native apps.
+        if (runCatching { callingAppInfo.getOrigin(getAllowlistJson(context)) }.getOrNull()?.isNotBlank() == true) {
+            return null
+        }
+        val certBytes = extractSigningCertBytes(callingAppInfo) ?: return null
+        return NativeAppInfo(
+            packageName = packageName,
+            certFingerprintHex = PasskeyCryptoEngine.computeSha256FingerprintHex(certBytes),
+            origin = PasskeyCryptoEngine.computeAndroidApkKeyHashOrigin(certBytes),
+        )
+    }
+
+    private fun extractSigningCertBytes(callingAppInfo: CallingAppInfo): ByteArray? {
+        val signingInfo = callingAppInfo.signingInfo
+        return if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners?.firstOrNull()?.toByteArray()
+        } else {
+            signingInfo.signingCertificateHistory?.firstOrNull()?.toByteArray()
+                ?: signingInfo.apkContentsSigners?.firstOrNull()?.toByteArray()
+        }
+    }
+
     @Volatile
     private var cachedAllowlistJson: String? = null
 
@@ -41,13 +74,7 @@ object PrivilegedBrowserAllowlist {
         }
 
         // 2. Native Android app path ("android:apk-key-hash:<b64url>")
-        val signingInfo = callingAppInfo.signingInfo
-        val certBytes = if (signingInfo.hasMultipleSigners()) {
-            signingInfo.apkContentsSigners?.firstOrNull()?.toByteArray()
-        } else {
-            signingInfo.signingCertificateHistory?.firstOrNull()?.toByteArray()
-                ?: signingInfo.apkContentsSigners?.firstOrNull()?.toByteArray()
-        }
+        val certBytes = extractSigningCertBytes(callingAppInfo)
         return certBytes?.let { PasskeyCryptoEngine.computeAndroidApkKeyHashOrigin(it) }
     }
 }

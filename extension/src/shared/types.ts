@@ -58,9 +58,24 @@ export interface StoredAccount {
   email: string;
   name: string | null;
   kdfConfig: KdfConfig;
+  /**
+   * L-CR-1 follow-up: random per-account KDF salt (Base64, 16 bytes),
+   * cached locally after a login/register where the server supplied one
+   * (prelogin `kdfSalt`) or accepted one (register). Absent for legacy
+   * accounts — those keep the email-derived salt. This is a cache only:
+   * the server copy (via prelogin) always wins at login time.
+   */
+  kdfSaltB64?: string;
   protectedKey: string;
   encryptedPrivateKey: string | null;
-  refreshToken: string;
+  /**
+   * Refresh token is NOT stored here anymore (L-EX-6): it lives only in
+   * chrome.storage.session (SESSION_KEYS.REFRESH_TOKEN) and is gone when the
+   * browser closes. Kept as an optional legacy field so old stored accounts
+   * can be migrated once on read, then wiped from disk.
+   * @deprecated Use the session-stored refresh token instead.
+   */
+  refreshToken?: string;
   lastRevisionMs: number;
   lastSyncAt: string | null;
 }
@@ -95,6 +110,11 @@ export interface AutofillCandidate {
   totp: string | null;
   uri: string | null;
   score: number;
+  /**
+   * True when the item was saved from plain http:// but the page is https://
+   * (H-EX-3). The match is still shown, but the dropdown warns the user.
+   */
+  schemeWarning?: boolean;
 }
 
 export interface TotpAutofillCandidate {
@@ -111,9 +131,20 @@ export interface CardAutofillCandidate {
   name: string;
   cardholderName: string;
   brand: string;
+  /**
+   * Full card number — ONLY populated by GET_CARD_FULL after the user picks
+   * a domain-matched card. List candidates (GET_AUTOFILL_CONTEXT) leave this
+   * empty and expose only `last4` (H-EX-4).
+   */
   number: string;
+  /** Last 4 digits, safe to show in the dropdown list. */
+  last4: string;
   expMonth: string;
   expYear: string;
+  /**
+   * CVV — ONLY populated by GET_CARD_FULL after the user picks a card.
+   * Never sent in the dropdown list (H-EX-4).
+   */
   code: string;
 }
 
@@ -226,7 +257,7 @@ export type BgRequest =
   | {
       type: "SET_PIN";
       pin: string;
-      requireMasterOnRestart: boolean;
+      requireMasterOnRestart?: boolean;
       maxAttempts?: number;
     }
   | { type: "DISABLE_PIN" }
@@ -240,12 +271,35 @@ export type BgRequest =
   | { type: "DELETE_FOLDER"; id: string }
   | { type: "IMPORT_BITWARDEN_JSON"; rawJson: string }
   | { type: "EXPORT_ENCRYPTED_BACKUP" }
+  /**
+   * H-BE-2 follow-up: client-side encrypted backup. Same inner payload as
+   * EXPORT_ENCRYPTED_BACKUP, wrapped in an OVBK:v1 envelope (AES-256-GCM,
+   * random per-backup key wrapped by the UserKey). The file never goes to
+   * the server — the user downloads it.
+   */
+  | { type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" }
+  /**
+   * Restores a backup produced by EXPORT_CLIENT_ENCRYPTED_BACKUP: decrypts
+   * the envelope with the unlocked vault's UserKey and re-imports the inner
+   * folders/ciphers as NEW items (ids stripped, folders remapped).
+   */
+  | { type: "RESTORE_CLIENT_ENCRYPTED_BACKUP"; envelopeJson: string }
   | { type: "TRIGGER_R2_BACKUP" }
   | { type: "LIST_R2_BACKUPS" }
   | { type: "UPDATE_SETTINGS"; settings: Partial<ExtensionSettings> }
   | { type: "SET_ACCOUNT_AVATAR"; avatarBase64: string | null }
   | { type: "GET_MATCHES_FOR_URL"; url: string }
   | { type: "GET_AUTOFILL_CONTEXT"; url: string; fieldKind: InlineFieldKind }
+  /** Ask the background (trusted context) to open the extension popup (H-EX-1). */
+  | { type: "OPEN_POPUP" }
+  /** Fetch the full card (number + CVV) only after the user picked it (H-EX-4). */
+  | { type: "GET_CARD_FULL"; id: string }
+  /** Fetch the full identity only after the user picked it (H-EX-4). */
+  | { type: "GET_IDENTITY_FULL"; id: string }
+  /** User approved HTTP Basic Auth autofill for this host for the first time (H-EX-3). */
+  | { type: "BASIC_AUTH_CONFIRM_HOST"; host: string }
+  | { type: "GET_BASIC_AUTH_HOSTS" }
+  | { type: "REVOKE_BASIC_AUTH_HOST"; host: string }
   | { type: "GENERATE_INLINE_PASSWORD" }
   | { type: "NOTIFY_LOGIN_FILLED"; cipherId: string }
   | { type: "SCHEDULE_CLIPBOARD_CLEAR"; copyText?: string }
@@ -296,8 +350,20 @@ export type BgRequest =
       recoveryKey: string;
       newPin: string;
       rotateRecoveryKey?: boolean;
+      // H-BE-3 (integration): backend POST /api/openvault/safe/recover
+      // requires re-auth with the CURRENT master password hash. The popup
+      // collects the master password (never inside a web page) and the
+      // background derives the hash; the plaintext is never stored.
+      masterPassword: string;
     }
-  | { type: "SAFE_CHANGE_PIN"; currentPin: string; newPin: string }
+  | {
+      type: "SAFE_CHANGE_PIN";
+      currentPin: string;
+      newPin: string;
+      // H-BE-3 (integration): backend PUT /api/openvault/safe/passcode
+      // requires masterPasswordHash. Collected in the popup only.
+      masterPassword: string;
+    }
   | { type: "SAFE_UPDATE_SETTINGS"; autoLockMinutes: number }
   | { type: "SAFE_LOCK" }
   | { type: "SAFE_LIST_ITEMS" }
@@ -315,7 +381,18 @@ export type BgRequest =
       originalSha256: string;
       hasThumb: boolean;
     }
-  | { type: "SAFE_GET_AUTH_FOR_BLOB" }
+  | {
+      type: "SAFE_UPLOAD_BLOB";
+      itemId: string;
+      kind: "blob" | "thumbnail";
+      /** Base64 of the OVSF-encrypted bytes (UI encrypts, background uploads). */
+      dataB64: string;
+    }
+  | {
+      type: "SAFE_DOWNLOAD_BLOB";
+      id: string;
+      kind: "blob" | "thumbnail";
+    }
   | {
       type: "SAFE_UPDATE_ITEM";
       id: string;

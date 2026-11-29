@@ -12,6 +12,17 @@ import {
   type EncryptedImportPayload,
 } from "./vault.js";
 
+/**
+ * Import size limits (audit L-CR-6 — ZIP-bomb / giant-import DoS).
+ * The ZIP is decompressed in browser memory, so an unbounded inflate can
+ * hang or crash the extension tab. These caps are enforced in crypto-core;
+ * callers should ALSO reject oversized files in the UI before reading them.
+ */
+export const MAX_IMPORT_FILE_BYTES = 20 * 1024 * 1024; // 20 MiB ZIP / text file
+export const MAX_IMPORT_DECOMPRESSED_BYTES = 50 * 1024 * 1024; // 50 MiB after inflate
+export const MAX_IMPORT_ZIP_ENTRIES = 10_000;
+export const MAX_IMPORT_ITEMS = 10_000;
+
 export type ImportSourceFormat =
   | "bitwarden-json"
   | "proton-pass-json"
@@ -40,8 +51,39 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
   const copy = new Uint8Array(new ArrayBuffer(compressed.byteLength));
   copy.set(compressed);
   const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  // Stream the output with a hard cap instead of `Response.arrayBuffer()`,
+  // which would buffer an unbounded ZIP bomb in memory (audit L-CR-6).
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.byteLength;
+        if (total > MAX_IMPORT_DECOMPRESSED_BYTES) {
+          throw new Error(
+            `File giải nén vượt quá giới hạn ${MAX_IMPORT_DECOMPRESSED_BYTES / (1024 * 1024)} MB — có thể là ZIP bomb.`,
+          );
+        }
+        chunks.push(value);
+      }
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore cancel errors after completion / failure.
+    }
+  }
+  const out = new Uint8Array(new ArrayBuffer(total));
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
 }
 
 /**
@@ -51,6 +93,11 @@ async function inflateRawBytes(compressed: Uint8Array): Promise<Uint8Array> {
 export async function extractVaultTextFromZip(
   zipBytes: Uint8Array,
 ): Promise<{ filename: string; text: string }> {
+  if (zipBytes.byteLength > MAX_IMPORT_FILE_BYTES) {
+    throw new Error(
+      `Tệp ZIP vượt quá giới hạn ${MAX_IMPORT_FILE_BYTES / (1024 * 1024)} MB.`,
+    );
+  }
   const view = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength);
 
   // Locate End of Central Directory (EOCD) signature 0x06054b50 from end of file
@@ -67,6 +114,11 @@ export async function extractVaultTextFromZip(
   }
 
   const totalEntries = readUint16LE(view, eocdOffset + 10);
+  if (totalEntries > MAX_IMPORT_ZIP_ENTRIES) {
+    throw new Error(
+      `Tệp ZIP có quá nhiều entry (${totalEntries}, tối đa ${MAX_IMPORT_ZIP_ENTRIES}).`,
+    );
+  }
   const centralDirOffset = readUint32LE(view, eocdOffset + 16);
   const decoder = new TextDecoder("utf-8");
 
@@ -125,10 +177,21 @@ export async function extractVaultTextFromZip(
   const lhNameLen = readUint16LE(view, lh + 26);
   const lhExtraLen = readUint16LE(view, lh + 28);
   const dataStart = lh + 30 + lhNameLen + lhExtraLen;
+  if (target.compressedSize > MAX_IMPORT_DECOMPRESSED_BYTES) {
+    throw new Error(
+      `Entry ZIP vượt quá giới hạn ${MAX_IMPORT_DECOMPRESSED_BYTES / (1024 * 1024)} MB.`,
+    );
+  }
   const compressedSlice = zipBytes.subarray(dataStart, dataStart + target.compressedSize);
 
   let rawBytes: Uint8Array;
   if (target.method === 0) {
+    // Stored (uncompressed): the slice IS the output — cap it directly.
+    if (compressedSlice.byteLength > MAX_IMPORT_DECOMPRESSED_BYTES) {
+      throw new Error(
+        `File giải nén vượt quá giới hạn ${MAX_IMPORT_DECOMPRESSED_BYTES / (1024 * 1024)} MB.`,
+      );
+    }
     rawBytes = compressedSlice;
   } else if (target.method === 8) {
     rawBytes = await inflateRawBytes(compressedSlice);
@@ -607,6 +670,11 @@ export function parseUniversalVaultImport(rawText: string): ParsedImportBundle {
   if (!trimmed) {
     throw new Error("Tệp nhập liệu đang trống.");
   }
+  if (rawText.length > MAX_IMPORT_DECOMPRESSED_BYTES) {
+    throw new Error(
+      `Tệp nhập liệu vượt quá giới hạn ${MAX_IMPORT_DECOMPRESSED_BYTES / (1024 * 1024)} MB.`,
+    );
+  }
 
   if (trimmed.startsWith("{")) {
     let parsed: Record<string, unknown>;
@@ -658,6 +726,12 @@ export async function prepareUniversalVaultImport(
   key: SymmetricKey,
 ): Promise<PreparedUniversalImport> {
   const bundle = parseUniversalVaultImport(rawText);
+  const itemCount = bundle.exportData.items?.length ?? 0;
+  if (itemCount > MAX_IMPORT_ITEMS) {
+    throw new Error(
+      `Tệp nhập liệu có quá nhiều item (${itemCount}, tối đa ${MAX_IMPORT_ITEMS}). Hãy chia nhỏ file export.`,
+    );
+  }
   const payload = await prepareBitwardenImport(bundle.exportData, key);
   return {
     format: bundle.format,
