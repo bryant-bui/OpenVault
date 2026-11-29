@@ -9,14 +9,28 @@ import {
   importVaultSchema,
   type CipherInput,
 } from "../schemas/bitwarden.js";
+import { backupDownloadSchema } from "../schemas/safe.js";
+import { getClientIp } from "../security/client-ip.js";
 import {
   WORKER_MAX_PBKDF2_ITERATIONS,
+  decodeBase64,
   generateSaltB64,
   hashServerPassword,
   sha256Hex,
   verifyServerPassword,
 } from "../security/password.js";
-import { listR2Backups, runEncryptedR2Backup } from "../services/backup.js";
+import {
+  checkRateLimit,
+  clearRateLimit,
+  d1Changes,
+  makeRateLimitKey,
+  recordFailedAttempt,
+} from "../security/rate-limit.js";
+import {
+  listR2Backups,
+  runEncryptedR2Backup,
+  uploadClientEncryptedBackup,
+} from "../services/backup.js";
 import {
   serializeCipher,
   serializeFolder,
@@ -34,6 +48,7 @@ const MANUAL_BACKUP_MAX_PER_HOUR = 5;
 const MANUAL_BACKUP_WINDOW_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_IMPORTS_PER_DAY = 10;
 const IMPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_CLIENT_BACKUP_BYTES = 25 * 1024 * 1024; // 25 MiB envelope
 
 function parseIntOr(value: string | undefined, fallback: number): number {
   const n = Number.parseInt(value ?? "", 10);
@@ -46,6 +61,64 @@ async function cipherCountForUser(db: D1Database, userId: string): Promise<numbe
     .bind(userId)
     .first<{ cnt: number }>();
   return row?.cnt ?? 0;
+}
+
+export interface CipherInsertRow {
+  id: string;
+  folderId: string | null;
+  type: number;
+  dataJson: string;
+  favorite: number;
+  reprompt: number;
+  nowIso: string;
+}
+
+/**
+ * Inserts ciphers under the per-user quota, atomically (follow-up to
+ * M-BE-8). Each row is an `INSERT ... SELECT ... WHERE (SELECT
+ * COUNT(*) FROM ciphers WHERE user_id = ?) < ?`, so the cap is enforced
+ * by the statement itself — two concurrent creates/imports can no longer
+ * both pass a COUNT pre-check and both insert. Returns the number of
+ * rows actually inserted (0..rows.length); the caller decides what a
+ * shortfall means (single create -> 403; import -> compensating
+ * rollback of the rows that did land, then 403). Rows are inserted in
+ * order, so a shortfall always means the FIRST `inserted` rows landed.
+ */
+export async function insertCiphersBatchIfUnderQuota(
+  db: D1Database,
+  userId: string,
+  rows: CipherInsertRow[],
+  maxCiphers: number,
+): Promise<number> {
+  let inserted = 0;
+  const BATCH_SIZE = 100;
+  for (let i = 0; i < rows.length; i += BATCH_SIZE) {
+    const chunk = rows.slice(i, i + BATCH_SIZE);
+    const results = await db.batch(
+      chunk.map((r) =>
+        db
+          .prepare(
+            `INSERT INTO ciphers (id, user_id, folder_id, type, data_json, favorite, reprompt, deleted_at, revision_date, created_at)
+             SELECT ?, ?, ?, ?, ?, ?, ?, NULL, ?, ? WHERE (SELECT COUNT(*) FROM ciphers WHERE user_id = ?) < ?`,
+          )
+          .bind(
+            r.id,
+            userId,
+            r.folderId,
+            r.type,
+            r.dataJson,
+            r.favorite,
+            r.reprompt,
+            r.nowIso,
+            r.nowIso,
+            userId,
+            maxCiphers,
+          ),
+      ),
+    );
+    for (const res of results) inserted += d1Changes(res);
+  }
+  return inserted;
 }
 
 export const vaultRoutes = new Hono<{
@@ -150,6 +223,24 @@ vaultRoutes.post("/api/accounts/password", async (c) => {
     return c.json({ error: "invalid_password", message: "Current master password is incorrect" }, 400);
   }
 
+  // Follow-up L-CR-1 (spec §2.5): store a fresh random KDF salt when the
+  // client re-derived under one (see changePasswordSchema). Absent = keep
+  // the stored salt. The schema constrains the shape; verify the decoded
+  // length here, exactly like registration does.
+  let nextKdfSalt: string | null = null;
+  if (parsed.data.kdfSalt !== undefined && parsed.data.kdfSalt !== null) {
+    let decoded: Uint8Array;
+    try {
+      decoded = decodeBase64(parsed.data.kdfSalt);
+    } catch {
+      return c.json({ error: "validation_error", message: "Invalid KDF salt encoding" }, 400);
+    }
+    if (decoded.byteLength !== 16 && decoded.byteLength !== 32) {
+      return c.json({ error: "validation_error", message: "KDF salt must be 16 or 32 bytes" }, 400);
+    }
+    nextKdfSalt = parsed.data.kdfSalt;
+  }
+
   const nextSalt = generateSaltB64();
   const serverIterations = Math.min(
     Number.parseInt(c.env.SERVER_KDF_ITERATIONS || "100000", 10) || WORKER_MAX_PBKDF2_ITERATIONS,
@@ -169,6 +260,7 @@ vaultRoutes.post("/api/accounts/password", async (c) => {
       `UPDATE users
        SET master_password_hash = ?, password_salt = ?, server_kdf_iterations = ?,
            symmetric_key = ?, master_password_hint = COALESCE(?, master_password_hint),
+           kdf_salt = COALESCE(?, kdf_salt),
            security_stamp = ?, revision_date = ?, updated_at = ?
        WHERE id = ?`,
     ).bind(
@@ -177,6 +269,7 @@ vaultRoutes.post("/api/accounts/password", async (c) => {
       serverIterations,
       parsed.data.key,
       parsed.data.masterPasswordHint ?? null,
+      nextKdfSalt,
       nextSecurityStamp,
       now,
       now,
@@ -388,9 +481,10 @@ vaultRoutes.post("/api/ciphers", async (c) => {
     return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
   }
 
-  // M-BE-7: per-user cipher quota. (Check-then-act: two concurrent
-  // creates can both pass when exactly one slot is left — bounded
-  // overshoot by the number of in-flight requests, not unbounded growth.)
+  // M-BE-7: per-user cipher quota, enforced atomically (follow-up
+  // M-BE-8). The COUNT pre-check is only a fast path; the conditional
+  // INSERT in insertCiphersBatchIfUnderQuota is the real enforcement, so
+  // two concurrent creates cannot both pass when one slot is left.
   const maxCiphers = Math.max(
     1,
     parseIntOr(c.env.MAX_CIPHERS_PER_USER, DEFAULT_MAX_CIPHERS_PER_USER),
@@ -416,27 +510,34 @@ vaultRoutes.post("/api/ciphers", async (c) => {
   const now = new Date().toISOString();
   const dataJson = extractCipherDataJson(input);
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      `INSERT INTO ciphers (id, user_id, folder_id, type, data_json, favorite, reprompt, deleted_at, revision_date, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-    ).bind(
-      id,
-      user.id,
-      input.folderId ?? null,
-      input.type,
-      dataJson,
-      input.favorite ? 1 : 0,
-      input.reprompt ?? 0,
-      now,
-      now,
-    ),
-    c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
-      now,
-      now,
-      user.id,
-    ),
-  ]);
+  const inserted = await insertCiphersBatchIfUnderQuota(
+    c.env.DB,
+    user.id,
+    [
+      {
+        id,
+        folderId: input.folderId ?? null,
+        type: input.type,
+        dataJson,
+        favorite: input.favorite ? 1 : 0,
+        reprompt: input.reprompt ?? 0,
+        nowIso: now,
+      },
+    ],
+    maxCiphers,
+  );
+  if (inserted === 0) {
+    return c.json(
+      { error: "quota_exceeded", message: "Cipher quota for this account has been reached" },
+      403,
+    );
+  }
+
+  await c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
+    now,
+    now,
+    user.id,
+  ).run();
 
   return c.json(
     serializeCipher({
@@ -631,12 +732,12 @@ vaultRoutes.post("/api/ciphers/import", async (c) => {
   const now = new Date().toISOString();
 
   const createdFolderIds: string[] = [];
-  const statements: D1PreparedStatement[] = [];
+  const folderStatements: D1PreparedStatement[] = [];
 
   for (const folder of folders) {
     const folderId = crypto.randomUUID();
     createdFolderIds.push(folderId);
-    statements.push(
+    folderStatements.push(
       c.env.DB.prepare(
         "INSERT INTO folders (id, user_id, name, revision_date, created_at) VALUES (?, ?, ?, ?, ?)",
       ).bind(folderId, user.id, folder.name, now, now),
@@ -660,42 +761,74 @@ vaultRoutes.post("/api/ciphers/import", async (c) => {
     ...createdFolderIds,
   ]);
 
+  const cipherRows: CipherInsertRow[] = [];
   for (let i = 0; i < ciphers.length; i++) {
     const cipher = ciphers[i]!;
-    const cipherId = crypto.randomUUID();
     const candidateFolder = cipherFolderMap.get(i) ?? cipher.folderId ?? null;
     const folderId = candidateFolder && ownedFolderIds.has(candidateFolder) ? candidateFolder : null;
-    statements.push(
-      c.env.DB.prepare(
-        `INSERT INTO ciphers (id, user_id, folder_id, type, data_json, favorite, reprompt, deleted_at, revision_date, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
-      ).bind(
-        cipherId,
-        user.id,
-        folderId,
-        cipher.type,
-        extractCipherDataJson(cipher),
-        cipher.favorite ? 1 : 0,
-        cipher.reprompt ?? 0,
-        now,
-        now,
-      ),
+    cipherRows.push({
+      id: crypto.randomUUID(),
+      folderId,
+      type: cipher.type,
+      dataJson: extractCipherDataJson(cipher),
+      favorite: cipher.favorite ? 1 : 0,
+      reprompt: cipher.reprompt ?? 0,
+      nowIso: now,
+    });
+  }
+
+  // Folders first (no quota on folders), then ciphers under the atomic
+  // quota gate. The COUNT pre-check above is only a fast path.
+  const BATCH_SIZE = 100;
+  for (let i = 0; i < folderStatements.length; i += BATCH_SIZE) {
+    await c.env.DB.batch(folderStatements.slice(i, i + BATCH_SIZE));
+  }
+
+  const inserted = await insertCiphersBatchIfUnderQuota(
+    c.env.DB,
+    user.id,
+    cipherRows,
+    maxCiphers,
+  );
+
+  if (inserted < cipherRows.length) {
+    // Follow-up M-BE-8: a concurrent import/create consumed the quota
+    // mid-import. D1 has no multi-statement transaction here, so roll
+    // back what this import landed (rows land in order, so the first
+    // `inserted` ids) plus the folders it created, and report the
+    // shortfall instead of leaving a partial import behind.
+    const rollback: D1PreparedStatement[] = [];
+    for (let i = 0; i < inserted; i++) {
+      rollback.push(
+        c.env.DB.prepare("DELETE FROM ciphers WHERE id = ? AND user_id = ?").bind(
+          cipherRows[i]!.id,
+          user.id,
+        ),
+      );
+    }
+    for (const folderId of createdFolderIds) {
+      rollback.push(
+        c.env.DB.prepare("DELETE FROM folders WHERE id = ? AND user_id = ?").bind(folderId, user.id),
+      );
+    }
+    for (let i = 0; i < rollback.length; i += BATCH_SIZE) {
+      await c.env.DB.batch(rollback.slice(i, i + BATCH_SIZE));
+    }
+    return c.json(
+      {
+        error: "quota_exceeded",
+        message: "Import would exceed the cipher quota for this account",
+        importedCiphers: inserted,
+      },
+      403,
     );
   }
 
-  statements.push(
-    c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
-      now,
-      now,
-      user.id,
-    ),
-  );
-
-  // Batch in chunks of 100 statements to stay comfortably within D1 batch limits
-  const BATCH_SIZE = 100;
-  for (let i = 0; i < statements.length; i += BATCH_SIZE) {
-    await c.env.DB.batch(statements.slice(i, i + BATCH_SIZE));
-  }
+  await c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
+    now,
+    now,
+    user.id,
+  ).run();
 
   return c.json({
     ok: true,
@@ -726,11 +859,225 @@ vaultRoutes.post("/api/openvault/backup", async (c) => {
     );
   }
   const result = await runEncryptedR2Backup(c.env, "manual", user.id);
-  return c.json(result, 200);
+  // Follow-up H-BE-2: say plainly what this snapshot is NOT. It is the
+  // server-generated snapshot (vault material as the server already
+  // stores it, NOT additionally encrypted with a user key — the server
+  // cannot do that under zero-knowledge). For a backup the server cannot
+  // read at all, use the client-encrypted upload below (spec §9.7,
+  // docs/backup-encryption.md).
+  return c.json(
+    {
+      ...result,
+      encryption: "legacy-server-snapshot",
+      warning:
+        "This backup file is NOT additionally encrypted with a user key. Its confidentiality rests entirely on the R2 bucket staying private. For a backup the server cannot read, upload a client-encrypted backup instead (POST /api/openvault/backups/upload).",
+    },
+    200,
+  );
 });
 
 vaultRoutes.get("/api/openvault/backups", async (c) => {
   const user = c.get("user");
   const items = await listR2Backups(c.env, user.id, 30);
   return c.json({ backups: items });
+});
+
+type BoundedBackupReadResult =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; status: 400 | 413; error: string; message: string };
+
+/**
+ * Reads a bounded binary request body and validates the OV BK v1
+ * envelope header (magic "OVBK", version 1, suite 1 = AES-256-GCM).
+ * The server never decrypts the envelope — it only checks the header so
+ * a wrong-content upload is rejected instead of stored as a backup.
+ */
+async function readBoundedBackupEnvelope(
+  request: Request,
+  maxBytes: number,
+): Promise<BoundedBackupReadResult> {
+  const declaredLength = request.headers.get("Content-Length");
+  if (declaredLength !== null) {
+    const parsedLen = Number.parseInt(declaredLength, 10);
+    if (Number.isFinite(parsedLen) && parsedLen > maxBytes) {
+      return {
+        ok: false,
+        status: 413,
+        error: "payload_too_large",
+        message: `Payload exceeds maximum allowed size (${maxBytes} bytes)`,
+      };
+    }
+  }
+  const body = request.body;
+  if (!body) {
+    return { ok: false, status: 400, error: "missing_body", message: "Binary OV BK envelope body is required" };
+  }
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Exceeded maximum allowed size");
+        return {
+          ok: false,
+          status: 413,
+          error: "payload_too_large",
+          message: `Payload exceeds maximum allowed size (${maxBytes} bytes)`,
+        };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  if (
+    combined.byteLength < 34 ||
+    combined[0] !== 0x4f || // O
+    combined[1] !== 0x56 || // V
+    combined[2] !== 0x42 || // B
+    combined[3] !== 0x4b || // K
+    combined[4] !== 0x01 || // Version 1
+    combined[5] !== 0x01 // Suite 1 (AES-256-GCM)
+  ) {
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_backup_envelope",
+      message: "Expected valid OV BK v1 binary envelope",
+    };
+  }
+  return { ok: true, bytes: combined };
+}
+
+/**
+ * Upload a client-encrypted backup (follow-up to H-BE-2, spec §9.7,
+ * docs/backup-encryption.md).
+ *
+ * The client encrypts its own snapshot with a dedicated backup key
+ * (`encryptBackupPayload` in crypto-core) and uploads only the opaque
+ * OV BK v1 envelope. The server stores the blob and the key fingerprint
+ * from the `X-Backup-Key-Fingerprint` header (SHA-256 hex of the backup
+ * key — it identifies the key, it cannot decrypt anything). The server
+ * NEVER receives the backup key. Uploads share the manual-backup budget
+ * (5/hour/user) with the legacy snapshot endpoint.
+ */
+vaultRoutes.post("/api/openvault/backups/upload", async (c) => {
+  const user = c.get("user");
+  const rl = await enforceUserRateLimit(
+    c,
+    "backup_manual",
+    user.id,
+    MANUAL_BACKUP_MAX_PER_HOUR,
+    MANUAL_BACKUP_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many manual backups. Try again later." },
+      429,
+    );
+  }
+
+  const keyFingerprint = c.req.header("X-Backup-Key-Fingerprint") ?? "";
+  if (!/^[0-9a-f]{64}$/.test(keyFingerprint)) {
+    return c.json(
+      {
+        error: "validation_error",
+        message: "X-Backup-Key-Fingerprint header must be a lowercase SHA-256 hex digest",
+      },
+      400,
+    );
+  }
+
+  const maxBytes = Math.max(
+    1024,
+    parseIntOr(c.env.MAX_CLIENT_BACKUP_BYTES, DEFAULT_MAX_CLIENT_BACKUP_BYTES),
+  );
+  const read = await readBoundedBackupEnvelope(c.req.raw, maxBytes);
+  if (!read.ok) {
+    return c.json({ error: read.error, message: read.message }, read.status);
+  }
+
+  const result = await uploadClientEncryptedBackup(c.env, user.id, read.bytes, keyFingerprint);
+  return c.json(result, 201);
+});
+
+/**
+ * Download a backup file (either mode). POST, not GET, on purpose:
+ * downloading is a sensitive bulk export (M-CR-3), so it requires
+ * step-up re-authentication with the master password hash — and a hash
+ * must NEVER travel in a URL or query string. The R2 key must be inside
+ * the caller's own `backups/<userId>/` prefix; anything else is a
+ * generic 404 (no cross-user oracle). Wrong-password guesses are
+ * rate-limited exactly like the Safe reset endpoint.
+ */
+vaultRoutes.post("/api/openvault/backup/download", async (c) => {
+  const user = c.get("user");
+  const parsed = backupDownloadSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
+  }
+
+  const prefix = `backups/${user.id}/`;
+  if (!parsed.data.key.startsWith(prefix) || parsed.data.key.includes("..")) {
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("backup_download", ip, user.id);
+  const rl = await checkRateLimit(c.env.DB, rlKey);
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      {
+        error: "rate_limited",
+        message: `Too many backup download attempts. Try again in ${rl.retryAfterSeconds}s`,
+      },
+      429,
+    );
+  }
+
+  const valid = await verifyServerPassword(
+    parsed.data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_password", message: "Master Password is incorrect" },
+      400,
+    );
+  }
+  await clearRateLimit(c.env.DB, rlKey);
+
+  const object = await c.env.BACKUPS.get(parsed.data.key);
+  if (!object) {
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  return new Response(object.body, {
+    status: 200,
+    headers: {
+      "Content-Type": parsed.data.key.endsWith(".ovbk")
+        ? "application/octet-stream"
+        : "application/json; charset=utf-8",
+      "Content-Length": String(object.size),
+      "Cache-Control": "no-store, no-cache, must-revalidate, private",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 });

@@ -22,6 +22,7 @@ import {
   hexToBytes,
   parseRecoveryKey,
   createEphemeralSafeKeySession,
+  deriveSafePinVerifier,
   isSafeConfigCacheable,
   protectSafeKeyWithPassphrase,
   protectSafeKeyWithPin,
@@ -315,5 +316,65 @@ describe("@openvault/crypto-core — Vault+ audit fixes 2026-11-29 (H-CR-2)", ()
     session.set(safeKey);
     expect(bytesToHex(session.get()!.raw)).toBe(bytesToHex(safeKey.raw));
     session.clear();
+  });
+});
+
+describe("@openvault/crypto-core — Vault+ PIN verifier (follow-up H-BE-4, spec §9.6)", () => {
+  it("derives a deterministic verifier from PIN+salt+KDF; a wrong PIN gives a different verifier", async () => {
+    const safeKey = generateSafeKey();
+    const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const wrapped = await protectSafeKeyWithPin(safeKey, "135790", kdfConfig);
+
+    const verifier = await deriveSafePinVerifier("135790", wrapped.saltB64, wrapped.kdfConfig);
+    expect(verifier).toMatch(/^[A-Za-z0-9+/]{43}=$/); // Base64 of 32 bytes
+    const again = await deriveSafePinVerifier("135790", wrapped.saltB64, wrapped.kdfConfig);
+    expect(again).toBe(verifier);
+
+    const wrongPin = await deriveSafePinVerifier("135791", wrapped.saltB64, wrapped.kdfConfig);
+    expect(wrongPin).not.toBe(verifier);
+    const wrongSalt = await deriveSafePinVerifier(
+      "135790",
+      Buffer.from("different-salt!!").toString("base64"),
+      wrapped.kdfConfig,
+    );
+    expect(wrongSalt).not.toBe(verifier);
+
+    // The verifier proves the PIN, not the Safe key: wrapping a different
+    // Safe key under the SAME PIN and SAME salt yields the same verifier.
+    const fixedSalt = base64ToBytes(wrapped.saltB64);
+    const otherKey = generateSafeKey();
+    await protectSafeKeyWithPin(otherKey, "135790", kdfConfig, fixedSalt);
+    const verifierSameSalt = await deriveSafePinVerifier(
+      "135790",
+      wrapped.saltB64,
+      wrapped.kdfConfig,
+    );
+    expect(verifierSameSalt).toBe(verifier);
+  });
+
+  it("verifier works for the passphrase kind too, and rejects short PINs", async () => {
+    const kdfConfig = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const record = await protectSafeKeyWithPassphrase(
+      generateSafeKey(),
+      "correct horse battery staple",
+      kdfConfig,
+    );
+    const verifier = await deriveSafePinVerifier(
+      "correct horse battery staple",
+      record.saltB64,
+      record.kdfConfig,
+      "passphrase",
+    );
+    expect(verifier).toMatch(/^[A-Za-z0-9+/]{43}=$/);
+    const wrong = await deriveSafePinVerifier(
+      "wrong horse battery staple",
+      record.saltB64,
+      record.kdfConfig,
+      "passphrase",
+    );
+    expect(wrong).not.toBe(verifier);
+    await expect(
+      deriveSafePinVerifier("123", record.saltB64, record.kdfConfig),
+    ).rejects.toThrow();
   });
 });

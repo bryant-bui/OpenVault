@@ -10,3 +10,5 @@ export * from "./vault.js";
 export * from "./importers.js";
 export * from "./pin.js";
 export * from "./personal-safe.js";
+export * from "./backup-key.js";
+export * from "./backup-crypto.js";

@@ -27,6 +27,7 @@ import {
   type SymmetricKey,
 } from "@openvault/crypto-core";
 import { ApiError } from "../shared/api.js";
+import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import { ALARMS, LOCAL_KEYS, SESSION_KEYS } from "../shared/constants.js";
 import {
   apiCreateSafeItem,
@@ -588,6 +589,7 @@ export async function handleSafeMessage(
           request.masterPassword,
           account.email,
           account.kdfConfig,
+          resolveKdfSalt(undefined, account.kdfSaltB64),
         );
         let masterPasswordHash: string;
         try {
@@ -690,6 +692,7 @@ export async function handleSafeMessage(
           request.masterPassword,
           account.email,
           account.kdfConfig,
+          resolveKdfSalt(undefined, account.kdfSaltB64),
         );
         let masterPasswordHash: string;
         try {
@@ -1080,6 +1083,7 @@ export async function handleSafeMessage(
         request.masterPassword,
         account.email,
         account.kdfConfig,
+        resolveKdfSalt(undefined, account.kdfSaltB64),
       );
       let masterPasswordHash: string;
       try {

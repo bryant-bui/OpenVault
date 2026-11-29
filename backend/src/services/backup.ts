@@ -46,6 +46,19 @@ export interface BackupRunResult {
  * custom-domain public serving, no presigned GET route (none exists).
  * If the bucket ever becomes public, treat every backup as compromised
  * and have every user change their master password.
+ *
+ * CLIENT-ENCRYPTED ALTERNATIVE (follow-up, spec §9.7, docs/backup-encryption.md):
+ * clients that want a backup the server cannot read at all can encrypt
+ * the snapshot THEMSELVES with a dedicated backup key
+ * (`@openvault/crypto-core`: `encryptBackupPayload`, OV BK v1 envelope)
+ * and upload the opaque blob via POST /api/openvault/backups/upload
+ * (`uploadClientEncryptedBackup` below). The server stores the blob and
+ * its key fingerprint only. That mode is opt-in; this legacy
+ * server-generated snapshot remains available as a fallback, and its
+ * responses now say so explicitly (`encryption: "legacy-server-snapshot"`
+ * + warning) instead of letting the name "encrypted backup" imply more.
+ * What is deliberately NOT offered: encrypting the snapshot with a
+ * SERVER-held key. That would break zero-knowledge while looking secure.
  * ---------------------------------------------------------------------------
  */
 export async function runEncryptedR2Backup(
@@ -166,6 +179,7 @@ export async function runEncryptedR2Backup(
       contentType: "application/json; charset=utf-8",
     },
     customMetadata: {
+      mode: "legacy-server-snapshot",
       sha256,
       trigger,
       createdAt,
@@ -227,6 +241,10 @@ export interface BackupListItem {
   sha256?: string;
   trigger?: string;
   cipherCount?: string;
+  /** "legacy-server-snapshot" | "client-encrypted" (see module doc). */
+  mode?: string;
+  /** SHA-256 fingerprint of the client backup key (client-encrypted only). */
+  keyFingerprint?: string;
 }
 
 /** List backups for ONE user only (H-BE-2). Counts are that user's own. */
@@ -249,6 +267,66 @@ export async function listR2Backups(
       sha256: obj.customMetadata?.sha256,
       trigger: obj.customMetadata?.trigger,
       cipherCount: obj.customMetadata?.cipherCount,
+      mode: obj.customMetadata?.mode,
+      keyFingerprint: obj.customMetadata?.keyFingerprint,
     }))
     .sort((a, b) => b.uploaded.localeCompare(a.uploaded));
+}
+
+export interface ClientEncryptedBackupResult {
+  key: string;
+  sha256: string;
+  mode: "client-encrypted";
+  keyFingerprint: string;
+  bytes: number;
+  createdAt: string;
+}
+
+/**
+ * Stores a client-encrypted backup blob (follow-up to H-BE-2, spec §9.7).
+ *
+ * The caller (route handler) has already validated the OV BK v1 envelope
+ * magic/version and the fingerprint shape. The server stores the opaque
+ * bytes under the user's own prefix and records ONLY the key fingerprint
+ * (SHA-256 of the backup key) — it cannot decrypt the blob, and no key
+ * material ever reaches this function. Retention pruning for
+ * client-encrypted blobs is the same per-user, age-based sweep the
+ * legacy snapshot path does; it runs inside `runEncryptedR2Backup`'s
+ * pruning loop because both modes share the `backups/<userId>/` prefix.
+ */
+export async function uploadClientEncryptedBackup(
+  env: AppEnv,
+  userId: string,
+  envelope: Uint8Array,
+  keyFingerprint: string,
+): Promise<ClientEncryptedBackupResult> {
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const datePrefix = createdAt.slice(0, 10);
+  const safeTs = createdAt.replace(/[:.]/g, "-");
+  const key = `backups/${userId}/client-encrypted/${datePrefix}/openvault-${safeTs}.ovbk`;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", envelope));
+  const sha256 = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+
+  await env.BACKUPS.put(key, envelope, {
+    httpMetadata: {
+      contentType: "application/octet-stream",
+    },
+    customMetadata: {
+      mode: "client-encrypted",
+      keyFingerprint,
+      sha256,
+      trigger: "manual",
+      createdAt,
+    },
+  });
+
+  return {
+    key,
+    sha256,
+    mode: "client-encrypted",
+    keyFingerprint,
+    bytes: envelope.byteLength,
+    createdAt,
+  };
 }

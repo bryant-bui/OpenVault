@@ -959,7 +959,10 @@ fun SettingsScreen(
                             value = if (pinHost.isNullOrBlank()) {
                                 if (s.isVi) "URL máy chủ không hợp lệ" else "Invalid server URL"
                             } else if (configuredPins.isNotEmpty()) {
-                                "${configuredPins.size} pin · $pinHost"
+                                val backupWarning = if (CertificatePinning.needsBackupPin(configuredPins)) {
+                                    if (s.isVi) " — thiếu pin dự phòng" else " — missing backup pin"
+                                } else ""
+                                "${configuredPins.size} pin · $pinHost$backupWarning"
                             } else {
                                 if (s.isVi) "Chưa có pin — đang dùng TLS hệ thống" else "No pins — using system TLS"
                             },
@@ -1390,14 +1393,27 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         if (s.isVi) {
-                            "Mỗi dòng một máy chủ: \"host sha256/<base64>, sha256/<base64>\" (pin lá + pin trung gian + ít nhất một pin dự phòng). Pin sai sẽ chặn kết nối tới máy chủ đó cho tới khi tắt pinning hoặc sửa lại."
+                            "Mỗi dòng một máy chủ: \"host sha256/<base64>, sha256/<base64>\" (pin lá + pin trung gian + ít nhất một pin dự phòng — mỗi máy chủ nên có TỪ 2 pin trở lên để xoay pin không bị khóa app). Pin sai sẽ chặn kết nối tới máy chủ đó cho tới khi tắt pinning hoặc sửa lại."
                         } else {
-                            "One host per line: \"host sha256/<base64>, sha256/<base64>\" (leaf + intermediate + at least one backup pin). A wrong pin blocks that host until pinning is disabled or fixed."
+                            "One host per line: \"host sha256/<base64>, sha256/<base64>\" (leaf + intermediate + at least one backup pin — each host should have 2+ pins so rotation never locks the app out). A wrong pin blocks that host until pinning is disabled or fixed."
                         },
                         color = c.textSecondary,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                     )
+                    val dialogHost = CertificatePinning.hostOf(repository.preferences.getServerUrl())
+                    if (!dialogHost.isNullOrBlank()) {
+                        Text(
+                            if (s.isVi) {
+                                "Lấy pin thật cho $dialogHost bằng openssl (chạy trên máy tính, không bịa pin):\n${CertificatePinning.opensslPinCommand(dialogHost)}"
+                            } else {
+                                "Get the real pin for $dialogHost with openssl (run on a computer, never invent a pin):\n${CertificatePinning.opensslPinCommand(dialogHost)}"
+                            },
+                            color = c.textSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
                     OutlinedTextField(
                         value = pinConfigText,
                         onValueChange = { pinConfigText = it; pinConfigError = null },
@@ -1413,22 +1429,7 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val parsed = runCatching {
-                            val out = mutableMapOf<String, List<String>>()
-                            for (rawLine in pinConfigText.lines()) {
-                                val line = rawLine.trim()
-                                if (line.isEmpty()) continue
-                                val parts = line.split(Regex("\\s+"), limit = 2)
-                                require(parts.size == 2) { "Dòng không hợp lệ: $line" }
-                                val host = parts[0].trim().lowercase().trimEnd('.')
-                                val pins = parts[1].split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                                require(pins.isNotEmpty() && pins.all { it.startsWith("sha256/") }) {
-                                    "Pin phải có dạng sha256/<base64>."
-                                }
-                                out[host] = pins
-                            }
-                            out
-                        }
+                        val parsed = runCatching { CertificatePinning.parsePinConfigText(pinConfigText) }
                         parsed.onSuccess { pins ->
                             repository.preferences.setCertificatePins(pins)
                             showPinConfigDialog = false

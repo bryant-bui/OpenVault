@@ -16,6 +16,9 @@ export interface UserRow {
   kdf_iterations: number;
   kdf_memory: number | null;
   kdf_parallelism: number | null;
+  // Follow-up L-CR-1 (spec §2.5): random per-account KDF salt (Base64),
+  // NULL for legacy accounts that use the email-derived salt.
+  kdf_salt: string | null;
   revision_date: string;
   created_at: string;
   updated_at: string;

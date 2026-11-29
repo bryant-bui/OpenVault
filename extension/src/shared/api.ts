@@ -120,7 +120,24 @@ export interface SyncResponse {
   ciphers: CipherPayload[];
 }
 
-export async function apiPrelogin(serverUrl: string, email: string): Promise<KdfConfig> {
+export interface PreloginResponse {
+  kdf: KdfConfig;
+  /**
+   * L-CR-1 follow-up: per-account random KDF salt (Base64, 16 bytes),
+   * returned by the server when it stores one. Absent for legacy accounts
+   * and on servers that do not implement it yet (PR #1 backend) — the
+   * client then falls back to the email-derived salt.
+   */
+  kdfSaltB64?: string;
+  /**
+   * True when the server implements random KDF salts, so a brand-new
+   * account (no stored salt yet) may register with one. Absent/false on
+   * PR #1 servers — see the wire contract in `kdf.ts`.
+   */
+  kdfSaltSupported?: boolean;
+}
+
+export async function apiPrelogin(serverUrl: string, email: string): Promise<PreloginResponse> {
   const data = await requestJson<{
     kdf?: KdfType;
     Kdf?: KdfType;
@@ -130,16 +147,22 @@ export async function apiPrelogin(serverUrl: string, email: string): Promise<Kdf
     KdfMemory?: number | null;
     kdfParallelism?: number | null;
     KdfParallelism?: number | null;
+    kdfSalt?: string | null;
+    kdfSaltSupported?: boolean | null;
   }>(serverUrl, "/identity/accounts/prelogin", {
     method: "POST",
     body: JSON.stringify({ email: email.trim().toLowerCase() }),
   });
 
   return {
-    kdf: data.kdf ?? data.Kdf ?? 1,
-    kdfIterations: data.kdfIterations ?? data.KdfIterations ?? 3,
-    kdfMemory: data.kdfMemory ?? data.KdfMemory ?? 64,
-    kdfParallelism: data.kdfParallelism ?? data.KdfParallelism ?? 4,
+    kdf: {
+      kdf: data.kdf ?? data.Kdf ?? 1,
+      kdfIterations: data.kdfIterations ?? data.KdfIterations ?? 3,
+      kdfMemory: data.kdfMemory ?? data.KdfMemory ?? 64,
+      kdfParallelism: data.kdfParallelism ?? data.KdfParallelism ?? 4,
+    },
+    kdfSaltB64: data.kdfSalt ?? undefined,
+    kdfSaltSupported: data.kdfSaltSupported ?? undefined,
   };
 }
 
@@ -155,6 +178,13 @@ export async function apiRegister(
     kdfIterations: number;
     kdfMemory?: number | null;
     kdfParallelism?: number | null;
+    /**
+     * L-CR-1 follow-up: random per-account KDF salt (Base64, 16 bytes).
+     * Sent when the server advertised `kdfSaltSupported` at prelogin.
+     * PR #1 servers ignore unknown fields (Zod strips them), so sending
+     * it is safe — it simply takes effect once the backend stores it.
+     */
+    kdfSalt?: string;
     userAsymmetricKeys: { publicKey: string; encryptedPrivateKey: string };
   },
 ): Promise<{ id: string; email: string }> {
