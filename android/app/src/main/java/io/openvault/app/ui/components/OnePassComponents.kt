@@ -42,18 +42,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Api
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.EnhancedEncryption
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Loyalty
+import androidx.compose.material.icons.rounded.MedicalServices
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -62,8 +71,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,6 +87,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -1333,6 +1346,113 @@ private val ITEM_ICON_COLORS = listOf(
  * 2) Automatic cached Website Favicon (when enabled & login has a URL)
  * 3) Crisp brand-colored monogram / category icon fallback
  */
+@Immutable
+data class SecureNoteCategoryVisual(
+    val icon: ImageVector,
+    val tileColor: Color,
+    val badgeIconTint: Color,
+    val badgeBgColor: Color,
+)
+
+fun SecureNoteCategory.visual(): SecureNoteCategoryVisual = when (this) {
+    SecureNoteCategory.NOTE -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Description,
+        tileColor = Color(0xFFD97706),
+        badgeIconTint = Color(0xFF2E1E04),
+        badgeBgColor = Color(0xFFFBBF24),
+    )
+    SecureNoteCategory.SOFTWARE -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Terminal,
+        tileColor = Color(0xFF0284C7),
+        badgeIconTint = Color(0xFF075985),
+        badgeBgColor = Color(0xFFBAE6FD),
+    )
+    SecureNoteCategory.PASSPORT -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Public,
+        tileColor = Color(0xFF7C3AED),
+        badgeIconTint = Color(0xFF4C1D95),
+        badgeBgColor = Color(0xFFDDD6FE),
+    )
+    SecureNoteCategory.ID_CARD -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Badge,
+        tileColor = Color(0xFF059669),
+        badgeIconTint = Color(0xFF064E3B),
+        badgeBgColor = Color(0xFFA7F3D0),
+    )
+    SecureNoteCategory.API_CREDENTIAL -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Api,
+        tileColor = Color(0xFF4F46E5),
+        badgeIconTint = Color(0xFF312E81),
+        badgeBgColor = Color(0xFFC7D2FE),
+    )
+    SecureNoteCategory.DATABASE -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Storage,
+        tileColor = Color(0xFF0891B2),
+        badgeIconTint = Color(0xFF164E63),
+        badgeBgColor = Color(0xFFA5F3FC),
+    )
+    SecureNoteCategory.SERVER -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Dns,
+        tileColor = Color(0xFF475569),
+        badgeIconTint = Color(0xFF0F172A),
+        badgeBgColor = Color(0xFFCBD5E1),
+    )
+    SecureNoteCategory.SSH_KEY -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.VpnKey,
+        tileColor = Color(0xFF0D9488),
+        badgeIconTint = Color(0xFF134E4A),
+        badgeBgColor = Color(0xFF99F6E4),
+    )
+    SecureNoteCategory.WIFI -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Wifi,
+        tileColor = Color(0xFF2563EB),
+        badgeIconTint = Color(0xFF1E3A8A),
+        badgeBgColor = Color(0xFFBFDBFE),
+    )
+    SecureNoteCategory.BANK_ACCOUNT -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.AccountBalance,
+        tileColor = Color(0xFF16A34A),
+        badgeIconTint = Color(0xFF14532D),
+        badgeBgColor = Color(0xFFBBF7D0),
+    )
+    SecureNoteCategory.CRYPTO_WALLET -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.AccountBalanceWallet,
+        tileColor = Color(0xFFEA580C),
+        badgeIconTint = Color(0xFF7C2D12),
+        badgeBgColor = Color(0xFFFED7AA),
+    )
+    SecureNoteCategory.DRIVER_LICENSE -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.DirectionsCar,
+        tileColor = Color(0xFF0284C7),
+        badgeIconTint = Color(0xFF0C4A6E),
+        badgeBgColor = Color(0xFFBAE6FD),
+    )
+    SecureNoteCategory.MEDICAL_RECORD -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.MedicalServices,
+        tileColor = Color(0xFFDC2626),
+        badgeIconTint = Color(0xFF7F1D1D),
+        badgeBgColor = Color(0xFFFECACA),
+    )
+    SecureNoteCategory.MEMBERSHIP -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.CardMembership,
+        tileColor = Color(0xFF9333EA),
+        badgeIconTint = Color(0xFF581C87),
+        badgeBgColor = Color(0xFFE9D5FF),
+    )
+    SecureNoteCategory.REWARD_PROGRAM -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Loyalty,
+        tileColor = Color(0xFFD97706),
+        badgeIconTint = Color(0xFF78350F),
+        badgeBgColor = Color(0xFFFDE68A),
+    )
+    SecureNoteCategory.SSN -> SecureNoteCategoryVisual(
+        icon = Icons.Rounded.Fingerprint,
+        tileColor = Color(0xFFBE185D),
+        badgeIconTint = Color(0xFF831843),
+        badgeBgColor = Color(0xFFFBCFE8),
+    )
+}
+
 @Composable
 fun ItemIconTile(
     title: String,
@@ -1358,12 +1478,7 @@ fun ItemIconTile(
     val bgColor = when (type) {
         CipherType.LOGIN -> ITEM_ICON_COLORS[abs(title.hashCode()) % ITEM_ICON_COLORS.size]
         CipherType.CARD -> Color(0xFF0284C7)
-        CipherType.SECURE_NOTE -> when (noteCat) {
-            SecureNoteCategory.SOFTWARE -> Color(0xFF0284C7)
-            SecureNoteCategory.PASSPORT -> Color(0xFF7C3AED)
-            SecureNoteCategory.ID_CARD -> Color(0xFF059669)
-            else -> Color(0xFFD97706)
-        }
+        CipherType.SECURE_NOTE -> noteCat?.visual()?.tileColor ?: Color(0xFFD97706)
         CipherType.IDENTITY -> Color(0xFF22C55E)
     }
     val shape = RoundedCornerShape(size * 0.25f)
@@ -1433,12 +1548,7 @@ fun ItemIconTile(
                             modifier = Modifier.size(size * 0.56f),
                         )
                         CipherType.SECURE_NOTE -> Icon(
-                            when (noteCat) {
-                                SecureNoteCategory.SOFTWARE -> Icons.Rounded.Terminal
-                                SecureNoteCategory.PASSPORT -> Icons.Rounded.Public
-                                SecureNoteCategory.ID_CARD -> Icons.Rounded.Badge
-                                else -> Icons.Rounded.Description
-                            },
+                            noteCat?.visual()?.icon ?: Icons.Rounded.Description,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(size * 0.56f),

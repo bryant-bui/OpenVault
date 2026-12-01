@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Close
@@ -64,6 +65,7 @@ import io.openvault.app.core.crypto.SecureNoteCategory
 import io.openvault.app.ui.components.CategoryIconBadge
 import io.openvault.app.ui.components.OnePassCard
 import io.openvault.app.ui.components.OnePassSearchBar
+import io.openvault.app.ui.components.visual
 import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
@@ -74,8 +76,76 @@ private data class NewItemTileSpec(
     val icon: ImageVector,
     val iconTint: Color,
     val bgColor: Color,
+    val searchKeywords: String = "",
     val onClick: () -> Unit,
 )
+
+private data class CustomItemGroupSpec(
+    val groupTitle: String,
+    val tiles: List<NewItemTileSpec>,
+)
+
+@Composable
+private fun NewItemTileGrid(
+    tiles: List<NewItemTileSpec>,
+    columns: Int,
+    isNarrowCover: Boolean,
+    onTileClick: (NewItemTileSpec) -> Unit,
+) {
+    val c = LocalOpenVaultColors.current
+    tiles.chunked(columns).forEach { rowItems ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            rowItems.forEach { tile ->
+                OnePassCard(
+                    modifier = Modifier.weight(1f),
+                    cornerRadius = 16.dp,
+                    backgroundColor = c.surface,
+                    borderColor = c.cardBorder,
+                    padding = PaddingValues(14.dp),
+                    onClick = { onTileClick(tile) },
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            CategoryIconBadge(
+                                icon = tile.icon,
+                                tint = tile.iconTint,
+                                background = tile.bgColor,
+                                size = 36.dp,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = c.textSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Text(
+                            text = tile.title,
+                            color = c.textPrimary,
+                            fontSize = if (isNarrowCover) 14.5.sp else 15.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            repeat(columns - rowItems.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
 
 /**
  * Floating bottom-anchored "Add Items" ModalBottomSheet matching Vault+ bottom sheets:
@@ -128,10 +198,71 @@ fun NewItemSheet(
         )
     }
 
-    val visibleTiles = remember(query, tiles) {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) tiles else tiles.filter { it.title.lowercase().contains(q) }
+    val customGroups = remember(s) {
+        fun categoryTile(cat: SecureNoteCategory, title: String): NewItemTileSpec {
+            val v = cat.visual()
+            return NewItemTileSpec(
+                title = title,
+                icon = v.icon,
+                iconTint = v.badgeIconTint,
+                bgColor = v.badgeBgColor,
+                searchKeywords = "${cat.labelEn} ${cat.labelVi}",
+            ) {
+                onCreateType(CipherType.SECURE_NOTE, cat.typeCode)
+            }
+        }
+        listOf(
+            CustomItemGroupSpec(
+                groupTitle = s.newItemGroupTechnology,
+                tiles = listOf(
+                    categoryTile(SecureNoteCategory.API_CREDENTIAL, s.categoryApiCredential),
+                    categoryTile(SecureNoteCategory.DATABASE, s.categoryDatabase),
+                    categoryTile(SecureNoteCategory.SERVER, s.categoryServer),
+                    categoryTile(SecureNoteCategory.SSH_KEY, s.categorySshKey),
+                    categoryTile(SecureNoteCategory.WIFI, s.categoryWifi),
+                ),
+            ),
+            CustomItemGroupSpec(
+                groupTitle = s.newItemGroupFinance,
+                tiles = listOf(
+                    categoryTile(SecureNoteCategory.BANK_ACCOUNT, s.categoryBankAccount),
+                    categoryTile(SecureNoteCategory.CRYPTO_WALLET, s.categoryCryptoWallet),
+                ),
+            ),
+            CustomItemGroupSpec(
+                groupTitle = s.newItemGroupPersonal,
+                tiles = listOf(
+                    categoryTile(SecureNoteCategory.DRIVER_LICENSE, s.categoryDriverLicense),
+                    categoryTile(SecureNoteCategory.MEDICAL_RECORD, s.categoryMedicalRecord),
+                    categoryTile(SecureNoteCategory.MEMBERSHIP, s.categoryMembership),
+                    categoryTile(SecureNoteCategory.REWARD_PROGRAM, s.categoryRewardProgram),
+                    categoryTile(SecureNoteCategory.SSN, s.categorySsn),
+                ),
+            ),
+        )
     }
+
+    val normalizedQuery = query.trim().lowercase()
+    val visibleTiles = remember(normalizedQuery, tiles) {
+        if (normalizedQuery.isEmpty()) tiles else tiles.filter { it.title.lowercase().contains(normalizedQuery) }
+    }
+    val showStartFromScratch = remember(normalizedQuery, s.newItemStartFromScratch) {
+        normalizedQuery.isEmpty() || s.newItemStartFromScratch.lowercase().contains(normalizedQuery)
+    }
+    val visibleCustomGroups = remember(normalizedQuery, customGroups) {
+        if (normalizedQuery.isEmpty()) {
+            customGroups
+        } else {
+            customGroups.mapNotNull { group ->
+                val matching = group.tiles.filter { tile ->
+                    tile.title.lowercase().contains(normalizedQuery) ||
+                        tile.searchKeywords.lowercase().contains(normalizedQuery)
+                }
+                if (matching.isEmpty()) null else group.copy(tiles = matching)
+            }
+        }
+    }
+    val hasAnyMatch = visibleTiles.isNotEmpty() || showStartFromScratch || visibleCustomGroups.isNotEmpty()
 
     val columns = if (fold.isTwoPane) 3 else 2
 
@@ -234,7 +365,7 @@ fun NewItemSheet(
                         placeholder = s.whatToAddPlaceholder,
                     )
 
-                    if (visibleTiles.isEmpty()) {
+                    if (!hasAnyMatch) {
                         Text(
                             text = "${s.noMatchingItems} \"$query\"",
                             color = c.textSecondary,
@@ -244,56 +375,86 @@ fun NewItemSheet(
                                 .padding(vertical = 24.dp),
                         )
                     } else {
-                        visibleTiles.chunked(columns).forEach { rowItems ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                rowItems.forEach { tile ->
-                                    OnePassCard(
-                                        modifier = Modifier.weight(1f),
-                                        cornerRadius = 16.dp,
-                                        backgroundColor = c.surface,
-                                        borderColor = c.cardBorder,
-                                        padding = PaddingValues(14.dp),
-                                        onClick = { dismissWith(tile.onClick) },
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.Top,
-                                            ) {
-                                                CategoryIconBadge(
-                                                    icon = tile.icon,
-                                                    tint = tile.iconTint,
-                                                    background = tile.bgColor,
-                                                    size = 36.dp,
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Add,
-                                                    contentDescription = null,
-                                                    tint = c.textSecondary,
-                                                    modifier = Modifier.size(20.dp),
-                                                )
-                                            }
-                                            Text(
-                                                text = tile.title,
-                                                color = c.textPrimary,
-                                                fontSize = if (fold.isNarrowCover) 14.5.sp else 15.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                        if (visibleTiles.isNotEmpty()) {
+                            NewItemTileGrid(
+                                tiles = visibleTiles,
+                                columns = columns,
+                                isNarrowCover = fold.isNarrowCover,
+                                onTileClick = { dismissWith(it.onClick) },
+                            )
+                        }
+
+                        if (showStartFromScratch || visibleCustomGroups.isNotEmpty()) {
+                            HorizontalDivider(
+                                color = c.divider.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+
+                            Text(
+                                text = s.newItemCustomSection,
+                                color = c.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+
+                            if (showStartFromScratch) {
+                                val noteVisual = SecureNoteCategory.NOTE.visual()
+                                OnePassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    cornerRadius = 16.dp,
+                                    backgroundColor = c.surface,
+                                    borderColor = c.cardBorder,
+                                    padding = PaddingValues(14.dp),
+                                    onClick = {
+                                        dismissWith {
+                                            onCreateType(CipherType.SECURE_NOTE, SecureNoteCategory.NOTE.typeCode)
                                         }
+                                    },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        CategoryIconBadge(
+                                            icon = Icons.AutoMirrored.Rounded.NoteAdd,
+                                            tint = noteVisual.badgeIconTint,
+                                            background = noteVisual.badgeBgColor,
+                                            size = 36.dp,
+                                        )
+                                        Text(
+                                            text = s.newItemStartFromScratch,
+                                            color = c.textPrimary,
+                                            fontSize = if (fold.isNarrowCover) 14.5.sp else 15.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = c.textSecondary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
                                 }
-                                repeat(columns - rowItems.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
+                            }
+
+                            visibleCustomGroups.forEach { group ->
+                                Text(
+                                    text = group.groupTitle,
+                                    color = c.textSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                                NewItemTileGrid(
+                                    tiles = group.tiles,
+                                    columns = columns,
+                                    isNarrowCover = fold.isNarrowCover,
+                                    onTileClick = { dismissWith(it.onClick) },
+                                )
                             }
                         }
                     }

@@ -66,6 +66,7 @@ import io.openvault.app.ui.components.OnePassItemRow
 import io.openvault.app.ui.components.OnePassSearchModeView
 import io.openvault.app.ui.components.OnePassTopSearchBar
 import io.openvault.app.ui.components.TrackFabScrollEffect
+import io.openvault.app.ui.components.visual
 import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
@@ -349,6 +350,21 @@ fun ItemsScreen(
                                             count = activeItems.count { it.type == CipherType.IDENTITY },
                                             onClick = { scope = ItemsScope.Category(CipherType.IDENTITY) },
                                         )
+                                        SecureNoteCategory.entries
+                                            .filter { it.typeCode >= 4 }
+                                            .forEach { cat ->
+                                                val v = cat.visual()
+                                                DirectoryRow(
+                                                    icon = v.icon,
+                                                    iconTint = v.badgeIconTint,
+                                                    iconBg = v.badgeBgColor,
+                                                    title = cat.label(s.isVi),
+                                                    count = activeItems.count {
+                                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == cat
+                                                    },
+                                                    onClick = { scope = ItemsScope.NoteSubCategory(cat) },
+                                                )
+                                            }
                                     }
                                 }
                             }
