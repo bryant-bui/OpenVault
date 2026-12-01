@@ -30,31 +30,35 @@ The client builds the snapshot payload from its own sync data, encrypts it
 under a dedicated **backup key** the client generates, and uploads only the
 opaque envelope. The server stores the blob and can never read it.
 
-### 1. Generate a backup key (once, and keep it safe)
+### 1. Derive or generate a backup key
 
 ```ts
 import {
+  deriveVaultBackupKey,       // canonical default for unlocked clients (HKDF from UserKey)
   generateBackupKey,          // random 32 bytes, or...
   deriveBackupKeyFromPassphrase, generateBackupPassphraseSaltB64,
   backupKeyFingerprintHex,
 } from "@openvault/crypto-core";
 
-// Option A — random key (strongest, must be stored somewhere safe):
-const backupKey = generateBackupKey();
+// Option A — vault-derived key (default in Extension/Android OVBK:v1 unified backups):
+// Uses HKDF-Expand-SHA256(userKey.encKey, "OVBK:v1:user-key", 32) so any unlocked
+// client logged into the same account can export/upload/download/restore .ovbk blobs.
+const backupKey = await deriveVaultBackupKey(userKey);
 
-// Option B — passphrase-derived (memorisable, Argon2id t=3/m=64MiB/p=4):
+// Option B — standalone random key (strongest isolation, must be stored somewhere safe):
+const randomKey = generateBackupKey();
+
+// Option C — passphrase-derived (memorisable, Argon2id t=3/m=64MiB/p=4):
 const saltB64 = generateBackupPassphraseSaltB64(); // store this with the backup
-const backupKey = await deriveBackupKeyFromPassphrase("correct horse battery staple", saltB64);
+const passphraseKey = await deriveBackupKeyFromPassphrase("correct horse battery staple", saltB64);
 
 // Fingerprint: safe to send to the server, identifies the key later.
 const fingerprint = await backupKeyFingerprintHex(backupKey); // 64 hex chars
 ```
 
-**Lose the key = lose the backup.** There is no recovery, no reset, no
-"forgot backup key" flow — by design. Store the key (or the passphrase +
-salt) somewhere safe and *separate from the backup file itself* — e.g. a
-different device, a password manager entry, or paper in a safe. If you
-store the key next to the backup file, you have gained nothing.
+With Option A, your Master Password (which unlocks `userKey`) unlocks backups across devices. With Options B/C, **lose the key = lose the backup** — there is no recovery, no reset, and no "forgot backup key" flow, by design. Store standalone keys (or passphrase + salt) separately from the backup file itself.
+
+Legacy Extension `.ovbk.json` (`openvault-client-encrypted-backup`) files remain readable via `decryptUnifiedBackup` and upgradeable to canonical `OVBK:v1` binary via `convertLegacyJsonBackupToBinary`.
 
 ### 2. Build the payload, encrypt, upload
 

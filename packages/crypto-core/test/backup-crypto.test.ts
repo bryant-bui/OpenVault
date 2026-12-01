@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  convertLegacyJsonBackupToBinary,
   decryptClientBackup,
+  decryptUnifiedBackup,
   encryptClientBackup,
+  encryptUnifiedBackup,
   isClientEncryptedBackup,
 } from "../src/backup-crypto.js";
+import { isBinaryBackupEnvelope } from "../src/backup-key.js";
 import { generateUserSymmetricKey } from "../src/cipher-string.js";
 
 const INNER = JSON.stringify({
@@ -67,5 +71,45 @@ describe("client-encrypted backup (H-BE-2 follow-up)", () => {
     const userKey = generateUserSymmetricKey();
     await expect(decryptClientBackup(INNER, userKey)).rejects.toThrow(/unsupported format/);
     await expect(decryptClientBackup("{{{", userKey)).rejects.toThrow(/not valid JSON/);
+  });
+
+  it("unifies canonical OVBK:v1 binary encryption, auto-detection, and legacy .ovbk.json conversion", async () => {
+    const userKey = generateUserSymmetricKey();
+    const userId = "user-unified-1";
+    const unified = await encryptUnifiedBackup(INNER, userKey, userId);
+
+    expect(unified.format).toBe("ovbk-binary-v1");
+    expect(isBinaryBackupEnvelope(unified.envelope)).toBe(true);
+    expect(unified.fingerprintHex).toMatch(/^[0-9a-f]{64}$/);
+
+    const decBin = await decryptUnifiedBackup(unified.envelope, userKey, userId);
+    expect(decBin.format).toBe("ovbk-binary-v1");
+    expect(decBin.payloadJson).toBe(INNER);
+
+    // Wrong userId or wrong userKey must fail GCM verification.
+    await expect(decryptUnifiedBackup(unified.envelope, userKey, "other-user")).rejects.toThrow();
+    await expect(
+      decryptUnifiedBackup(unified.envelope, generateUserSymmetricKey(), userId),
+    ).rejects.toThrow();
+
+    // Legacy .ovbk.json is auto-detected (both string and UTF-8 bytes) and converts cleanly to OVBK:v1 binary.
+    const legacyJson = await encryptClientBackup(INNER, userKey, "test@example.com");
+    const decLegacyStr = await decryptUnifiedBackup(legacyJson, userKey, userId);
+    expect(decLegacyStr.format).toBe("ovbk-json-v1");
+    expect(decLegacyStr.payloadJson).toBe(INNER);
+
+    const decLegacyBytes = await decryptUnifiedBackup(
+      new TextEncoder().encode(legacyJson),
+      userKey,
+      userId,
+    );
+    expect(decLegacyBytes.format).toBe("ovbk-json-v1");
+    expect(decLegacyBytes.payloadJson).toBe(INNER);
+
+    const upgraded = await convertLegacyJsonBackupToBinary(legacyJson, userKey, userId);
+    expect(isBinaryBackupEnvelope(upgraded.envelope)).toBe(true);
+    expect((await decryptUnifiedBackup(upgraded.envelope, userKey, userId)).payloadJson).toBe(
+      INNER,
+    );
   });
 });
