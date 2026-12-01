@@ -48,10 +48,28 @@ object CertificatePinning {
     /** Pins that apply to [host]: user-configured pins win over built-in defaults. */
     fun effectivePins(preferences: AppPreferences, host: String?): List<String> {
         if (host.isNullOrBlank()) return emptyList()
-        val cleanHost = host.lowercase().trimEnd('.')
+        val cleanHost = host.trim().lowercase().trimEnd('.')
         val userPins = preferences.getCertificatePins()[cleanHost]
         if (!userPins.isNullOrEmpty()) return userPins
         return DEFAULT_PINS[cleanHost].orEmpty()
+    }
+
+    /** Merged pin map across all configured hosts: user-configured pins override defaults per host. */
+    fun effectivePinsByHost(preferences: AppPreferences): Map<String, List<String>> {
+        val merged = linkedMapOf<String, List<String>>()
+        for ((rawHost, pins) in DEFAULT_PINS) {
+            val cleanHost = rawHost.trim().lowercase().trimEnd('.')
+            if (cleanHost.isNotBlank() && pins.isNotEmpty()) {
+                merged[cleanHost] = pins
+            }
+        }
+        for ((rawHost, pins) in preferences.getCertificatePins()) {
+            val cleanHost = rawHost.trim().lowercase().trimEnd('.')
+            if (cleanHost.isNotBlank() && pins.isNotEmpty()) {
+                merged[cleanHost] = pins
+            }
+        }
+        return merged
     }
 
     fun buildPinner(host: String, pins: List<String>): CertificatePinner? {
@@ -64,14 +82,38 @@ object CertificatePinning {
         return runCatching { builder.build() }.getOrNull()
     }
 
+    /**
+     * Builds an OkHttp [CertificatePinner] covering every configured host so
+     * pinning also enforces pins during initial login/prelogin when a server URL
+     * is supplied before it is persisted. Returns `null` when no valid pin exists.
+     */
+    fun buildMultiHostPinner(pinsByHost: Map<String, List<String>>): CertificatePinner? {
+        val builder = CertificatePinner.Builder()
+        var added = 0
+        for ((rawHost, pins) in pinsByHost) {
+            val cleanHost = rawHost.trim().lowercase().trimEnd('.')
+            if (cleanHost.isBlank()) continue
+            val valid = pins.map { it.trim() }.filter { validatePin(it) }.distinct()
+            for (pin in valid) {
+                builder.add(cleanHost, pin)
+                added++
+            }
+        }
+        if (added == 0) return null
+        return runCatching { builder.build() }.getOrNull()
+    }
+
     fun hostOf(serverUrl: String): String? =
         runCatching { URI(serverUrl.trim()).host?.lowercase()?.trimEnd('.') }.getOrNull()
 
-    /** Cache key for the OkHttpClient: rebuild the client when host / pins / toggle change. */
+    /** Cache key for the OkHttpClient: rebuild the client when any host's pins or toggle change. */
     fun clientCacheKey(preferences: AppPreferences): String {
-        val host = hostOf(preferences.getServerUrl())
-        val pins = effectivePins(preferences, host).sorted().joinToString(",")
-        return "${preferences.isCertificatePinningEnabled()}|$host|$pins"
+        val serialized = effectivePinsByHost(preferences).entries
+            .sortedBy { it.key }
+            .joinToString(";") { (host, pins) ->
+                "$host=${pins.map { it.trim() }.sorted().joinToString(",")}"
+            }
+        return "${preferences.isCertificatePinningEnabled()}|$serialized"
     }
 
     /**

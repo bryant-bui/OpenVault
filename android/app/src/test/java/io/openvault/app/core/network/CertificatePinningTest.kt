@@ -101,4 +101,34 @@ class CertificatePinningTest {
         assertTrue(cmd.contains("openssl s_client"))
         assertTrue(cmd.contains("openssl dgst -sha256"))
     }
+
+    @Test
+    fun defaultPinsIsEmptyByDesign() {
+        assertTrue(CertificatePinning.DEFAULT_PINS.isEmpty())
+    }
+
+    @Test
+    fun buildMultiHostPinnerHandlesValidAndInvalidEntries() {
+        val pinA = validPin(ByteArray(32) { 1 })
+        val pinB = validPin(ByteArray(32) { 2 })
+
+        val pinner = CertificatePinning.buildMultiHostPinner(
+            mapOf(
+                "Vault.example.com." to listOf(pinA, "sha256/short"),
+                "api.example.com" to listOf(pinB),
+                "   " to listOf(pinA),
+            ),
+        )
+        assertNotNull(pinner)
+
+        assertNull(CertificatePinning.buildMultiHostPinner(emptyMap()))
+        assertNull(
+            CertificatePinning.buildMultiHostPinner(
+                mapOf(
+                    "vault.example.com" to listOf("sha256/invalid"),
+                    "" to listOf(pinA),
+                ),
+            ),
+        )
+    }
 }

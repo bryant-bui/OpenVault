@@ -953,7 +953,7 @@ fun SettingsScreen(
                         )
 
                         val pinHost = CertificatePinning.hostOf(repository.preferences.getServerUrl())
-                        val configuredPins = repository.preferences.getCertificatePins()[pinHost].orEmpty()
+                        val configuredPins = CertificatePinning.effectivePins(repository.preferences, pinHost)
                         SettingsValueRow(
                             title = if (s.isVi) "Pin cho máy chủ hiện tại" else "Pins for current server",
                             value = if (pinHost.isNullOrBlank()) {
