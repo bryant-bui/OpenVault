@@ -1,3 +1,7 @@
+// CANONICAL Cloudflare Workers configuration (used by `cf dev`, `cf build`, `cf deploy`, `cf workers types`, and Vitest).
+// `backend/wrangler.toml` is a 1-for-1 mirror maintained for the "Deploy to Cloudflare" button and Workers Builds (`npm run deploy:ci`).
+// Any change to worker name, entrypoint, compatibility settings, observability, triggers, bindings, or vars MUST be mirrored in `backend/wrangler.toml`.
+
 import { bindings, defineConfig, triggers } from "cf/config";
 
 export default defineConfig({

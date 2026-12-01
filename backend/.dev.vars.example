@@ -1,5 +1,7 @@
 # Copy this file to backend/.dev.vars for local `cf dev` development.
-# NEVER commit .dev.vars to Git!
-# Generate strong random secrets with: node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
-JWT_SIGNING_SECRET=replace-with-at-least-32-random-characters-for-local-dev-only
-PASSWORD_PEPPER=replace-with-at-least-32-random-characters-for-local-dev-only
+# NEVER commit .dev.vars or real secret values to Git!
+# Both secrets must be at least 32 characters (48+ recommended) and independent.
+# Generate without a terminal using a password generator (e.g. Bitwarden Password Generator)
+# or via Node: node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+JWT_SIGNING_SECRET=
+PASSWORD_PEPPER=
