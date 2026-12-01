@@ -27,3 +27,4 @@
 # EncryptedSharedPreferences / Tink (audit M-AN-5).
 -keep class androidx.security.crypto.** { *; }
 -keep class com.google.crypto.tink.** { *; }
+-dontwarn com.google.errorprone.annotations.Immutable

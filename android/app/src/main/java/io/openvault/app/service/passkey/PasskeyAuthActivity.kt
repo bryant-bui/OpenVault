@@ -632,7 +632,7 @@ private fun PasskeyErrorDialog(
 }
 
 /**
- * Audit H-AN-1 warning: a native app is asking for a passkey for [NativeAppCheck.rpId],
+ * Audit H-AN-1 warning: a native app is asking for a passkey for [PasskeyAuthActivity.NativeAppCheck.rpId],
  * but the RP's Digital Asset Links do NOT confirm that the app belongs to that RP
  * (or the association could not be checked at all, e.g. offline). The user sees the RP
  * ID and the calling package name and must explicitly confirm before anything is
@@ -642,7 +642,7 @@ private fun PasskeyErrorDialog(
  */
 @Composable
 private fun NativeAppWarningDialog(
-    check: NativeAppCheck,
+    check: PasskeyAuthActivity.NativeAppCheck,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
