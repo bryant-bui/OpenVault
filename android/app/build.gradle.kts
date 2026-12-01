@@ -1,3 +1,6 @@
+import com.android.build.api.variant.FilterConfiguration
+import com.android.build.api.variant.impl.VariantOutputImpl
+import java.io.FileInputStream
 import java.util.Properties
 
 plugins {
@@ -22,6 +25,25 @@ val escapedDefaultServerUrl = rawDefaultServerUrl
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+val hasReleaseSigning = if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+    !keystoreProperties.getProperty("storeFile").isNullOrBlank() &&
+        !keystoreProperties.getProperty("storePassword").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyAlias").isNullOrBlank() &&
+        !keystoreProperties.getProperty("keyPassword").isNullOrBlank()
+} else {
+    false
+}
+
+val baseBuildNumber = providers.gradleProperty("buildNumber")
+    .map { it.trim().toInt() }
+    .orElse((System.currentTimeMillis() / 60_000L).toInt())
+    .get()
+val baseVersion = "1.0"
+val appName = "OpenVault"
+
 android {
     namespace = "io.openvault.app"
     compileSdk = 36
@@ -30,8 +52,8 @@ android {
         applicationId = "io.openvault.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = baseBuildNumber * 10
+        versionName = "$baseVersion.$baseBuildNumber"
 
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$escapedDefaultServerUrl\"")
 
@@ -41,8 +63,22 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile").trim())
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias").trim()
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -52,6 +88,15 @@ android {
         }
         debug {
             isMinifyEnabled = false
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
         }
     }
 
@@ -77,6 +122,29 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
+}
+
+val abiVersionOffsets = mapOf(
+    "armeabi-v7a" to 1,
+    "arm64-v8a" to 2,
+    "x86_64" to 3,
+)
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .find { it.filterType == FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            if (abi != null) {
+                val offset = abiVersionOffsets[abi] ?: 0
+                output.versionCode.set(baseBuildNumber * 10 + offset)
+                if (variant.buildType == "release") {
+                    (output as? VariantOutputImpl)?.outputFileName?.set("$appName-$abi.apk")
+                }
+            }
         }
     }
 }
