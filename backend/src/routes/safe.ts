@@ -305,7 +305,8 @@ function serializeSafeConfig(
   // Legacy configs (no verifier) keep the old behaviour so old clients
   // keep working until they upgrade via a passcode change.
   const pinVerifierEnabled = row.pin_verifier_hash !== null && row.pin_verifier_hash !== undefined;
-  const withholdPasscodeKey = isCoolingDown || recoveryRequired || pinVerifierEnabled;
+  const isLockedOut = isCoolingDown || recoveryRequired;
+  const withholdPasscodeKey = isLockedOut || pinVerifierEnabled;
 
   return {
     initialized: true,
@@ -314,7 +315,10 @@ function serializeSafeConfig(
     kdfIterations: row.kdf_iterations,
     kdfMemory: row.kdf_memory,
     kdfParallelism: row.kdf_parallelism,
-    passcodeSalt: withholdPasscodeKey ? null : row.passcode_salt,
+    // Keep passcodeSalt available when verifier mode is active (unless locked out)
+    // so fresh devices/sessions can derive the PIN verifier; the wrapped Safe key
+    // itself remains withheld until POST /safe/unlock-attempt succeeds.
+    passcodeSalt: isLockedOut ? null : row.passcode_salt,
     passcodeEncryptedSafeKey: withholdPasscodeKey ? null : row.passcode_encrypted_safe_key,
     pinVerifierEnabled,
     recoverySalt: row.recovery_salt,

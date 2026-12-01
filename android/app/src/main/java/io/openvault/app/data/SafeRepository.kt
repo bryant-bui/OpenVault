@@ -266,6 +266,8 @@ class SafeRepository(
         try {
             val pinWrapped = SafeCrypto.protectSafeKeyWithPin(safeKey, pin)
             val recWrapped = SafeCrypto.protectSafeKeyWithRecoveryKey(safeKey, recovery.formatted)
+            val verifier = SafeCrypto.deriveSafePinVerifier(pin, pinWrapped.saltB64, pinWrapped.kdfConfig)
+            val pinVerifierHash = SafeCrypto.computePinVerifierHashHex(verifier)
             val createdDto = api.setup(
                 SafeSetupRequest(
                     kdfType = pinWrapped.kdfConfig.kdfType,
@@ -274,6 +276,7 @@ class SafeRepository(
                     kdfParallelism = pinWrapped.kdfConfig.parallelism,
                     passcodeSalt = pinWrapped.saltB64,
                     passcodeEncryptedSafeKey = pinWrapped.encryptedSafeKey,
+                    pinVerifierHash = pinVerifierHash,
                     recoverySalt = recWrapped.saltB64,
                     recoveryKdfIterations = recWrapped.iterations,
                     recoveryEncryptedSafeKey = recWrapped.encryptedSafeKey,
@@ -329,7 +332,10 @@ class SafeRepository(
             )
         }
 
-        if (cfg == null || cfg.passcodeEncryptedSafeKey.isNullOrBlank() || cfg.passcodeSalt.isNullOrBlank()) {
+        val needsSync = cfg == null ||
+            (cfg.pinVerifierEnabled && cfg.passcodeSalt.isNullOrBlank()) ||
+            (!cfg.pinVerifierEnabled && (cfg.passcodeEncryptedSafeKey.isNullOrBlank() || cfg.passcodeSalt.isNullOrBlank()))
+        if (needsSync) {
             runCatching { syncSafe() }
             cfg = safeDao.getConfigOnce()
             val refreshedLocal = preferences.getSafeLockoutState()
@@ -356,6 +362,108 @@ class SafeRepository(
 
         val activeCfg = cfg
             ?: return@withContext SafePinUnlockOutcome(false, "Chưa thể tải cấu hình Vault+. Kiểm tra kết nối mạng.")
+        val kdfConfig = KdfConfig(
+            kdfType = activeCfg.kdfType,
+            iterations = activeCfg.kdfIterations,
+            memoryMiB = activeCfg.kdfMemory,
+            parallelism = activeCfg.kdfParallelism,
+        )
+
+        if (activeCfg.pinVerifierEnabled) {
+            val saltB64 = activeCfg.passcodeSalt
+                ?: return@withContext SafePinUnlockOutcome(false, "Vault+ hiện đang bị khóa tạm thời.")
+            val verifier = SafeCrypto.deriveSafePinVerifier(pin, saltB64, kdfConfig)
+            val resp = try {
+                api.verifyPinUnlockAttempt(verifier)
+            } catch (err: ApiException) {
+                if (err.statusCode == 423 || err.statusCode == 429) {
+                    runCatching { syncSafe() }
+                    val updated = status.value
+                    return@withContext SafePinUnlockOutcome(
+                        success = false,
+                        errorMessage = err.message,
+                        failedAttempts = updated.failedAttempts,
+                        lockedUntilMs = updated.lockedUntilMs,
+                        recoveryRequired = updated.recoveryRequired,
+                    )
+                }
+                if (err.statusCode == 400) {
+                    runCatching { syncSafe() }
+                }
+                return@withContext SafePinUnlockOutcome(
+                    success = false,
+                    errorMessage = err.message,
+                )
+            } catch (_: Exception) {
+                return@withContext SafePinUnlockOutcome(
+                    success = false,
+                    errorMessage = "Cần kết nối mạng để mở Vault+ (xác thực PIN với máy chủ).",
+                )
+            }
+
+            if (!resp.ok) {
+                val nextFailed = resp.failedAttempts
+                val nextRecovery = resp.recoveryRequired
+                val nextLockedUntil = if (nextRecovery) null else resp.lockedUntilMs?.takeIf { it > System.currentTimeMillis() }
+                if (nextRecovery) {
+                    preferences.clearSafeBiometricBlob()
+                }
+                preferences.saveSafeLockoutState(
+                    SafeLockoutLocalState(nextFailed, nextLockedUntil, nextRecovery),
+                )
+                safeDao.upsertConfig(
+                    activeCfg.copy(
+                        failedAttempts = nextFailed,
+                        lockedUntilMs = nextLockedUntil,
+                        recoveryRequired = nextRecovery,
+                    ),
+                )
+                val msg = when {
+                    nextRecovery -> "Đã nhập sai 15 lần. Bắt buộc dùng Recovery Key hoặc xóa Vault+."
+                    nextLockedUntil != null -> "Nhập sai 5 lần. Đã tạm khóa 15 phút."
+                    else -> "Mã PIN Vault+ không đúng ($nextFailed/${SafeCrypto.SAFE_MAX_TOTAL_FAILS})."
+                }
+                return@withContext SafePinUnlockOutcome(
+                    success = false,
+                    errorMessage = msg,
+                    failedAttempts = nextFailed,
+                    lockedUntilMs = nextLockedUntil,
+                    recoveryRequired = nextRecovery,
+                )
+            }
+
+            val wrappedKey = resp.passcodeEncryptedSafeKey
+            val respSalt = resp.passcodeSalt ?: saltB64
+            if (wrappedKey.isNullOrBlank()) {
+                return@withContext SafePinUnlockOutcome(false, "Máy chủ không trả về khóa Vault+.")
+            }
+            val unwrappedKey = try {
+                SafeCrypto.unprotectSafeKeyWithPin(wrappedKey, pin, respSalt, kdfConfig)
+            } catch (_: MacVerificationException) {
+                return@withContext SafePinUnlockOutcome(false, "Không thể giải mã khóa Vault+.")
+            }
+            return@withContext try {
+                preferences.saveSafeLockoutState(SafeLockoutLocalState(0, null, false))
+                safeDao.upsertConfig(
+                    activeCfg.copy(
+                        passcodeEncryptedSafeKey = null,
+                        failedAttempts = 0,
+                        lockedUntilMs = null,
+                        recoveryRequired = false,
+                    ),
+                )
+                session.unlock(unwrappedKey, activeCfg.autoLockMinutes)
+                runCatching {
+                    val remoteItems = api.listItems()
+                    safeDao.replaceAllSafeItems(remoteItems.map { it.toEntity() })
+                }
+                SafePinUnlockOutcome(success = true)
+            } finally {
+                unwrappedKey.wipe()
+            }
+        }
+
+        // Legacy mode (config without server PIN verifier)
         // Audit H-CR-2: the locally cached wrapped Safe key is Keystore-sealed at rest
         // (see toEntity). Unseal it here; if the Keystore key is gone, re-fetch the
         // server copy (the server always holds the original wrapped key).
@@ -369,13 +477,6 @@ class SafeRepository(
         if (encryptedSafeKey.isNullOrBlank() || saltB64.isNullOrBlank()) {
             return@withContext SafePinUnlockOutcome(false, "Vault+ hiện đang bị khóa tạm thời.")
         }
-
-        val kdfConfig = KdfConfig(
-            kdfType = activeCfg.kdfType,
-            iterations = activeCfg.kdfIterations,
-            memoryMiB = activeCfg.kdfMemory,
-            parallelism = activeCfg.kdfParallelism,
-        )
 
         val unwrappedKey: SymmetricKey
         try {
@@ -474,18 +575,44 @@ class SafeRepository(
             }.getOrNull() ?: return@withContext false
 
             try {
-                val remoteCheck = runCatching { api.reportUnlockAttempt(true) }
-                val err = remoteCheck.exceptionOrNull()
-                if (err is ApiException && (err.statusCode == 423 || err.statusCode == 429)) {
-                    runCatching { syncSafe() }
-                    return@withContext false
+                val serverCfg = runCatching { api.getConfig() }.getOrNull()
+                if (serverCfg != null && serverCfg.initialized) {
+                    val now = System.currentTimeMillis()
+                    val serverCooling = serverCfg.lockedUntilMs?.takeIf { it > now }
+                    if (serverCfg.recoveryRequired || serverCooling != null) {
+                        if (serverCfg.recoveryRequired) preferences.clearSafeBiometricBlob()
+                        preferences.saveSafeLockoutState(
+                            SafeLockoutLocalState(
+                                serverCfg.failedAttempts,
+                                serverCooling,
+                                serverCfg.recoveryRequired,
+                            ),
+                        )
+                        safeDao.upsertConfig(
+                            serverCfg.toEntity(
+                                serverCfg.failedAttempts,
+                                serverCooling,
+                                serverCfg.recoveryRequired,
+                            ),
+                        )
+                        return@withContext false
+                    }
+                }
+                val isVerifierMode = serverCfg?.pinVerifierEnabled ?: (safeDao.getConfigOnce()?.pinVerifierEnabled == true)
+                if (!isVerifierMode) {
+                    val remoteCheck = runCatching { api.reportUnlockAttempt(true) }
+                    val err = remoteCheck.exceptionOrNull()
+                    if (err is ApiException && (err.statusCode == 423 || err.statusCode == 429)) {
+                        runCatching { syncSafe() }
+                        return@withContext false
+                    }
                 }
                 preferences.saveSafeLockoutState(SafeLockoutLocalState(0, null, false))
                 val cfg = safeDao.getConfigOnce()
                 if (cfg != null) {
                     safeDao.upsertConfig(cfg.copy(failedAttempts = 0, lockedUntilMs = null, recoveryRequired = false))
                 }
-                session.unlock(safeKey, cfg?.autoLockMinutes ?: preferences.getSafeAutoLockMinutes())
+                session.unlock(safeKey, serverCfg?.autoLockMinutes ?: cfg?.autoLockMinutes ?: preferences.getSafeAutoLockMinutes())
                 runCatching {
                     val remoteItems = api.listItems()
                     safeDao.replaceAllSafeItems(remoteItems.map { it.toEntity() })
@@ -530,6 +657,8 @@ class SafeRepository(
 
         val safeKey = session.getActiveKey() ?: error("Vault+ đang bị khóa.")
         val wrapped = SafeCrypto.protectSafeKeyWithPin(safeKey, newPin)
+        val newVerifier = SafeCrypto.deriveSafePinVerifier(newPin, wrapped.saltB64, wrapped.kdfConfig)
+        val pinVerifierHash = SafeCrypto.computePinVerifierHashHex(newVerifier)
         val accountMeta = preferences.account.value
         val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, accountMeta.email, accountMeta.kdfConfig)
         val authHash = try {
@@ -547,6 +676,7 @@ class SafeRepository(
                 kdfParallelism = wrapped.kdfConfig.parallelism,
                 passcodeSalt = wrapped.saltB64,
                 passcodeEncryptedSafeKey = wrapped.encryptedSafeKey,
+                pinVerifierHash = pinVerifierHash,
             ),
         )
         safeDao.upsertConfig(updated.toEntity(0, null, false))
@@ -596,6 +726,8 @@ class SafeRepository(
             val recWrapped = newRecovery?.let {
                 SafeCrypto.protectSafeKeyWithRecoveryKey(safeKey, it.formatted)
             }
+            val newVerifier = SafeCrypto.deriveSafePinVerifier(newPin, pinWrapped.saltB64, pinWrapped.kdfConfig)
+            val pinVerifierHash = SafeCrypto.computePinVerifierHashHex(newVerifier)
 
             val accountMeta = preferences.account.value
             val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, accountMeta.email, accountMeta.kdfConfig)
@@ -613,6 +745,7 @@ class SafeRepository(
                     kdfParallelism = pinWrapped.kdfConfig.parallelism,
                     passcodeSalt = pinWrapped.saltB64,
                     passcodeEncryptedSafeKey = pinWrapped.encryptedSafeKey,
+                    pinVerifierHash = pinVerifierHash,
                     recoverySalt = recWrapped?.saltB64,
                     recoveryKdfIterations = recWrapped?.iterations,
                     recoveryEncryptedSafeKey = recWrapped?.encryptedSafeKey,
@@ -1086,7 +1219,8 @@ class SafeRepository(
         kdfMemory = kdfMemory,
         kdfParallelism = kdfParallelism,
         passcodeSalt = passcodeSalt,
-        passcodeEncryptedSafeKey = sealWrappedSafeKey(passcodeEncryptedSafeKey),
+        passcodeEncryptedSafeKey = if (pinVerifierEnabled) null else sealWrappedSafeKey(passcodeEncryptedSafeKey),
+        pinVerifierEnabled = pinVerifierEnabled,
         recoverySalt = recoverySalt,
         recoveryKdfIterations = recoveryKdfIterations,
         recoveryEncryptedSafeKey = sealWrappedSafeKey(recoveryEncryptedSafeKey),

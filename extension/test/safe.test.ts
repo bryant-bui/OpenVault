@@ -27,157 +27,237 @@ function createMockStorageArea() {
 describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
   let localArea: ReturnType<typeof createMockStorageArea>;
   let sessionArea: ReturnType<typeof createMockStorageArea>;
-  let serverConfig: SafeConfigDto | null;
-  let remoteLockedUntil: number | null;
-  let remoteFailedAttempts: number;
-  let remoteRecoveryRequired: boolean;
+    let serverConfig: (SafeConfigDto & { pinVerifierHash?: string | null }) | null;
+    let remoteLockedUntil: number | null;
+    let remoteFailedAttempts: number;
+    let remoteRecoveryRequired: boolean;
 
-  beforeEach(() => {
-    vi.restoreAllMocks();
-    localArea = createMockStorageArea();
-    sessionArea = createMockStorageArea();
-    serverConfig = null;
-    remoteLockedUntil = null;
-    remoteFailedAttempts = 0;
-    remoteRecoveryRequired = false;
+    beforeEach(() => {
+      vi.restoreAllMocks();
+      localArea = createMockStorageArea();
+      sessionArea = createMockStorageArea();
+      serverConfig = null;
+      remoteLockedUntil = null;
+      remoteFailedAttempts = 0;
+      remoteRecoveryRequired = false;
 
-    vi.stubGlobal("chrome", {
-      storage: {
-        local: localArea,
-        session: sessionArea,
-      },
-      alarms: {
-        clear: vi.fn(async () => true),
-        create: vi.fn(async () => undefined),
-      },
-    });
+      vi.stubGlobal("chrome", {
+        storage: {
+          local: localArea,
+          session: sessionArea,
+        },
+        alarms: {
+          clear: vi.fn(async () => true),
+          create: vi.fn(async () => undefined),
+        },
+      });
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string, init?: RequestInit) => {
-        const path = new URL(url).pathname;
-        if (path === "/api/openvault/safe/config") {
-          if (!serverConfig) {
-            return new Response(JSON.stringify({ initialized: false, maxFileBytes: 5242880 }), {
-              status: 200,
-            });
-          }
-          const now = Date.now();
-          const cooling = Boolean(remoteLockedUntil && remoteLockedUntil > now);
-          const withhold = cooling || remoteRecoveryRequired;
-          return new Response(
-            JSON.stringify({
-              ...serverConfig,
-              passcodeSalt: withhold ? null : serverConfig.passcodeSalt,
-              passcodeEncryptedSafeKey: withhold ? null : serverConfig.passcodeEncryptedSafeKey,
-              failedAttempts: remoteFailedAttempts,
-              lockedUntilMs: cooling ? remoteLockedUntil : null,
-              recoveryRequired: remoteRecoveryRequired,
-            }),
-            { status: 200 },
-          );
-        }
-
-        if (path === "/api/openvault/safe/setup") {
-          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-          serverConfig = {
-            initialized: true,
-            version: 1,
-            kdfType: body.kdfType as number,
-            kdfIterations: body.kdfIterations as number,
-            kdfMemory: body.kdfMemory as number | null,
-            kdfParallelism: body.kdfParallelism as number | null,
-            passcodeSalt: body.passcodeSalt as string,
-            passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
-            recoverySalt: body.recoverySalt as string,
-            recoveryKdfIterations: body.recoveryKdfIterations as number,
-            recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey as string,
-            autoLockMinutes: 3,
-            failedAttempts: 0,
-            lockedUntilMs: null,
-            recoveryRequired: false,
-            usedBytes: 0,
-            itemCount: 0,
-            maxFileBytes: 5242880,
-            revisionDate: new Date().toISOString(),
-          };
-          return new Response(JSON.stringify(serverConfig), { status: 201 });
-        }
-
-        if (path === "/api/openvault/safe/unlock-attempt") {
-          const body = JSON.parse(String(init?.body)) as { success: boolean };
-          if (body.success) {
-            remoteFailedAttempts = 0;
-            remoteLockedUntil = null;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          const path = new URL(url).pathname;
+          if (path === "/api/openvault/safe/config") {
+            if (!serverConfig) {
+              return new Response(JSON.stringify({ initialized: false, maxFileBytes: 5242880 }), {
+                status: 200,
+              });
+            }
+            const now = Date.now();
+            const cooling = Boolean(remoteLockedUntil && remoteLockedUntil > now);
+            const isLockedOut = cooling || remoteRecoveryRequired;
+            const pinVerifierEnabled = Boolean(serverConfig.pinVerifierHash);
+            const withholdKey = isLockedOut || pinVerifierEnabled;
             return new Response(
               JSON.stringify({
-                ok: true,
-                failedAttempts: 0,
-                lockedUntilMs: null,
-                recoveryRequired: false,
+                ...serverConfig,
+                pinVerifierHash: undefined,
+                pinVerifierEnabled,
+                passcodeSalt: isLockedOut ? null : serverConfig.passcodeSalt,
+                passcodeEncryptedSafeKey: withholdKey ? null : serverConfig.passcodeEncryptedSafeKey,
+                failedAttempts: remoteFailedAttempts,
+                lockedUntilMs: cooling ? remoteLockedUntil : null,
+                recoveryRequired: remoteRecoveryRequired,
               }),
               { status: 200 },
             );
           }
-          remoteFailedAttempts += 1;
-          if (remoteFailedAttempts >= 15) {
-            remoteRecoveryRequired = true;
-            remoteLockedUntil = null;
-          } else if (remoteFailedAttempts % 5 === 0) {
-            remoteLockedUntil = Date.now() + 15 * 60_000;
+
+          if (path === "/api/openvault/safe/setup") {
+            const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+            const pinVerifierHash = (body.pinVerifierHash as string | undefined) ?? null;
+            serverConfig = {
+              initialized: true,
+              version: 1,
+              kdfType: body.kdfType as number,
+              kdfIterations: body.kdfIterations as number,
+              kdfMemory: body.kdfMemory as number | null,
+              kdfParallelism: body.kdfParallelism as number | null,
+              passcodeSalt: body.passcodeSalt as string,
+              passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+              pinVerifierHash,
+              pinVerifierEnabled: Boolean(pinVerifierHash),
+              recoverySalt: body.recoverySalt as string,
+              recoveryKdfIterations: body.recoveryKdfIterations as number,
+              recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey as string,
+              autoLockMinutes: 3,
+              failedAttempts: 0,
+              lockedUntilMs: null,
+              recoveryRequired: false,
+              usedBytes: 0,
+              itemCount: 0,
+              maxFileBytes: 5242880,
+              revisionDate: new Date().toISOString(),
+            };
+            return new Response(
+              JSON.stringify({
+                ...serverConfig,
+                pinVerifierHash: undefined,
+                passcodeEncryptedSafeKey: pinVerifierHash ? null : serverConfig.passcodeEncryptedSafeKey,
+              }),
+              { status: 201 },
+            );
           }
-          return new Response(
-            JSON.stringify({
-              ok: false,
-              failedAttempts: remoteFailedAttempts,
-              lockedUntilMs: remoteLockedUntil,
-              recoveryRequired: remoteRecoveryRequired,
-            }),
-            { status: 200 },
-          );
-        }
 
-        if (path === "/api/openvault/safe/passcode") {
-          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-          remoteFailedAttempts = 0;
-          remoteLockedUntil = null;
-          remoteRecoveryRequired = false;
-          serverConfig = {
-            ...serverConfig!,
-            passcodeSalt: body.passcodeSalt as string,
-            passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
-            failedAttempts: 0,
-            lockedUntilMs: null,
-            recoveryRequired: false,
-            revisionDate: new Date().toISOString(),
-          };
-          return new Response(JSON.stringify(serverConfig), { status: 200 });
-        }
+          if (path === "/api/openvault/safe/unlock-attempt") {
+            if (!serverConfig) {
+              return new Response(JSON.stringify({ error: "not_initialized" }), { status: 404 });
+            }
+            const now = Date.now();
+            if (remoteRecoveryRequired) {
+              return new Response(
+                JSON.stringify({
+                  error: "safe_recovery_required",
+                  message: "PIN attempts exhausted.",
+                  failedAttempts: remoteFailedAttempts,
+                  lockedUntilMs: null,
+                  recoveryRequired: true,
+                }),
+                { status: 423 },
+              );
+            }
+            if (remoteLockedUntil && remoteLockedUntil > now) {
+              return new Response(
+                JSON.stringify({
+                  error: "safe_cooldown_active",
+                  message: "Cooldown active.",
+                  failedAttempts: remoteFailedAttempts,
+                  lockedUntilMs: remoteLockedUntil,
+                  recoveryRequired: false,
+                }),
+                { status: 429 },
+              );
+            }
+            const body = JSON.parse(String(init?.body)) as { success?: boolean; verifier?: string };
+            let isSuccess = false;
+            if (serverConfig.pinVerifierHash) {
+              if (!body.verifier) {
+                return new Response(JSON.stringify({ error: "verifier_required" }), { status: 400 });
+              }
+              const digest = await crypto.subtle.digest(
+                "SHA-256",
+                new TextEncoder().encode(body.verifier),
+              );
+              const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+              isSuccess = hex === serverConfig.pinVerifierHash;
+            } else {
+              if (body.verifier) {
+                return new Response(JSON.stringify({ error: "verifier_not_configured" }), { status: 400 });
+              }
+              isSuccess = Boolean(body.success);
+            }
 
-        // H-BE-3 (integration): recovery moved to its own endpoint.
-        if (path === "/api/openvault/safe/recover") {
-          const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-          remoteFailedAttempts = 0;
-          remoteLockedUntil = null;
-          remoteRecoveryRequired = false;
-          serverConfig = {
-            ...serverConfig!,
-            passcodeSalt: body.passcodeSalt as string,
-            passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
-            ...(body.recoverySalt
-              ? {
-                  recoverySalt: body.recoverySalt as string,
-                  recoveryKdfIterations: body.recoveryKdfIterations as number,
-                  recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey as string,
-                }
-              : {}),
-            failedAttempts: 0,
-            lockedUntilMs: null,
-            recoveryRequired: false,
-            revisionDate: new Date().toISOString(),
-          };
-          return new Response(JSON.stringify(serverConfig), { status: 200 });
-        }
+            if (isSuccess) {
+              remoteFailedAttempts = 0;
+              remoteLockedUntil = null;
+              return new Response(
+                JSON.stringify({
+                  ok: true,
+                  failedAttempts: 0,
+                  lockedUntilMs: null,
+                  recoveryRequired: false,
+                  ...(serverConfig.pinVerifierHash
+                    ? {
+                        passcodeEncryptedSafeKey: serverConfig.passcodeEncryptedSafeKey,
+                        passcodeSalt: serverConfig.passcodeSalt,
+                      }
+                    : {}),
+                }),
+                { status: 200 },
+              );
+            }
+            remoteFailedAttempts += 1;
+            if (remoteFailedAttempts >= 15) {
+              remoteRecoveryRequired = true;
+              remoteLockedUntil = null;
+            } else if (remoteFailedAttempts % 5 === 0) {
+              remoteLockedUntil = Date.now() + 15 * 60_000;
+            }
+            return new Response(
+              JSON.stringify({
+                ok: false,
+                failedAttempts: remoteFailedAttempts,
+                lockedUntilMs: remoteLockedUntil,
+                recoveryRequired: remoteRecoveryRequired,
+              }),
+              { status: 200 },
+            );
+          }
+
+          if (path === "/api/openvault/safe/passcode") {
+            const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+            const pinVerifierHash = (body.pinVerifierHash as string | undefined) ?? null;
+            serverConfig = {
+              ...serverConfig!,
+              passcodeSalt: body.passcodeSalt as string,
+              passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+              pinVerifierHash,
+              pinVerifierEnabled: Boolean(pinVerifierHash),
+              revisionDate: new Date().toISOString(),
+            };
+            return new Response(
+              JSON.stringify({
+                ...serverConfig,
+                pinVerifierHash: undefined,
+                passcodeEncryptedSafeKey: pinVerifierHash ? null : serverConfig.passcodeEncryptedSafeKey,
+              }),
+              { status: 200 },
+            );
+          }
+
+          // H-BE-3 (integration): recovery moved to its own endpoint.
+          if (path === "/api/openvault/safe/recover") {
+            const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+            const pinVerifierHash = (body.pinVerifierHash as string | undefined) ?? null;
+            remoteFailedAttempts = 0;
+            remoteLockedUntil = null;
+            remoteRecoveryRequired = false;
+            serverConfig = {
+              ...serverConfig!,
+              passcodeSalt: body.passcodeSalt as string,
+              passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+              pinVerifierHash,
+              pinVerifierEnabled: Boolean(pinVerifierHash),
+              ...(body.recoverySalt
+                ? {
+                    recoverySalt: body.recoverySalt as string,
+                    recoveryKdfIterations: body.recoveryKdfIterations as number,
+                    recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey as string,
+                  }
+                : {}),
+              failedAttempts: 0,
+              lockedUntilMs: null,
+              recoveryRequired: false,
+              revisionDate: new Date().toISOString(),
+            };
+            return new Response(
+              JSON.stringify({
+                ...serverConfig,
+                pinVerifierHash: undefined,
+                passcodeEncryptedSafeKey: pinVerifierHash ? null : serverConfig.passcodeEncryptedSafeKey,
+              }),
+              { status: 200 },
+            );
+          }
 
         return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
       }),
@@ -285,5 +365,62 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
 
     const listed = await handleSafeMessage({ type: "SAFE_LIST_FOLDERS" }, deps);
     expect((listed as { ok: true; data: string[] }).data).toEqual(["Passports"]);
+  }, 30_000);
+
+  it("supports verifier PIN change and legacy (no-verifier) fallback configs", async () => {
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        refreshToken: "rt",
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async <T>(op: (url: string, tok: string) => Promise<T>) =>
+        op("https://vault.openvault.test", "jwt-token"),
+    };
+
+    // 1. Verifier mode setup & change PIN
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    expect(setupRes.ok).toBe(true);
+    expect(serverConfig?.pinVerifierHash).toMatch(/^[0-9a-f]{64}$/);
+
+    const changeFail = await handleSafeMessage(
+      {
+        type: "SAFE_CHANGE_PIN",
+        currentPin: "111111",
+        newPin: "654321",
+        masterPassword: "test-master-password",
+      },
+      deps,
+    );
+    expect(changeFail.ok).toBe(false);
+    expect(remoteFailedAttempts).toBe(1);
+
+    const changeOk = await handleSafeMessage(
+      {
+        type: "SAFE_CHANGE_PIN",
+        currentPin: "246810",
+        newPin: "654321",
+        masterPassword: "test-master-password",
+      },
+      deps,
+    );
+    expect(changeOk.ok).toBe(true);
+
+    // 2. Simulate legacy server config (pinVerifierHash = null)
+    serverConfig = {
+      ...serverConfig!,
+      pinVerifierHash: null,
+      pinVerifierEnabled: false,
+    };
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    const legacyUnlock = await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "654321" }, deps);
+    expect(legacyUnlock.ok).toBe(true);
   }, 30_000);
 });

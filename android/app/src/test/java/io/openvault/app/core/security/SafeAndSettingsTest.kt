@@ -2,6 +2,7 @@ package io.openvault.app.core.security
 
 import io.openvault.app.core.network.SafeItemUpdateRequest
 import io.openvault.app.core.network.SafePasscodeUpdateRequest
+import io.openvault.app.core.network.SafeUnlockAttemptRequest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -70,5 +71,16 @@ class SafeAndSettingsTest {
         val encoded = safeApiJson.encodeToString(profile)
         val decoded = safeApiJson.decodeFromString<AccountProfileInfo>(encoded)
         assertEquals(profile, decoded)
+    }
+
+    @Test
+    fun safeUnlockAttemptRequestSerializesVerifierOrLegacySuccessExclusively() {
+        val verifierEncoded = safeApiJson.encodeToString(SafeUnlockAttemptRequest(verifier = "abc123=="))
+        assertEquals("""{"verifier":"abc123=="}""", verifierEncoded)
+        assertFalse(verifierEncoded.contains("success"))
+
+        val legacyEncoded = safeApiJson.encodeToString(SafeUnlockAttemptRequest(success = true))
+        assertEquals("""{"success":true}""", legacyEncoded)
+        assertFalse(legacyEncoded.contains("verifier"))
     }
 }

@@ -136,7 +136,9 @@
       "kdfIterations": 1,
       "kdfMemoryMiB": 16,
       "kdfParallelism": 1,
-      "expectedEncryptedSafeKey": "2.obLD1OX2BxgpOktcbX6PkA==|lCCvF0q98jn8tF/23gvwVmDfnDc1793tJRz8xBcSWxDk4sdhFYDePew4njvBAhUQjainYomG4wNB8VufDlvdvuxvE1g9Mg2ArUrsVkMXrG0=|rP/Li+Xk9s/LkDEBgm7tFXgdXNkFRt0Dy0umGG9OX5s="
+      "expectedEncryptedSafeKey": "2.obLD1OX2BxgpOktcbX6PkA==|lCCvF0q98jn8tF/23gvwVmDfnDc1793tJRz8xBcSWxDk4sdhFYDePew4njvBAhUQjainYomG4wNB8VufDlvdvuxvE1g9Mg2ArUrsVkMXrG0=|rP/Li+Xk9s/LkDEBgm7tFXgdXNkFRt0Dy0umGG9OX5s=",
+      "expectedVerifierB64": "zirh2G8UuNVpVAo5DdM1v6yxh9G41tZZ5Ln3rlilQYo=",
+      "expectedVerifierHashHex": "2ab3c61be33e29ed3a245059ab31a568ac3b327607016fbc248614bb36ac2797"
     },
     "recoveryKey": {
       "rawHex": "0102030405060708090a0b0c0d0e0f1011121314",
