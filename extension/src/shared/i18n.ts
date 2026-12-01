@@ -163,7 +163,12 @@ export interface ExtStrings {
   backupEncryptedTitle: string;
   backupEncryptedDesc: string;
   backupEncryptedBtn: string;
+  backupUploadOvbkBtn: string;
   backupRestoreBtn: string;
+  backupR2ModeClientEncrypted: string;
+  backupR2ModeLegacySnapshot: string;
+  backupR2DownloadBtn: string;
+  backupR2DownloadPrompt: string;
   backupStandardWarning: string;
   backupRestored: (folders: number, ciphers: number) => string;
   aboutSection: string;
@@ -349,11 +354,16 @@ const EN: ExtStrings = {
   browserSection: "Browser Integration",
   securitySection: "Security & Unlock",
   backupSection: "Backup & Migration",
-  backupEncryptedTitle: "Client-Encrypted Backup (Recommended)",
+  backupEncryptedTitle: "Zero-Knowledge Backup (OVBK:v1 Binary)",
   backupEncryptedDesc:
-    "Sealed on this device with a fresh random key wrapped by your vault key (OVBK:v1). The file is opaque — the server never receives it and cannot read it. Only this account's Master Password can restore it.",
-  backupEncryptedBtn: "Download Client-Encrypted Backup",
-  backupRestoreBtn: "Restore Client-Encrypted Backup",
+    "Sealed on this device into canonical OVBK:v1 binary using a vault-derived AES-256-GCM key bound to your account ID. Restore supports both .ovbk binary files and legacy .ovbk.json backups.",
+  backupEncryptedBtn: "Download .ovbk Backup",
+  backupUploadOvbkBtn: "Upload OVBK:v1 to Cloudflare R2",
+  backupRestoreBtn: "Restore .ovbk or .ovbk.json Backup",
+  backupR2ModeClientEncrypted: "OVBK:v1",
+  backupR2ModeLegacySnapshot: "Snapshot",
+  backupR2DownloadBtn: "Download",
+  backupR2DownloadPrompt: "Enter your Master Password to download this R2 backup:",
   backupStandardWarning:
     "Standard R2 snapshot: generated on the server from your stored vault data. It contains your wrapped keys and KDF parameters, so its safety depends entirely on the R2 bucket staying private.",
   backupRestored: (folders, ciphers) =>
@@ -540,11 +550,16 @@ const VI: ExtStrings = {
   browserSection: "Thiết Lập Trình Duyệt",
   securitySection: "Bảo Mật & Mở Khóa",
   backupSection: "Sao Lưu & Di Chuyển Dữ Liệu",
-  backupEncryptedTitle: "Sao Lưu Mã Hóa Phía Client (Khuyến Nghị)",
+  backupEncryptedTitle: "Sao Lưu Zero-Knowledge Chuẩn (OVBK:v1)",
   backupEncryptedDesc:
-    "Được niêm phong ngay trên thiết bị này bằng khóa ngẫu nhiên mới, bọc bằng khóa vault của anh (OVBK:v1). Tệp hoàn toàn mờ — server không bao giờ nhận được nó và không thể đọc được. Chỉ Master Password của tài khoản này mới khôi phục được.",
-  backupEncryptedBtn: "Tải Xuống Bản Sao Lưu Mã Hóa Phía Client",
-  backupRestoreBtn: "Khôi Phục Bản Sao Lưu Mã Hóa Phía Client",
+    "Niêm phong ngay trên thiết bị sang định dạng nhị phân chuẩn OVBK:v1 bằng khóa AES-256-GCM dẫn xuất từ vault và gắn chặt với ID tài khoản. Hỗ trợ khôi phục cả tệp .ovbk mới lẫn .ovbk.json cũ.",
+  backupEncryptedBtn: "Tải Xuống Tệp .ovbk",
+  backupUploadOvbkBtn: "Tải OVBK:v1 Lên Cloudflare R2",
+  backupRestoreBtn: "Khôi Phục Từ .ovbk Hoặc .ovbk.json",
+  backupR2ModeClientEncrypted: "OVBK:v1",
+  backupR2ModeLegacySnapshot: "Snapshot",
+  backupR2DownloadBtn: "Tải về",
+  backupR2DownloadPrompt: "Nhập Master Password để tải bản sao lưu R2 này:",
   backupStandardWarning:
     "Snapshot R2 chuẩn: do server tạo từ dữ liệu vault đã lưu. Nó chứa khóa đã bọc và tham số KDF của anh, nên an toàn của nó hoàn toàn phụ thuộc vào việc bucket R2 luôn ở chế độ riêng tư.",
   backupRestored: (folders, ciphers) =>

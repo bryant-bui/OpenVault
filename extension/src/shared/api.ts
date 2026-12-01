@@ -376,6 +376,63 @@ export async function apiListR2Backups(
   return requestJson(serverUrl, "/api/openvault/backups", { method: "GET" }, accessToken);
 }
 
+export async function apiUploadClientEncryptedBackup(
+  serverUrl: string,
+  accessToken: string,
+  envelope: Uint8Array,
+  keyFingerprintHex: string,
+): Promise<{
+  key: string;
+  sha256: string;
+  mode: "client-encrypted";
+  keyFingerprint: string;
+  bytes: number;
+  createdAt: string;
+}> {
+  const bodyBytes = new Uint8Array(new ArrayBuffer(envelope.byteLength));
+  bodyBytes.set(envelope);
+  const res = await fetch(`${normalizeServerUrl(serverUrl)}/api/openvault/backups/upload`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/octet-stream",
+      "X-Backup-Key-Fingerprint": keyFingerprintHex,
+    },
+    body: bodyBytes,
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorMessage(res));
+  }
+  return (await res.json()) as {
+    key: string;
+    sha256: string;
+    mode: "client-encrypted";
+    keyFingerprint: string;
+    bytes: number;
+    createdAt: string;
+  };
+}
+
+export async function apiDownloadR2Backup(
+  serverUrl: string,
+  accessToken: string,
+  key: string,
+  masterPasswordHash: string,
+): Promise<Uint8Array<ArrayBuffer>> {
+  const res = await fetch(`${normalizeServerUrl(serverUrl)}/api/openvault/backup/download`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ key, masterPasswordHash }),
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorMessage(res));
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
 export async function apiLogout(
   serverUrl: string,
   accessToken: string,

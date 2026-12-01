@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
+import vectors from "../../../spec/test-vectors.json" with { type: "json" };
 import {
   BACKUP_ENVELOPE_MAGIC,
   InvalidBackupEnvelopeError,
   MAX_BACKUP_PLAINTEXT_BYTES,
   backupKeyFingerprintHex,
+  bytesToBase64,
+  bytesToHex,
   decryptBackupPayload,
   deriveBackupKeyFromPassphrase,
+  deriveVaultBackupKey,
   encryptBackupPayload,
   generateBackupKey,
   generateBackupPassphraseSaltB64,
+  hexToBytes,
+  isBinaryBackupEnvelope,
   utf8ToBytes,
   bytesToUtf8,
 } from "../src/index.js";
@@ -87,5 +93,30 @@ describe("@openvault/crypto-core — Client-encrypted backups (follow-up H-BE-2,
     const key = generateBackupKey();
     const tooBig = new Uint8Array(MAX_BACKUP_PLAINTEXT_BYTES + 1);
     await expect(encryptBackupPayload(tooBig, key, "u1")).rejects.toThrow(/exceeds maximum/);
+  });
+
+  it("matches the cross-platform ovbkBinary test vector in spec/test-vectors.json", async () => {
+    const v = vectors.ovbkBinary;
+    const encKey = hexToBytes(v.userKeyEncHex);
+    const userKey = {
+      encKey,
+      macKey: new Uint8Array(32),
+      raw: new Uint8Array(64),
+    };
+    const derivedKey = await deriveVaultBackupKey(userKey);
+    expect(bytesToHex(derivedKey)).toBe(v.expectedVaultBackupKeyHex);
+    expect(await backupKeyFingerprintHex(derivedKey)).toBe(v.expectedKeyFingerprintHex);
+
+    const envelope = await encryptBackupPayload(
+      utf8ToBytes(v.plaintextUtf8),
+      derivedKey,
+      v.userId,
+      hexToBytes(v.ivHex),
+    );
+    expect(isBinaryBackupEnvelope(envelope)).toBe(true);
+    expect(bytesToBase64(envelope)).toBe(v.expectedEnvelopeB64);
+
+    const decrypted = await decryptBackupPayload(envelope, derivedKey, v.userId);
+    expect(bytesToUtf8(decrypted)).toBe(v.plaintextUtf8);
   });
 });

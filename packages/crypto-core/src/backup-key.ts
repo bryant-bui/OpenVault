@@ -9,6 +9,8 @@ import {
   utf8ToBytes,
   zeroize,
 } from "./bytes.js";
+import { hkdfExpandSha256 } from "./kdf.js";
+import type { SymmetricKey } from "./types.js";
 
 /**
  * Client-encrypted backups (follow-up to audit H-BE-2 — see
@@ -55,6 +57,7 @@ export const BACKUP_ENVELOPE_HEADER_BYTES = 18; // magic(4) + version(1) + suite
 export const BACKUP_ENVELOPE_IV_BYTES = 12;
 export const BACKUP_ENVELOPE_TAG_BYTES = 16;
 export const BACKUP_ENVELOPE_OVERHEAD_BYTES = BACKUP_ENVELOPE_HEADER_BYTES + BACKUP_ENVELOPE_TAG_BYTES;
+export const BACKUP_VAULT_KEY_HKDF_INFO = "OVBK:v1:user-key";
 /** Hard cap on the plaintext snapshot a client will encrypt (25 MiB). */
 export const MAX_BACKUP_PLAINTEXT_BYTES = 25 * 1024 * 1024;
 export const BACKUP_KEY_BYTES = 32;
@@ -69,6 +72,34 @@ export class InvalidBackupEnvelopeError extends Error {
 /** Generates a fresh random 32-byte backup key. Never send it to the server. */
 export function generateBackupKey(): Uint8Array<ArrayBuffer> {
   return randomBytes(BACKUP_KEY_BYTES);
+}
+
+/**
+ * Derives a deterministic 32-byte OVBK:v1 backup key from the unlocked vault's
+ * UserSymmetricKey (`encKey` half) using raw HKDF-Expand with info
+ * `"OVBK:v1:user-key"`. Allows cross-device/client OVBK:v1 backup & restore
+ * without managing a separate backup key when the vault itself is unlocked.
+ */
+export async function deriveVaultBackupKey(
+  userKey: SymmetricKey,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return hkdfExpandSha256(
+    userKey.encKey,
+    utf8ToBytes(BACKUP_VAULT_KEY_HKDF_INFO),
+    BACKUP_KEY_BYTES,
+  );
+}
+
+/** Returns true if `bytes` has a syntactically valid `OVBK` v1 binary header. */
+export function isBinaryBackupEnvelope(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < BACKUP_ENVELOPE_OVERHEAD_BYTES) return false;
+  for (let i = 0; i < BACKUP_ENVELOPE_MAGIC.length; i++) {
+    if (bytes[i] !== BACKUP_ENVELOPE_MAGIC[i]) return false;
+  }
+  return (
+    bytes[4] === BACKUP_ENVELOPE_VERSION &&
+    bytes[5] === BACKUP_ENVELOPE_SUITE_AES256_GCM
+  );
 }
 
 /**

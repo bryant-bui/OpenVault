@@ -167,5 +167,14 @@
       "expectedBlobB64": "T1ZTRgEBEhMUFRYXGBkaGxwdu7Agx0OcDELimEMfCFcKi9QLYY8TH9qXEf2/zoT9+gi20vTqHg9hNzoUKUJuY4yFhSCL1ndwDb6VK3E7ml4K46aLVFwfaUdaEQ==",
       "expectedThumbB64": "T1ZTRgEBEhMUFRYXGBkaGxwdu7Agx0OcDELimEMfCFcKi9QLYY8TH9qXEf2/zoT9+gi20vTqHg9hNzoUKUJuY4yFhSCL1ndwDb6VaI+6jkh38aEkpeAP72/FqA=="
     }
+  },
+  "ovbkBinary": {
+    "userKeyEncHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "userId": "7d9c2a44-5b6e-4f10-8a3c-91f20e123456",
+    "ivHex": "0102030405060708090a0b0c",
+    "plaintextUtf8": "{\"version\":1,\"items\":[{\"id\":\"1\",\"name\":\"OpenVault\"}]}",
+    "expectedVaultBackupKeyHex": "341a60f18a569511992953bbe62b0f571bcf14d25f35e86d018bfc73f1e10372",
+    "expectedKeyFingerprintHex": "b81c1084ca4cf6c266ba8cb874cad44e738eb98ef417bea7d018e90bec3bdfb1",
+    "expectedEnvelopeB64": "T1ZCSwEBAQIDBAUGBwgJCgsMrOIuDtfL45SNLDtUsJE80wuWj5l0kuX9k7Qrp/3OHVCx5XOn2hugG8xQh2aM/9rDCoUSfM15XeZ5moVrkBBU9GR6KeqK"
   }
 }
