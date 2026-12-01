@@ -15,7 +15,7 @@ Please include:
 
 Reports in English or Vietnamese are both welcome.
 
-
+## What to Expect
 - I will acknowledge your report as soon as I can.
 - I will keep you updated while a fix is prepared.
 - Please do not disclose the vulnerability publicly until a fix is released (coordinated disclosure).
