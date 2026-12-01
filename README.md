@@ -19,7 +19,11 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
   <img alt="Cloudflare Workers" src="https://img.shields.io/badge/Cloudflare-Workers%20%2B%20D1%20%2B%20R2-F38020?style=flat&logo=cloudflare&logoColor=white" />
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-0C74F2?style=flat" /></a>
   <a href="https://github.com/bryant-bui/OpenVault/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/bryant-bui/OpenVault?style=flat&color=60A5FA&labelColor=181717&logo=github" /></a>
-<br/>
+</p>
+
+<p>
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/bryant-bui/OpenVault/tree/main/backend"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="34" /></a>
+  &nbsp;
   <a href="https://ko-fi.com/bryantbui"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="34" /></a>
 </p>
 
@@ -90,68 +94,60 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
 
 </div>
 
-## What it does
+## Get started in 5 minutes (no code)
 
-<table>
-<tr>
-<td width="50%" valign="top">
+You do **not** need a terminal, Node.js, or programming experience to host your own OpenVault server. Everything runs in your browser using a free GitHub account and a free Cloudflare account.
 
-### Android app
+> **Before you click:** Cloudflare's **Workers** and **D1** database are free with no card required. **R2** (used for Vault+ encrypted files and daily vault snapshots) includes 10 GB/month free, but Cloudflare asks you to add a payment method once in **R2 Object Storage** before your first deploy can create R2 buckets.
 
-- Clean **1Password-inspired** Material 3 UI in OLED black and light mode
-- Adaptive **foldable &amp; tablet layout** with a navigation rail and floating detail sheet
-- **Vault-door unlock** with rotating keyhole, hardware Keystore biometrics and 6-digit PIN
-- System-wide **`AutofillService`** and **1-tap Android 14+ Passkeys**
-- Built-in **2FA codes** (TOTP) with a CameraX **QR code scanner**
-- **Offline-first** encrypted Room cache with lightweight 25s revision sync
-- **Watchtower** health gauge, custom E2EE item icons, `FLAG_SECURE` and English / Vietnamese UI
+1. **Click Deploy to Cloudflare**
 
-</td>
-<td width="50%" valign="top">
+   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bryant-bui/OpenVault/tree/main/backend)
 
-### Chrome extension
+   Sign in to **GitHub** and **Cloudflare** when prompted. Cloudflare copies the `backend/` folder into a new repository on your GitHub account, keeps the default deploy command (`npm run deploy` — which sets up the database tables and deploys the server), and turns on automatic redeploys whenever you push to `main`. Click **Deploy**.
 
-- **Manifest V3** wide master-detail popup (`Ctrl+Shift+Y`) and persistent **Side Panel**
-- **Instant autofill** (`Ctrl+Shift+L`) for Logins, Credit Cards, Identities, 2FA and Basic Auth
-- **Inline PIN / Master unlock** and password **autosuggest** right next to login fields
-- **MAIN-world WebAuthn Passkeys** synced encrypted across Chrome and Android
-- **Slide-over Password Generator** for random passwords and memorable passphrases
-- Local **Watchtower** security score and **3+3 segmented PIN** unlock
-- One-click **Proton Pass** (ZIP / JSON / CSV) and **Bitwarden JSON** import, plus R2 backup triggers
+   > *Note:* If the setup screen asks for `JWT_SIGNING_SECRET` and `PASSWORD_PEPPER`, you can enter two random strings right there (see Step 3) or add them in the Cloudflare dashboard right after deployment.
 
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
+2. **Confirm your server and storage were created**
 
-### Zero-knowledge crypto
+   In the Cloudflare Dashboard, open **Workers & Pages** and check that:
+   - Worker **`openvault-api`** exists.
+   - D1 database **`openvault-db`** exists under **Storage & Databases → D1 SQL Database** (all 3 schema migrations are applied automatically during deploy).
+   - R2 buckets **`openvault-backups`** and **`openvault-safe`** exist under **R2 Object Storage** — click each bucket's **Settings** and make sure **Public Development URL** / public access is **disabled** (private by default).
 
-- Built around the **Bitwarden Official API &amp; Cryptographic Protocol**
-- Cross-platform test vectors in [`spec/test-vectors.json`](spec/test-vectors.json) verified in TypeScript and Kotlin
-- Client-side **Argon2id** (64 MiB, 3 iterations, parallelism 4) or **PBKDF2-SHA256** (600,000 iterations)
-- Type 2 **AES-256-CBC + HMAC-SHA256** constant-time Encrypt-then-MAC
-- Exact raw RFC 5869 **HKDF-Expand** (`"enc"` / `"mac"`), ES256 **P-256 Passkeys** and 5-attempt **PIN self-destruct**
+3. **Add your 2 required secrets (and open signup briefly)**
 
-</td>
-<td width="50%" valign="top">
+   For safety, OpenVault **refuses to start** until two independent random secrets (at least 32 characters each; 48+ recommended) are configured:
+   - **Without a terminal:** Open a trusted online password generator such as the [Bitwarden Password Generator](https://bitwarden.com/password-generator/). Set length to **48** (or more), include letters and numbers, and generate **two different** random strings. Never save them in Git or share them.
+   - *(Technical option)* Run `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` twice in a terminal.
 
-### Self-hosted backend
+   Now open **Workers & Pages → `openvault-api` → Settings → Variables and Secrets** and click **Add**:
+   - Add **`JWT_SIGNING_SECRET`** — choose type **Secret** and paste your first random string.
+   - Add **`PASSWORD_PEPPER`** — choose type **Secret** and paste your second, different random string.
+   - Find **`ALLOW_SIGNUP`** in the same list, edit it from `false` to **`true`** (temporarily, just so you can create your own account), and click **Save / Deploy**.
 
-- Runs serverless at near-zero cost on **Cloudflare Workers** (Hono) + **D1** (SQLite)
-- Automated daily **Zero-Knowledge R2 Snapshots** (`03:00 UTC` Cron) with SHA-256 checksums and 30-day retention
-- Personal single-user lock (`MAX_USERS=1`) and `ALLOW_SIGNUP=false` lockdown
-- Per-user salted **PBKDF2-SHA256** + Worker pepper verified with `timingSafeEqual`
-- `security_stamp`-bound JWTs, rotating refresh tokens with **replay-theft family revocation**, and D1 brute-force rate limiting
+4. **Verify your server is alive**
 
-</td>
-</tr>
-</table>
+   Open `https://openvault-api.<your-subdomain>.workers.dev/health` in your browser (you can copy the exact `*.workers.dev` URL from your Worker's **Overview** page). You should see:
 
-## Passkeys &amp; Autofill
+   ```json
+   {"status":"ok","service":"openvault-api"}
+   ```
 
-Create and store **WebAuthn / FIDO2 Passkeys** right inside your encrypted vault — no vendor lock-in. In Chrome, the MAIN-world bridge intercepts `navigator.credentials` cleanly; on Android 14+, `CredentialProviderService` signs you in with one tap after biometric verification. Every passkey private key is encrypted client-side inside the cipher before touching Cloudflare D1, so your passkeys sync seamlessly across browser and phone without exposing keys to the server.
+   *(Before the 2 secrets are added, the Worker intentionally returns a startup error instead of running with weak security.)*
 
-## Download &amp; Setup
+5. **Connect the app and lock down signup**
+
+   Open the **OpenVault Android app** or **Chrome extension**, choose **Create account** (or **Server URL** in settings), paste your `https://openvault-api.<your-subdomain>.workers.dev` URL, and register your personal account.
+
+   Right after registering, return to **Workers & Pages → `openvault-api` → Settings → Variables and Secrets**, change **`ALLOW_SIGNUP`** back to **`false`**, confirm **`MAX_USERS`** is **`1`**, and save. Nobody else can ever register on your server.
+
+### What the button does — and does NOT — do
+
+- **Does automatically:** clones `backend/` to your GitHub account, enables Cloudflare Workers Builds auto-deploy on every push to `main`, provisions the `openvault-api` Worker (plus the daily `03:00 UTC` snapshot cron), creates D1 `openvault-db` + R2 `openvault-backups` & `openvault-safe`, and runs all 3 D1 migrations idempotently (`npm run deploy`).
+- **Does NOT do:** generate your `JWT_SIGNING_SECRET` or `PASSWORD_PEPPER` (you create and paste them once), enable R2 billing on a brand-new Cloudflare account, temporarily set `ALLOW_SIGNUP=true` for your first sign-up, attach a custom domain (optional under **Settings → Domains & Routes**), or verify R2 bucket privacy settings for you.
+
+## Download &amp; setup (technical users)
 
 | Platform | Version | Status |
 |---|---|---|
@@ -159,62 +155,41 @@ Create and store **WebAuthn / FIDO2 Passkeys** right inside your encrypted vault
 | Chrome / Edge / Brave (MV3) | `0.0.1` | Supported (`extension/dist`) |
 | Cloudflare Workers Backend | `0.0.1` | Supported (`Workers + D1 + R2`) |
 
-### Self-hosted backend
+### Self-hosted backend (CLI)
 
-Requires Node.js `>= 22.18` and a Cloudflare account (Free tier covers Workers + D1; R2 Free 10 GB requires a payment method on file).
+Requires Node.js `>= 22.18` and a Cloudflare account. [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) is the canonical configuration for local `cf` workflows; [`backend/wrangler.toml`](backend/wrangler.toml) mirrors it for the Deploy button and Workers Builds (`npm run deploy:ci`, which uses `wrangler` because `cf d1 migrations apply` requires a static database UUID whereas CI targets the `DB` binding name).
 
 ```bash
 npm install --global cf
 cf auth login
 
 cd backend
-# Create D1 database and R2 backup bucket (replace apac with your closest region if desired)
+# Create D1 database and R2 buckets (change apac to your closest region if desired)
 cf d1 create --name openvault-db --primary-location-hint apac
 cf r2 buckets create --name openvault-backups --location-hint apac
+cf r2 buckets create --name openvault-safe --location-hint apac
 
-# Apply D1 schema migration remotely using the UUID returned by `cf d1 create`
+# Apply D1 migrations remotely using the UUID returned by `cf d1 create`
 cf d1 migrations apply <YOUR_D1_DATABASE_UUID> --dir ./migrations
 
-# Provision secrets, deploy Worker, then remove the temporary file
+# Provision secrets, deploy Worker, then delete the temporary file
 node -e "const c=require('node:crypto'),fs=require('node:fs'); fs.writeFileSync('.secrets.tmp.json', JSON.stringify({ JWT_SIGNING_SECRET: c.randomBytes(48).toString('base64url'), PASSWORD_PEPPER: c.randomBytes(48).toString('base64url') }), { mode: 0o600 });"
 cf deploy --secrets-file .secrets.tmp.json
 rm .secrets.tmp.json
 ```
 
-> **Tip:** After registering your personal account, set `ALLOW_SIGNUP: bindings.text("false")` in [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) and run `cf deploy` again to lock down public signup permanently.
+> **Tip:** Set `ALLOW_SIGNUP: bindings.text("true")` temporarily in [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) (or via Dashboard) to register your personal account, then switch it back to `"false"` and run `cf deploy` again. Keep `backend/wrangler.toml` in sync with any changes to `backend/cloudflare.config.ts`.
 
-### Production secrets checklist (read before every deploy)
+### Production secrets &amp; rotation checklist
 
-No secret values are printed, logged, or pasted anywhere in this process —
-only names and lengths are ever checked. The Worker **fails fast at
-startup** if a required secret is missing or too short
-(`validateRequiredSecrets` in `backend/src/security/env-validation.ts`),
-so a deploy that serves traffic has already proven the length floors
-below. Use this list to verify and rotate:
+The Worker fails fast at startup if required secrets are missing or shorter than 32 characters (`validateRequiredSecrets` in [`backend/src/security/env-validation.ts`](backend/src/security/env-validation.ts)):
 
-- [ ] `JWT_SIGNING_SECRET` — at least 32 characters, random, unique to
-      this instance. Generate with `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` and set with `cf secret put JWT_SIGNING_SECRET` (never paste the value into chat, a file, or a log).
-- [ ] `PASSWORD_PEPPER` — at least 32 characters, random, different from
-      the JWT secret. Same generation/storage as above. A missing pepper
-      used to silently degrade to the literal string `"undefined"` — that
-      fail-open is gone, the Worker now refuses to start instead.
-- [ ] `JWT_SIGNING_SECRET_PREVIOUS` — only when rotating the JWT secret:
-      set it to the *old* secret (also ≥32 chars when set) **before**
-      deploying the new `JWT_SIGNING_SECRET`, so tokens issued just
-      before the rotation still verify. Remove it on the next deploy.
-- [ ] Rotation: generate a fresh secret, `cf secret put` the new value,
-      deploy, confirm login still works, then revoke the old value. All
-      existing JWTs are invalidated when the signing secret changes (users
-      log in again once); changing the pepper invalidates the stored
-      server-side password hashes, so rotate the pepper only together
-      with a master-password change.
-- [ ] `ALLOW_SIGNUP=false` in production (see tip above) and
-      `MAX_USERS=1` unless you deliberately run a multi-user instance.
-- [ ] R2 bucket **not public** — verify on the Cloudflare dashboard
-      (not verifiable from code). See [`docs/backup-encryption.md`](docs/backup-encryption.md).
-- [ ] Test secrets are test-only: the values in `backend/vitest.config.ts`
-      exist solely so the miniflare test worker passes startup validation
-      and must never be copied to a real deployment.
+- [ ] `JWT_SIGNING_SECRET` — ≥32 random chars (48+ recommended). Set via Dashboard or `npx wrangler secret put JWT_SIGNING_SECRET --name openvault-api` (or `cf deploy --secrets-file`).
+- [ ] `PASSWORD_PEPPER` — ≥32 random chars, independent of `JWT_SIGNING_SECRET`.
+- [ ] `JWT_SIGNING_SECRET_PREVIOUS` — optional during JWT rotation only: set to the old secret (≥32 chars) **before** deploying the new `JWT_SIGNING_SECRET`, then remove on the next deploy. Rotating `PASSWORD_PEPPER` invalidates stored server password hashes and should only be done alongside a master-password change.
+- [ ] `ALLOW_SIGNUP=false` and `MAX_USERS=1` after your personal account is registered.
+- [ ] R2 buckets (`openvault-backups`, `openvault-safe`) **not public** on the Cloudflare dashboard (see [`docs/backup-encryption.md`](docs/backup-encryption.md)).
+- [ ] Test values in [`backend/vitest.config.ts`](backend/vitest.config.ts) are test-only for Miniflare and must never be used in production.
 
 ### Chrome extension
 
@@ -236,6 +211,59 @@ Open `android/` in Android Studio or build a release APK directly with Gradle (J
 cd android
 ./gradlew :app:assembleRelease
 ```
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Android app
+
+- Clean **1Password-inspired** Material 3 UI in OLED black and light mode, with adaptive **foldable &amp; tablet** two-pane layout
+- **Vault-door unlock** with rotating keyhole, hardware Keystore biometrics and 6-digit PIN
+- System-wide **`AutofillService`**, **1-tap Android 14+ Passkeys**, and built-in **2FA codes (TOTP)** with CameraX QR scanner
+- **Vault+**: isolated secondary Personal Safe behind its own extra PIN, storing end-to-end encrypted files, IDs, PDFs and photos in R2
+- **12 custom SecureNote types** (API Credential, Database, Server, SSH Key, WiFi Network, Bank Account, Crypto Wallet, Driver License, Medical Record, Membership, Reward Program, SSN — plus Notes, Software, Passport, ID Card)
+- **Offline-first** encrypted Room cache, **Watchtower** health gauge, `FLAG_SECURE`, and English / Vietnamese UI
+
+</td>
+<td width="50%" valign="top">
+
+### Chrome extension
+
+- **Manifest V3** wide master-detail popup (`Ctrl+Shift+Y`) and persistent **Side Panel**
+- **Instant autofill** (`Ctrl+Shift+L`), inline PIN/Master unlock, and password autosuggest for Logins, Cards, Identities, 2FA, and Basic Auth
+- **MAIN-world WebAuthn Passkeys** synced encrypted across Chrome and Android
+- **Vault+** panel for encrypted files/photos/PDFs with zoom preview and recovery key, plus all **12 custom SecureNote types**
+- **Slide-over Password Generator**, local **Watchtower** score, and **3+3 segmented PIN** unlock
+- One-click **Proton Pass** (ZIP / JSON / CSV) and **Bitwarden JSON** import, plus client-encrypted R2 backups
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Zero-knowledge crypto
+
+- Built around the **Bitwarden Official API &amp; Cryptographic Protocol** with shared test vectors in [`spec/test-vectors.json`](spec/test-vectors.json) verified in TypeScript and Kotlin
+- Client-side **Argon2id** (64 MiB, 3 iterations, parallelism 4) or **PBKDF2-SHA256** (600,000 iterations)
+- Type 2 **AES-256-CBC + HMAC-SHA256** constant-time Encrypt-then-MAC and raw RFC 5869 **HKDF-Expand** (`"enc"` / `"mac"`)
+- ES256 **P-256 Passkeys**, 5-attempt **PIN self-destruct**, and AES-256-GCM **Vault+** file envelopes (`OVSF:v1`)
+
+</td>
+<td width="50%" valign="top">
+
+### Self-hosted backend
+
+- Serverless at near-zero cost on **Cloudflare Workers** (Hono) + **D1** (SQLite) + **R2**
+- Daily **Zero-Knowledge R2 Snapshots** (`03:00 UTC` Cron) with SHA-256 checksums, 30-day retention, and client-encrypted `.ovbk` uploads
+- Single-user lock (`MAX_USERS=1`) and `ALLOW_SIGNUP=false` lockdown
+- Per-user salted **PBKDF2-SHA256** + Worker pepper (`timingSafeEqual`), `security_stamp`-bound JWTs, rotating refresh tokens with **replay-theft family revocation**, and D1 rate limiting
+
+</td>
+</tr>
+</table>
 
 ## Architecture
 
