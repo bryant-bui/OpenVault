@@ -9,12 +9,12 @@
 > host hiện tại, app dùng TLS hệ thống bình thường (pinning mặc định BẬT
 > nhưng không có tác dụng cho tới khi có pin). Nội dung vault vẫn E2EE nên
 > MITM bằng CA bị compromise không đọc được plaintext vault — nhưng có thể
-> thấy token/hash. Cần Bùi cung cấp pin thật của domain mình.
+> thấy token/hash. Người vận hành/người dùng cần tự lấy và cấu hình pin thật của domain server mình trong Settings → Advanced.
 
 ## 1. Lấy SPKI pin thật bằng openssl
 
 Chạy trên máy tính (macOS/Linux/Windows Git Bash), thay `HOST` bằng domain
-thật của server (vd `vault.bryantbui.xyz`):
+thật của server (vd `vault.example.com`):
 
 ```bash
 # Pin lá (leaf) — chứng chỉ đầu tiên của server
@@ -46,7 +46,7 @@ gian + pin dự phòng** (mục 3), và đừng chỉ pin mỗi lá.
 Settings → Advanced → "Pin cho máy chủ hiện tại" → nhập mỗi dòng một host:
 
 ```
-vault.bryantbui.xyz sha256/<pin-lá>, sha256/<pin-trung-gian>, sha256/<pin-dự-phòng>
+vault.example.com sha256/<pin-lá>, sha256/<pin-trung-gian>, sha256/<pin-dự-phòng>
 ```
 
 App báo "thiếu pin dự phòng" khi một host chỉ có 1 pin. Pin sai sẽ chặn

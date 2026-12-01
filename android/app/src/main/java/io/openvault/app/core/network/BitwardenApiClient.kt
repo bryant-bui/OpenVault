@@ -50,12 +50,11 @@ class BitwardenApiClient(
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(25, TimeUnit.SECONDS)
             .apply {
-                val host = CertificatePinning.hostOf(preferences.getServerUrl())
-                if (preferences.isCertificatePinningEnabled() && host != null) {
-                    val pins = CertificatePinning.effectivePins(preferences, host)
-                    CertificatePinning.buildPinner(host, pins)?.let { certificatePinner(it) }
-                    // No pins configured for this host → no pinner is applied (see
-                    // CertificatePinning: pin values must be supplied by the maintainer;
+                if (preferences.isCertificatePinningEnabled()) {
+                    val pinsByHost = CertificatePinning.effectivePinsByHost(preferences)
+                    CertificatePinning.buildMultiHostPinner(pinsByHost)?.let { certificatePinner(it) }
+                    // No pins configured → no pinner is applied (see
+                    // CertificatePinning: pin values must be configured by the operator/user;
                     // none are shipped). System TLS trust still applies.
                 }
             }
