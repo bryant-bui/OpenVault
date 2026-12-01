@@ -1,0 +1,120 @@
+/* OpenVault landing page — dark, no framework, no build step. */
+:root {
+  --bg: #0a0a0f;
+  --bg2: #12121a;
+  --card: #16161f;
+  --border: #262633;
+  --text: #e8e8ef;
+  --muted: #9a9aad;
+  --accent: #60a5fa;
+  --accent2: #3ddc84;
+  --radius: 14px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.6;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* Top bar */
+.topbar {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 12px 24px;
+  background: rgba(10, 10, 15, 0.92);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+.brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 1.15rem; }
+.brand:hover { text-decoration: none; }
+.brand img { border-radius: 8px; }
+nav { display: flex; gap: 20px; align-items: center; }
+nav a { color: var(--muted); font-size: 0.95rem; }
+nav a:hover { color: var(--text); }
+nav a.nav-github { color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 5px 14px; }
+nav a.nav-github:hover { border-color: var(--accent); text-decoration: none; }
+
+main { max-width: 960px; margin: 0 auto; padding: 0 20px 40px; }
+section { margin: 56px 0; }
+h2 { font-size: 1.7rem; margin: 0 0 14px; letter-spacing: -0.02em; }
+h3 { font-size: 1.1rem; margin: 0 0 8px; }
+p { color: var(--muted); }
+p strong, li strong { color: var(--text); }
+
+/* Hero */
+.hero { text-align: center; margin-top: 40px; }
+.banner { max-width: 100%; height: auto; border-radius: var(--radius); }
+.tagline { max-width: 640px; margin: 24px auto 8px; font-size: 1.15rem; color: var(--text); }
+.cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 24px 0 12px; }
+.versions { font-size: 0.9rem; color: var(--muted); }
+.btn {
+  display: inline-block; padding: 11px 22px; border-radius: 999px;
+  background: var(--bg2); color: var(--text); border: 1px solid var(--border);
+  font-weight: 600; font-size: 0.95rem;
+}
+.btn:hover { border-color: var(--accent); text-decoration: none; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #06101f; }
+.btn.primary:hover { filter: brightness(1.1); }
+.btn.ghost { background: transparent; }
+.btn.kofi { background: #ff5e5b; border-color: #ff5e5b; color: #fff; }
+.btn.kofi:hover { filter: brightness(1.08); }
+
+/* Plain intro */
+.plain { max-width: 720px; margin-left: auto; margin-right: auto; }
+.plain p { font-size: 1.05rem; }
+
+/* Features */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 18px 20px;
+}
+.card h3 { color: var(--text); }
+.card h3::before { content: "◆ "; color: var(--accent2); font-size: 0.8em; }
+.card p { margin: 0; font-size: 0.95rem; }
+
+/* Screenshots */
+.shots h3 { margin-top: 28px; color: var(--muted); font-weight: 600; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.08em; }
+.shot-row { display: flex; gap: 16px; flex-wrap: wrap; }
+.shot-row figure { margin: 0; }
+.shot-row figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 8px; text-align: center; }
+.phones img { width: 196px; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+.wide img { width: 100%; max-width: 420px; height: auto; border-radius: 12px; border: 1px solid var(--border); }
+.more-shots { margin-top: 20px; font-size: 0.95rem; }
+
+/* Download */
+.dl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.dl-card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 22px;
+}
+.dl-card p { font-size: 0.95rem; }
+.dl-card .btn { margin-top: 8px; }
+code { background: var(--bg2); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; font-size: 0.9em; color: var(--text); }
+
+/* Self-host steps */
+.steps { padding-left: 22px; }
+.steps li { margin-bottom: 12px; color: var(--muted); }
+
+/* Support */
+.support { text-align: center; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 32px 24px; }
+.support h2 { margin-top: 0; }
+
+/* Footer */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 28px 20px 40px; text-align: center;
+  font-size: 0.9rem;
+}
+footer p { margin: 4px 0; }
+
+@media (max-width: 640px) {
+  nav a:not(.nav-github) { display: none; }
+  .phones img { width: 150px; }
+  section { margin: 40px 0; }
+}
