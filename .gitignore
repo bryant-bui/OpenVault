@@ -22,6 +22,7 @@ coverage/
 *.key
 *.jks
 *.keystore
+keystore.properties
 
 # Android / Gradle
 android/.gradle/
