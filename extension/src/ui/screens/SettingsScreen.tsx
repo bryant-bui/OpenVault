@@ -1,4 +1,8 @@
-import { extractVaultTextFromZip, parseUniversalVaultImport } from "@openvault/crypto-core";
+import {
+  base64ToBytes,
+  extractVaultTextFromZip,
+  parseUniversalVaultImport,
+} from "@openvault/crypto-core";
 import {
   AlertTriangle,
   Camera,
@@ -162,7 +166,11 @@ export function SettingsScreen({
   const [r2Backups, setR2Backups] = useState<R2BackupItem[]>([]);
   const [backingUp, setBackingUp] = useState(false);
   const [backingUpEncrypted, setBackingUpEncrypted] = useState(false);
+  const [uploadingOvbk, setUploadingOvbk] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
+  const [r2DownloadKey, setR2DownloadKey] = useState<string | null>(null);
+  const [r2DownloadPw, setR2DownloadPw] = useState("");
+  const [downloadingR2, setDownloadingR2] = useState(false);
   const [importing, setImporting] = useState(false);
   const [confirmLogoutOpen, setConfirmLogoutOpen] = useState(false);
   const [showPinSetup, setShowPinSetup] = useState(false);
@@ -174,6 +182,7 @@ export function SettingsScreen({
 
   const [aboutModal, setAboutModal] = useState<{ title: string; lines: string[] } | null>(null);
   const aboutDialogRef = useRef<HTMLDialogElement>(null);
+  const r2DownloadDialogRef = useRef<HTMLDialogElement>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const restoreBackupInputRef = useRef<HTMLInputElement>(null);
@@ -193,6 +202,16 @@ export function SettingsScreen({
       dlg.close();
     }
   }, [aboutModal]);
+
+  useEffect(() => {
+    const dlg = r2DownloadDialogRef.current;
+    if (!dlg) return;
+    if (r2DownloadKey && !dlg.open) {
+      dlg.showModal();
+    } else if (!r2DownloadKey && dlg.open) {
+      dlg.close();
+    }
+  }, [r2DownloadKey]);
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -360,18 +379,24 @@ export function SettingsScreen({
   const handleExportClientEncrypted = async () => {
     setBackingUpEncrypted(true);
     try {
-      const envelope = await sendBg<string>({ type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" });
-      const blob = new Blob([envelope], { type: "application/json" });
+      const res = await sendBg<{
+        envelopeB64: string;
+        fingerprintHex: string;
+        cipherCount: number;
+        filename: string;
+      }>({ type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" });
+      const bytes = base64ToBytes(res.envelopeB64);
+      const blob = new Blob([bytes], { type: "application/octet-stream" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `openvault-client-encrypted-backup-${new Date().toISOString().slice(0, 10)}.ovbk.json`;
+      a.download = res.filename;
       a.click();
       URL.revokeObjectURL(url);
       onToast(
         s.isVi
-          ? "Đã tải xuống bản sao lưu mã hóa phía client — server không đọc được tệp này."
-          : "Downloaded client-encrypted backup — the server cannot read this file.",
+          ? `Đã tải xuống ${res.filename} (OVBK:v1) — server không đọc được tệp này.`
+          : `Downloaded ${res.filename} (OVBK:v1) — the server cannot read this file.`,
         "success",
       );
     } catch (err) {
@@ -381,15 +406,80 @@ export function SettingsScreen({
     }
   };
 
+  const handleUploadOvbkToR2 = async () => {
+    setUploadingOvbk(true);
+    try {
+      const res = await sendBg<{
+        key: string;
+        keyFingerprint: string;
+        bytes: number;
+        cipherCount: number;
+      }>({ type: "UPLOAD_CLIENT_ENCRYPTED_BACKUP" });
+      onToast(
+        s.isVi
+          ? `Đã tải lên OVBK:v1 (${res.cipherCount} mục) lên Cloudflare R2!`
+          : `Uploaded OVBK:v1 backup (${res.cipherCount} items) to Cloudflare R2!`,
+        "success",
+      );
+      const list = await sendBg<R2BackupItem[]>({ type: "LIST_R2_BACKUPS" });
+      setR2Backups(list.slice(0, 6));
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Upload failed", "error");
+    } finally {
+      setUploadingOvbk(false);
+    }
+  };
+
+  const handleConfirmR2Download = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!r2DownloadKey || !r2DownloadPw) return;
+    setDownloadingR2(true);
+    try {
+      const res = await sendBg<{
+        dataB64: string;
+        filename: string;
+        contentType: string;
+      }>({
+        type: "DOWNLOAD_R2_BACKUP",
+        key: r2DownloadKey,
+        masterPassword: r2DownloadPw,
+      });
+      const bytes = base64ToBytes(res.dataB64);
+      const blob = new Blob([bytes], { type: res.contentType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = res.filename;
+      a.click();
+      URL.revokeObjectURL(url);
+      onToast(
+        s.isVi ? `Đã tải xuống ${res.filename}` : `Downloaded ${res.filename}`,
+        "success",
+      );
+      setR2DownloadKey(null);
+      setR2DownloadPw("");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Download failed", "error");
+    } finally {
+      setDownloadingR2(false);
+    }
+  };
+
   const handleRestoreClientEncryptedFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setRestoringBackup(true);
     try {
-      const envelopeJson = await file.text();
+      const buf = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      const chunkSize = 0x8000;
+      for (let i = 0; i < buf.length; i += chunkSize) {
+        binary += String.fromCharCode(...buf.subarray(i, i + chunkSize));
+      }
+      const envelopeB64 = btoa(binary);
       const res = await sendBg<{ importedFolders: number; importedCiphers: number }>({
         type: "RESTORE_CLIENT_ENCRYPTED_BACKUP",
-        envelopeJson,
+        envelopeB64,
       });
       onToast(s.backupRestored(res.importedFolders, res.importedCiphers), "success");
     } catch (err) {
@@ -1073,12 +1163,39 @@ export function SettingsScreen({
                   {r2Backups.map((b) => (
                     <div
                       key={b.key}
-                      className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]"
+                      className="flex items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]"
                     >
-                      <span>{formatLocalTimestamp(b.uploaded, lang)}</span>
-                      <span className="font-mono-code text-[11.5px]">
-                        {b.cipherCount ?? "?"} · {Math.max(1, Math.round(b.size / 1024))} KB
-                      </span>
+                      <div className="min-w-0 flex items-center gap-1.5">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                            b.mode === "client-encrypted"
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                              : "bg-[var(--surface)] text-[var(--text-muted)]"
+                          }`}
+                        >
+                          {b.mode === "client-encrypted"
+                            ? s.backupR2ModeClientEncrypted
+                            : s.backupR2ModeLegacySnapshot}
+                        </span>
+                        <span className="truncate">{formatLocalTimestamp(b.uploaded, lang)}</span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono-code text-[11.5px]">
+                          {b.cipherCount ? `${b.cipherCount} · ` : ""}
+                          {Math.max(1, Math.round(b.size / 1024))} KB
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setR2DownloadPw("");
+                            setR2DownloadKey(b.key);
+                          }}
+                          className="ov-icon-btn h-6 px-1.5 text-[11px] inline-flex items-center gap-1"
+                          title={s.backupR2DownloadBtn}
+                        >
+                          <Download size={12} />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -1088,7 +1205,7 @@ export function SettingsScreen({
                 {s.backupStandardWarning}
               </p>
 
-              {/* H-BE-2 follow-up: client-encrypted backup (recommended). */}
+              {/* Unified OVBK:v1 client-encrypted binary backup (recommended). */}
               <div className="rounded-[10px] border border-[var(--accent-border)] bg-[var(--surface-subtle)] p-2.5 flex flex-col gap-2">
                 <div className="text-[12px] font-bold text-[var(--text-primary)]">
                   {s.backupEncryptedTitle}
@@ -1113,10 +1230,27 @@ export function SettingsScreen({
                       : s.backupEncryptedBtn}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  disabled={uploadingOvbk}
+                  onClick={() => {
+                    void handleUploadOvbkToR2();
+                  }}
+                  className="ov-btn-ghost w-full py-2.5 inline-flex items-center justify-center gap-1.5"
+                >
+                  <CloudUpload size={15} />
+                  <span>
+                    {uploadingOvbk
+                      ? s.isVi
+                        ? "Đang Tải OVBK:v1 Lên R2..."
+                        : "Uploading OVBK:v1..."
+                      : s.backupUploadOvbkBtn}
+                  </span>
+                </button>
                 <input
                   ref={restoreBackupInputRef}
                   type="file"
-                  accept=".json,application/json"
+                  accept=".ovbk,.json,application/octet-stream,application/json"
                   className="sr-only"
                   onChange={(e) => {
                     void handleRestoreClientEncryptedFile(e);
@@ -1379,6 +1513,66 @@ export function SettingsScreen({
               </button>
             </div>
           </div>
+        ) : null}
+      </dialog>
+
+      <dialog
+        ref={r2DownloadDialogRef}
+        className="ov-dialog"
+        onCancel={(e) => {
+          e.preventDefault();
+          setR2DownloadKey(null);
+          setR2DownloadPw("");
+        }}
+        onClick={(e) => {
+          if (e.target === r2DownloadDialogRef.current) {
+            setR2DownloadKey(null);
+            setR2DownloadPw("");
+          }
+        }}
+      >
+        {r2DownloadKey ? (
+          <form
+            onSubmit={(e) => {
+              void handleConfirmR2Download(e);
+            }}
+            className="p-4 flex flex-col gap-3"
+          >
+            <div className="text-[15px] font-bold text-[var(--text-primary)]">
+              {s.backupR2DownloadBtn}
+            </div>
+            <p className="m-0 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+              {s.backupR2DownloadPrompt}
+            </p>
+            <input
+              type="password"
+              required
+              autoFocus
+              value={r2DownloadPw}
+              onChange={(e) => setR2DownloadPw(e.target.value)}
+              placeholder="Master Password"
+              className="ov-input"
+            />
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setR2DownloadKey(null);
+                  setR2DownloadPw("");
+                }}
+                className="ov-btn-ghost px-3.5 py-1.5 text-[12.5px]"
+              >
+                {s.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={downloadingR2 || !r2DownloadPw}
+                className="ov-btn-primary px-4 py-1.5 text-[12.5px]"
+              >
+                {downloadingR2 ? "..." : s.backupR2DownloadBtn}
+              </button>
+            </div>
+          </form>
         ) : null}
       </dialog>
 

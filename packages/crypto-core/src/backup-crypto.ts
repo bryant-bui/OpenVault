@@ -1,6 +1,14 @@
 import {
+  backupKeyFingerprintHex,
+  decryptBackupPayload,
+  deriveVaultBackupKey,
+  encryptBackupPayload,
+  isBinaryBackupEnvelope,
+} from "./backup-key.js";
+import {
   base64ToBytes,
   bytesToBase64,
+  bytesToUtf8,
   randomBytes,
   toArrayBufferView,
   utf8ToBytes,
@@ -89,6 +97,9 @@ async function aesGcm(
  * Encrypts a backup payload (the inner `openvault-encrypted-export` JSON
  * string) into an opaque envelope string. A fresh random backup key is
  * generated on every call — two backups of the same vault differ fully.
+ *
+ * @deprecated Prefer `encryptUnifiedBackup` (canonical `OVBK` v1 binary format).
+ * Kept for compatibility with legacy `.ovbk.json` backups and tests.
  */
 export async function encryptClientBackup(
   payloadJson: string,
@@ -207,4 +218,109 @@ export async function decryptClientBackup(
   } finally {
     zeroize(backupKey);
   }
+}
+
+export type UnifiedBackupFormat = "ovbk-binary-v1" | "ovbk-json-v1";
+
+export interface UnifiedEncryptedBackup {
+  format: "ovbk-binary-v1";
+  envelope: Uint8Array<ArrayBuffer>;
+  fingerprintHex: string;
+}
+
+export interface UnifiedDecryptedBackup {
+  format: UnifiedBackupFormat;
+  payloadJson: string;
+  email?: string;
+  createdAt?: string;
+}
+
+/**
+ * Encrypts a backup JSON payload into the canonical `OVBK` v1 binary envelope
+ * (`"OVBK" || 0x01 || 0x01 || IV(12B) || AES-256-GCM(ct+tag)`, AAD `OVBK:v1:<userId>`).
+ * Uses `customBackupKey` if supplied, or `deriveVaultBackupKey(userKey)` otherwise.
+ */
+export async function encryptUnifiedBackup(
+  payloadJson: string,
+  userKey: SymmetricKey,
+  userId: string,
+  customBackupKey?: Uint8Array,
+): Promise<UnifiedEncryptedBackup> {
+  const derivedKey = customBackupKey ? null : await deriveVaultBackupKey(userKey);
+  const activeKey = customBackupKey ?? derivedKey!;
+  try {
+    const plaintext = utf8ToBytes(payloadJson);
+    const envelope = await encryptBackupPayload(plaintext, activeKey, userId);
+    const fingerprintHex = await backupKeyFingerprintHex(activeKey);
+    return {
+      format: "ovbk-binary-v1",
+      envelope,
+      fingerprintHex,
+    };
+  } finally {
+    if (derivedKey) zeroize(derivedKey);
+  }
+}
+
+/**
+ * Auto-detects and decrypts either a canonical `OVBK` v1 binary envelope or a
+ * legacy `.ovbk.json` envelope (`openvault-client-encrypted-backup`).
+ */
+export async function decryptUnifiedBackup(
+  input: Uint8Array | string,
+  userKey: SymmetricKey,
+  userId: string,
+  customBackupKey?: Uint8Array,
+): Promise<UnifiedDecryptedBackup> {
+  if (input instanceof Uint8Array) {
+    if (isBinaryBackupEnvelope(input)) {
+      const derivedKey = customBackupKey ? null : await deriveVaultBackupKey(userKey);
+      const activeKey = customBackupKey ?? derivedKey!;
+      try {
+        const plainBytes = await decryptBackupPayload(input, activeKey, userId);
+        return {
+          format: "ovbk-binary-v1",
+          payloadJson: bytesToUtf8(plainBytes),
+        };
+      } finally {
+        if (derivedKey) zeroize(derivedKey);
+      }
+    }
+    const text = bytesToUtf8(input);
+    if (isClientEncryptedBackup(text)) {
+      const legacy = await decryptClientBackup(text, userKey);
+      return {
+        format: "ovbk-json-v1",
+        payloadJson: legacy.payloadJson,
+        email: legacy.email,
+        createdAt: legacy.createdAt,
+      };
+    }
+    throw new Error("Unsupported backup format: expected OVBK v1 binary or .ovbk.json envelope");
+  }
+
+  if (isClientEncryptedBackup(input)) {
+    const legacy = await decryptClientBackup(input, userKey);
+    return {
+      format: "ovbk-json-v1",
+      payloadJson: legacy.payloadJson,
+      email: legacy.email,
+      createdAt: legacy.createdAt,
+    };
+  }
+
+  throw new Error("Unsupported backup format: expected OVBK v1 binary or .ovbk.json envelope");
+}
+
+/**
+ * Upgrades a legacy `.ovbk.json` backup envelope into canonical `OVBK` v1 binary.
+ */
+export async function convertLegacyJsonBackupToBinary(
+  envelopeJson: string,
+  userKey: SymmetricKey,
+  userId: string,
+  customBackupKey?: Uint8Array,
+): Promise<UnifiedEncryptedBackup> {
+  const legacy = await decryptClientBackup(envelopeJson, userKey);
+  return encryptUnifiedBackup(legacy.payloadJson, userKey, userId, customBackupKey);
 }

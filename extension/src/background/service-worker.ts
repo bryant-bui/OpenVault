@@ -9,13 +9,11 @@ import {
   bytesToBase64Url,
   createPasskeyCredential,
   decryptCipher,
-  decryptClientBackup,
   decryptFolder,
   decryptString,
   deriveMasterKey,
   deriveMasterPasswordHash,
   encryptCipher,
-  encryptClientBackup,
   encryptString,
   generateKdfSalt,
   generatePassword,
@@ -41,6 +39,7 @@ import {
   apiCreateCipher,
   apiCreateFolder,
   apiDeleteFolder,
+  apiDownloadR2Backup,
   apiGetRevisionDate,
   apiHardDeleteCipher,
   apiImportVault,
@@ -56,8 +55,13 @@ import {
   apiTriggerR2Backup,
   apiUpdateCipher,
   apiUpdateFolder,
+  apiUploadClientEncryptedBackup,
   normalizeServerUrl,
 } from "../shared/api.js";
+import {
+  sealUnifiedBinaryBackup,
+  unsealUnifiedBackupForRestore,
+} from "../shared/backup.js";
 import {
   ALARMS,
   CONTEXT_MENUS,
@@ -470,6 +474,7 @@ async function syncEncryptedVaultFromServer(force = false): Promise<StoredVaultC
   await setVaultCache(nextCache);
   await setAccount({
     ...account,
+    userId: syncData.profile.id,
     name: syncData.profile.name,
     protectedKey: syncData.profile.key,
     encryptedPrivateKey: syncData.profile.privateKey,
@@ -1555,67 +1560,126 @@ async function handleMessage(
     }
 
     case "EXPORT_CLIENT_ENCRYPTED_BACKUP": {
-      // H-BE-2 follow-up: the R2 snapshot is generated server-side and
-      // cannot be client-encrypted (zero-knowledge — the server never holds
-      // the user key). This is the encrypted alternative: the whole backup
-      // payload is sealed client-side under a fresh random backup key
-      // wrapped by the UserKey (OVBK:v1, see backup-crypto.ts) BEFORE it
-      // leaves the extension. The server never receives this file and
-      // cannot read it; only an unlocked vault with the same Master
-      // Password can restore it.
+      // Unified OVBK:v1 client-side backup: seals the vault payload into the
+      // canonical binary envelope ("OVBK" || 0x01 || 0x01 || IV || GCM ct+tag,
+      // key derived via HKDF-Expand from UserKey, AAD bound to userId).
       const { account, key } = await getUnlockedKey();
+      const userId =
+        account.userId ??
+        (await (async () => {
+          await syncEncryptedVaultFromServer(true);
+          const synced = await getAccount();
+          if (!synced?.userId) {
+            throw new Error("Không xác định được userId tài khoản.");
+          }
+          return synced.userId;
+        })());
       const cache = (await getVaultCache()) ?? (await syncEncryptedVaultFromServer(true));
-      const backup = {
-        format: "openvault-encrypted-export",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        email: account.email,
-        kdf: account.kdfConfig,
-        protectedKey: account.protectedKey,
-        folders: cache.folders,
-        ciphers: cache.ciphers,
+      const sealed = await sealUnifiedBinaryBackup(
+        account,
+        cache.folders,
+        cache.ciphers,
+        key,
+        userId,
+      );
+      const dateStr = new Date().toISOString().slice(0, 10);
+      return {
+        ok: true,
+        data: {
+          envelopeB64: sealed.envelopeB64,
+          fingerprintHex: sealed.fingerprintHex,
+          cipherCount: sealed.cipherCount,
+          filename: `openvault-backup-${dateStr}.ovbk`,
+        },
       };
-      const envelope = await encryptClientBackup(JSON.stringify(backup), key, account.email);
-      return { ok: true, data: envelope };
+    }
+
+    case "UPLOAD_CLIENT_ENCRYPTED_BACKUP": {
+      const { account, key } = await getUnlockedKey();
+      const userId =
+        account.userId ??
+        (await (async () => {
+          await syncEncryptedVaultFromServer(true);
+          const synced = await getAccount();
+          if (!synced?.userId) {
+            throw new Error("Không xác định được userId tài khoản.");
+          }
+          return synced.userId;
+        })());
+      const cache = (await getVaultCache()) ?? (await syncEncryptedVaultFromServer(true));
+      const sealed = await sealUnifiedBinaryBackup(
+        account,
+        cache.folders,
+        cache.ciphers,
+        key,
+        userId,
+      );
+      const uploaded = await withValidAccessToken((url, token) =>
+        apiUploadClientEncryptedBackup(url, token, sealed.envelope, sealed.fingerprintHex),
+      );
+      return {
+        ok: true,
+        data: {
+          ...uploaded,
+          cipherCount: sealed.cipherCount,
+        },
+      };
+    }
+
+    case "DOWNLOAD_R2_BACKUP": {
+      const { account } = await getUnlockedKey();
+      if (!request.masterPassword) {
+        return { ok: false, error: "Cần nhập Master Password để tải bản sao lưu R2." };
+      }
+      const masterKey = await deriveMasterKey(
+        request.masterPassword,
+        account.email,
+        account.kdfConfig,
+        resolveKdfSalt(undefined, account.kdfSaltB64),
+      );
+      let mpHash: string;
+      try {
+        mpHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
+      } finally {
+        masterKey.fill(0);
+      }
+      const blob = await withValidAccessToken((url, token) =>
+        apiDownloadR2Backup(url, token, request.key, mpHash),
+      );
+      const filename = request.key.split("/").pop() || "openvault-r2-backup.ovbk";
+      const contentType = filename.endsWith(".ovbk")
+        ? "application/octet-stream"
+        : "application/json";
+      return {
+        ok: true,
+        data: {
+          dataB64: bytesToBase64(blob),
+          filename,
+          contentType,
+        },
+      };
     }
 
     case "RESTORE_CLIENT_ENCRYPTED_BACKUP": {
       const { account, key } = await getUnlockedKey();
-      if (request.envelopeJson.length > IMPORT_MAX_DECOMPRESSED_BYTES) {
-        return { ok: false, error: "Tệp sao lưu vượt quá 50 MB." };
-      }
-      const decrypted = await decryptClientBackup(request.envelopeJson, key);
-      let inner: {
-        format?: unknown;
-        version?: unknown;
-        email?: unknown;
-        folders?: unknown;
-        ciphers?: unknown;
-      };
-      try {
-        inner = JSON.parse(decrypted.payloadJson) as typeof inner;
-      } catch {
-        return { ok: false, error: "Bản sao lưu mã hoá không đọc được (nội dung hỏng)." };
-      }
-      if (inner.format !== "openvault-encrypted-export" || inner.version !== 1) {
-        return { ok: false, error: "Định dạng bản sao lưu không được hỗ trợ." };
-      }
-      if (inner.email !== account.email) {
-        return {
-          ok: false,
-          error: "Bản sao lưu này thuộc về tài khoản khác — đăng nhập đúng tài khoản để khôi phục.",
-        };
-      }
-      if (!Array.isArray(inner.folders) || !Array.isArray(inner.ciphers)) {
-        return { ok: false, error: "Bản sao lưu thiếu thư mục hoặc mục vault." };
-      }
-      if (inner.ciphers.length > IMPORT_MAX_ITEMS) {
-        return { ok: false, error: "Bản sao lưu vượt quá 10.000 mục." };
-      }
+      const userId =
+        account.userId ??
+        (await (async () => {
+          await syncEncryptedVaultFromServer(true);
+          const synced = await getAccount();
+          if (!synced?.userId) {
+            throw new Error("Không xác định được userId tài khoản.");
+          }
+          return synced.userId;
+        })());
+      const { folders, ciphers } = await unsealUnifiedBackupForRestore(
+        request,
+        key,
+        account.email,
+        userId,
+      );
       // Re-import as NEW items: strip ids (the server assigns fresh ones)
       // and remap folder ids to the folders created below.
-      const folders = inner.folders as { id?: string; name: string }[];
-      const ciphers = inner.ciphers as CipherPayload[];
       const folderIdMap = new Map<string, string>();
       for (const folder of folders) {
         if (typeof folder.name !== "string") continue;

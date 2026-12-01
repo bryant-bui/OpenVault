@@ -54,6 +54,7 @@ export interface ExtensionSettings {
 }
 
 export interface StoredAccount {
+  userId?: string;
   serverUrl: string;
   email: string;
   name: string | null;
@@ -204,6 +205,8 @@ export interface R2BackupItem {
   sha256?: string;
   trigger?: string;
   cipherCount?: string;
+  mode?: "legacy-server-snapshot" | "client-encrypted";
+  keyFingerprint?: string;
 }
 
 export type DefaultManagerControlStatus =
@@ -272,18 +275,27 @@ export type BgRequest =
   | { type: "IMPORT_BITWARDEN_JSON"; rawJson: string }
   | { type: "EXPORT_ENCRYPTED_BACKUP" }
   /**
-   * H-BE-2 follow-up: client-side encrypted backup. Same inner payload as
-   * EXPORT_ENCRYPTED_BACKUP, wrapped in an OVBK:v1 envelope (AES-256-GCM,
-   * random per-backup key wrapped by the UserKey). The file never goes to
-   * the server — the user downloads it.
+   * Unified OVBK:v1 client-side encrypted backup. Seals the vault export payload
+   * into the canonical OVBK:v1 binary envelope (`deriveVaultBackupKey(userKey)`
+   * with AAD `OVBK:v1:<userId>`). Returns Base64 envelope + key fingerprint.
    */
   | { type: "EXPORT_CLIENT_ENCRYPTED_BACKUP" }
   /**
-   * Restores a backup produced by EXPORT_CLIENT_ENCRYPTED_BACKUP: decrypts
-   * the envelope with the unlocked vault's UserKey and re-imports the inner
-   * folders/ciphers as NEW items (ids stripped, folders remapped).
+   * Builds and seals the vault into canonical OVBK:v1 binary locally, then
+   * uploads only the opaque blob + fingerprint to `POST /api/openvault/backups/upload`.
    */
-  | { type: "RESTORE_CLIENT_ENCRYPTED_BACKUP"; envelopeJson: string }
+  | { type: "UPLOAD_CLIENT_ENCRYPTED_BACKUP" }
+  /**
+   * Downloads a backup blob from R2 via `POST /api/openvault/backup/download`
+   * (requires master-password re-auth) so the user can save or restore it locally.
+   */
+  | { type: "DOWNLOAD_R2_BACKUP"; key: string; masterPassword: string }
+  /**
+   * Restores either canonical OVBK:v1 binary (`envelopeB64`) or legacy `.ovbk.json`
+   * (`envelopeJson`), supporting both `openvault-encrypted-export` and
+   * `openvault-zero-knowledge-snapshot` inner payloads.
+   */
+  | { type: "RESTORE_CLIENT_ENCRYPTED_BACKUP"; envelopeB64?: string; envelopeJson?: string }
   | { type: "TRIGGER_R2_BACKUP" }
   | { type: "LIST_R2_BACKUPS" }
   | { type: "UPDATE_SETTINGS"; settings: Partial<ExtensionSettings> }

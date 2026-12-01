@@ -3,11 +3,13 @@ import {
   backupKeyFingerprintHex,
   bytesToUtf8,
   decryptBackupPayload,
+  decryptUnifiedBackup,
   deriveMasterKey,
   deriveMasterKeyWithRandomSalt,
   deriveMasterPasswordHash,
   deriveSafePinVerifier,
   encryptBackupPayload,
+  encryptUnifiedBackup,
   generateBackupKey,
   generateKdfSaltB64,
   generateRecoveryKey,
@@ -425,7 +427,7 @@ describe("OpenVault Backend — follow-up: PIN verifier, races, client-encrypted
   });
 
   it("H-BE-2 client-encrypted backup: upload opaque envelope, list it, download only with master-password re-auth", async () => {
-    const { masterPasswordHash, accessToken } = await registerAndLogin();
+    const { masterPasswordHash, accessToken, userKey } = await registerAndLogin();
     const authHeaders = {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
@@ -524,6 +526,39 @@ describe("OpenVault Backend — follow-up: PIN verifier, races, client-encrypted
     expect(bytesToUtf8(await decryptBackupPayload(downloaded, backupKey, profile.id))).toBe(
       bytesToUtf8(payload),
     );
+
+    // Unified OVBK:v1 flow (extension/Android vault-derived key) uploads, lists, downloads, and decrypts.
+    const unifiedPayload = JSON.stringify({
+      format: "openvault-encrypted-export",
+      version: 1,
+      email: "backup@openvault.test",
+      folders: [],
+      ciphers: [],
+    });
+    const unified = await encryptUnifiedBackup(unifiedPayload, userKey, profile.id);
+    const unifiedUp = await apiFetch("/api/openvault/backups/upload", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/octet-stream",
+        "X-Backup-Key-Fingerprint": unified.fingerprintHex,
+      },
+      body: unified.envelope,
+    });
+    expect(unifiedUp.status).toBe(201);
+    const unifiedMeta = (await unifiedUp.json()) as { key: string; keyFingerprint: string };
+    expect(unifiedMeta.keyFingerprint).toBe(unified.fingerprintHex);
+
+    const unifiedDl = await apiFetch("/api/openvault/backup/download", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ key: unifiedMeta.key, masterPasswordHash }),
+    });
+    expect(unifiedDl.status).toBe(200);
+    const unifiedBytes = new Uint8Array(await unifiedDl.arrayBuffer());
+    const restored = await decryptUnifiedBackup(unifiedBytes, userKey, profile.id);
+    expect(restored.format).toBe("ovbk-binary-v1");
+    expect(restored.payloadJson).toBe(unifiedPayload);
   });
 
   it("L-CR-1 random KDF salt: new accounts store it and prelogin returns it", async () => {
