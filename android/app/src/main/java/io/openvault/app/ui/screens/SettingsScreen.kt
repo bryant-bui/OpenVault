@@ -1020,7 +1020,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Text(
-                                    text = "Build ${BuildConfig.VERSION_CODE}, on PRODUCTION channel",
+                                    text = BuildConfig.RELEASE_CHANNEL,
                                     color = c.textSecondary,
                                     fontSize = 14.sp,
                                 )

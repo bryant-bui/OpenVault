@@ -3,54 +3,53 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const MAX_SEGMENT = 65535;
-const DEFAULT_BASE_VERSION = "1.0";
+const DEFAULT_VERSION_FILE = path.resolve(import.meta.dirname, "../../VERSION");
+const DEFAULT_DIST_MANIFEST = path.resolve(import.meta.dirname, "../dist/manifest.json");
 
 /**
- * Computes a valid Chrome MV3 extension version (1–4 dot-separated integers
- * in 0..65535 with no leading zeros) from BASE_VERSION and a build number.
+ * Parses a version string (e.g. "0.0.1", "0.0.1-alpha", "1.0.0") into a valid
+ * Chrome MV3 extension version (1–4 dot-separated integers in 0..65535 with no
+ * leading zeros and at least one non-zero segment).
  */
-export function computeExtensionVersion(
-  baseVersion = DEFAULT_BASE_VERSION,
-  buildNumber = Math.floor(Date.now() / 60_000),
-) {
-  const normalizedBase = String(baseVersion).trim();
-  const baseParts = normalizedBase.split(".");
-  if (baseParts.length < 1 || baseParts.length > 2) {
-    throw new Error(`BASE_VERSION must have 1 or 2 segments, got "${baseVersion}"`);
+export function parseChromeExtensionVersion(rawVersion) {
+  const trimmed = String(rawVersion ?? "").trim();
+  if (!trimmed) {
+    throw new Error("VERSION file is empty");
   }
-  for (const part of baseParts) {
+
+  const numericOnly = trimmed.split(/[-+]/, 1)[0];
+  const parts = numericOnly.split(".");
+  if (parts.length < 1 || parts.length > 4) {
+    throw new Error(`Chrome extension version must have 1 to 4 segments, got "${trimmed}"`);
+  }
+
+  let hasNonZero = false;
+  for (const part of parts) {
     if (!/^(0|[1-9]\d*)$/.test(part) || Number(part) > MAX_SEGMENT) {
-      throw new Error(`Invalid BASE_VERSION segment "${part}"`);
+      throw new Error(`Invalid Chrome extension version segment "${part}" in "${trimmed}"`);
+    }
+    if (Number(part) > 0) {
+      hasNonZero = true;
     }
   }
 
-  if (!Number.isInteger(buildNumber) || buildNumber < 0) {
-    throw new Error(`buildNumber must be a non-negative integer, got ${buildNumber}`);
+  if (!hasNonZero) {
+    throw new Error(`Chrome extension version must have at least one non-zero segment, got "${trimmed}"`);
   }
 
-  if (buildNumber <= MAX_SEGMENT) {
-    return `${normalizedBase}.${buildNumber}`;
-  }
+  return numericOnly;
+}
 
-  const high = Math.floor(buildNumber / 65536);
-  const low = buildNumber % 65536;
-  if (high > MAX_SEGMENT) {
-    throw new Error(`buildNumber ${buildNumber} exceeds 32-bit unsigned range`);
-  }
-  return `${normalizedBase}.${high}.${low}`;
+export function readRepoVersion(versionFilePath = DEFAULT_VERSION_FILE) {
+  const raw = fs.readFileSync(versionFilePath, "utf8");
+  return parseChromeExtensionVersion(raw);
 }
 
 export function stampDistManifest(
-  distManifestPath = path.resolve(import.meta.dirname, "../dist/manifest.json"),
-  baseVersion = process.env.BASE_VERSION || DEFAULT_BASE_VERSION,
-  rawBuildNumber = process.env.BUILD_NUMBER,
+  distManifestPath = DEFAULT_DIST_MANIFEST,
+  versionFilePath = DEFAULT_VERSION_FILE,
 ) {
-  const buildNumber =
-    rawBuildNumber !== undefined && rawBuildNumber.trim() !== ""
-      ? Number(rawBuildNumber.trim())
-      : Math.floor(Date.now() / 60_000);
-  const version = computeExtensionVersion(baseVersion, buildNumber);
-
+  const version = readRepoVersion(versionFilePath);
   const manifest = JSON.parse(fs.readFileSync(distManifestPath, "utf8"));
   manifest.version = version;
   fs.writeFileSync(distManifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");

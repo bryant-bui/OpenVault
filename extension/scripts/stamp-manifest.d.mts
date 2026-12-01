@@ -1,10 +1,8 @@
-export function computeExtensionVersion(
-  baseVersion?: string,
-  buildNumber?: number,
-): string;
+export function parseChromeExtensionVersion(rawVersion: string): string;
+
+export function readRepoVersion(versionFilePath?: string): string;
 
 export function stampDistManifest(
   distManifestPath?: string,
-  baseVersion?: string,
-  rawBuildNumber?: string,
+  versionFilePath?: string,
 ): string;
