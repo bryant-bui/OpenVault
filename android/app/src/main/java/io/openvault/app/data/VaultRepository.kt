@@ -177,7 +177,11 @@ class VaultRepository(
         // Audit L-CR-2: refuse to derive with a below-floor KDF config (legacy floor for
         // existing accounts; see BitwardenCryptoEngine.validateKdfConfig).
         BitwardenCryptoEngine.validateKdfConfig(kdfConfig, isNewAccount = false)
-        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, cleanEmail, kdfConfig)
+        val previous = preferences.account.value
+        val cachedSalt = if (previous.email == cleanEmail) previous.kdfSaltB64 else null
+        val effectiveSaltB64 = pre.kdfSalt?.takeIf { it.isNotBlank() } ?: cachedSalt
+        val saltOverride = BitwardenCryptoEngine.resolveKdfSalt(pre.kdfSalt, cachedSalt)
+        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, cleanEmail, kdfConfig, saltOverride)
         val authHash = BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
         val stretched = BitwardenCryptoEngine.stretchMasterKey(masterKey)
         try {
@@ -202,6 +206,7 @@ class VaultRepository(
                     protectedSymmetricKey = token.key,
                     accessToken = token.accessToken,
                     refreshToken = token.refreshToken,
+                    kdfSaltB64 = effectiveSaltB64,
                 )
                 session.unlock(userKey)
             } finally {
@@ -229,7 +234,14 @@ class VaultRepository(
             parallelism = KdfConfig.DEFAULT_ARGON2_PARALLELISM,
         )
         BitwardenCryptoEngine.validateKdfConfig(kdfConfig, isNewAccount = true)
-        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, cleanEmail, kdfConfig)
+        val probe = runCatching { api.prelogin(serverUrl, cleanEmail) }.getOrNull()
+        val kdfSaltB64 = if (probe?.kdfSaltSupported == true) {
+            BitwardenCryptoEngine.generateKdfSaltB64()
+        } else {
+            null
+        }
+        val saltOverride = kdfSaltB64?.let { BitwardenCryptoEngine.parseKdfSaltB64OrThrow(it) }
+        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, cleanEmail, kdfConfig, saltOverride)
         val authHash = BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
         val stretched = BitwardenCryptoEngine.stretchMasterKey(masterKey)
         val userKey = BitwardenCryptoEngine.generateUserSymmetricKey()
@@ -253,6 +265,7 @@ class VaultRepository(
                     kdfIterations = kdfConfig.iterations,
                     kdfMemory = kdfConfig.memoryMiB,
                     kdfParallelism = kdfConfig.parallelism,
+                    kdfSalt = kdfSaltB64,
                     keys = keysDto,
                     userAsymmetricKeys = keysDto,
                 ),
@@ -297,6 +310,7 @@ class VaultRepository(
                 masterPassword = masterPassword,
                 email = meta.email,
                 config = meta.kdfConfig,
+                saltOverride = BitwardenCryptoEngine.resolveKdfSalt(null, meta.kdfSaltB64),
             )
             val stretched = BitwardenCryptoEngine.stretchMasterKey(masterKey)
             try {
@@ -588,7 +602,8 @@ class VaultRepository(
             else "New Master Password must differ from current password."
         }
 
-        val oldMasterKey = BitwardenCryptoEngine.deriveMasterKey(currentPassword, meta.email, meta.kdfConfig)
+        val saltOverride = BitwardenCryptoEngine.resolveKdfSalt(null, meta.kdfSaltB64)
+        val oldMasterKey = BitwardenCryptoEngine.deriveMasterKey(currentPassword, meta.email, meta.kdfConfig, saltOverride)
         val oldAuthHash = BitwardenCryptoEngine.computeMasterPasswordHash(oldMasterKey, currentPassword, 1)
         val oldStretched = BitwardenCryptoEngine.stretchMasterKey(oldMasterKey)
         val userKey = try {
@@ -599,7 +614,7 @@ class VaultRepository(
             error(if (isVi) "Mật khẩu chính hiện tại không đúng." else "Current Master Password is incorrect.")
         }
 
-        val newMasterKey = BitwardenCryptoEngine.deriveMasterKey(newPassword, meta.email, meta.kdfConfig)
+        val newMasterKey = BitwardenCryptoEngine.deriveMasterKey(newPassword, meta.email, meta.kdfConfig, saltOverride)
         val newAuthHash = BitwardenCryptoEngine.computeMasterPasswordHash(newMasterKey, newPassword, 1)
         val newStretched = BitwardenCryptoEngine.stretchMasterKey(newMasterKey)
         val newProtectedKey = BitwardenCryptoEngine.protectSymmetricKey(userKey, newStretched)
@@ -635,6 +650,7 @@ class VaultRepository(
                 protectedSymmetricKey = token.key,
                 accessToken = token.accessToken,
                 refreshToken = token.refreshToken,
+                kdfSaltB64 = meta.kdfSaltB64,
             )
             session.unlock(userKey)
         } finally {

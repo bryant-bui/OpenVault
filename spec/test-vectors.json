@@ -21,6 +21,17 @@
     "expectedMasterKeyHex": "efeefbe6f3a2cc74e72084df34efe8bb0cd9b64fd172a1240eb82c95f4330829",
     "expectedMasterPasswordHashB64": "imooqQI6KxU+eu34LYdgR/ZtIqiMdHbosQBL4ZQIM8Q="
   },
+  "randomKdfSalt": {
+    "email": "salted@OpenVault.io",
+    "masterPassword": "Random-Salt-Pass!2026",
+    "saltB64": "AQIDBAUGBwgJCgsMDQ4PEA==",
+    "argon2idIterations": 2,
+    "argon2idMemoryMiB": 32,
+    "argon2idParallelism": 2,
+    "expectedArgon2idMasterKeyHex": "0fafab4523ec003522737978a8795daff48d9e771879b771262e4b864cd31d2d",
+    "pbkdf2Iterations": 100000,
+    "expectedPbkdf2MasterKeyHex": "9a3d2f3250f5ca3a5c3cab908c3ab17caa72caef2dfcf5427d7996c49c2f5972"
+  },
   "cipherStringType2": {
     "encKeyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
     "macKeyHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",

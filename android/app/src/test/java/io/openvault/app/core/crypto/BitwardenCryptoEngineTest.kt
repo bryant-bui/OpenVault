@@ -4,18 +4,34 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.util.Base64
 
 @Serializable
 private data class TestVectorsFile(
     val version: Int,
     val pbkdf2: Pbkdf2Vector,
     val argon2id: Argon2idVector,
+    val randomKdfSalt: RandomKdfSaltVector,
     val cipherStringType2: CipherStringVector,
     val totpRfc6238: List<TotpVectorGroup>,
+)
+
+@Serializable
+private data class RandomKdfSaltVector(
+    val email: String,
+    val masterPassword: String,
+    val saltB64: String,
+    val argon2idIterations: Int,
+    val argon2idMemoryMiB: Int,
+    val argon2idParallelism: Int,
+    val expectedArgon2idMasterKeyHex: String,
+    val pbkdf2Iterations: Int,
+    val expectedPbkdf2MasterKeyHex: String,
 )
 
 @Serializable
@@ -221,5 +237,45 @@ class BitwardenCryptoEngineTest {
         val pwd = PasswordGenerator.generatePassword(PasswordOptions(length = 24, avoidAmbiguous = true))
         assertEquals(24, pwd.length)
         assertTrue(PasswordGenerator.estimateStrength(pwd).level.score >= 3)
+    }
+
+    @Test
+    fun randomKdfSaltMatchesCrossPlatformVectorsAndPrecedence() {
+        val v = loadVectors().randomKdfSalt
+        val salt = BitwardenCryptoEngine.resolveKdfSalt(v.saltB64, null)!!
+
+        val argonKey = BitwardenCryptoEngine.deriveMasterKey(
+            masterPassword = v.masterPassword,
+            email = v.email,
+            config = KdfConfig(
+                kdfType = KdfConfig.KDF_ARGON2ID,
+                iterations = v.argon2idIterations,
+                memoryMiB = v.argon2idMemoryMiB,
+                parallelism = v.argon2idParallelism,
+            ),
+            saltOverride = salt,
+        )
+        assertEquals(v.expectedArgon2idMasterKeyHex, argonKey.toHex())
+
+        val pbkdf2Key = BitwardenCryptoEngine.deriveMasterKey(
+            masterPassword = v.masterPassword,
+            email = v.email,
+            config = KdfConfig(
+                kdfType = KdfConfig.KDF_PBKDF2,
+                iterations = v.pbkdf2Iterations,
+            ),
+            saltOverride = salt,
+        )
+        assertEquals(v.expectedPbkdf2MasterKeyHex, pbkdf2Key.toHex())
+
+        val otherSalt = Base64.getEncoder().encodeToString(ByteArray(16) { 9 })
+        val resolved = BitwardenCryptoEngine.resolveKdfSalt(v.saltB64, otherSalt)!!
+        assertArrayEquals(salt, resolved)
+
+        val fallback = BitwardenCryptoEngine.resolveKdfSalt(null, otherSalt)!!
+        assertEquals(otherSalt, Base64.getEncoder().encodeToString(fallback))
+
+        assertNull(BitwardenCryptoEngine.resolveKdfSalt(null, null))
+        assertNull(BitwardenCryptoEngine.resolveKdfSalt(null, "not-valid-salt"))
     }
 }
