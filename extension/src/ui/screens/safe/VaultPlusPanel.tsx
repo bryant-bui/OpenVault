@@ -58,6 +58,7 @@ import { SafePreviewModal } from "./SafePreviewModal.js";
 interface VaultPlusPanelProps {
   language: AppLanguage;
   onClose: () => void;
+  onLock?: () => void;
   onToast: (msg: string, kind?: "success" | "error") => void;
 }
 
@@ -189,9 +190,10 @@ function SafeCooldownTimer({
   );
 }
 
-export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelProps) {
+export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlusPanelProps) {
   const s = getStrings(language);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [status, setStatus] = useState<SafeStatusResponse>({
     initialized: false,
     unlocked: false,
@@ -352,6 +354,7 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
   const loadStatus = useCallback(
     async (forceSync = true) => {
       try {
+        setLoadError(null);
         const st = await sendBg<SafeStatusResponse>({ type: "SAFE_GET_STATUS", forceSync });
         setStatus(st);
         if (st.unlocked) {
@@ -362,7 +365,9 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
           revokeAllThumbs();
         }
       } catch (err) {
-        onToast(err instanceof Error ? err.message : "Failed to load Vault+", "error");
+        const msg = err instanceof Error ? err.message : "Failed to load Vault+";
+        setLoadError(msg);
+        onToast(msg, "error");
       } finally {
         setLoading(false);
       }
@@ -1189,7 +1194,39 @@ export function VaultPlusPanel({ language, onClose, onToast }: VaultPlusPanelPro
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto ov-scroll p-4">
-        {recoverySheetKey ? (
+        {loadError ? (
+          <div className="max-w-[400px] mx-auto flex flex-col gap-3">
+            <div className="ov-card p-4 flex flex-col gap-2.5">
+              <div className="flex items-center gap-2 text-[var(--danger)] font-bold text-[14px]">
+                <AlertTriangle size={18} />
+                <span>{s.vaultPlusLoadErrorTitle}</span>
+              </div>
+              <p className="text-[12.5px] text-[var(--text-secondary)] m-0 leading-relaxed">
+                {loadError}
+              </p>
+              <div className="flex flex-wrap gap-2 mt-1">
+                <button
+                  type="button"
+                  className="ov-btn-ghost px-3 py-2 text-[12.5px] inline-flex items-center gap-1.5"
+                  onClick={() => void loadStatus(true)}
+                >
+                  <RefreshCw size={13.5} />
+                  <span>{s.vaultPlusRetry}</span>
+                </button>
+                {onLock ? (
+                  <button
+                    type="button"
+                    className="ov-btn-primary px-3 py-2 text-[12.5px] inline-flex items-center gap-1.5"
+                    onClick={onLock}
+                  >
+                    <Lock size={13.5} />
+                    <span>{s.vaultPlusReunlockCta}</span>
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : recoverySheetKey ? (
           <div className="max-w-[420px] mx-auto flex flex-col gap-3">
             <div className="flex items-center gap-2 text-[var(--warning)] font-bold text-[15px]">
               <AlertTriangle size={18} />

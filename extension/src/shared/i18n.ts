@@ -194,6 +194,9 @@ export interface ExtStrings {
   vaultPlusAddDoc: string;
   vaultPlusEmptyTitle: string;
   vaultPlusEmptyHint: string;
+  vaultPlusLoadErrorTitle: string;
+  vaultPlusRetry: string;
+  vaultPlusReunlockCta: string;
 }
 
 const EN: ExtStrings = {
@@ -390,6 +393,9 @@ const EN: ExtStrings = {
   vaultPlusAddDoc: "Add Document",
   vaultPlusEmptyTitle: "Vault+ Is Empty",
   vaultPlusEmptyHint: "Drop a PDF or image (<= 5 MB) here to encrypt and store it safely.",
+  vaultPlusLoadErrorTitle: "Unable to connect to Vault+",
+  vaultPlusRetry: "Retry",
+  vaultPlusReunlockCta: "Lock & Unlock with Master Password",
 };
 
 const VI: ExtStrings = {
@@ -586,6 +592,9 @@ const VI: ExtStrings = {
   vaultPlusAddDoc: "Thêm Tài Liệu",
   vaultPlusEmptyTitle: "Két Vault+ Chưa Có Tài Liệu",
   vaultPlusEmptyHint: "Kéo thả PDF hoặc ảnh (<= 5 MB) vào đây để mã hóa và lưu trữ an toàn.",
+  vaultPlusLoadErrorTitle: "Không thể kết nối Vault+",
+  vaultPlusRetry: "Thử lại",
+  vaultPlusReunlockCta: "Khóa & Mở bằng Mật khẩu chính",
 };
 
 export function getStrings(language?: AppLanguage): ExtStrings {

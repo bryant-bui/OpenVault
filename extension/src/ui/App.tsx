@@ -1072,6 +1072,7 @@ export function App() {
               <VaultPlusPanel
                 language={lang}
                 onClose={() => setRightMode("detail")}
+                onLock={handleLock}
                 onToast={showToast}
               />
             ) : rightMode === "settings" ? (
