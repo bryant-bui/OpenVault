@@ -1,0 +1,125 @@
+name: Build & Release
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run Android unit tests
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest
+
+      - name: Build release split APKs
+        working-directory: android
+        run: ./gradlew :app:assembleRelease
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvault-apks
+          path: android/app/build/outputs/apk/release/OpenVault-*.apk
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          import sys
+
+          required = ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_PASSWORD", "KEY_ALIAS")
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              print(f"Missing required signing secret(s): {', '.join(missing)}", file=sys.stderr)
+              sys.exit(1)
+
+          b64_clean = "".join(os.environ["KEYSTORE_BASE64"].split())
+          keystore_bytes = base64.b64decode(b64_clean, validate=True)
+          with open("android/openvault.jks", "wb") as f:
+              f.write(keystore_bytes)
+
+          def escape_prop(val: str) -> str:
+              if "\n" in val or "\r" in val:
+                  raise ValueError("Secret value must not contain newline characters")
+              escaped = val.replace("\\", "\\\\")
+              if escaped.startswith((" ", "\t", "#", "!")):
+                  escaped = "\\" + escaped
+              return escaped
+
+          lines = [
+              f"storeFile=openvault.jks",
+              f"storePassword={escape_prop(os.environ['KEYSTORE_PASSWORD'])}",
+              f"keyAlias={escape_prop(os.environ['KEY_ALIAS'].strip())}",
+              f"keyPassword={escape_prop(os.environ['KEY_PASSWORD'])}",
+          ]
+          with open("android/keystore.properties", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          print("Release signing configured.")
+          PY
+
+      - name: Build signed release split APKs
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew :app:assembleRelease
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: OpenVault ${{ inputs.tag }}
+          files: |
+            android/app/build/outputs/apk/release/OpenVault-arm64-v8a.apk
+            android/app/build/outputs/apk/release/OpenVault-armeabi-v7a.apk
+            android/app/build/outputs/apk/release/OpenVault-x86_64.apk
+
+      - name: Clean up signing materials
+        if: always()
+        run: rm -f android/openvault.jks android/keystore.properties
