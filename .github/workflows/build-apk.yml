@@ -44,9 +44,46 @@ jobs:
           path: android/app/build/outputs/apk/release/OpenVault-*.apk
           if-no-files-found: error
 
+  build-extension:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck extension
+        run: npm --workspace=@openvault/extension run typecheck
+
+      - name: Run extension tests
+        run: npm run test:extension
+
+      - name: Build extension
+        run: npm run build:extension
+
+      - name: Package extension zip
+        run: (cd extension/dist && zip -r ../../OpenVault-extension.zip .)
+
+      - name: Upload extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvault-extension
+          path: OpenVault-extension.zip
+          if-no-files-found: error
+
   release:
     if: github.event_name == 'workflow_dispatch'
-    needs: build
+    needs: [build, build-extension]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -110,6 +147,12 @@ jobs:
         working-directory: android
         run: chmod +x gradlew && ./gradlew :app:assembleRelease
 
+      - name: Download extension artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: openvault-extension
+          path: release-artifacts
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -119,6 +162,7 @@ jobs:
             android/app/build/outputs/apk/release/OpenVault-arm64-v8a.apk
             android/app/build/outputs/apk/release/OpenVault-armeabi-v7a.apk
             android/app/build/outputs/apk/release/OpenVault-x86_64.apk
+            release-artifacts/OpenVault-extension.zip
 
       - name: Clean up signing materials
         if: always()
