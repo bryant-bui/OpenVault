@@ -14,6 +14,8 @@ data class PreloginResponse(
     val kdfIterations: Int = 3,
     val kdfMemory: Int? = 64,
     val kdfParallelism: Int? = 4,
+    val kdfSalt: String? = null,
+    val kdfSaltSupported: Boolean = false,
 )
 
 @Serializable
@@ -34,6 +36,7 @@ data class RegisterRequest(
     val kdfIterations: Int,
     val kdfMemory: Int? = null,
     val kdfParallelism: Int? = null,
+    val kdfSalt: String? = null,
     val keys: RegisterKeysDto? = null,
     val userAsymmetricKeys: RegisterKeysDto? = null,
 )
