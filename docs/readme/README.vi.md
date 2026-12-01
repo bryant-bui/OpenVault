@@ -22,8 +22,6 @@ Tự host kho dữ liệu trên Cloudflare Workers, mở khóa bằng sinh trắ
 </p>
 
 <p>
-  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/bryant-bui/OpenVault/tree/main/backend"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="34" /></a>
-  &nbsp;
   <a href="https://ko-fi.com/bryantbui"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Ủng hộ tôi trên Ko-fi" height="34" /></a>
 </p>
 
@@ -94,60 +92,11 @@ Tự host kho dữ liệu trên Cloudflare Workers, mở khóa bằng sinh trắ
 
 </div>
 
-## Bắt đầu trong 5 phút (không cần viết code)
+## Tự host
 
-Bạn **không** cần mở terminal, không cần cài Node.js và không cần kinh nghiệm lập trình để tự chạy máy chủ OpenVault. Mọi thao tác đều thực hiện trên trình duyệt với tài khoản GitHub và Cloudflare miễn phí.
+OpenVault chạy trên tài khoản Cloudflare Workers + D1 + R2 của riêng bạn thông qua `cf` CLI. Xem mục [Tải về &amp; Cài đặt](#tải-về--cài-đặt) bên dưới để biết hướng dẫn chi tiết.
 
-> **Lưu ý trước khi bấm:** **Workers** và cơ sở dữ liệu **D1** trên Cloudflare hoàn toàn miễn phí và không cần thẻ. **R2** (lưu tệp mã hóa Vault+ và bản sao lưu hằng ngày) miễn phí 10 GB/tháng, nhưng Cloudflare yêu cầu bạn thêm phương thức thanh toán một lần trong mục **R2 Object Storage** để kích hoạt trước khi tạo bucket lần đầu.
-
-1. **Bấm Deploy to Cloudflare**
-
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bryant-bui/OpenVault/tree/main/backend)
-
-   Đăng nhập **GitHub** và **Cloudflare** khi được yêu cầu. Cloudflare sẽ sao chép thư mục `backend/` thành một repo mới trên tài khoản GitHub của bạn, giữ nguyên lệnh deploy mặc định (`npm run deploy` — tự chạy migration tạo bảng D1 rồi triển khai máy chủ), và bật tự động deploy lại mỗi khi bạn push lên `main`. Bấm **Deploy**.
-
-   > *Ghi chú:* Nếu màn hình cài đặt hỏi `JWT_SIGNING_SECRET` và `PASSWORD_PEPPER`, bạn có thể nhập luôn hai chuỗi ngẫu nhiên ở bước đó (xem Bước 3) hoặc thêm trong trang quản trị Cloudflare ngay sau khi deploy xong.
-
-2. **Kiểm tra máy chủ và lưu trữ đã được tạo**
-
-   Trong Cloudflare Dashboard, mở **Workers & Pages** và xác nhận:
-   - Worker **`openvault-api`** đã xuất hiện.
-   - Cơ sở dữ liệu D1 **`openvault-db`** đã có trong **Storage & Databases → D1 SQL Database** (toàn bộ 3 file migration đã được tự động áp dụng khi deploy).
-   - Hai bucket R2 **`openvault-backups`** và **`openvault-safe`** đã có trong **R2 Object Storage** — mở phần **Settings** của từng bucket và đảm bảo **Public Development URL** / truy cập công khai đang **tắt** (mặc định là riêng tư).
-
-3. **Thêm 2 secret bắt buộc (và mở đăng ký tạm thời)**
-
-   Để đảm bảo an toàn, OpenVault **chủ động từ chối khởi động** cho đến khi bạn cấu hình hai chuỗi bí mật ngẫu nhiên độc lập (tối thiểu 32 ký tự mỗi chuỗi; khuyến nghị từ 48 ký tự trở lên):
-   - **Cách tạo không cần terminal:** Mở một trình tạo mật khẩu uy tín như [Bitwarden Password Generator](https://bitwarden.com/password-generator/). Đặt độ dài từ **48** ký tự trở lên (chữ cái + số) và tạo **hai chuỗi hoàn toàn khác nhau**. Không bao giờ lưu vào Git hay chia sẻ với ai.
-   - *(Dành cho người dùng kỹ thuật)* Chạy lệnh `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` hai lần trong terminal.
-
-   Sau đó vào **Workers & Pages → `openvault-api` → Settings → Variables and Secrets** và bấm **Add**:
-   - Thêm **`JWT_SIGNING_SECRET`** — chọn loại **Secret** và dán chuỗi ngẫu nhiên thứ nhất.
-   - Thêm **`PASSWORD_PEPPER`** — chọn loại **Secret** và dán chuỗi ngẫu nhiên thứ hai (khác chuỗi thứ nhất).
-   - Tìm biến **`ALLOW_SIGNUP`** trong cùng danh sách, sửa tạm từ `false` thành **`true`** (chỉ để bạn tạo tài khoản cá nhân của mình), rồi bấm **Save / Deploy**.
-
-4. **Kiểm tra máy chủ đã hoạt động**
-
-   Mở địa chỉ `https://openvault-api.<subdomain-cua-ban>.workers.dev/health` trên trình duyệt (bạn có thể sao chép đúng URL `*.workers.dev` ở trang **Overview** của Worker). Nếu thấy dòng sau là thành công:
-
-   ```json
-   {"status":"ok","service":"openvault-api"}
-   ```
-
-   *(Trước khi thêm đủ 2 secret, Worker cố tình báo lỗi khởi động thay vì chạy với cấu hình yếu.)*
-
-5. **Kết nối ứng dụng và khóa đăng ký lại**
-
-   Mở **ứng dụng OpenVault trên Android** hoặc **tiện ích Chrome**, chọn **Tạo tài khoản** (hoặc nhập **Địa chỉ máy chủ** trong cài đặt), dán URL `https://openvault-api.<subdomain-cua-ban>.workers.dev`, rồi đăng ký tài khoản cá nhân của bạn.
-
-   Ngay sau khi đăng ký xong, quay lại **Workers & Pages → `openvault-api` → Settings → Variables and Secrets**, đổi **`ALLOW_SIGNUP`** về **`false`**, kiểm tra **`MAX_USERS`** đang là **`1`**, rồi lưu lại. Từ lúc này không ai khác có thể đăng ký trên máy chủ của bạn nữa.
-
-### Nút bấm tự động làm gì — và KHÔNG làm gì
-
-- **Tự động làm:** sao chép `backend/` về tài khoản GitHub của bạn, bật Cloudflare Workers Builds tự động deploy lại khi push lên `main`, tạo Worker `openvault-api` (kèm Cron sao lưu hằng ngày `03:00 UTC`), tạo D1 `openvault-db` + R2 `openvault-backups` & `openvault-safe`, và chạy cả 3 migration D1 một cách an toàn (`npm run deploy`).
-- **KHÔNG tự làm:** tự sinh `JWT_SIGNING_SECRET` hay `PASSWORD_PEPPER` (bạn tự tạo và dán 1 lần), kích hoạt thanh toán R2 trên tài khoản Cloudflare mới tinh, tạm mở `ALLOW_SIGNUP=true` cho lần đăng ký đầu tiên, gắn tên miền riêng (tùy chọn tại **Settings → Domains & Routes**), hoặc kiểm tra quyền riêng tư của bucket R2.
-
-## Tải về &amp; Cài đặt (người dùng kỹ thuật)
+## Tải về &amp; Cài đặt
 
 | Nền tảng | Phiên bản | Trạng thái |
 |---|---|---|
@@ -157,7 +106,7 @@ Bạn **không** cần mở terminal, không cần cài Node.js và không cần
 
 ### Backend tự host (CLI)
 
-Yêu cầu Node.js `>= 22.18` và tài khoản Cloudflare. [`backend/cloudflare.config.ts`](../../backend/cloudflare.config.ts) là file cấu hình chuẩn (canonical) cho thao tác `cf` cục bộ; [`backend/wrangler.toml`](../../backend/wrangler.toml) là bản sao đồng bộ dành cho nút Deploy và Workers Builds (`npm run deploy:ci`, dùng `wrangler` vì `cf d1 migrations apply` yêu cầu UUID cố định của D1 thay vì tên binding `DB`).
+Yêu cầu Node.js `>= 22.18` và tài khoản Cloudflare (gói Free đáp ứng Workers + D1; R2 miễn phí 10 GB cần có phương thức thanh toán trên tài khoản). Cấu hình tại [`backend/cloudflare.config.ts`](../../backend/cloudflare.config.ts).
 
 ```bash
 npm install --global cf
@@ -178,7 +127,7 @@ cf deploy --secrets-file .secrets.tmp.json
 rm .secrets.tmp.json
 ```
 
-> **Mẹo:** Đặt tạm `ALLOW_SIGNUP: bindings.text("true")` trong [`backend/cloudflare.config.ts`](../../backend/cloudflare.config.ts) (hoặc trên Dashboard) để đăng ký tài khoản cá nhân, sau đó đổi lại thành `"false"` và chạy `cf deploy` lần nữa. Luôn giữ `backend/wrangler.toml` đồng bộ khi sửa `backend/cloudflare.config.ts`.
+> **Mẹo:** Đặt tạm `ALLOW_SIGNUP: bindings.text("true")` trong [`backend/cloudflare.config.ts`](../../backend/cloudflare.config.ts) (hoặc trên Dashboard) để đăng ký tài khoản cá nhân, sau đó đổi lại thành `"false"` và chạy `cf deploy` lần nữa.
 
 ### Danh sách kiểm tra secrets &amp; xoay vòng (Production)
 
