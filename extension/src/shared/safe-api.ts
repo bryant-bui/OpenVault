@@ -24,6 +24,7 @@ export async function apiSetupSafe(
     kdfParallelism?: number | null;
     passcodeSalt: string;
     passcodeEncryptedSafeKey: string;
+    pinVerifierHash?: string;
     recoverySalt: string;
     recoveryKdfIterations: number;
     recoveryEncryptedSafeKey: string;
@@ -56,6 +57,26 @@ export async function apiReportSafeUnlockAttempt(
   );
 }
 
+export async function apiVerifySafePin(
+  serverUrl: string,
+  accessToken: string,
+  verifier: string,
+): Promise<{
+  ok: boolean;
+  failedAttempts: number;
+  lockedUntilMs: number | null;
+  recoveryRequired: boolean;
+  passcodeEncryptedSafeKey?: string;
+  passcodeSalt?: string;
+}> {
+  return requestJson(
+    serverUrl,
+    "/api/openvault/safe/unlock-attempt",
+    { method: "POST", body: JSON.stringify({ verifier }) },
+    accessToken,
+  );
+}
+
 export async function apiUpdateSafePasscode(
   serverUrl: string,
   accessToken: string,
@@ -71,6 +92,7 @@ export async function apiUpdateSafePasscode(
     kdfParallelism?: number | null;
     passcodeSalt: string;
     passcodeEncryptedSafeKey: string;
+    pinVerifierHash?: string;
     recoverySalt?: string;
     recoveryKdfIterations?: number;
     recoveryEncryptedSafeKey?: string;
@@ -97,6 +119,7 @@ export async function apiRecoverSafe(
     kdfParallelism?: number | null;
     passcodeSalt: string;
     passcodeEncryptedSafeKey: string;
+    pinVerifierHash?: string;
     recoverySalt?: string;
     recoveryKdfIterations?: number;
     recoveryEncryptedSafeKey?: string;

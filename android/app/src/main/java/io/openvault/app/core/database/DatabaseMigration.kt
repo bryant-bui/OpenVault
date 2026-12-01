@@ -137,7 +137,7 @@ object DatabaseMigration {
                 appContext,
                 OpenVaultDatabase::class.java,
                 DATABASE_NAME,
-            ).addMigrations(OpenVaultDatabase.MIGRATION_1_2).build()
+            ).addMigrations(OpenVaultDatabase.MIGRATION_1_2, OpenVaultDatabase.MIGRATION_2_3).build()
             try {
                 PlaintextSnapshot(
                     folders = plainDb.vaultDao().getAllFoldersOnce(),

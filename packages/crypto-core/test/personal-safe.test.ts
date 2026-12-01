@@ -52,6 +52,8 @@ interface SafeTestVectors {
       kdfMemoryMiB: number;
       kdfParallelism: number;
       expectedEncryptedSafeKey: string;
+      expectedVerifierB64: string;
+      expectedVerifierHashHex: string;
     };
     recoveryKey: {
       rawHex: string;
@@ -109,6 +111,15 @@ describe("@openvault/crypto-core — Vault+ (Personal Safe)", () => {
     );
     expect(bytesToHex(unwrapped.raw)).toBe(v.safeKeyHex);
 
+    const verifier = await deriveSafePinVerifier(v.pinWrap.pin, v.pinWrap.saltB64, {
+      kdf: v.pinWrap.kdfType,
+      kdfIterations: v.pinWrap.kdfIterations,
+      kdfMemory: v.pinWrap.kdfMemoryMiB,
+      kdfParallelism: v.pinWrap.kdfParallelism,
+    });
+    expect(verifier).toBe(v.pinWrap.expectedVerifierB64);
+    expect(await sha256HexBytes(utf8ToBytes(verifier))).toBe(v.pinWrap.expectedVerifierHashHex);
+
     await expect(
       unprotectSafeKeyWithPin(
         v.pinWrap.expectedEncryptedSafeKey,
@@ -156,6 +167,15 @@ describe("@openvault/crypto-core — Vault+ (Personal Safe)", () => {
       v.recoveryKey.iterations,
     );
     expect(bytesToHex(unwrapped.raw)).toBe(v.safeKeyHex);
+
+    const verifier = await deriveSafePinVerifier(v.pinWrap.pin, v.pinWrap.saltB64, {
+      kdf: v.pinWrap.kdfType,
+      kdfIterations: v.pinWrap.kdfIterations,
+      kdfMemory: v.pinWrap.kdfMemoryMiB,
+      kdfParallelism: v.pinWrap.kdfParallelism,
+    });
+    expect(verifier).toBe(v.pinWrap.expectedVerifierB64);
+    expect(await sha256HexBytes(utf8ToBytes(verifier))).toBe(v.pinWrap.expectedVerifierHashHex);
 
     const wrongRecovery = generateRecoveryKey().formatted;
     await expect(

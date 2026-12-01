@@ -91,6 +91,7 @@ object SafeCrypto {
 
     const val DEFAULT_RECOVERY_KDF_ITERATIONS = 100_000
     const val SAFE_RECOVERY_KEY_BYTES = 20
+    const val SAFE_PIN_VERIFIER_DOMAIN = "OV-SAFE-PIN-VERIFIER-v1"
 
     val DEFAULT_SAFE_KDF_CONFIG = KdfConfig(
         kdfType = KdfConfig.KDF_ARGON2ID,
@@ -279,6 +280,34 @@ object SafeCrypto {
             wrappingKey.wipe()
         }
     }
+
+    /**
+     * Derives the Vault+ PIN verifier sent to `POST /api/openvault/safe/unlock-attempt`
+     * (spec §9.6). Uses the exact same PIN wrapping key as [protectSafeKeyWithPin]
+     * and computes `HMAC-SHA256(wrappingKey.macKey, UTF8("OV-SAFE-PIN-VERIFIER-v1"))`.
+     * Never log the returned Base64 verifier.
+     */
+    fun deriveSafePinVerifier(
+        pin: String,
+        saltB64: String,
+        kdfConfig: KdfConfig,
+    ): String {
+        val salt = Base64.getDecoder().decode(saltB64)
+        val wrappingKey = derivePinWrappingKey(pin, salt, kdfConfig)
+        return try {
+            val mac = BitwardenCryptoEngine.hmacSha256(
+                wrappingKey.macKey,
+                SAFE_PIN_VERIFIER_DOMAIN.toByteArray(StandardCharsets.UTF_8),
+            )
+            Base64.getEncoder().encodeToString(mac)
+        } finally {
+            wrappingKey.wipe()
+        }
+    }
+
+    /** Lowercase SHA-256 hex digest of a Base64 PIN verifier, stored server-side. */
+    fun computePinVerifierHashHex(verifierB64: String): String =
+        sha256Hex(verifierB64.toByteArray(StandardCharsets.UTF_8))
 
     private fun deriveRecoveryWrappingKey(
         recoveryKeyFormattedOrRaw: Any,
