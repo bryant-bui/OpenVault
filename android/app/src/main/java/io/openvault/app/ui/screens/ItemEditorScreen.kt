@@ -204,6 +204,9 @@ fun ItemEditorScreen(
                         (if (s.isVi) "Mã Bản Quyền (License Key)" else "License Key") to 1,
                         (if (s.isVi) "Phiên Bản" else "Version") to 0,
                         "Email" to 0,
+                        (if (s.isVi) "Sản Phẩm" else "Product") to 0,
+                        (if (s.isVi) "Ngày Mua" else "Purchase Date") to 0,
+                        (if (s.isVi) "Ngày Hết Hạn" else "Expiry Date") to 0,
                     )
                     SecureNoteCategory.PASSPORT -> listOf(
                         (if (s.isVi) "Số Hộ Chiếu" else "Passport Number") to 1,
@@ -216,6 +219,76 @@ fun ItemEditorScreen(
                         (if (s.isVi) "Họ Và Tên" else "Full Name") to 0,
                         (if (s.isVi) "Ngày Sinh" else "Date Of Birth") to 0,
                         (if (s.isVi) "Ngày Cấp" else "Issue Date") to 0,
+                    )
+                    SecureNoteCategory.API_CREDENTIAL -> listOf(
+                        "API Key" to 1,
+                        "API Secret" to 1,
+                        "Endpoint" to 0,
+                        (if (s.isVi) "Tên Đăng Nhập" else "Username") to 0,
+                    )
+                    SecureNoteCategory.DATABASE -> listOf(
+                        "Host" to 0,
+                        "Port" to 0,
+                        (if (s.isVi) "Tên Đăng Nhập" else "Username") to 0,
+                        (if (s.isVi) "Mật Khẩu" else "Password") to 1,
+                        (if (s.isVi) "Tên Cơ Sở Dữ Liệu" else "Database Name") to 0,
+                    )
+                    SecureNoteCategory.SERVER -> listOf(
+                        "Host / IP" to 0,
+                        (if (s.isVi) "Tên Đăng Nhập" else "Username") to 0,
+                        (if (s.isVi) "Mật Khẩu" else "Password") to 1,
+                        "Port" to 0,
+                    )
+                    SecureNoteCategory.SSH_KEY -> listOf(
+                        "Private Key" to 1,
+                        "Public Key" to 0,
+                        "Passphrase" to 1,
+                        "Host" to 0,
+                    )
+                    SecureNoteCategory.WIFI -> listOf(
+                        (if (s.isVi) "Tên Mạng / SSID" else "Network Name / SSID") to 0,
+                        (if (s.isVi) "Mật Khẩu" else "Password") to 1,
+                        (if (s.isVi) "Loại Bảo Mật" else "Security Type") to 0,
+                    )
+                    SecureNoteCategory.BANK_ACCOUNT -> listOf(
+                        (if (s.isVi) "Tên Ngân Hàng" else "Bank Name") to 0,
+                        (if (s.isVi) "Chủ Tài Khoản" else "Account Holder") to 0,
+                        (if (s.isVi) "Số Tài Khoản" else "Account Number") to 1,
+                        "IBAN" to 0,
+                        "SWIFT / BIC" to 0,
+                    )
+                    SecureNoteCategory.CRYPTO_WALLET -> listOf(
+                        (if (s.isVi) "Địa Chỉ Ví" else "Wallet Address") to 0,
+                        "Seed Phrase" to 1,
+                        "Private Key" to 1,
+                        (if (s.isVi) "Mạng Lưới" else "Network") to 0,
+                    )
+                    SecureNoteCategory.DRIVER_LICENSE -> listOf(
+                        (if (s.isVi) "Số Bằng Lái" else "License Number") to 1,
+                        (if (s.isVi) "Họ Và Tên" else "Full Name") to 0,
+                        (if (s.isVi) "Ngày Sinh" else "Date of Birth") to 0,
+                        (if (s.isVi) "Ngày Hết Hạn" else "Expiry Date") to 0,
+                    )
+                    SecureNoteCategory.MEDICAL_RECORD -> listOf(
+                        (if (s.isVi) "Họ Và Tên" else "Full Name") to 0,
+                        (if (s.isVi) "Mã Hồ Sơ" else "Record Number") to 1,
+                        (if (s.isVi) "Nhóm Máu" else "Blood Type") to 0,
+                        (if (s.isVi) "Dị Ứng" else "Allergies") to 0,
+                    )
+                    SecureNoteCategory.MEMBERSHIP -> listOf(
+                        (if (s.isVi) "Tổ Chức" else "Organization") to 0,
+                        (if (s.isVi) "Mã Thành Viên" else "Member ID") to 1,
+                        (if (s.isVi) "Ngày Hết Hạn" else "Expiry Date") to 0,
+                    )
+                    SecureNoteCategory.REWARD_PROGRAM -> listOf(
+                        (if (s.isVi) "Chương Trình" else "Program") to 0,
+                        (if (s.isVi) "Mã Thành Viên" else "Member ID") to 1,
+                        (if (s.isVi) "Điểm / Số Dư" else "Points / Balance") to 0,
+                    )
+                    SecureNoteCategory.SSN -> listOf(
+                        "SSN" to 1,
+                        (if (s.isVi) "Họ Và Tên" else "Full Name") to 0,
+                        (if (s.isVi) "Ngày Sinh" else "Date of Birth") to 0,
                     )
                     SecureNoteCategory.NOTE -> emptyList()
                 }
