@@ -189,7 +189,7 @@ export function SettingsScreen({
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const manifestVersion =
-    (typeof chrome !== "undefined" && chrome.runtime?.getManifest?.().version) || "0.6.0";
+    (typeof chrome !== "undefined" && chrome.runtime?.getManifest?.().version) || "0.0.1";
   const avatarDataUrl = normalizeAvatarDataUrl(settings.accountAvatarBase64);
   const accountInitial = (email.split("@")[0]?.[0] ?? "O").toUpperCase();
 

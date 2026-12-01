@@ -25,6 +25,7 @@ import {
   parseRecoveryCodesToSlots,
   serializeRecoveryCodesSlots,
 } from "../src/shared/recovery-codes.js";
+import { readRepoVersion } from "../scripts/stamp-manifest.mjs";
 
 const EXT_ROOT = path.resolve(import.meta.dirname, "..");
 
@@ -192,7 +193,7 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
     };
 
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("0.6.0");
+    expect(manifest.version).toBe(readRepoVersion());
     expect(manifest.background.service_worker).toBe("background.js");
     expect(manifest.action.default_popup).toBe("popup.html");
     expect(manifest.side_panel).toBeUndefined();
