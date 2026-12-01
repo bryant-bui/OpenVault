@@ -155,9 +155,9 @@ Create and store **WebAuthn / FIDO2 Passkeys** right inside your encrypted vault
 
 | Platform | Version | Status |
 |---|---|---|
-| Android 9.0+ | `0.8.0` | Supported (`io.openvault.app`) |
-| Chrome / Edge / Brave (MV3) | `0.6.0` | Supported (`extension/dist`) |
-| Cloudflare Workers Backend | `0.1.0` | Supported (`Workers + D1 + R2`) |
+| Android 9.0+ | `0.0.1-alpha` | Supported (`io.openvault.app`) |
+| Chrome / Edge / Brave (MV3) | `0.0.1` | Supported (`extension/dist`) |
+| Cloudflare Workers Backend | `0.0.1` | Supported (`Workers + D1 + R2`) |
 
 ### Self-hosted backend
 

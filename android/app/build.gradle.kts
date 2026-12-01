@@ -37,11 +37,30 @@ val hasReleaseSigning = if (keystorePropertiesFile.exists()) {
     false
 }
 
-val baseBuildNumber = providers.gradleProperty("buildNumber")
-    .map { it.trim().toInt() }
-    .orElse((System.currentTimeMillis() / 60_000L).toInt())
-    .get()
-val baseVersion = "1.0"
+// Single source of truth for release version: repo-root VERSION file (e.g. "0.0.1", future "1.0.0").
+val rawRepoVersion = providers.fileContents(rootProject.layout.projectDirectory.file("../VERSION"))
+    .asText
+    .orNull
+    ?.trim()
+    ?: error("Missing repo-root VERSION file")
+val numericVersionParts = rawRepoVersion.substringBefore("-").substringBefore("+").split(".")
+require(numericVersionParts.size == 3 && numericVersionParts.all { it.toIntOrNull() != null }) {
+    "Invalid VERSION file content '$rawRepoVersion' (expected MAJOR.MINOR.PATCH)"
+}
+// Pre-1.0 versions (0.x.y) default to "-alpha" on Android unless VERSION already specifies a prerelease tag.
+// Future official releases (e.g. 1.0.0) resolve to plain "1.0.0".
+val appVersionName = when {
+    rawRepoVersion.contains("-") -> rawRepoVersion
+    numericVersionParts[0].toInt() == 0 -> "$rawRepoVersion-alpha"
+    else -> rawRepoVersion
+}
+val appReleaseChannel = if (appVersionName.contains("-")) {
+    appVersionName.substringAfter("-").uppercase()
+} else {
+    "PRODUCTION"
+}
+// Manually bumped per Android release (1, 2, 3...) — no epoch-minutes.
+val appVersionCode = 1
 val appName = "OpenVault"
 
 android {
@@ -52,10 +71,11 @@ android {
         applicationId = "io.openvault.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = baseBuildNumber * 10
-        versionName = "$baseVersion.$baseBuildNumber"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$escapedDefaultServerUrl\"")
+        buildConfigField("String", "RELEASE_CHANNEL", "\"$appReleaseChannel\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -126,24 +146,14 @@ android {
     }
 }
 
-val abiVersionOffsets = mapOf(
-    "armeabi-v7a" to 1,
-    "arm64-v8a" to 2,
-    "x86_64" to 3,
-)
-
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             val abi = output.filters
                 .find { it.filterType == FilterConfiguration.FilterType.ABI }
                 ?.identifier
-            if (abi != null) {
-                val offset = abiVersionOffsets[abi] ?: 0
-                output.versionCode.set(baseBuildNumber * 10 + offset)
-                if (variant.buildType == "release") {
-                    (output as? VariantOutputImpl)?.outputFileName?.set("$appName-$abi.apk")
-                }
+            if (abi != null && variant.buildType == "release") {
+                (output as? VariantOutputImpl)?.outputFileName?.set("$appName-$abi.apk")
             }
         }
     }

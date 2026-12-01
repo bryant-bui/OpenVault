@@ -153,9 +153,9 @@ Tạo và lưu trữ **Passkey (WebAuthn / FIDO2)** trực tiếp trong kho mã 
 
 | Nền tảng | Phiên bản | Trạng thái |
 |---|---|---|
-| Android 9.0+ | `0.8.0` | Hỗ trợ (`io.openvault.app`) |
-| Chrome / Edge / Brave (MV3) | `0.5.0` | Hỗ trợ (`extension/dist`) |
-| Backend Cloudflare Workers | `0.1.0` | Hỗ trợ (`Workers + D1 + R2`) |
+| Android 9.0+ | `0.0.1-alpha` | Hỗ trợ (`io.openvault.app`) |
+| Chrome / Edge / Brave (MV3) | `0.0.1` | Hỗ trợ (`extension/dist`) |
+| Backend Cloudflare Workers | `0.0.1` | Hỗ trợ (`Workers + D1 + R2`) |
 
 ### Backend tự host
 
