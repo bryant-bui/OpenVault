@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>OpenVault — Own your passwords. Encrypted everywhere.</title>
+<meta name="description" content="OpenVault is a free, open-source, zero-knowledge password manager for Android and Chrome. Self-host your vault on Cloudflare Workers." />
+<link rel="stylesheet" href="landing.css" />
+<link rel="icon" href="screenshots/icon.png" />
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="https://github.com/bryant-bui/OpenVault">
+    <img src="screenshots/icon.png" alt="OpenVault icon" width="32" height="32" />
+    <span>OpenVault</span>
+  </a>
+  <nav>
+    <a href="#features">Features</a>
+    <a href="#screenshots">Screenshots</a>
+    <a href="#download">Download</a>
+    <a href="#self-host">Self-host</a>
+    <a href="https://github.com/bryant-bui/OpenVault" class="nav-github">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <img class="banner" src="screenshots/banner.png" alt="OpenVault — Own your passwords. Encrypted everywhere." />
+    <p class="tagline">A free, open-source, zero-knowledge password manager for Android and Chrome.
+      Your vault lives on <strong>your own Cloudflare server</strong> — nobody else can read it, not even us.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download for Android</a>
+      <a class="btn" href="https://github.com/bryant-bui/OpenVault/releases">Get the Chrome extension</a>
+      <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault">View on GitHub</a>
+    </div>
+    <p class="versions">Android 0.0.1-alpha &nbsp;·&nbsp; Chrome extension 0.0.1 &nbsp;·&nbsp; Server 0.0.1 &nbsp;·&nbsp; Free &amp; MIT licensed</p>
+  </section>
+
+  <section class="plain">
+    <h2>Your passwords. Your server. Nobody else's.</h2>
+    <p>Most password managers keep your vault on <em>their</em> servers. OpenVault is different:
+      everything is encrypted on your device before it ever leaves it, and it is stored on a
+      Cloudflare server that <strong>you</strong> control. Even if someone gets into the server,
+      all they see is scrambled data they cannot read. That is what “zero-knowledge” means —
+      and it is why OpenVault is free and open source: you can check the code yourself.</p>
+    <p>No account with us. No subscription. No ads. Just your vault, on your server, unlocked
+      with your fingerprint or PIN.</p>
+  </section>
+
+  <section id="features" class="features">
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="card"><h3>Zero-knowledge encryption</h3><p>Your master password never leaves your device. The server only ever sees encrypted data.</p></div>
+      <div class="card"><h3>Passkeys</h3><p>Sign in with a fingerprint or face instead of a password — passkeys sync encrypted between Android and Chrome.</p></div>
+      <div class="card"><h3>2FA codes (TOTP)</h3><p>Built-in authenticator with a QR scanner. Your second factor lives next to your password, ready when you need it.</p></div>
+      <div class="card"><h3>Autofill everywhere</h3><p>One tap fills logins, cards and identities on Android and in Chrome — even Basic Auth prompts.</p></div>
+      <div class="card"><h3>Vault+</h3><p>A second, extra-protected vault inside your vault, with its own PIN, for the things that matter most.</p></div>
+      <div class="card"><h3>12 custom item types</h3><p>Logins, cards, identities, passports, licences, Wi-Fi, software keys and more — not just passwords.</p></div>
+      <div class="card"><h3>Watchtower</h3><p>A local health score that flags weak, reused or old passwords — computed on your device, never uploaded.</p></div>
+      <div class="card"><h3>Offline-first</h3><p>Your vault works without internet and syncs when you are back. Encrypted backups to your own storage.</p></div>
+      <div class="card"><h3>Easy to switch</h3><p>One-click import from Bitwarden and Proton Pass. Your data stays yours — export it any time.</p></div>
+    </div>
+  </section>
+
+  <section id="screenshots" class="shots">
+    <h2>Take a look</h2>
+    <h3>Android app</h3>
+    <div class="shot-row phones">
+      <figure><img src="screenshots/showcase/android-01-home.png" alt="Your vault, pinned and ready" /><figcaption>Your vault, pinned and ready</figcaption></figure>
+      <figure><img src="screenshots/showcase/android-02-detail.png" alt="Passwords, 2FA and passkeys" /><figcaption>Passwords, 2FA and passkeys</figcaption></figure>
+      <figure><img src="screenshots/showcase/android-03-watchtower.png" alt="Local security health score" /><figcaption>Local security health score</figcaption></figure>
+      <figure><img src="screenshots/showcase/android-04-unlock.png" alt="Vault-door PIN and biometrics" /><figcaption>Vault-door PIN and biometrics</figcaption></figure>
+    </div>
+    <h3>Chrome extension</h3>
+    <div class="shot-row wide">
+      <figure><img src="screenshots/showcase/ext-01-vault.png" alt="Master-detail vault and instant autofill" /><figcaption>Master-detail vault and instant autofill</figcaption></figure>
+      <figure><img src="screenshots/showcase/ext-02-generator.png" alt="Slide-over generator and live 2FA" /><figcaption>Slide-over generator and live 2FA</figcaption></figure>
+    </div>
+    <p class="more-shots">More screenshots in the <a href="https://github.com/bryant-bui/OpenVault#download--setup">README</a>.</p>
+  </section>
+
+  <section id="download" class="download">
+    <h2>Download</h2>
+    <div class="dl-grid">
+      <div class="dl-card">
+        <h3>Android</h3>
+        <p>Install the APK from GitHub Releases (split APKs per device — pick the one matching your phone: arm64-v8a for most modern phones).</p>
+        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download APK</a>
+      </div>
+      <div class="dl-card">
+        <h3>Chrome extension</h3>
+        <p>Download the extension zip from GitHub Releases, then in Chrome go to <code>chrome://extensions</code>, turn on Developer mode and choose “Load unpacked”.</p>
+        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download extension</a>
+      </div>
+    </div>
+  </section>
+
+  <section id="self-host" class="selfhost">
+    <h2>Your own server, in minutes</h2>
+    <p>OpenVault needs a small server to sync between your devices. You run it yourself on
+      Cloudflare Workers — free tier friendly, and your data never touches our computers,
+      because we do not have any.</p>
+    <ol class="steps">
+      <li><strong>One-click deploy — coming soon.</strong> A “Deploy to Cloudflare” button is on the way: one click will create the Worker, database and storage for you.</li>
+      <li><strong>Until then, follow the setup guide</strong> in the <a href="https://github.com/bryant-bui/OpenVault#download--setup">README — Download &amp; Setup</a>. It walks through creating the Cloudflare resources, running the database migrations and setting two secrets.</li>
+      <li><strong>Point the app at your server.</strong> Enter your Worker URL in the Android app or the extension, create your account, then turn sign-ups off. Done.</li>
+    </ol>
+  </section>
+
+  <section class="support">
+    <h2>Support the project</h2>
+    <p>OpenVault is built and maintained by one person, in his spare time. If it keeps your
+      passwords safe, consider buying him a coffee.</p>
+    <a class="btn kofi" href="https://ko-fi.com/bryantbui">Support on Ko-fi</a>
+  </section>
+</main>
+
+<footer>
+  <p>OpenVault is free and open source (MIT). Source code, issues and releases live on
+    <a href="https://github.com/bryant-bui/OpenVault">github.com/bryant-bui/OpenVault</a>.</p>
+  <p>Made by <a href="https://github.com/bryant-bui">Bryant Bui</a> · Your vault, your server, your keys.</p>
+</footer>
+
+</body>
+</html>
