@@ -439,8 +439,14 @@ export async function handleSafeMessage(
       let merged = await getLocalLockout();
       try {
         merged = await fetchAndMergeConfig(deps, request.forceSync ?? true);
-      } catch {
-        // Offline fallback uses cached config & lockout
+      } catch (err) {
+        if (!merged.cachedConfig || (err instanceof ApiError && err.status === 401)) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : "Failed to load Vault+ status.",
+          };
+        }
+        // Offline fallback uses cached config & lockout when already known
       }
       const secrets = await getSafeSessionSecrets();
       return { ok: true, data: buildStatusResponse(merged, secrets) };

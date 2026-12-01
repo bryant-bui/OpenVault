@@ -391,6 +391,9 @@ async function getUnlockedKey(): Promise<{ key: SymmetricKey; secrets: SessionSe
   };
 }
 
+const SERVER_SESSION_EXPIRED_ERROR =
+  "Phiên đăng nhập máy chủ đã hết hạn. Vui lòng khóa và mở khóa lại bằng Mật khẩu chính để kết nối lại.";
+
 /**
  * Ensures a valid JWT access token, automatically rotating the refresh token if expired or near expiry.
  */
@@ -410,28 +413,65 @@ async function withValidAccessToken<T>(
   const needsRefresh = Date.now() >= secrets.accessTokenExpiresAtMs - 60_000;
 
   if (needsRefresh && refreshToken) {
-    const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
-    currentToken = refreshed.access_token;
-    await setRefreshToken(refreshed.refresh_token);
-    await setSessionSecrets({
-      ...secrets,
-      accessToken: refreshed.access_token,
-      accessTokenExpiresAtMs: Date.now() + refreshed.expires_in * 1000,
-    });
-  }
-
-  try {
-    return await operation(account.serverUrl, currentToken);
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401 && refreshToken) {
+    try {
       const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
+      currentToken = refreshed.access_token;
       await setRefreshToken(refreshed.refresh_token);
       await setSessionSecrets({
         ...secrets,
         accessToken: refreshed.access_token,
         accessTokenExpiresAtMs: Date.now() + refreshed.expires_in * 1000,
       });
-      return operation(account.serverUrl, refreshed.access_token);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 400 || err.status === 401)) {
+        await Promise.all([
+          setRefreshToken(null),
+          setSessionSecrets({
+            ...secrets,
+            accessToken: "",
+            accessTokenExpiresAtMs: 0,
+          }),
+        ]);
+        throw new ApiError(401, SERVER_SESSION_EXPIRED_ERROR);
+      }
+      throw err;
+    }
+  }
+
+  if (!currentToken) {
+    throw new ApiError(401, SERVER_SESSION_EXPIRED_ERROR);
+  }
+
+  try {
+    return await operation(account.serverUrl, currentToken);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      if (!refreshToken) {
+        throw new ApiError(401, SERVER_SESSION_EXPIRED_ERROR);
+      }
+      try {
+        const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
+        await setRefreshToken(refreshed.refresh_token);
+        await setSessionSecrets({
+          ...secrets,
+          accessToken: refreshed.access_token,
+          accessTokenExpiresAtMs: Date.now() + refreshed.expires_in * 1000,
+        });
+        return await operation(account.serverUrl, refreshed.access_token);
+      } catch (refreshErr) {
+        if (refreshErr instanceof ApiError && (refreshErr.status === 400 || refreshErr.status === 401)) {
+          await Promise.all([
+            setRefreshToken(null),
+            setSessionSecrets({
+              ...secrets,
+              accessToken: "",
+              accessTokenExpiresAtMs: 0,
+            }),
+          ]);
+          throw new ApiError(401, SERVER_SESSION_EXPIRED_ERROR);
+        }
+        throw refreshErr;
+      }
     }
     throw err;
   }
@@ -1177,17 +1217,23 @@ async function handleMessage(
       }
       await resetUnlockFailures();
 
-      // Refresh access token if online; allow offline unlock with cached vault if network fails
+      // Refresh access token if online; fall back to password login if refresh token is expired/revoked;
+      // allow offline unlock with cached vault if network fails.
       let accessToken = "";
       let expiresAtMs = 0;
-      try {
-        const refreshToken = await getRefreshToken();
-        if (refreshToken) {
+      const refreshToken = await getRefreshToken();
+      if (refreshToken) {
+        try {
           const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
           accessToken = refreshed.access_token;
           expiresAtMs = Date.now() + refreshed.expires_in * 1000;
           await setRefreshToken(refreshed.refresh_token);
-        } else {
+        } catch {
+          await setRefreshToken(null);
+        }
+      }
+      if (!accessToken) {
+        try {
           const mpHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
           const token = await apiLoginPassword(
             account.serverUrl,
@@ -1198,9 +1244,9 @@ async function handleMessage(
           accessToken = token.access_token;
           expiresAtMs = Date.now() + token.expires_in * 1000;
           await setRefreshToken(token.refresh_token);
+        } catch {
+          // Offline unlock still works against locally cached encrypted vault
         }
-      } catch {
-        // Offline unlock still works against locally cached encrypted vault
       }
 
       await setSessionSecrets({

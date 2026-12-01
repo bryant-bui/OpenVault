@@ -423,4 +423,31 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
     const legacyUnlock = await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "654321" }, deps);
     expect(legacyUnlock.ok).toBe(true);
   }, 30_000);
+
+  it("returns error instead of false uninitialized state when SAFE_GET_STATUS gets 401 without cached config", async () => {
+    const { ApiError } = await import("../src/shared/api.js");
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        refreshToken: "rt",
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async () => {
+        throw new ApiError(401, "SESSION_EXPIRED");
+      },
+    };
+
+    const res = await handleSafeMessage({ type: "SAFE_GET_STATUS", forceSync: true }, deps);
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error).toBe("SESSION_EXPIRED");
+    }
+  });
 });
