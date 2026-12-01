@@ -530,7 +530,8 @@ class SafeRepository(
 
         val safeKey = session.getActiveKey() ?: error("Vault+ đang bị khóa.")
         val wrapped = SafeCrypto.protectSafeKeyWithPin(safeKey, newPin)
-        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, preferences.email, preferences.kdfConfig)
+        val accountMeta = preferences.account.value
+        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, accountMeta.email, accountMeta.kdfConfig)
         val authHash = try {
             BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
         } finally {
@@ -596,7 +597,8 @@ class SafeRepository(
                 SafeCrypto.protectSafeKeyWithRecoveryKey(safeKey, it.formatted)
             }
 
-            val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, preferences.email, preferences.kdfConfig)
+            val accountMeta = preferences.account.value
+            val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, accountMeta.email, accountMeta.kdfConfig)
             val authHash = try {
                 BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
             } finally {
