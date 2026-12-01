@@ -22,8 +22,6 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
 </p>
 
 <p>
-  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/bryant-bui/OpenVault/tree/main/backend"><img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="34" /></a>
-  &nbsp;
   <a href="https://ko-fi.com/bryantbui"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="34" /></a>
 </p>
 
@@ -94,60 +92,11 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
 
 </div>
 
-## Get started in 5 minutes (no code)
+## Self-hosting
 
-You do **not** need a terminal, Node.js, or programming experience to host your own OpenVault server. Everything runs in your browser using a free GitHub account and a free Cloudflare account.
+OpenVault runs on your own Cloudflare Workers + D1 + R2 account using the `cf` CLI. See [Download &amp; setup](#download--setup) below for step-by-step instructions.
 
-> **Before you click:** Cloudflare's **Workers** and **D1** database are free with no card required. **R2** (used for Vault+ encrypted files and daily vault snapshots) includes 10 GB/month free, but Cloudflare asks you to add a payment method once in **R2 Object Storage** before your first deploy can create R2 buckets.
-
-1. **Click Deploy to Cloudflare**
-
-   [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/bryant-bui/OpenVault/tree/main/backend)
-
-   Sign in to **GitHub** and **Cloudflare** when prompted. Cloudflare copies the `backend/` folder into a new repository on your GitHub account, keeps the default deploy command (`npm run deploy` — which sets up the database tables and deploys the server), and turns on automatic redeploys whenever you push to `main`. Click **Deploy**.
-
-   > *Note:* If the setup screen asks for `JWT_SIGNING_SECRET` and `PASSWORD_PEPPER`, you can enter two random strings right there (see Step 3) or add them in the Cloudflare dashboard right after deployment.
-
-2. **Confirm your server and storage were created**
-
-   In the Cloudflare Dashboard, open **Workers & Pages** and check that:
-   - Worker **`openvault-api`** exists.
-   - D1 database **`openvault-db`** exists under **Storage & Databases → D1 SQL Database** (all 3 schema migrations are applied automatically during deploy).
-   - R2 buckets **`openvault-backups`** and **`openvault-safe`** exist under **R2 Object Storage** — click each bucket's **Settings** and make sure **Public Development URL** / public access is **disabled** (private by default).
-
-3. **Add your 2 required secrets (and open signup briefly)**
-
-   For safety, OpenVault **refuses to start** until two independent random secrets (at least 32 characters each; 48+ recommended) are configured:
-   - **Without a terminal:** Open a trusted online password generator such as the [Bitwarden Password Generator](https://bitwarden.com/password-generator/). Set length to **48** (or more), include letters and numbers, and generate **two different** random strings. Never save them in Git or share them.
-   - *(Technical option)* Run `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` twice in a terminal.
-
-   Now open **Workers & Pages → `openvault-api` → Settings → Variables and Secrets** and click **Add**:
-   - Add **`JWT_SIGNING_SECRET`** — choose type **Secret** and paste your first random string.
-   - Add **`PASSWORD_PEPPER`** — choose type **Secret** and paste your second, different random string.
-   - Find **`ALLOW_SIGNUP`** in the same list, edit it from `false` to **`true`** (temporarily, just so you can create your own account), and click **Save / Deploy**.
-
-4. **Verify your server is alive**
-
-   Open `https://openvault-api.<your-subdomain>.workers.dev/health` in your browser (you can copy the exact `*.workers.dev` URL from your Worker's **Overview** page). You should see:
-
-   ```json
-   {"status":"ok","service":"openvault-api"}
-   ```
-
-   *(Before the 2 secrets are added, the Worker intentionally returns a startup error instead of running with weak security.)*
-
-5. **Connect the app and lock down signup**
-
-   Open the **OpenVault Android app** or **Chrome extension**, choose **Create account** (or **Server URL** in settings), paste your `https://openvault-api.<your-subdomain>.workers.dev` URL, and register your personal account.
-
-   Right after registering, return to **Workers & Pages → `openvault-api` → Settings → Variables and Secrets**, change **`ALLOW_SIGNUP`** back to **`false`**, confirm **`MAX_USERS`** is **`1`**, and save. Nobody else can ever register on your server.
-
-### What the button does — and does NOT — do
-
-- **Does automatically:** clones `backend/` to your GitHub account, enables Cloudflare Workers Builds auto-deploy on every push to `main`, provisions the `openvault-api` Worker (plus the daily `03:00 UTC` snapshot cron), creates D1 `openvault-db` + R2 `openvault-backups` & `openvault-safe`, and runs all 3 D1 migrations idempotently (`npm run deploy`).
-- **Does NOT do:** generate your `JWT_SIGNING_SECRET` or `PASSWORD_PEPPER` (you create and paste them once), enable R2 billing on a brand-new Cloudflare account, temporarily set `ALLOW_SIGNUP=true` for your first sign-up, attach a custom domain (optional under **Settings → Domains & Routes**), or verify R2 bucket privacy settings for you.
-
-## Download &amp; setup (technical users)
+## Download &amp; setup
 
 | Platform | Version | Status |
 |---|---|---|
@@ -157,7 +106,7 @@ You do **not** need a terminal, Node.js, or programming experience to host your 
 
 ### Self-hosted backend (CLI)
 
-Requires Node.js `>= 22.18` and a Cloudflare account. [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) is the canonical configuration for local `cf` workflows; [`backend/wrangler.toml`](backend/wrangler.toml) mirrors it for the Deploy button and Workers Builds (`npm run deploy:ci`, which uses `wrangler` because `cf d1 migrations apply` requires a static database UUID whereas CI targets the `DB` binding name).
+Requires Node.js `>= 22.18` and a Cloudflare account (Free tier covers Workers + D1; R2 Free 10 GB requires a payment method on file). Configured via [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts).
 
 ```bash
 npm install --global cf
@@ -178,7 +127,7 @@ cf deploy --secrets-file .secrets.tmp.json
 rm .secrets.tmp.json
 ```
 
-> **Tip:** Set `ALLOW_SIGNUP: bindings.text("true")` temporarily in [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) (or via Dashboard) to register your personal account, then switch it back to `"false"` and run `cf deploy` again. Keep `backend/wrangler.toml` in sync with any changes to `backend/cloudflare.config.ts`.
+> **Tip:** Set `ALLOW_SIGNUP: bindings.text("true")` temporarily in [`backend/cloudflare.config.ts`](backend/cloudflare.config.ts) (or via Dashboard) to register your personal account, then switch it back to `"false"` and run `cf deploy` again.
 
 ### Production secrets &amp; rotation checklist
 
