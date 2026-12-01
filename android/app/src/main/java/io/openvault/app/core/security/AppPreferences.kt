@@ -132,6 +132,7 @@ data class AccountMeta(
     val serverUrl: String = AppPreferences.DEFAULT_SERVER_URL,
     val email: String = "",
     val kdfConfig: KdfConfig = KdfConfig(),
+    val kdfSaltB64: String? = null,
     val protectedSymmetricKey: String = "",
     val lastSyncMs: Long = 0L,
     val lastRevisionMs: Long = 0L,
@@ -154,6 +155,7 @@ class AppPreferences(context: Context) {
         private const val KEY_KDF_ITER = "kdf_iter"
         private const val KEY_KDF_MEM = "kdf_mem"
         private const val KEY_KDF_PAR = "kdf_par"
+        private const val KEY_KDF_SALT = "kdf_salt_b64"
         private const val KEY_PROTECTED_KEY = "protected_sym_key"
         private const val KEY_ACCESS_TOKEN = "sealed_access_token"
         private const val KEY_REFRESH_TOKEN = "sealed_refresh_token"
@@ -255,6 +257,7 @@ class AppPreferences(context: Context) {
         protectedSymmetricKey: String,
         accessToken: String,
         refreshToken: String?,
+        kdfSaltB64: String? = null,
     ) {
         val cleanUrl = ServerUrlValidator.validate(serverUrl).ifBlank { DEFAULT_SERVER_URL }
         // Audit H-AN-3 (fail-closed): if the Keystore cannot seal a token, the login/refresh
@@ -269,6 +272,10 @@ class AppPreferences(context: Context) {
             .putInt(KEY_KDF_ITER, kdfConfig.iterations)
             .putInt(KEY_KDF_MEM, kdfConfig.memoryMiB ?: 64)
             .putInt(KEY_KDF_PAR, kdfConfig.parallelism ?: 4)
+            .apply {
+                val cleanSalt = kdfSaltB64?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanSalt != null) putString(KEY_KDF_SALT, cleanSalt) else remove(KEY_KDF_SALT)
+            }
             .putString(KEY_PROTECTED_KEY, protectedSymmetricKey)
             .putString(KEY_ACCESS_TOKEN, sealedAccess)
             .apply {
@@ -756,6 +763,7 @@ class AppPreferences(context: Context) {
         BiometricKeyManager.deleteSafeBiometricKey()
         prefs.edit()
             .remove(KEY_EMAIL)
+            .remove(KEY_KDF_SALT)
             .remove(KEY_PROTECTED_KEY)
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
@@ -801,6 +809,7 @@ class AppPreferences(context: Context) {
             memoryMiB = prefs.getInt(KEY_KDF_MEM, KdfConfig.DEFAULT_ARGON2_MEMORY_MIB),
             parallelism = prefs.getInt(KEY_KDF_PAR, KdfConfig.DEFAULT_ARGON2_PARALLELISM),
         ),
+        kdfSaltB64 = prefs.getString(KEY_KDF_SALT, null)?.takeIf { it.isNotBlank() },
         protectedSymmetricKey = prefs.getString(KEY_PROTECTED_KEY, "").orEmpty(),
         lastSyncMs = prefs.getLong(KEY_LAST_SYNC, 0L),
         lastRevisionMs = prefs.getLong(KEY_LAST_REV, 0L),

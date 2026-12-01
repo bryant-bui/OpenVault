@@ -660,7 +660,12 @@ class SafeRepository(
         val newVerifier = SafeCrypto.deriveSafePinVerifier(newPin, wrapped.saltB64, wrapped.kdfConfig)
         val pinVerifierHash = SafeCrypto.computePinVerifierHashHex(newVerifier)
         val accountMeta = preferences.account.value
-        val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, accountMeta.email, accountMeta.kdfConfig)
+        val masterKey = BitwardenCryptoEngine.deriveMasterKey(
+            masterPassword = masterPassword,
+            email = accountMeta.email,
+            config = accountMeta.kdfConfig,
+            saltOverride = BitwardenCryptoEngine.resolveKdfSalt(null, accountMeta.kdfSaltB64),
+        )
         val authHash = try {
             BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
         } finally {
@@ -730,7 +735,12 @@ class SafeRepository(
             val pinVerifierHash = SafeCrypto.computePinVerifierHashHex(newVerifier)
 
             val accountMeta = preferences.account.value
-            val masterKey = BitwardenCryptoEngine.deriveMasterKey(masterPassword, accountMeta.email, accountMeta.kdfConfig)
+            val masterKey = BitwardenCryptoEngine.deriveMasterKey(
+                masterPassword = masterPassword,
+                email = accountMeta.email,
+                config = accountMeta.kdfConfig,
+                saltOverride = BitwardenCryptoEngine.resolveKdfSalt(null, accountMeta.kdfSaltB64),
+            )
             val authHash = try {
                 BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)
             } finally {
@@ -1063,6 +1073,7 @@ class SafeRepository(
             masterPassword = masterPassword,
             email = account.email,
             config = account.kdfConfig,
+            saltOverride = BitwardenCryptoEngine.resolveKdfSalt(null, account.kdfSaltB64),
         )
         val authHash = try {
             BitwardenCryptoEngine.computeMasterPasswordHash(masterKey, masterPassword, 1)

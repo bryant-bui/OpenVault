@@ -83,7 +83,31 @@ object BitwardenCryptoEngine {
 
     private val secureRandom = SecureRandom()
 
+    const val KDF_SALT_BYTES = 16
+
     fun randomBytes(length: Int): ByteArray = ByteArray(length).also { secureRandom.nextBytes(it) }
+
+    fun generateKdfSaltB64(): String =
+        Base64.getEncoder().encodeToString(randomBytes(KDF_SALT_BYTES))
+
+    fun parseKdfSaltB64OrThrow(saltB64: String): ByteArray {
+        val bytes = Base64.getDecoder().decode(saltB64)
+        require(bytes.size == KDF_SALT_BYTES || bytes.size == 32) {
+            "Invalid KDF salt length: ${bytes.size}"
+        }
+        return bytes
+    }
+
+    /**
+     * Resolves the per-account KDF salt for login / unlock / re-auth (spec §2.5).
+     * Precedence: server prelogin salt > cached local salt > null (legacy email-derived salt).
+     */
+    fun resolveKdfSalt(serverSaltB64: String?, cachedSaltB64: String?): ByteArray? {
+        val raw = serverSaltB64?.takeIf { it.isNotBlank() }
+            ?: cachedSaltB64?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching { parseKdfSaltB64OrThrow(raw) }.getOrNull()
+    }
 
     fun normalizeEmail(email: String): String = email.trim().lowercase(Locale.ROOT)
 
@@ -139,8 +163,9 @@ object BitwardenCryptoEngine {
         masterPassword: String,
         email: String,
         iterations: Int = KdfConfig.DEFAULT_PBKDF2_ITERATIONS,
+        saltOverride: ByteArray? = null,
     ): ByteArray {
-        val salt = normalizeEmail(email).toByteArray(StandardCharsets.UTF_8)
+        val salt = saltOverride ?: normalizeEmail(email).toByteArray(StandardCharsets.UTF_8)
         val chars = masterPassword.toCharArray()
         return try {
             val spec = PBEKeySpec(chars, salt, iterations, 256)
@@ -156,8 +181,9 @@ object BitwardenCryptoEngine {
         iterations: Int = KdfConfig.DEFAULT_ARGON2_ITERATIONS,
         memoryMiB: Int = KdfConfig.DEFAULT_ARGON2_MEMORY_MIB,
         parallelism: Int = KdfConfig.DEFAULT_ARGON2_PARALLELISM,
+        saltOverride: ByteArray? = null,
     ): ByteArray {
-        val salt = sha256(normalizeEmail(email).toByteArray(StandardCharsets.UTF_8))
+        val salt = saltOverride ?: sha256(normalizeEmail(email).toByteArray(StandardCharsets.UTF_8))
         val params = Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
             .withVersion(Argon2Parameters.ARGON2_VERSION_13)
             .withIterations(iterations)
@@ -217,14 +243,16 @@ object BitwardenCryptoEngine {
         masterPassword: String,
         email: String,
         config: KdfConfig,
+        saltOverride: ByteArray? = null,
     ): ByteArray = when (config.kdfType) {
-        KdfConfig.KDF_PBKDF2 -> deriveMasterKeyPbkdf2(masterPassword, email, config.iterations)
+        KdfConfig.KDF_PBKDF2 -> deriveMasterKeyPbkdf2(masterPassword, email, config.iterations, saltOverride)
         KdfConfig.KDF_ARGON2ID -> deriveMasterKeyArgon2id(
             masterPassword = masterPassword,
             email = email,
             iterations = config.iterations,
             memoryMiB = config.memoryMiB ?: KdfConfig.DEFAULT_ARGON2_MEMORY_MIB,
             parallelism = config.parallelism ?: KdfConfig.DEFAULT_ARGON2_PARALLELISM,
+            saltOverride = saltOverride,
         )
         else -> throw IllegalArgumentException("Unsupported KDF type: ${config.kdfType}")
     }
