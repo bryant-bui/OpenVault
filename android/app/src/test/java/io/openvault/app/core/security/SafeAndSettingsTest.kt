@@ -31,6 +31,7 @@ class SafeAndSettingsTest {
     fun safePasscodeUpdateRequestOmitsNullRecoveryFields() {
         val payload = SafePasscodeUpdateRequest(
             mode = "change",
+            masterPasswordHash = "test-master-password-hash",
             kdfType = 1,
             kdfIterations = 3,
             kdfMemory = 64,
