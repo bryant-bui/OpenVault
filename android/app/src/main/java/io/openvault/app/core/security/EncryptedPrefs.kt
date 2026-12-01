@@ -2,8 +2,10 @@ package io.openvault.app.core.security
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import androidx.security.crypto.MasterKeys
 import java.security.KeyStore
 
 /**
@@ -32,35 +34,55 @@ object EncryptedPrefs {
     private const val MASTER_KEY_ALIAS = "openvault_master_key_v1"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
 
+    @Volatile
+    private var cached: SharedPreferences? = null
+
     fun create(context: Context): SharedPreferences {
-        val appContext = context.applicationContext
-        val masterKey = MasterKey.Builder(appContext, MASTER_KEY_ALIAS)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return try {
-            createEncrypted(appContext, masterKey)
-        } catch (_: Exception) {
-            // Corrupt prefs file or master key (e.g. after a failed Keystore
-            // operation): delete both and retry exactly once. The previously
-            // stored values are lost — the user must sign in again — but the
-            // app recovers instead of crash-looping on every launch.
-            runCatching { appContext.deleteSharedPreferences(ENCRYPTED_PREF_NAME) }
-            runCatching {
-                val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-                if (ks.containsAlias(MASTER_KEY_ALIAS)) ks.deleteEntry(MASTER_KEY_ALIAS)
+        cached?.let { return it }
+        synchronized(this) {
+            cached?.let { return it }
+            val appContext = context.applicationContext
+            val prefs = try {
+                createEncrypted(appContext)
+            } catch (_: Exception) {
+                // Corrupt prefs file or master key (e.g. after a failed Keystore
+                // operation): delete both and retry exactly once. The previously
+                // stored values are lost — the user must sign in again — but the
+                // app recovers instead of crash-looping on every launch.
+                runCatching { appContext.deleteSharedPreferences(ENCRYPTED_PREF_NAME) }
+                runCatching {
+                    val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                    if (ks.containsAlias(MASTER_KEY_ALIAS)) ks.deleteEntry(MASTER_KEY_ALIAS)
+                }
+                createEncrypted(appContext)
             }
-            createEncrypted(appContext, masterKey)
+            cached = prefs
+            return prefs
         }
     }
 
-    private fun createEncrypted(context: Context, masterKey: MasterKey): SharedPreferences =
-        EncryptedSharedPreferences.create(
-            context,
+    private fun getOrCreateMasterKeyAlias(): String {
+        val spec = KeyGenParameterSpec.Builder(
+            MASTER_KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        return MasterKeys.getOrCreate(spec)
+    }
+
+    private fun createEncrypted(context: Context): SharedPreferences {
+        val masterKeyAlias = getOrCreateMasterKeyAlias()
+        return EncryptedSharedPreferences.create(
             ENCRYPTED_PREF_NAME,
-            masterKey,
+            masterKeyAlias,
+            context,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
+    }
 }
 
 /**

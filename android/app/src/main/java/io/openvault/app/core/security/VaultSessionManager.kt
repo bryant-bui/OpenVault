@@ -122,9 +122,12 @@ class VaultSessionManager(
         val now = System.currentTimeMillis()
         val timeoutMinutes = preferences.settings.value.autoLockMinutes
         if (timeoutMinutes == AppPreferences.AUTO_LOCK_IMMEDIATELY) {
-            backgroundedAtMs = 0L
-            lock()
-            return false
+            if (backgroundedAtMs > 0L) {
+                backgroundedAtMs = 0L
+                lock()
+                return false
+            }
+            return true
         }
         if (timeoutMinutes > 0) {
             val timeoutMs = timeoutMinutes * 60_000L

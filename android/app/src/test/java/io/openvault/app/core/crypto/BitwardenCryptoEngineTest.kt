@@ -215,7 +215,7 @@ class BitwardenCryptoEngineTest {
         assertEquals(75, DomainMatcher.scoreMatch("https://gist.github.com", "github.com", null))
         assertEquals(75, DomainMatcher.scoreMatch("https://shop.vnexpress.com.vn", "mail.vnexpress.com.vn", null))
         assertEquals(100, DomainMatcher.scoreMatch("androidapp://com.github.android", null, "com.github.android"))
-        assertEquals(70, DomainMatcher.scoreMatch("https://github.com", null, "com.github.android"))
+        assertEquals(DomainMatcher.HEURISTIC_PACKAGE_SCORE, DomainMatcher.scoreMatch("https://github.com", null, "com.github.android"))
         assertEquals(0, DomainMatcher.scoreMatch("https://evil.com", "github.com", null))
 
         val pwd = PasswordGenerator.generatePassword(PasswordOptions(length = 24, avoidAmbiguous = true))
