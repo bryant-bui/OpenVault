@@ -12,23 +12,16 @@ import okio.BufferedSink
 /**
  * Vault+ ("Safe") API client.
  *
- * API contract, verified against backend `src/routes/safe.ts` +
- * `src/schemas/safe.ts` at PR #1 (commit fda51b17) — this client matches it:
- * - `POST /api/openvault/safe/unlock-attempt { success: Boolean }` — the client
- *   REPORTS the unlock outcome; the server only counts what it is told. This
- *   lockout is UX, not server-side enforcement (audit H-BE-4): a malicious
- *   client can report `success: true`, and offline PIN brute-force ignores
- *   this endpoint entirely. Real enforcement needs a PIN verifier
- *   (OPAQUE/SRP) on the backend — NOT implemented there yet, and no such
- *   claim is made here. See `android/docs/safe-pin-verifier-sync.md` for the
- *   verifier design and the client changes it will require.
- * - `PUT /api/openvault/safe/passcode` requires `masterPasswordHash`
- *   (H-BE-3); `POST /api/openvault/safe/recover` is the only endpoint that
- *   may clear the lockout counters.
- *
- * Forward compatibility: the JSON parser ignores unknown keys, so new
- * server-side fields (e.g. a verifier challenge) will not break this client —
- * but they will also not be USED until the client is updated for them.
+ * API contract, synced with backend `src/routes/safe.ts` + `src/schemas/safe.ts`:
+ * - `POST /api/openvault/safe/unlock-attempt { verifier }` (verifier mode, spec §9.6):
+ *   client sends the HMAC-SHA256 PIN verifier (`SafeCrypto.deriveSafePinVerifier`);
+ *   the server verifies SHA-256(verifier) in constant time, enforces the 5-fail/15-min
+ *   cooldown and 15-fail recovery lockout, and returns `passcodeEncryptedSafeKey` only on
+ *   success (`GET /safe/config` withholds it).
+ * - `POST /api/openvault/safe/unlock-attempt { success: Boolean }` (legacy fallback when
+ *   `pinVerifierEnabled == false` on older Vault+ configs).
+ * - `PUT /api/openvault/safe/passcode` requires `masterPasswordHash` (H-BE-3);
+ *   `POST /api/openvault/safe/recover` is the only endpoint that may clear lockout counters.
  */
 class SafeApiClient(
     private val core: BitwardenApiClient,
@@ -66,7 +59,23 @@ class SafeApiClient(
             val req = Request.Builder()
                 .url("${baseUrl()}/api/openvault/safe/unlock-attempt")
                 .header("Authorization", "Bearer $token")
-                .post(json.encodeToString(SafeUnlockAttemptRequest(success)).toRequestBody(jsonMediaType))
+                .post(
+                    json.encodeToString(SafeUnlockAttemptRequest(success = success))
+                        .toRequestBody(jsonMediaType),
+                )
+                .build()
+            executeJson(req)
+        }
+
+    suspend fun verifyPinUnlockAttempt(verifier: String): SafeUnlockAttemptResponse =
+        core.authedRequest { token ->
+            val req = Request.Builder()
+                .url("${baseUrl()}/api/openvault/safe/unlock-attempt")
+                .header("Authorization", "Bearer $token")
+                .post(
+                    json.encodeToString(SafeUnlockAttemptRequest(verifier = verifier))
+                        .toRequestBody(jsonMediaType),
+                )
                 .build()
             executeJson(req)
         }

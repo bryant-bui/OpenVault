@@ -169,7 +169,7 @@ describe("OpenVault Backend — follow-up: PIN verifier, races, client-encrypted
     };
     expect(cfg.pinVerifierEnabled).toBe(true);
     expect(cfg.passcodeEncryptedSafeKey).toBeNull();
-    expect(cfg.passcodeSalt).toBeNull();
+    expect(cfg.passcodeSalt).toBe(pinWrapped.saltB64);
 
     // Legacy client-reported success is rejected for verifier configs.
     const legacyRes = await apiFetch("/api/openvault/safe/unlock-attempt", {

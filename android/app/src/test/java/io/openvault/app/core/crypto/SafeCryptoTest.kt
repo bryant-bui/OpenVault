@@ -33,6 +33,8 @@ private data class PinWrapVector(
     val kdfMemoryMiB: Int,
     val kdfParallelism: Int,
     val expectedEncryptedSafeKey: String,
+    val expectedVerifierB64: String,
+    val expectedVerifierHashHex: String,
 )
 
 @Serializable
@@ -104,6 +106,14 @@ class SafeCryptoTest {
             kdfConfig = config,
         )
         assertEquals(v.safeKeyHex, unwrapped.toCombinedBytes().toHex())
+
+        val verifier = SafeCrypto.deriveSafePinVerifier(
+            pin = v.pinWrap.pin,
+            saltB64 = v.pinWrap.saltB64,
+            kdfConfig = config,
+        )
+        assertEquals(v.pinWrap.expectedVerifierB64, verifier)
+        assertEquals(v.pinWrap.expectedVerifierHashHex, SafeCrypto.computePinVerifierHashHex(verifier))
 
         try {
             SafeCrypto.unprotectSafeKeyWithPin(

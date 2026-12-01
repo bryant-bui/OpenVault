@@ -106,6 +106,7 @@ data class EncryptedSafeConfigEntity(
     val kdfParallelism: Int?,
     val passcodeSalt: String?,
     val passcodeEncryptedSafeKey: String?,
+    val pinVerifierEnabled: Boolean = false,
     val recoverySalt: String?,
     val recoveryKdfIterations: Int,
     val recoveryEncryptedSafeKey: String?,
@@ -187,7 +188,7 @@ interface SafeDao {
         EncryptedSafeConfigEntity::class,
         EncryptedSafeItemEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class OpenVaultDatabase : RoomDatabase() {
@@ -195,6 +196,14 @@ abstract class OpenVaultDatabase : RoomDatabase() {
     abstract fun safeDao(): SafeDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `encrypted_safe_config` ADD COLUMN `pinVerifierEnabled` INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -271,7 +280,7 @@ abstract class OpenVaultDatabase : RoomDatabase() {
                 OpenVaultDatabase::class.java,
                 DatabaseMigration.DATABASE_NAME,
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 // Audit M-AN-4 (follow-up): the database is now encrypted at
                 // rest with SQLCipher (net.zetetic:android-database-sqlcipher).
                 // The passphrase is 32 random bytes, sealed with a dedicated

@@ -9,6 +9,7 @@ export interface SafeConfigDto {
   kdfParallelism?: number | null;
   passcodeSalt?: string | null;
   passcodeEncryptedSafeKey?: string | null;
+  pinVerifierEnabled?: boolean;
   recoverySalt?: string | null;
   recoveryKdfIterations?: number;
   recoveryEncryptedSafeKey?: string | null;

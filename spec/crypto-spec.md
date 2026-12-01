@@ -263,7 +263,7 @@ Client rules (TS helpers in `personal-safe.ts`: `stripPasscodeWrappedKeyForCache
    ```
    (`deriveSafePinVerifier` in `packages/crypto-core/src/personal-safe.ts`; same derivation, `kind: "passphrase"`, for Vault+ passphrases.)
 2. The client sends `{ verifier }` to `POST /api/openvault/safe/unlock-attempt`. The server stores only `SHA-256(UTF8(verifierBase64))` as hex in `personal_safe_configs.pin_verifier_hash` — never the verifier itself — and compares in constant time (`timingSafeEqual` over the digests). The SERVER then decides success/failure and enforces §9.4.
-3. On success the server resets the counters and returns `passcodeEncryptedSafeKey` + `passcodeSalt` in the unlock-attempt response. For verifier-enabled configs this is the ONLY way to obtain the wrapped key: `GET /api/openvault/safe/config` returns `pinVerifierEnabled: true` and `passcodeEncryptedSafeKey: null` always, so a JWT holder can no longer fetch the wrapped key and brute-force offline.
+3. On success the server resets the counters and returns `passcodeEncryptedSafeKey` + `passcodeSalt` in the unlock-attempt response. For verifier-enabled configs this is the ONLY way to obtain the wrapped key: `GET /api/openvault/safe/config` returns `pinVerifierEnabled: true`, `passcodeSalt` (public KDF metadata needed to derive the verifier on any device when not locked out), and `passcodeEncryptedSafeKey: null` always, so a JWT holder can no longer fetch the wrapped key and brute-force offline.
 4. Failure increments the counters atomically (§9.4) and returns `ok: false` with the new counts; cooldown/recovery states answer 429/423 before any verification.
 
 **Migration (no user is locked out).**

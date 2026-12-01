@@ -12,6 +12,7 @@ data class SafeConfigDto(
     val kdfParallelism: Int? = 4,
     val passcodeSalt: String? = null,
     val passcodeEncryptedSafeKey: String? = null,
+    val pinVerifierEnabled: Boolean = false,
     val recoverySalt: String? = null,
     val recoveryKdfIterations: Int = 100_000,
     val recoveryEncryptedSafeKey: String? = null,
@@ -34,6 +35,7 @@ data class SafeSetupRequest(
     val kdfParallelism: Int? = null,
     val passcodeSalt: String,
     val passcodeEncryptedSafeKey: String,
+    val pinVerifierHash: String? = null,
     val recoverySalt: String,
     val recoveryKdfIterations: Int,
     val recoveryEncryptedSafeKey: String,
@@ -51,6 +53,7 @@ data class SafePasscodeUpdateRequest(
     val kdfParallelism: Int? = null,
     val passcodeSalt: String,
     val passcodeEncryptedSafeKey: String,
+    val pinVerifierHash: String? = null,
     val recoverySalt: String? = null,
     val recoveryKdfIterations: Int? = null,
     val recoveryEncryptedSafeKey: String? = null,
@@ -67,21 +70,19 @@ data class SafeRecoverRequest(
     val kdfParallelism: Int? = null,
     val passcodeSalt: String,
     val passcodeEncryptedSafeKey: String,
+    val pinVerifierHash: String? = null,
     val recoverySalt: String? = null,
     val recoveryKdfIterations: Int? = null,
     val recoveryEncryptedSafeKey: String? = null,
 )
 
-// H-BE-4 (follow-up note): this is a CLIENT REPORT, not a server-side PIN
-// check — the server never sees the PIN and cannot verify `success`. The
-// counters returned here are only as trustworthy as the reporting client.
-// A future PIN-verifier endpoint (OPAQUE/SRP, see
-// android/docs/safe-pin-verifier-sync.md) must replace this shape; until the
-// backend ships it, do NOT add client-side fields the server does not accept
-// (unknown fields are rejected by the zod schema with 400).
+// H-BE-4 (spec §9.6): supports both verifier mode ({ verifier }) and legacy
+// client-reported mode ({ success }). Exactly one field must be non-null;
+// SafeApiClient serializes with explicitNulls = false.
 @Serializable
 data class SafeUnlockAttemptRequest(
-    val success: Boolean,
+    val success: Boolean? = null,
+    val verifier: String? = null,
 )
 
 @Serializable
@@ -90,6 +91,8 @@ data class SafeUnlockAttemptResponse(
     val failedAttempts: Int = 0,
     val lockedUntilMs: Long? = null,
     val recoveryRequired: Boolean = false,
+    val passcodeEncryptedSafeKey: String? = null,
+    val passcodeSalt: String? = null,
 )
 
 @Serializable
