@@ -161,4 +161,70 @@ class VaultCipherCodecTest {
         assertEquals(1, profileItem.visibleFields.size)
         assertEquals("Public Note", profileItem.visibleFields.first().name)
     }
+
+    @Test
+    fun allCustomSecureNoteCategoriesRoundTripAndLegacyCodesUnchanged() {
+        assertEquals(SecureNoteCategory.NOTE, SecureNoteCategory.fromCode(null))
+        assertEquals(SecureNoteCategory.NOTE, SecureNoteCategory.fromCode(0))
+        assertEquals(SecureNoteCategory.SOFTWARE, SecureNoteCategory.fromCode(1))
+        assertEquals(SecureNoteCategory.PASSPORT, SecureNoteCategory.fromCode(2))
+        assertEquals(SecureNoteCategory.ID_CARD, SecureNoteCategory.fromCode(3))
+        assertEquals(SecureNoteCategory.NOTE, SecureNoteCategory.fromCode(999))
+
+        assertEquals(16, SecureNoteCategory.entries.size)
+        assertEquals((0..15).toSet(), SecureNoteCategory.entries.map { it.typeCode }.toSet())
+
+        val expectedLabels = mapOf(
+            4 to ("API Credential" to "API Credential"),
+            5 to ("Database" to "Cơ sở dữ liệu"),
+            6 to ("Server" to "Máy chủ"),
+            7 to ("SSH Key" to "Chìa khóa SSH"),
+            8 to ("WiFi Network" to "Mạng WiFi"),
+            9 to ("Bank Account" to "Tài khoản ngân hàng"),
+            10 to ("Crypto Wallet" to "Ví tiền điện tử"),
+            11 to ("Driver License" to "Bằng lái xe"),
+            12 to ("Medical Record" to "Hồ sơ y tế"),
+            13 to ("Membership" to "Thẻ thành viên"),
+            14 to ("Reward Program" to "Chương trình thưởng"),
+            15 to ("Social Security Number" to "Số an sinh xã hội"),
+        )
+
+        val key = BitwardenCryptoEngine.generateUserSymmetricKey()
+        for (cat in SecureNoteCategory.entries) {
+            assertEquals(cat, SecureNoteCategory.fromCode(cat.typeCode))
+            assertTrue(cat.label(isVi = false).isNotBlank())
+            assertTrue(cat.label(isVi = true).isNotBlank())
+            expectedLabels[cat.typeCode]?.let { (en, vi) ->
+                assertEquals(en, cat.label(isVi = false))
+                assertEquals(vi, cat.label(isVi = true))
+            }
+
+            val original = VaultItem(
+                id = "custom-note-${cat.typeCode}",
+                type = CipherType.SECURE_NOTE,
+                secureNoteType = cat.typeCode,
+                name = cat.label(isVi = false),
+                notes = "Custom note payload",
+                fields = listOf(VaultField("Secret", "val-${cat.typeCode}", type = 1)),
+            )
+            val req = VaultCipherCodec.encryptCipher(original, key)
+            assertEquals(CipherType.SECURE_NOTE.value, req.type)
+            assertEquals(cat.typeCode, req.secureNote?.type)
+
+            val decrypted = VaultCipherCodec.decryptCipher(
+                CipherDto(
+                    id = original.id,
+                    type = req.type,
+                    secureNote = req.secureNote,
+                    name = req.name,
+                    notes = req.notes,
+                    fields = req.fields,
+                ),
+                key,
+            )
+            assertEquals(cat, decrypted.secureNoteCategory)
+            assertEquals(cat.typeCode, decrypted.secureNoteType)
+            assertEquals("val-${cat.typeCode}", decrypted.visibleFields.first().value)
+        }
+    }
 }

@@ -29,7 +29,19 @@ enum class SecureNoteCategory(val typeCode: Int, val labelVi: String, val labelE
     NOTE(0, "Ghi Chú", "Notes"),
     SOFTWARE(1, "Phần Mềm", "Software"),
     PASSPORT(2, "Passport", "Passport"),
-    ID_CARD(3, "ID Card", "ID Card");
+    ID_CARD(3, "ID Card", "ID Card"),
+    API_CREDENTIAL(4, "API Credential", "API Credential"),
+    DATABASE(5, "Cơ sở dữ liệu", "Database"),
+    SERVER(6, "Máy chủ", "Server"),
+    SSH_KEY(7, "Chìa khóa SSH", "SSH Key"),
+    WIFI(8, "Mạng WiFi", "WiFi Network"),
+    BANK_ACCOUNT(9, "Tài khoản ngân hàng", "Bank Account"),
+    CRYPTO_WALLET(10, "Ví tiền điện tử", "Crypto Wallet"),
+    DRIVER_LICENSE(11, "Bằng lái xe", "Driver License"),
+    MEDICAL_RECORD(12, "Hồ sơ y tế", "Medical Record"),
+    MEMBERSHIP(13, "Thẻ thành viên", "Membership"),
+    REWARD_PROGRAM(14, "Chương trình thưởng", "Reward Program"),
+    SSN(15, "Số an sinh xã hội", "Social Security Number");
 
     fun label(isVi: Boolean): String = if (isVi) labelVi else labelEn
 
