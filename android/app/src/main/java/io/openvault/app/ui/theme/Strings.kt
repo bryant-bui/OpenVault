@@ -44,6 +44,14 @@ interface AppStrings {
     val settings: String
     val lockVault: String
     // Home screen & Customize
+    val greetingHello: String
+    val summaryCard: String
+    val weakAndReusedLabel: String
+    val weakShort: String
+    val reusedShort: String
+    val twoFaAndPasskeysLabel: String
+    val passkeysShort: String
+    val matchingResultsSuffix: String
     val profile: String
     val profileSubtitle: String
     val favorites: String
@@ -54,6 +62,14 @@ interface AppStrings {
     val customizeHomeTitle: String
     val customizeHomeSubtitle: String
     val emptyHomeHint: String
+    // Onboarding & Auth
+    val getStarted: String
+    val nextStep: String
+    val alreadyHaveAccount: String
+    val signInAction: String
+    val createAccountAction: String
+    val signUpAction: String
+    val createNewAccountCta: String
     // Profile screen
     val profileHeroTitle: String
     val profileHeroDesc: String
@@ -70,6 +86,7 @@ interface AppStrings {
     val changeAvatar: String
     val removeAvatar: String
     // Items screen
+    val itemsAndFoldersTitle: String
     val allItems: String
     val categories: String
     val vaultsAndFolders: String
@@ -102,6 +119,7 @@ interface AppStrings {
     val missing2faSub: String
     val noIssuesFound: String
     // Item Detail & Editor
+    val itemDetailTitle: String
     val editing: String
     val createPrefix: String
     val titlePlaceholder: String
@@ -159,6 +177,11 @@ interface AppStrings {
     val sectionWatchtower: String
     val sectionAppearance: String
     val unlockBiometrics: String
+    val customFingerprintPopup: String
+    val customFingerprintPopupSub: String
+    val fingerprintPromptHint: String
+    val fingerprintNotRecognized: String
+    val fingerprintVerified: String
     val unlockWithPin: String
     val pinAttemptLimit: String
     val autoLockOnExit: String
@@ -170,6 +193,8 @@ interface AppStrings {
     val clipboardNotificationsPermHint: String
     val themeLabel: String
     val prefillUsername: String
+    val leftHandedAddButton: String
+    val leftHandedAddButtonSub: String
     val showWebsiteIcons: String
     val showWebsiteIconsSub: String
     val wtWeakToggle: String
@@ -285,6 +310,12 @@ interface AppStrings {
     val vaultPlusCooldownTitle: String
     val vaultPlusRecoveryRequiredTitle: String
     val vaultPlusRecoveryRequiredDesc: String
+    val vaultPlusBiometricSetupTitle: String
+    val vaultPlusBiometricSetupDesc: String
+    val vaultPlusInitWithBiometricCta: String
+    val vaultPlusBiometricRequiredNotice: String
+    val vaultPlusEnterMasterPrompt: String
+    val vaultPlusUnlockWithFingerprint: String
     val vaultPlusRecoverCta: String
     val vaultPlusWipeCta: String
     val vaultPlusLockNow: String
@@ -329,6 +360,14 @@ object EnglishStrings : AppStrings {
     override val scanQr2fa = "Scan QR Code…"
     override val settings = "Settings…"
     override val lockVault = "Lock"
+    override val greetingHello = "Hello,"
+    override val summaryCard = "Summary Card"
+    override val weakAndReusedLabel = "Weak & Reused"
+    override val weakShort = "weak"
+    override val reusedShort = "reused"
+    override val twoFaAndPasskeysLabel = "2FA & Passkeys"
+    override val passkeysShort = "Passkeys"
+    override val matchingResultsSuffix = "matching results"
     override val profile = "Profile"
     override val profileSubtitle = "Set Default Details Now, Save Time Later"
     override val favorites = "Favorites"
@@ -339,6 +378,13 @@ object EnglishStrings : AppStrings {
     override val customizeHomeTitle = "Customize Home Screen"
     override val customizeHomeSubtitle = "Hold And Drag Rows To Reorder Your Home Layout"
     override val emptyHomeHint = "No Items Yet. Tap \"+ New Item\" To Add Your First Login."
+    override val getStarted = "Get Started"
+    override val nextStep = "Next"
+    override val alreadyHaveAccount = "Already have an account?"
+    override val signInAction = "Sign in"
+    override val createAccountAction = "Create account"
+    override val signUpAction = "Sign up"
+    override val createNewAccountCta = "Create new account"
     override val profileHeroTitle = "Set Details Now, Save Time Later"
     override val profileHeroDesc = "Fast Track Filling Forms Using OpenVault For Your Personal And Payment Details."
     override val personalDetailsTitle = "Set Your Personal Details"
@@ -353,6 +399,7 @@ object EnglishStrings : AppStrings {
     override val clearSelection = "Clear Selection"
     override val changeAvatar = "Change Photo"
     override val removeAvatar = "Remove Photo"
+    override val itemsAndFoldersTitle = "Items & Folders"
     override val allItems = "All Items"
     override val categories = "Categories"
     override val vaultsAndFolders = "Vaults & Folders"
@@ -383,6 +430,7 @@ object EnglishStrings : AppStrings {
     override val missing2fa = "Two-Factor Authentication"
     override val missing2faSub = "Enable 2FA (TOTP) To Protect Accounts Even If Passwords Leak"
     override val noIssuesFound = "Great! No Issues Detected."
+    override val itemDetailTitle = "Details"
     override val editing = "Editing"
     override val createPrefix = "New "
     override val titlePlaceholder = "Title (E.g. GitHub, Adobe…)"
@@ -438,6 +486,11 @@ object EnglishStrings : AppStrings {
     override val sectionWatchtower = "WATCHTOWER"
     override val sectionAppearance = "APPEARANCE"
     override val unlockBiometrics = "Unlock Using Biometrics"
+    override val customFingerprintPopup = "Custom Fingerprint Popup"
+    override val customFingerprintPopupSub = "Use OpenVault's custom popup (best on side/rear fingerprint sensors; turn off if overlapped on under-display sensors)"
+    override val fingerprintPromptHint = "Scan your fingerprint to continue"
+    override val fingerprintNotRecognized = "Fingerprint not recognized. Try again."
+    override val fingerprintVerified = "Verified"
     override val unlockWithPin = "Unlock With 6-Digit PIN"
     override val pinAttemptLimit = "Wipe PIN After Failed Attempts"
     override val autoLockOnExit = "Auto-Lock On Exit"
@@ -449,6 +502,8 @@ object EnglishStrings : AppStrings {
     override val clipboardNotificationsPermHint = "Notification permission not granted — tap to allow."
     override val themeLabel = "Theme"
     override val prefillUsername = "Prefill Username When Creating A New Login"
+    override val leftHandedAddButton = "Left-Handed Mode (+ On Left)"
+    override val leftHandedAddButtonSub = "Move the '+' button and quick-action radial menu to the left side of the navigation bar."
     override val showWebsiteIcons = "Show Website Icons"
     override val showWebsiteIconsSub = "Fetch Favicons For Saved Websites And Cache Locally."
     override val wtWeakToggle = "Check Weak Passwords"
@@ -549,15 +604,21 @@ object EnglishStrings : AppStrings {
     override val vaultPlusCreateAction = "Create Vault+"
     override val vaultPlusStartSetupCta = "Set Up Now"
     override val vaultPlusRecoveryTitle = "Save Your Recovery Key"
-    override val vaultPlusRecoveryDesc = "Vault+ uses an independent key. If you forget your 6-digit PIN, this Recovery Key is the ONLY way to recover your files."
+    override val vaultPlusRecoveryDesc = "Vault+ uses an independent key. If you ever lose biometric access or need emergency recovery, this Recovery Key is the ONLY way to restore your files."
     override val vaultPlusRecoverySavedCheck = "I have saved this Recovery Key in a safe place"
     override val vaultPlusSaveRecoveryFile = "Save Recovery Kit (.txt)"
     override val vaultPlusFinishSetup = "Open Vault+"
     override val vaultPlusLockedTitle = "Vault+ Locked"
-    override val vaultPlusEnterPinPrompt = "Enter 6-Digit Vault+ PIN"
+    override val vaultPlusEnterPinPrompt = "Tap Fingerprint or enter Master Password"
     override val vaultPlusCooldownTitle = "Cooldown Active (15 Min)"
-    override val vaultPlusRecoveryRequiredTitle = "PIN Locked After 15 Failed Attempts"
-    override val vaultPlusRecoveryRequiredDesc = "For your security, PIN unlock is disabled. Restore access with your Recovery Key or permanently wipe Vault+."
+    override val vaultPlusRecoveryRequiredTitle = "Vault+ Locked After 15 Failed Attempts"
+    override val vaultPlusRecoveryRequiredDesc = "For your security, Vault+ unlock is disabled. Restore access with your Recovery Key or permanently wipe Vault+."
+    override val vaultPlusBiometricSetupTitle = "Verify Fingerprint to Initialize Vault+"
+    override val vaultPlusBiometricSetupDesc = "Vault+ binds its hardware encryption key to your fingerprint. Tap below to authenticate and create your safe."
+    override val vaultPlusInitWithBiometricCta = "Authenticate Fingerprint & Initialize"
+    override val vaultPlusBiometricRequiredNotice = "Biometrics (Fingerprint / Face) must be enrolled on your device before creating Vault+."
+    override val vaultPlusEnterMasterPrompt = "Tap Fingerprint or enter Master Password"
+    override val vaultPlusUnlockWithFingerprint = "Unlock Vault+ with Fingerprint"
     override val vaultPlusRecoverCta = "Recover With Recovery Key"
     override val vaultPlusWipeCta = "Wipe Vault+ Data"
     override val vaultPlusLockNow = "Lock Vault+"
@@ -602,6 +663,14 @@ object VietnameseStrings : AppStrings {
     override val scanQr2fa = "Quét Mã QR 2FA…"
     override val settings = "Cài Đặt…"
     override val lockVault = "Khóa"
+    override val greetingHello = "Xin Chào,"
+    override val summaryCard = "Thẻ Tổng Quan"
+    override val weakAndReusedLabel = "Yếu & Trùng"
+    override val weakShort = "yếu"
+    override val reusedShort = "trùng"
+    override val twoFaAndPasskeysLabel = "2FA & Passkey"
+    override val passkeysShort = "Passkey"
+    override val matchingResultsSuffix = "kết quả khớp"
     override val profile = "Hồ Sơ"
     override val profileSubtitle = "Thiết Lập Mặc Định Ngay, Điền Nhanh Về Sau"
     override val favorites = "Yêu Thích"
@@ -612,6 +681,13 @@ object VietnameseStrings : AppStrings {
     override val customizeHomeTitle = "Tùy Chỉnh Trang Chủ"
     override val customizeHomeSubtitle = "Nhấn Giữ Và Kéo Thả Để Sắp Xếp Thứ Tự Trên Trang Chủ"
     override val emptyHomeHint = "Chưa Có Mục Nào. Nhấn \"+ Mục Mới\" Để Thêm Tài Khoản Đầu Tiên."
+    override val getStarted = "Bắt đầu"
+    override val nextStep = "Tiếp theo"
+    override val alreadyHaveAccount = "Đã có tài khoản?"
+    override val signInAction = "Đăng nhập"
+    override val createAccountAction = "Tạo tài khoản"
+    override val signUpAction = "Đăng ký"
+    override val createNewAccountCta = "Tạo tài khoản mới"
     override val profileHeroTitle = "Thiết Lập Ngay, Tiết Kiệm Thời Gian"
     override val profileHeroDesc = "Tự Động Điền Nhanh Biểu Mẫu Cá Nhân Và Thanh Toán Với OpenVault."
     override val personalDetailsTitle = "Thông Tin Cá Nhân Mặc Định"
@@ -626,6 +702,7 @@ object VietnameseStrings : AppStrings {
     override val clearSelection = "Bỏ Chọn"
     override val changeAvatar = "Đổi Ảnh Đại Diện"
     override val removeAvatar = "Xóa Ảnh"
+    override val itemsAndFoldersTitle = "Mục & Thư Mục"
     override val allItems = "Tất Cả Các Mục"
     override val categories = "Danh Mục"
     override val vaultsAndFolders = "Kho & Thư Mục"
@@ -656,6 +733,7 @@ object VietnameseStrings : AppStrings {
     override val missing2fa = "Chưa Bật Xác Thực 2FA"
     override val missing2faSub = "Bật 2FA (TOTP) Để Bảo Vệ Ngay Cả Khi Lộ Mật Khẩu"
     override val noIssuesFound = "Tuyệt Vời! Không Phát Hiện Vấn Đề Nào."
+    override val itemDetailTitle = "Chi Tiết"
     override val editing = "Đang Sửa"
     override val createPrefix = "Tạo "
     override val titlePlaceholder = "Tiêu Đề (VD: GitHub, Adobe…)"
@@ -711,6 +789,11 @@ object VietnameseStrings : AppStrings {
     override val sectionWatchtower = "WATCHTOWER"
     override val sectionAppearance = "GIAO DIỆN"
     override val unlockBiometrics = "Mở Khóa Bằng Sinh Trắc Học"
+    override val customFingerprintPopup = "Popup Vân Tay Riêng"
+    override val customFingerprintPopupSub = "Dùng popup vân tay thiết kế riêng của OpenVault (tối ưu cho cảm biến vân tay cạnh/lưng; tắt nếu bị chồng trên cảm biến dưới màn hình)"
+    override val fingerprintPromptHint = "Vui lòng quét vân tay để tiếp tục"
+    override val fingerprintNotRecognized = "Vân tay không khớp. Vui lòng thử lại."
+    override val fingerprintVerified = "Xác thực thành công"
     override val unlockWithPin = "Mở Khóa Bằng Mã PIN 6 Số"
     override val pinAttemptLimit = "Xóa PIN Sau Số Lần Nhập Sai"
     override val autoLockOnExit = "Tự Khóa Khi Thoát Ứng Dụng"
@@ -722,6 +805,8 @@ object VietnameseStrings : AppStrings {
     override val clipboardNotificationsPermHint = "Chưa cấp quyền thông báo — chạm để cấp quyền."
     override val themeLabel = "Chế Độ Màu"
     override val prefillUsername = "Tự Điền Sẵn Email Khi Tạo Tài Khoản Mới"
+    override val leftHandedAddButton = "Chế Độ Thuận Tay Trái (Nút + Bên Trái)"
+    override val leftHandedAddButtonSub = "Đưa nút '+' và vòng phím chức năng sang cạnh trái thanh điều hướng."
     override val showWebsiteIcons = "Hiển Thị Biểu Tượng Trang Web"
     override val showWebsiteIconsSub = "Tự Tải Favicon Cho Trang Web Và Lưu Bộ Nhớ Đệm Cục Bộ."
     override val wtWeakToggle = "Kiểm Tra Mật Khẩu Yếu"
@@ -822,15 +907,21 @@ object VietnameseStrings : AppStrings {
     override val vaultPlusCreateAction = "Khởi Tạo Vault+"
     override val vaultPlusStartSetupCta = "Khởi tạo ngay"
     override val vaultPlusRecoveryTitle = "Lưu Ngay Mã Khôi Phục (Recovery Key)"
-    override val vaultPlusRecoveryDesc = "Vault+ dùng khóa mật mã độc lập. Nếu quên mã PIN 6 số, đây là CÁCH DUY NHẤT để khôi phục lại giấy tờ của bạn."
+    override val vaultPlusRecoveryDesc = "Vault+ dùng khóa mật mã độc lập. Đây là CÁCH DUY NHẤT để khôi phục lại giấy tờ của bạn khi cần khôi phục khẩn cấp."
     override val vaultPlusRecoverySavedCheck = "Tôi xác nhận đã lưu giữ Recovery Key ở nơi an toàn"
     override val vaultPlusSaveRecoveryFile = "Lưu Tệp Khôi Phục (.txt)"
     override val vaultPlusFinishSetup = "Vào Vault+"
     override val vaultPlusLockedTitle = "Vault+ Đang Khóa"
-    override val vaultPlusEnterPinPrompt = "Nhập Mã PIN 6 Số Vault+"
+    override val vaultPlusEnterPinPrompt = "Chạm vân tay hoặc nhập Mật khẩu chính"
     override val vaultPlusCooldownTitle = "Đang Tạm Khóa 15 Phút"
-    override val vaultPlusRecoveryRequiredTitle = "Đã Khóa PIN Sau 15 Lần Nhập Sai"
-    override val vaultPlusRecoveryRequiredDesc = "Vì an toàn dữ liệu, mở khóa bằng PIN đã bị vô hiệu hóa. Hãy dùng Recovery Key để đặt mã mới hoặc xóa toàn bộ dữ liệu Vault+."
+    override val vaultPlusRecoveryRequiredTitle = "Đã Khóa Sau 15 Lần Thử Sai"
+    override val vaultPlusRecoveryRequiredDesc = "Vì an toàn dữ liệu, mở khóa tạm thời bị vô hiệu hóa. Hãy dùng Recovery Key để khôi phục hoặc xóa toàn bộ dữ liệu Vault+."
+    override val vaultPlusBiometricSetupTitle = "Xác Thực Vân Tay Để Khởi Tạo Vault+"
+    override val vaultPlusBiometricSetupDesc = "Vault+ gắn khóa bảo vệ phần cứng với dấu vân tay của bạn. Nhấn nút bên dưới để xác nhận vân tay và tạo két."
+    override val vaultPlusInitWithBiometricCta = "Xác Thực Vân Tay & Khởi Tạo"
+    override val vaultPlusBiometricRequiredNotice = "Thiết bị cần thiết lập sẵn vân tay (hoặc sinh trắc học) trong Cài đặt hệ thống để khởi tạo Vault+."
+    override val vaultPlusEnterMasterPrompt = "Nhấn mở bằng vân tay hoặc nhập Mật khẩu chính"
+    override val vaultPlusUnlockWithFingerprint = "Mở Vault+ bằng vân tay"
     override val vaultPlusRecoverCta = "Khôi Phục Bằng Recovery Key"
     override val vaultPlusWipeCta = "Xóa Hoàn Toàn Dữ Liệu Vault+"
     override val vaultPlusLockNow = "Khóa Két"

@@ -4,6 +4,7 @@ import android.app.assist.AssistStructure
 import android.text.InputType
 import android.view.View
 import android.view.autofill.AutofillId
+import io.openvault.app.core.crypto.DomainMatcher
 import java.util.Locale
 
 enum class DetectedFieldKind {
@@ -34,10 +35,36 @@ data class ParsedAutofillRequest(
  */
 object AutofillStructureParser {
 
-    private val PASSWORD_TOKENS = listOf("password", "passwd", "passcode", "pwd", "matkhau", "mật khẩu")
-    private val USERNAME_TOKENS = listOf("email", "e-mail", "username", "user_name", "userid", "login", "account", "tài khoản", "đăng nhập")
-    private val OTP_TOKENS = listOf("otp", "totp", "2fa", "mfa", "one-time-code", "verification", "authcode", "xác thực")
-    private val IGNORE_TOKENS = listOf("search", "query", "find", "tìm kiếm", "filter", "comment")
+    private data class CandidateField(
+        val id: AutofillId,
+        val isFocused: Boolean,
+        val isWebInput: Boolean,
+        val isIgnored: Boolean,
+        val text: String?,
+    )
+
+    private val PASSWORD_TOKENS = listOf(
+        "password", "passwd", "passcode", "pass_word", "user_pass",
+        "txtpass", "edt_pass", "pwd", "matkhau", "mat khau", "mật khẩu",
+    )
+    private val USERNAME_TOKENS = listOf(
+        "email", "e-mail", "mail", "username", "user_name", "user-name",
+        "userid", "user_id", "uname", "login", "account", "identifier",
+        "identity", "handle", "member", "phone", "mobile", "tel",
+        "số điện thoại", "điện thoại", "sđt", "sdt",
+        "tài khoản", "tai khoan", "taikhoan",
+        "đăng nhập", "dang nhap", "dangnhap", "tên đăng nhập",
+    )
+    private val OTP_TOKENS = listOf(
+        "otp", "totp", "2fa", "mfa", "one-time-code", "verification", "authcode", "xác thực",
+    )
+    private val IGNORE_TOKENS = listOf(
+        "search", "query", "find", "tìm kiếm", "filter", "comment",
+        "url_bar", "omnibox", "location_bar", "address_bar", "mozac_browser_toolbar",
+    )
+    private val URL_BAR_TOKENS = listOf(
+        "url_bar", "omnibox", "location_bar", "address_bar", "mozac_browser_toolbar",
+    )
 
     fun classifyFieldMetadata(
         autofillHints: List<String?>,
@@ -63,6 +90,16 @@ object AutofillStructureParser {
             .orEmpty()
         val cleanHtmlType = htmlType?.trim()?.takeIf { it.isNotEmpty() }
         val cleanHtmlTag = htmlTag?.trim()?.takeIf { it.isNotEmpty() }
+
+        val combinedText = listOfNotNull(
+            htmlNameOrId?.trim()?.takeIf { it.isNotEmpty() },
+            idEntry?.trim()?.takeIf { it.isNotEmpty() },
+            hintText?.trim()?.takeIf { it.isNotEmpty() },
+            contentDescription?.trim()?.takeIf { it.isNotEmpty() },
+        )
+            .joinToString(" ")
+            .lowercase(Locale.ROOT)
+        if (isBrowserUrlBar(idEntry, htmlNameOrId)) return DetectedFieldKind.NONE
 
         if (lowerHints.any { it.contains("otp") || it == "smsotpcode" || it == "2facode" } ||
             lowerAc.contains("one-time-code")
@@ -112,17 +149,8 @@ object AutofillStructureParser {
             return DetectedFieldKind.PASSWORD
         }
 
-        val isWebInput = cleanHtmlTag.equals("input", ignoreCase = true)
+        val isWebInput = cleanHtmlTag.equals("input", ignoreCase = true) && !isNonFillableWebType(cleanHtmlType)
         if (!isEditable && !isWebInput) return DetectedFieldKind.NONE
-
-        val combinedText = listOfNotNull(
-            htmlNameOrId?.trim()?.takeIf { it.isNotEmpty() },
-            idEntry?.trim()?.takeIf { it.isNotEmpty() },
-            hintText?.trim()?.takeIf { it.isNotEmpty() },
-            contentDescription?.trim()?.takeIf { it.isNotEmpty() },
-        )
-            .joinToString(" ")
-            .lowercase(Locale.ROOT)
         if (combinedText.isBlank()) return DetectedFieldKind.NONE
         if (IGNORE_TOKENS.any { combinedText.contains(it) }) return DetectedFieldKind.NONE
 
@@ -131,6 +159,19 @@ object AutofillStructureParser {
         if (USERNAME_TOKENS.any { combinedText.contains(it) }) return DetectedFieldKind.USERNAME
 
         return DetectedFieldKind.NONE
+    }
+
+    private fun isBrowserUrlBar(idEntry: String?, htmlNameOrId: String?): Boolean {
+        val raw = listOfNotNull(idEntry, htmlNameOrId)
+            .joinToString(" ")
+            .lowercase(Locale.ROOT)
+        if (raw.isBlank()) return false
+        return URL_BAR_TOKENS.any { raw.contains(it) }
+    }
+
+    private fun isNonFillableWebType(htmlType: String?): Boolean {
+        val lower = htmlType?.trim()?.lowercase(Locale.ROOT) ?: return false
+        return lower in setOf("hidden", "submit", "button", "reset", "image", "checkbox", "radio", "file")
     }
 
     internal fun extractHtmlAttributes(pairs: List<Pair<String?, String?>?>?): Map<String, String> {
@@ -144,7 +185,10 @@ object AutofillStructureParser {
         return result
     }
 
-    fun parse(structure: AssistStructure?): ParsedAutofillRequest {
+    fun parse(
+        structure: AssistStructure?,
+        isManualRequest: Boolean = false,
+    ): ParsedAutofillRequest {
         if (structure == null) {
             return ParsedAutofillRequest(
                 packageName = null,
@@ -160,10 +204,11 @@ object AutofillStructureParser {
         val usernameIds = mutableListOf<AutofillId>()
         val passwordIds = mutableListOf<AutofillId>()
         val otpIds = mutableListOf<AutofillId>()
+        val candidates = mutableListOf<CandidateField>()
         var capturedUsername: String? = null
         var capturedPassword: String? = null
 
-        fun walk(node: AssistStructure.ViewNode?, depth: Int) {
+        fun walk(node: AssistStructure.ViewNode?, depth: Int, parentHint: String?) {
             if (node == null || depth > MAX_NODE_DEPTH) return
 
             val nodeWebDomain = node.webDomain?.trim()?.takeIf { it.isNotEmpty() }
@@ -171,32 +216,48 @@ object AutofillStructureParser {
                 webDomain = nodeWebDomain
             }
 
+            val htmlInfo = node.htmlInfo
+            val rawAttrs = htmlInfo?.attributes?.mapNotNull { attr ->
+                attr?.let { it.first as String? to it.second as String? }
+            }
+            val attrs = extractHtmlAttributes(rawAttrs)
+            val htmlTag = htmlInfo?.tag?.trim()?.takeIf { it.isNotEmpty() }
+            val htmlType = attrs["type"]
+            val htmlAc = attrs["autocomplete"]
+            val htmlNameOrId = listOfNotNull(attrs["name"], attrs["id"], attrs["placeholder"], attrs["aria-label"])
+                .joinToString(" ")
+                .takeIf { it.isNotBlank() }
+
+            val className = node.className?.trim().orEmpty()
+            val isWebInput = htmlTag.equals("input", ignoreCase = true) && !isNonFillableWebType(htmlType)
+            val isEditable = className.contains("EditText", ignoreCase = true) ||
+                node.autofillType == View.AUTOFILL_TYPE_TEXT ||
+                isWebInput
+
+            val ownHint = node.hint?.trim()?.takeIf { it.isNotEmpty() }
+            val effectiveHint = ownHint ?: if (isEditable) parentHint else null
+            val contentDesc = node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            val idEntry = node.idEntry?.trim()?.takeIf { it.isNotEmpty() }
+
+            val autofillText = runCatching {
+                node.autofillValue?.takeIf { it.isText }?.textValue?.toString()
+            }.getOrNull()
+            val nodeText = runCatching { node.text?.toString() }.getOrNull()
+            val currentText = autofillText ?: nodeText
+
+            val isUrlBar = isBrowserUrlBar(idEntry, htmlNameOrId)
+            if (isUrlBar && webDomain.isNullOrBlank()) {
+                val parsedHost = DomainMatcher.parseHostname(currentText)
+                if (parsedHost != null && parsedHost.contains('.')) {
+                    webDomain = parsedHost
+                }
+            }
+
             val autofillId = node.autofillId
             if (autofillId != null) {
-                val htmlInfo = node.htmlInfo
-                val rawAttrs = htmlInfo?.attributes?.mapNotNull { attr ->
-                    attr?.let { it.first as String? to it.second as String? }
-                }
-                val attrs = extractHtmlAttributes(rawAttrs)
-                val htmlTag = htmlInfo?.tag?.trim()?.takeIf { it.isNotEmpty() }
-                val htmlType = attrs["type"]
-                val htmlAc = attrs["autocomplete"]
-                val htmlNameOrId = listOfNotNull(attrs["name"], attrs["id"], attrs["placeholder"])
-                    .joinToString(" ")
-                    .takeIf { it.isNotBlank() }
-
-                val className = node.className?.trim().orEmpty()
-                val isEditable = className.contains("EditText", ignoreCase = true) ||
-                    node.autofillType == View.AUTOFILL_TYPE_TEXT ||
-                    htmlTag.equals("input", ignoreCase = true)
-
                 val hints: List<String?> = node.autofillHints?.let { arr ->
                     List(arr.size) { index -> arr[index] as String? }
                 }.orEmpty()
-
-                val hintText = node.hint?.trim()?.takeIf { it.isNotEmpty() }
-                val contentDesc = node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-                val idEntry = node.idEntry?.trim()?.takeIf { it.isNotEmpty() }
 
                 val kind = classifyFieldMetadata(
                     autofillHints = hints,
@@ -205,17 +266,27 @@ object AutofillStructureParser {
                     htmlAutocomplete = htmlAc,
                     htmlNameOrId = htmlNameOrId,
                     idEntry = idEntry,
-                    hintText = hintText,
+                    hintText = effectiveHint,
                     inputType = node.inputType,
                     isEditable = isEditable,
                     contentDescription = contentDesc,
                 )
 
-                val autofillText = runCatching {
-                    node.autofillValue?.takeIf { it.isText }?.textValue?.toString()
-                }.getOrNull()
-                val nodeText = runCatching { node.text?.toString() }.getOrNull()
-                val currentText = autofillText ?: nodeText
+                if (isEditable && node.visibility == View.VISIBLE) {
+                    val combinedLower = listOfNotNull(htmlNameOrId, idEntry, effectiveHint, contentDesc)
+                        .joinToString(" ")
+                        .lowercase(Locale.ROOT)
+                    val ignored = isUrlBar ||
+                        htmlType.equals("search", ignoreCase = true) ||
+                        IGNORE_TOKENS.any { combinedLower.contains(it) }
+                    candidates += CandidateField(
+                        id = autofillId,
+                        isFocused = node.isFocused,
+                        isWebInput = isWebInput,
+                        isIgnored = ignored,
+                        text = currentText?.trim()?.takeIf { it.isNotEmpty() },
+                    )
+                }
 
                 when (kind) {
                     DetectedFieldKind.USERNAME -> {
@@ -237,15 +308,54 @@ object AutofillStructureParser {
                 }
             }
 
+            val nextParentHint = if (!isEditable && !ownHint.isNullOrBlank()) ownHint else parentHint
             val childCount = node.childCount
             for (i in 0 until childCount) {
-                walk(node.getChildAt(i), depth + 1)
+                walk(node.getChildAt(i), depth + 1, nextParentHint)
             }
         }
 
         val windowCount = structure.windowNodeCount
         for (i in 0 until windowCount) {
-            structure.getWindowNodeAt(i)?.rootViewNode?.let { walk(it, 0) }
+            structure.getWindowNodeAt(i)?.rootViewNode?.let { walk(it, 0, null) }
+        }
+
+        // Preceding-field pairing: if a screen has an obvious password input but the preceding
+        // username/email/phone field lacked standard hints (common in Compose/Flutter/React Native),
+        // pair the last non-ignored editable field before the first password field.
+        if (passwordIds.isNotEmpty() && usernameIds.isEmpty()) {
+            val firstPwId = passwordIds.first()
+            val firstPwIdx = candidates.indexOfFirst { it.id == firstPwId }
+            val preceding = if (firstPwIdx > 0) {
+                candidates.subList(0, firstPwIdx).lastOrNull {
+                    !it.isIgnored && it.id !in passwordIds && it.id !in otpIds
+                }
+            } else {
+                null
+            }
+            if (preceding != null) {
+                usernameIds += preceding.id
+                if (capturedUsername.isNullOrBlank() && !preceding.text.isNullOrBlank()) {
+                    capturedUsername = preceding.text
+                }
+            }
+        }
+
+        // Single-step login / manual autofill fallback when hints were completely omitted
+        if (usernameIds.isEmpty() && passwordIds.isEmpty() && otpIds.isEmpty()) {
+            val focusedCandidate = candidates.firstOrNull { !it.isIgnored && it.isFocused }
+            val fallback = when {
+                focusedCandidate != null && (focusedCandidate.isWebInput || isManualRequest) -> focusedCandidate
+                isManualRequest -> candidates.firstOrNull { !it.isIgnored && it.isWebInput }
+                    ?: candidates.firstOrNull { !it.isIgnored }
+                else -> null
+            }
+            if (fallback != null) {
+                usernameIds += fallback.id
+                if (capturedUsername.isNullOrBlank() && !fallback.text.isNullOrBlank()) {
+                    capturedUsername = fallback.text
+                }
+            }
         }
 
         return ParsedAutofillRequest(

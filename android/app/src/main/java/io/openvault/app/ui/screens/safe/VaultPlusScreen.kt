@@ -20,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,9 +53,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
@@ -66,6 +71,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.EnhancedEncryption
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Flight
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Image
@@ -82,6 +88,8 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -133,8 +141,13 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
@@ -151,6 +164,8 @@ import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
 import io.openvault.app.ui.theme.OpenVaultMonoFontFamily
+import io.openvault.app.ui.theme.OpenVaultSansFontFamily
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -281,6 +296,7 @@ fun VaultPlusScreen(
             status.lockState == SafeLockState.NOT_INITIALIZED -> {
                 SafeSetupFlow(
                     safeRepository = safeRepository,
+                    activity = activity,
                     onSetupCreated = { recoveryFormatted ->
                         pendingRecoveryKeyDisplay = recoveryFormatted
                     },
@@ -363,9 +379,9 @@ private fun SafeRecoveryKeyCreatedScreen(
                     |Recovery Key:
                     |$recoveryKey
                     |
-                    |Keep this key offline in a safe place. If you forget your 6-digit
-                    |Vault+ PIN or exceed 15 failed PIN attempts, this key is required
-                    |to restore access to your encrypted Vault+ documents.
+                    |Keep this key offline in a safe place. If you lose biometric
+                    |access or need emergency recovery, this key is required to
+                    |restore access to your encrypted Vault+ documents.
                 """.trimMargin()
                 out.write(text.toByteArray(StandardCharsets.UTF_8))
             }
@@ -476,13 +492,15 @@ private fun SafeLockedScreen(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
 
-    var pin by remember { mutableStateOf("") }
+    var masterPassword by remember { mutableStateOf("") }
+    var showMasterPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var showWipeDialog by remember { mutableStateOf(false) }
     val shakeOffset = remember { Animatable(0f) }
+    val masterFocusRequester = remember { FocusRequester() }
 
     val lockedUntil = status.lockedUntilMs
     val isCoolingDown = lockedUntil != null && lockedUntil > nowMs
@@ -514,8 +532,8 @@ private fun SafeLockedScreen(
         if (decryptCipher == null) {
             safeRepository.disableBiometric()
             onShowMessage(
-                if (s.isVi) "Khóa sinh trắc học đã thay đổi, vui lòng nhập PIN Vault+."
-                else "Biometric key changed; please unlock with Vault+ PIN.",
+                if (s.isVi) "Khóa sinh trắc học đã thay đổi, vui lòng nhập Mật khẩu chính."
+                else "Biometric key changed; please unlock with your Master Password.",
             )
             return
         }
@@ -523,7 +541,7 @@ private fun SafeLockedScreen(
             activity = activity,
             title = s.tabVaultPlus,
             subtitle = s.vaultPlusEnableBioToggle,
-            negativeText = s.usePin,
+            negativeText = s.useMasterPassword,
             cipher = decryptCipher,
             onSuccess = { authed ->
                 busy = true
@@ -539,15 +557,16 @@ private fun SafeLockedScreen(
         )
     }
 
-    fun submitPin(candidate: String) {
-        if (busy || isCoolingDown || recoveryRequired || candidate.length != SafeCrypto.SAFE_PIN_LENGTH) return
+    fun submitMasterPassword() {
+        if (busy || isCoolingDown || recoveryRequired || masterPassword.isEmpty()) return
         busy = true
         errorMsg = null
         scope.launch {
-            val res = safeRepository.unlockWithPin(candidate)
+            val res = safeRepository.unlockWithMasterPassword(masterPassword)
             busy = false
-            if (!res.success) {
-                pin = ""
+            if (res.success) {
+                masterPassword = ""
+            } else {
                 errorMsg = res.errorMessage
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 val px = with(density) { 10.dp.toPx() }
@@ -699,7 +718,7 @@ private fun SafeLockedScreen(
 
                 else -> {
                     Text(
-                        text = s.vaultPlusEnterPinPrompt,
+                        text = s.vaultPlusEnterMasterPrompt,
                         color = c.textSecondary,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Center,
@@ -729,60 +748,159 @@ private fun SafeLockedScreen(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    SafePinIndicatorRow(
-                        pinLength = pin.length,
-                        targetLength = SafeCrypto.SAFE_PIN_LENGTH,
-                        isError = errorMsg != null,
-                        enabled = !busy,
-                        shakeOffsetPx = shakeOffset.value,
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Box(
-                        modifier = Modifier.height(26.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when {
-                            busy -> CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = c.accent,
-                                strokeWidth = 2.dp,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(c.inputFill)
+                            .border(
+                                width = 1.5.dp,
+                                color = if (errorMsg != null) c.danger else c.accent,
+                                shape = RoundedCornerShape(12.dp),
                             )
+                            .clickable(enabled = !busy) { masterFocusRequester.requestFocus() },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(start = 16.dp, end = 4.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (masterPassword.isEmpty()) {
+                                Text(
+                                    text = if (s.isVi) "Nhập mật khẩu chính" else "Enter master password",
+                                    color = c.textSecondary,
+                                    fontSize = 14.sp,
+                                )
+                            }
+                            BasicTextField(
+                                value = masterPassword,
+                                onValueChange = {
+                                    masterPassword = it
+                                    errorMsg = null
+                                },
+                                singleLine = true,
+                                enabled = !busy,
+                                visualTransformation = if (showMasterPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                textStyle = TextStyle(
+                                    color = c.textPrimary,
+                                    fontSize = 14.5.sp,
+                                    fontFamily = if (!showMasterPassword && masterPassword.isNotEmpty()) OpenVaultMonoFontFamily else OpenVaultSansFontFamily,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                                cursorBrush = SolidColor(c.accent),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitMasterPassword() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(masterFocusRequester),
+                            )
+                        }
 
-                            errorMsg != null -> Text(
-                                text = errorMsg.orEmpty(),
-                                color = c.danger,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                        IconButton(
+                            onClick = { showMasterPassword = !showMasterPassword },
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                if (showMasterPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = null,
+                                tint = c.textSecondary,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .height(26.dp)
+                                .background(c.divider),
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .width(52.dp)
+                                .height(54.dp)
+                                .clickable(enabled = !busy) {
+                                    if (masterPassword.isNotEmpty()) {
+                                        submitMasterPassword()
+                                    } else if (canBiometric) {
+                                        triggerBiometric()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                busy -> CircularProgressIndicator(
+                                    color = c.accent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                masterPassword.isNotEmpty() -> Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = s.unlockButton,
+                                    tint = c.accent,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                canBiometric -> Icon(
+                                    Icons.Rounded.Fingerprint,
+                                    contentDescription = s.vaultPlusUnlockWithFingerprint,
+                                    tint = c.accent,
+                                    modifier = Modifier.size(25.dp),
+                                )
+                                else -> Icon(
+                                    Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = s.unlockButton,
+                                    tint = c.textMuted,
+                                    modifier = Modifier.size(21.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (canBiometric) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        OutlinedButton(
+                            onClick = ::triggerBiometric,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = c.tonalButtonBg,
+                                contentColor = c.accent,
+                            ),
+                            border = BorderStroke(1.dp, c.tonalButtonBorder),
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Fingerprint,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = s.vaultPlusUnlockWithFingerprint,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    SafeNumericKeypad(
-                        enabled = !busy,
-                        showBiometric = canBiometric,
-                        onDigit = { d ->
-                            errorMsg = null
-                            if (pin.length < SafeCrypto.SAFE_PIN_LENGTH) {
-                                val next = pin + d
-                                pin = next
-                                if (next.length == SafeCrypto.SAFE_PIN_LENGTH) {
-                                    submitPin(next)
-                                }
-                            }
-                        },
-                        onBackspace = {
-                            errorMsg = null
-                            if (pin.isNotEmpty()) pin = pin.dropLast(1)
-                        },
-                        onBiometricClick = ::triggerBiometric,
-                    )
+                    if (errorMsg != null) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = errorMsg.orEmpty(),
+                            color = c.danger,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
@@ -792,7 +910,7 @@ private fun SafeLockedScreen(
                     ) {
                         TextButton(onClick = { showRecoveryDialog = true }) {
                             Text(
-                                text = if (s.isVi) "Quên PIN?" else "Forgot PIN?",
+                                text = if (s.isVi) "Dùng Recovery Key" else "Use Recovery Key",
                                 color = c.accent,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,

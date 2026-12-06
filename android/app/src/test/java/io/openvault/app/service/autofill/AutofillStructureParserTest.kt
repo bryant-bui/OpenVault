@@ -156,4 +156,37 @@ class AutofillStructureParserTest {
             extracted,
         )
     }
+
+    @Test
+    fun detectsVietnamesePhoneAndIdentifierFieldsAndIgnoresBrowserUrlBars() {
+        assertEquals(
+            DetectedFieldKind.USERNAME,
+            AutofillStructureParser.classifyFieldMetadata(
+                autofillHints = emptyList(),
+                htmlTag = null,
+                htmlType = null,
+                htmlAutocomplete = null,
+                htmlNameOrId = "so_dien_thoai",
+                idEntry = "edt_sdt",
+                hintText = "Nhập số điện thoại",
+                inputType = InputType.TYPE_CLASS_PHONE,
+                isEditable = true,
+            ),
+        )
+
+        assertEquals(
+            DetectedFieldKind.NONE,
+            AutofillStructureParser.classifyFieldMetadata(
+                autofillHints = emptyList(),
+                htmlTag = null,
+                htmlType = null,
+                htmlAutocomplete = null,
+                htmlNameOrId = null,
+                idEntry = "url_bar",
+                hintText = "Search or type web address",
+                inputType = InputType.TYPE_CLASS_TEXT,
+                isEditable = true,
+            ),
+        )
+    }
 }

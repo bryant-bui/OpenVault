@@ -2,10 +2,8 @@ package io.openvault.app.ui.screens
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,11 +22,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -35,13 +32,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,9 +53,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -71,26 +69,28 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import io.openvault.app.core.security.BiometricKeyManager
 import io.openvault.app.data.VaultRepository
+import io.openvault.app.ui.components.OpenVaultDotGridOverlay
 import io.openvault.app.ui.components.OpenVaultKeyholeDial
 import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
+import io.openvault.app.ui.theme.OpenVaultMonoFontFamily
+import io.openvault.app.ui.theme.OpenVaultSansFontFamily
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * Vault-Door Unlock Screen inspired by 1Password 8 Android (Image 19):
+ * Vault-Door Unlock Screen inspired by 1Password 8 Android:
  * - Split metallic Top Door Plate & Bottom Door Plate joined by a horizontal seam
  * - Centered 94dp metallic Cobalt Keyhole Dial right on the seam
- * - On authentication (Biometric / 6-digit PIN / Master Password):
+ * - Supports Biometric/Fingerprint (explicit tap only, never auto-triggered) or Master Password:
  *     1) Keyhole core rotates 90 degrees clockwise with tactile haptic feedback
  *     2) Top plate (+ keyhole) glides UP and Bottom plate glides DOWN to physically
  *        reveal the live unlocked OpenVault home screen underneath!
@@ -100,7 +100,7 @@ import kotlin.math.roundToInt
 fun UnlockScreen(
     repository: VaultRepository,
     activity: FragmentActivity?,
-    autoTriggerBiometric: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") autoTriggerBiometric: Boolean = false,
     allowLogout: Boolean = true,
     animateDoorReveal: Boolean = false,
     isUnlockedReveal: Boolean = false,
@@ -122,8 +122,6 @@ fun UnlockScreen(
         BiometricKeyManager.isBiometricAvailable(context) &&
         activity != null
 
-    var useMasterMode by remember(settings.pinEnabled) { mutableStateOf(!settings.pinEnabled) }
-    var pinDigits by remember { mutableStateOf("") }
     var masterPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -182,6 +180,7 @@ fun UnlockScreen(
             activity = host,
             title = if (s.isVi) "Mở khóa OpenVault" else "Unlock OpenVault",
             subtitle = account.email,
+            negativeText = s.useMasterPassword,
             cipher = cipher,
             onSuccess = { authedCipher ->
                 if (repository.unlockWithBiometricCipher(authedCipher)) {
@@ -196,12 +195,6 @@ fun UnlockScreen(
             },
             onError = { msg -> errorMessage = msg },
         )
-    }
-
-    LaunchedEffect(canUseBiometric, autoTriggerBiometric, isUnlockedReveal) {
-        if (canUseBiometric && autoTriggerBiometric && !isUnlockedReveal) {
-            launchBiometricPrompt()
-        }
     }
 
     fun submitMasterPassword() {
@@ -223,64 +216,15 @@ fun UnlockScreen(
         }
     }
 
-    fun submitPin(code: String) {
-        if (busy || isUnlockedReveal) return
-        busy = true
-        errorMessage = null
-        scope.launch {
-            val outcome = repository.unlockWithPin(code)
-            busy = false
-            if (outcome.success) {
-                pinDigits = ""
-                onUnlocked()
-            } else {
-                pinDigits = ""
-                errorMessage = outcome.errorMessage
-                triggerShake()
-                if (outcome.pinWiped) useMasterMode = true
-            }
-        }
-    }
-
-    fun appendPinDigit(digit: String) {
-        if (busy || !settings.pinEnabled || isUnlockedReveal) return
-        val targetLen = settings.pinLength.coerceIn(4, 12)
-        if (pinDigits.length >= targetLen) return
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        errorMessage = null
-        val updated = pinDigits + digit
-        pinDigits = updated
-        if (updated.length == targetLen) submitPin(updated)
-    }
-
-    // Metallic vault door palette (dark & light)
-    val topDoorBrush = if (c.isDark) {
-        Brush.verticalGradient(listOf(Color(0xFF2E3034), Color(0xFF282A2E)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFE6ECF5), Color(0xFFDDE5F0)))
-    }
-    val bottomDoorBrush = if (c.isDark) {
-        Brush.verticalGradient(listOf(Color(0xFF24262A), Color(0xFF1D1F23)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFF6F8FC), Color(0xFFEEF2F8)))
-    }
-    val seamDarkLine = if (c.isDark) Color(0xFF121316) else Color(0xFFCBD5E1)
-    val seamHighlightLine = if (c.isDark) Color(0xFF3A3D44) else Color(0xFFFFFFFF)
-    val inputBg = if (c.isDark) Color(0xFF1B1D21) else Color.White
-
-    val pinSlotWidth = if (fold.isNarrowCover) 38.dp else 44.dp
-    val pinSlotHeight = if (fold.isNarrowCover) 46.dp else 52.dp
-    val pinGap = if (fold.isNarrowCover) 6.dp else 8.dp
-    val pinSplitGap = if (fold.isNarrowCover) 12.dp else 16.dp
-    val keySize = if (fold.isNarrowCover) 58.dp else 68.dp
-    val keyHSpacing = if (fold.isNarrowCover) 16.dp else 22.dp
-
-    val showingPin = !useMasterMode && settings.pinEnabled
+    // Vault door palette synchronized with Figma Frame 09
+    val topPlateColor = c.unlockTopPlate
+    val seamDarkLine = c.unlockSeamDark
+    val seamHighlightLine = c.unlockSeamHighlight
+    val masterFocusRequester = remember { FocusRequester() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val totalHeight = maxHeight
-        val seamFraction = if (showingPin) 0.19f else 0.25f
-        val topPlateHeight = (totalHeight * seamFraction).coerceAtLeast(132.dp)
+        val topPlateHeight = (totalHeight * 0.25f).coerceAtLeast(136.dp)
         val bottomPlateHeight = totalHeight - topPlateHeight
         val dialSize = if (fold.isNarrowCover) 86.dp else 94.dp
 
@@ -298,9 +242,8 @@ fun UnlockScreen(
                 .graphicsLayer {
                     translationY = -split * (topPlatePx + dialHalfPx + 48f)
                 }
-                .background(topDoorBrush),
+                .background(topPlateColor),
         ) {
-            // Subtle bottom bevel along the split seam
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -311,6 +254,18 @@ fun UnlockScreen(
         }
 
         // ── BOTTOM VAULT DOOR PLATE (slides DOWN when unlocked) ─────────────
+        val bottomPlateModifier = if (c.isDark) {
+            Modifier.background(
+                Brush.verticalGradient(
+                    0.0f to c.ambientBgTop,
+                    0.54f to c.ambientBgTop,
+                    0.84f to c.ambientBgBottom,
+                    1.0f to c.ambientBgBottom,
+                ),
+            )
+        } else {
+            Modifier.background(c.unlockBottomPlate)
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -319,9 +274,15 @@ fun UnlockScreen(
                 .graphicsLayer {
                     translationY = split * (bottomPlatePx + 48f)
                 }
-                .background(bottomDoorBrush),
+                .then(bottomPlateModifier),
         ) {
-            // Top highlight lip along the split seam
+            if (c.isDark) {
+                OpenVaultDotGridOverlay(
+                    modifier = Modifier.fillMaxSize(),
+                    fadeStartFraction = 0.36f,
+                )
+            }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -339,312 +300,187 @@ fun UnlockScreen(
                     .padding(horizontal = if (fold.isNarrowCover) 16.dp else 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                // Leave room for the lower half of the 94dp keyhole dial
-                Spacer(modifier = Modifier.height(dialSize / 2 + if (showingPin) 22.dp else 32.dp))
+                Spacer(modifier = Modifier.height(dialSize / 2 + 44.dp))
 
-                if (showingPin) {
-                    // ── 6-DIGIT INSTANT AUTO-UNLOCK PIN MODE ────────────────
-                    val targetLen = settings.pinLength.coerceIn(4, 12)
-                    Text(
-                        text = if (busy) s.unlocking else "${s.enterPinPrefix} ($targetLen)",
-                        color = c.textSecondary,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .offset { IntOffset(shakeOffset.value.roundToInt(), 0) },
-                    ) {
-                        val splitAt = if (targetLen == 6) 3 else -1
-                        for (i in 0 until targetLen) {
-                            if (i == splitAt) Spacer(modifier = Modifier.width(pinSplitGap))
-                            else if (i > 0) Spacer(modifier = Modifier.width(pinGap))
-
-                            val filled = i < pinDigits.length
-                            val active = i == pinDigits.length && !busy && !isUnlockedReveal
-                            val dotScale by animateFloatAsState(
-                                targetValue = if (filled) 1f else 0f,
-                                animationSpec = spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMedium),
-                                label = "pin_dot_$i",
-                            )
-                            val boxShape = RoundedCornerShape(11.dp)
-                            Box(
-                                modifier = Modifier
-                                    .size(width = pinSlotWidth, height = pinSlotHeight)
-                                    .clip(boxShape)
-                                    .background(inputBg)
-                                    .border(
-                                        width = if (active || errorMessage != null) 1.6.dp else 1.dp,
-                                        color = when {
-                                            errorMessage != null -> c.danger
-                                            active -> c.accent
-                                            else -> c.cardBorder
-                                        },
-                                        shape = boxShape,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (filled) {
-                                    Box(
-                                        modifier = Modifier
-                                            .scale(dotScale)
-                                            .size(11.dp)
-                                            .clip(CircleShape)
-                                            .background(c.textPrimary),
-                                    )
-                                } else if (active) {
-                                    Box(
-                                        modifier = Modifier
-                                            .width(2.dp)
-                                            .height(19.dp)
-                                            .clip(CircleShape)
-                                            .background(c.accent),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = errorMessage!!,
-                            color = c.danger,
-                            fontSize = 12.5.sp,
-                            textAlign = TextAlign.Center,
+                // ── MASTER PASSWORD MODE (Frame 09) ────────────────────
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 380.dp)
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(c.inputFill)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (errorMessage != null) c.danger else c.accent,
+                            shape = RoundedCornerShape(12.dp),
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Numeric Keypad
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 9.dp else 11.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        listOf(
-                            listOf("1", "2", "3"),
-                            listOf("4", "5", "6"),
-                            listOf("7", "8", "9"),
-                        ).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(keyHSpacing)) {
-                                row.forEach { digit ->
-                                    VaultKeypadButton(
-                                        label = digit,
-                                        size = keySize,
-                                        enabled = !busy && !isUnlockedReveal,
-                                        bg = inputBg,
-                                    ) { appendPinDigit(digit) }
-                                }
-                            }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(keyHSpacing)) {
-                            if (canUseBiometric) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(keySize)
-                                        .clip(CircleShape)
-                                        .background(c.accentSoft)
-                                        .clickable(enabled = !isUnlockedReveal) { launchBiometricPrompt() },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Fingerprint,
-                                        contentDescription = s.unlockWithBiometricsCta,
-                                        tint = c.navActiveContent,
-                                        modifier = Modifier.size(27.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.size(keySize))
-                            }
-
-                            VaultKeypadButton(
-                                label = "0",
-                                size = keySize,
-                                enabled = !busy && !isUnlockedReveal,
-                                bg = inputBg,
-                            ) { appendPinDigit("0") }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(keySize)
-                                    .clip(CircleShape)
-                                    .clickable(enabled = !busy && !isUnlockedReveal) {
-                                        if (pinDigits.isNotEmpty()) pinDigits = pinDigits.dropLast(1)
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    Icons.AutoMirrored.Rounded.Backspace,
-                                    contentDescription = s.delete,
-                                    tint = c.textSecondary,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    // ── MASTER PASSWORD MODE (Authentic Image 19 Layout) ────
-                    Row(
+                        .clickable(enabled = !busy && !isUnlockedReveal) {
+                            masterFocusRequester.requestFocus()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
                         modifier = Modifier
-                            .widthIn(max = 380.dp)
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(inputBg)
-                            .border(
-                                width = 1.6.dp,
-                                color = if (errorMessage != null) c.danger else Color(0xFF1D6CE0),
-                                shape = RoundedCornerShape(10.dp),
+                            .weight(1f)
+                            .padding(start = 16.dp, end = 4.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (masterPassword.isEmpty()) {
+                            Text(
+                                text = if (s.isVi) "Nhập mật khẩu chính" else "Enter master password",
+                                color = c.textSecondary,
+                                fontSize = 14.sp,
+                            )
+                        }
+                        BasicTextField(
+                            value = masterPassword,
+                            onValueChange = {
+                                masterPassword = it
+                                errorMessage = null
+                            },
+                            singleLine = true,
+                            enabled = !busy && !isUnlockedReveal,
+                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            textStyle = TextStyle(
+                                color = c.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontFamily = if (!showPassword && masterPassword.isNotEmpty()) OpenVaultMonoFontFamily else OpenVaultSansFontFamily,
+                                fontWeight = FontWeight.Normal,
                             ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
+                            cursorBrush = SolidColor(c.accent),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done,
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submitMasterPassword() }),
                             modifier = Modifier
-                                .weight(1f)
-                                .padding(start = 15.dp, end = 4.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (masterPassword.isEmpty()) {
-                                Text(
-                                    text = if (s.isVi) "Nhập mật khẩu chính" else "Enter your password",
-                                    color = c.textMuted,
-                                    fontSize = 15.5.sp,
-                                )
-                            }
-                            BasicTextField(
-                                value = masterPassword,
-                                onValueChange = {
-                                    masterPassword = it
-                                    errorMessage = null
-                                },
-                                singleLine = true,
-                                enabled = !busy && !isUnlockedReveal,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                textStyle = TextStyle(
-                                    color = c.textPrimary,
-                                    fontSize = 15.5.sp,
-                                    fontWeight = FontWeight.Normal,
-                                ),
-                                cursorBrush = SolidColor(c.accent),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Password,
-                                    imeAction = ImeAction.Done,
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { submitMasterPassword() }),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-
-                        if (masterPassword.isNotEmpty()) {
-                            IconButton(
-                                onClick = { showPassword = !showPassword },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = null,
-                                    tint = c.textMuted,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-
-                        // Subtle vertical divider inside the input bar
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(26.dp)
-                                .background(if (c.isDark) Color(0xFF393C44) else c.divider),
+                                .fillMaxWidth()
+                                .focusRequester(masterFocusRequester),
                         )
-
-                        // Trailing Action: Submit arrow if password typed, otherwise Biometric Fingerprint!
-                        Box(
-                            modifier = Modifier
-                                .width(52.dp)
-                                .height(54.dp)
-                                .clickable(enabled = !busy && !isUnlockedReveal) {
-                                    if (masterPassword.isNotEmpty()) {
-                                        submitMasterPassword()
-                                    } else if (canUseBiometric) {
-                                        launchBiometricPrompt()
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            when {
-                                busy -> CircularProgressIndicator(
-                                    color = c.accent,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                masterPassword.isNotEmpty() -> Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = s.unlockButton,
-                                    tint = c.accent,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                canUseBiometric -> Icon(
-                                    Icons.Rounded.Fingerprint,
-                                    contentDescription = s.unlockWithBiometricsCta,
-                                    tint = Color(0xFF3B82F6),
-                                    modifier = Modifier.size(26.dp),
-                                )
-                                else -> Icon(
-                                    Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = s.unlockButton,
-                                    tint = c.textMuted,
-                                    modifier = Modifier.size(21.dp),
-                                )
-                            }
-                        }
                     }
 
-                    if (errorMessage != null) {
-                        Spacer(modifier = Modifier.height(12.dp))
+                    IconButton(
+                        onClick = { showPassword = !showPassword },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            tint = c.textSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(26.dp)
+                            .background(c.divider),
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .width(52.dp)
+                            .height(54.dp)
+                            .clickable(enabled = !busy && !isUnlockedReveal) {
+                                if (masterPassword.isNotEmpty()) {
+                                    submitMasterPassword()
+                                } else if (canUseBiometric) {
+                                    launchBiometricPrompt()
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            busy -> CircularProgressIndicator(
+                                color = c.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            masterPassword.isNotEmpty() -> Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = s.unlockButton,
+                                tint = c.accent,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            canUseBiometric -> Icon(
+                                Icons.Rounded.Fingerprint,
+                                contentDescription = s.unlockWithBiometricsCta,
+                                tint = c.accent,
+                                modifier = Modifier.size(25.dp),
+                            )
+                            else -> Icon(
+                                Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = s.unlockButton,
+                                tint = c.textMuted,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = if (canUseBiometric) {
+                        if (s.isVi) "Nhấn biểu tượng vân tay hoặc nhập Mật khẩu chính" else "Tap the fingerprint icon or enter Master Password"
+                    } else {
+                        if (s.isVi) "Nhập Mật khẩu chính để mở khóa" else "Enter Master Password to unlock"
+                    },
+                    color = c.textSecondary,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                )
+
+                if (canUseBiometric) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = { launchBiometricPrompt() },
+                        enabled = !busy && !isUnlockedReveal,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = c.tonalButtonBg,
+                            contentColor = c.accent,
+                        ),
+                        border = BorderStroke(1.dp, c.tonalButtonBorder),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = errorMessage!!,
-                            color = c.danger,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
+                            text = if (s.isVi) "Mở khóa bằng vân tay" else "Unlock with Fingerprint",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
 
+                if (errorMessage != null) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = errorMessage!!,
+                        color = c.danger,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(1f, fill = true))
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Footer switches
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(bottom = 18.dp),
-                ) {
-                    if (settings.pinEnabled) {
-                        TextButton(
-                            onClick = {
-                                useMasterMode = !useMasterMode
-                                errorMessage = null
-                                pinDigits = ""
-                            },
-                            enabled = !isUnlockedReveal,
-                        ) {
-                            Text(
-                                if (useMasterMode) s.usePin else s.useMasterPassword,
-                                color = c.accent,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 13.5.sp,
-                            )
-                        }
-                    }
-                    if (allowLogout) {
+                // Footer links (Frame 09)
+                if (allowLogout) {
+                    Row(
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(bottom = 22.dp),
+                    ) {
                         TextButton(
                             onClick = { scope.launch { repository.logout(allDevices = false) } },
                             enabled = !isUnlockedReveal,
@@ -676,32 +512,5 @@ fun UnlockScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-    }
-}
-
-@Composable
-private fun VaultKeypadButton(
-    label: String,
-    size: Dp,
-    enabled: Boolean,
-    bg: Color,
-    onClick: () -> Unit,
-) {
-    val c = LocalOpenVaultColors.current
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(bg)
-            .border(0.9.dp, c.cardBorder.copy(alpha = 0.75f), CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = c.textPrimary,
-            fontSize = if (size < 64.dp) 22.sp else 25.sp,
-            fontWeight = FontWeight.Normal,
-        )
     }
 }

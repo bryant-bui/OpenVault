@@ -119,8 +119,24 @@ object PasskeyCryptoEngine {
         Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
     fun base64UrlToBytes(input: String): ByteArray {
-        val normalized = input.trim().replace('+', '-').replace('/', '_').trimEnd('=')
+        val normalized = normalizeCredentialId(input)
         return Base64.getUrlDecoder().decode(normalized)
+    }
+
+    fun normalizeCredentialId(id: String): String =
+        id.trim().replace('+', '-').replace('/', '_').trimEnd('=')
+
+    private fun extractFallbackRpId(fallbackOrigin: String?): String? {
+        if (fallbackOrigin.isNullOrBlank()) return null
+        val trimmed = fallbackOrigin.trim()
+        if (!trimmed.startsWith("http://", ignoreCase = true) &&
+            !trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        return runCatching {
+            URI(trimmed).host?.trim()?.lowercase(Locale.ROOT)?.trimEnd('.')
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     fun sha256(data: ByteArray): ByteArray =
@@ -465,12 +481,16 @@ object PasskeyCryptoEngine {
         val allowCredentialIds: List<String>,
     )
 
-    fun parseCreateRequestJson(requestJson: String): ParsedCreateRequest? = runCatching {
+    fun parseCreateRequestJson(
+        requestJson: String,
+        fallbackOrigin: String? = null,
+    ): ParsedCreateRequest? = runCatching {
         val root = kotlinx.serialization.json.Json.parseToJsonElement(requestJson) as? JsonObject
             ?: return null
         val rp = root["rp"] as? JsonObject ?: return null
         val user = root["user"] as? JsonObject ?: return null
-        val rpId = (rp["id"] as? JsonPrimitive)?.content?.trim().orEmpty()
+        val rawRpId = (rp["id"] as? JsonPrimitive)?.content?.trim().orEmpty()
+        val rpId = rawRpId.ifEmpty { extractFallbackRpId(fallbackOrigin).orEmpty() }
         if (rpId.isEmpty()) return null
 
         val rpName = (rp["name"] as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() } ?: rpId
@@ -502,10 +522,14 @@ object PasskeyCryptoEngine {
         )
     }.getOrNull()
 
-    fun parseGetRequestJson(requestJson: String): ParsedGetRequest? = runCatching {
+    fun parseGetRequestJson(
+        requestJson: String,
+        fallbackOrigin: String? = null,
+    ): ParsedGetRequest? = runCatching {
         val root = kotlinx.serialization.json.Json.parseToJsonElement(requestJson) as? JsonObject
             ?: return null
-        val rpId = (root["rpId"] as? JsonPrimitive)?.content?.trim().orEmpty()
+        val rawRpId = (root["rpId"] as? JsonPrimitive)?.content?.trim().orEmpty()
+        val rpId = rawRpId.ifEmpty { extractFallbackRpId(fallbackOrigin).orEmpty() }
         if (rpId.isEmpty()) return null
         val challenge = (root["challenge"] as? JsonPrimitive)?.content.orEmpty()
         val allowIds = extractDescriptorIds(root["allowCredentials"])
@@ -520,7 +544,9 @@ object PasskeyCryptoEngine {
     private fun extractDescriptorIds(element: JsonElement?): List<String> {
         val arr = element as? JsonArray ?: return emptyList()
         return arr.mapNotNull { item ->
-            ((item as? JsonObject)?.get("id") as? JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            ((item as? JsonObject)?.get("id") as? JsonPrimitive)?.content
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::normalizeCredentialId)
         }
     }
 }

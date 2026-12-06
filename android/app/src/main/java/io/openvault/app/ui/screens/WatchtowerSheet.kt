@@ -1,5 +1,6 @@
 package io.openvault.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -24,11 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,7 +76,10 @@ fun WatchtowerTabScreen(
     checkReused: Boolean = true,
     checkTwoFactor: Boolean = true,
     isSyncing: Boolean = false,
+    showBackButton: Boolean = false,
+    onBack: (() -> Unit)? = null,
     selectedItemId: String? = null,
+    onOpenAccounts: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenGenerator: () -> Unit,
     onOpenQrScanner: () -> Unit,
@@ -90,6 +96,10 @@ fun WatchtowerTabScreen(
     var expandReused by remember { mutableStateOf(false) }
     var expandMissing2fa by remember { mutableStateOf(false) }
     var animNonce by remember { mutableIntStateOf(0) }
+
+    BackHandler(enabled = showBackButton && onBack != null && !searchActive) {
+        onBack?.invoke()
+    }
 
     val targetScore = (report.score * 10).coerceIn(0, 1000)
 
@@ -157,13 +167,21 @@ fun WatchtowerTabScreen(
             query = "",
             onQueryChange = { },
             placeholder = if (fold.isNarrowCover) s.searchShort else s.searchAlerts,
-            isSyncing = isSyncing,
             onSearchActivated = { searchActive = true },
-            onSync = onSync,
-            onOpenGenerator = onOpenGenerator,
-            onOpenQrScanner = onOpenQrScanner,
-            onOpenSettings = onOpenSettings,
-            onLock = onLock,
+            onOpenAccounts = onOpenAccounts,
+            leadingAction = if (showBackButton && onBack != null) {
+                {
+                    IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = s.back,
+                            tint = c.textPrimary,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
         )
 
         Box(

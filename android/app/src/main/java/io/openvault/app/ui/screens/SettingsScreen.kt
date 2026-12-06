@@ -137,6 +137,7 @@ fun SettingsScreen(
     repository: VaultRepository,
     activity: FragmentActivity?,
     showCloseButton: Boolean = true,
+    accountsOnly: Boolean = false,
     onOpenWelcomeTour: (() -> Unit)? = null,
     onBack: () -> Unit,
     onShowMessage: (String) -> Unit,
@@ -180,17 +181,10 @@ fun SettingsScreen(
         }
     }
 
-    var page by remember { mutableStateOf(SettingsPage.ROOT) }
-
-    var showPinDialog by remember { mutableStateOf(false) }
-    var pinInput by remember { mutableStateOf("") }
-    var pinConfirm by remember { mutableStateOf("") }
-    var pinBusy by remember { mutableStateOf(false) }
-    var pinError by remember { mutableStateOf<String?>(null) }
+    var page by remember(accountsOnly) { mutableStateOf(if (accountsOnly) SettingsPage.ACCOUNTS else SettingsPage.ROOT) }
 
     var showAutoLockDialog by remember { mutableStateOf(false) }
     var showClipboardDialog by remember { mutableStateOf(false) }
-    var showPinAttemptsDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
@@ -368,7 +362,7 @@ fun SettingsScreen(
         exportLauncher.launch(fileName)
     }
 
-    BackHandler(enabled = page != SettingsPage.ROOT) {
+    BackHandler(enabled = !accountsOnly && page != SettingsPage.ROOT) {
         page = SettingsPage.ROOT
     }
 
@@ -409,7 +403,11 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (page != SettingsPage.ROOT) {
+            if (accountsOnly) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = c.textPrimary)
+                }
+            } else if (page != SettingsPage.ROOT) {
                 IconButton(onClick = { page = SettingsPage.ROOT }) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = s.back, tint = c.textPrimary)
                 }
@@ -563,6 +561,14 @@ fun SettingsScreen(
                             hPad = hPad,
                             onClick = { showLanguageDialog = true },
                         )
+
+                        SettingsToggleItem(
+                            title = s.leftHandedAddButton,
+                            subtitle = s.leftHandedAddButtonSub,
+                            checked = settings.addButtonOnLeft,
+                            hPad = hPad,
+                            onCheckedChange = { repository.preferences.setAddButtonOnLeft(it) },
+                        )
                     }
 
                     SettingsPage.SECURITY -> {
@@ -602,29 +608,13 @@ fun SettingsScreen(
                             },
                         )
 
-                        SettingsToggleItem(
-                            title = s.unlockWithPin,
-                            checked = settings.pinEnabled,
-                            hPad = hPad,
-                            onCheckedChange = { enable ->
-                                if (!enable) {
-                                    repository.disablePin()
-                                    onShowMessage(if (s.isVi) "Đã tắt mã PIN." else "PIN disabled.")
-                                } else {
-                                    pinInput = ""
-                                    pinConfirm = ""
-                                    pinError = null
-                                    showPinDialog = true
-                                }
-                            },
-                        )
-
-                        if (settings.pinEnabled) {
-                            SettingsValueRow(
-                                title = s.pinAttemptLimit,
-                                value = "${settings.pinMaxAttempts} ${s.attemptsSuffix}",
+                        if (settings.biometricEnabled && BiometricKeyManager.isLegacyFingerprintAvailable(context)) {
+                            SettingsToggleItem(
+                                title = s.customFingerprintPopup,
+                                subtitle = s.customFingerprintPopupSub,
+                                checked = settings.customFingerprintDialog,
                                 hPad = hPad,
-                                onClick = { showPinAttemptsDialog = true },
+                                onCheckedChange = { repository.preferences.setCustomFingerprintDialog(it) },
                             )
                         }
 
@@ -1167,91 +1157,6 @@ fun SettingsScreen(
                 showClipboardDialog = false
             },
             onDismiss = { showClipboardDialog = false },
-        )
-    }
-
-    if (showPinAttemptsDialog) {
-        SingleChoiceDialog(
-            title = s.pinAttemptLimit,
-            options = listOf(3, 5).map { cnt -> cnt to "$cnt ${s.attemptsSuffix}" },
-            selected = settings.pinMaxAttempts,
-            onSelect = {
-                repository.preferences.setPinMaxAttempts(it)
-                showPinAttemptsDialog = false
-            },
-            onDismiss = { showPinAttemptsDialog = false },
-        )
-    }
-
-    if (showPinDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!pinBusy) showPinDialog = false },
-            containerColor = c.surfaceElevated,
-            title = { Text(s.unlockWithPin, color = c.textPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (s.isVi) "Mã PIN 6 số bọc bằng PBKDF2-SHA256 600.000 vòng. Nhập đủ 6 số sẽ tự động mở khóa."
-                        else "6-digit PIN wrapped with PBKDF2-SHA256 (600,000 rounds). Automatically unlocks on the 6th digit.",
-                        color = c.textSecondary,
-                        fontSize = 13.sp,
-                    )
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = { txt -> pinInput = txt.filter { it.isDigit() }.take(6); pinError = null },
-                        label = { Text(if (s.isVi) "Nhập PIN (6 số)" else "Enter 6-digit PIN") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                    OutlinedTextField(
-                        value = pinConfirm,
-                        onValueChange = { txt -> pinConfirm = txt.filter { it.isDigit() }.take(6); pinError = null },
-                        label = { Text(if (s.isVi) "Xác nhận PIN" else "Confirm PIN") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                    )
-                    if (pinError != null) Text(pinError!!, color = c.danger, fontSize = 12.5.sp)
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = !pinBusy,
-                    onClick = {
-                        if (pinInput.length != 6) {
-                            pinError = if (s.isVi) "Vui lòng nhập đủ 6 chữ số." else "Please enter exactly 6 digits."
-                            return@TextButton
-                        }
-                        if (pinInput != pinConfirm) {
-                            pinError = if (s.isVi) "Mã PIN không khớp." else "PINs do not match."
-                            return@TextButton
-                        }
-                        pinBusy = true
-                        scope.launch {
-                            runCatching { repository.enablePin(pinInput) }
-                                .onSuccess {
-                                    pinBusy = false
-                                    showPinDialog = false
-                                    onShowMessage(if (s.isVi) "Đã bật mã PIN 6 số!" else "6-digit PIN enabled!")
-                                }
-                                .onFailure {
-                                    pinBusy = false
-                                    pinError = it.message
-                                }
-                        }
-                    },
-                ) {
-                    Text(if (pinBusy) "…" else s.save, color = c.accent, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(enabled = !pinBusy, onClick = { showPinDialog = false }) {
-                    Text(s.cancel, color = c.textSecondary)
-                }
-            },
         )
     }
 
@@ -1813,7 +1718,6 @@ private fun StepUpAuthDialog(
     val account by repository.preferences.account.collectAsState()
 
     var password by remember { mutableStateOf("") }
-    var pin by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -1880,36 +1784,6 @@ private fun StepUpAuthDialog(
                 ) {
                     Text(if (s.isVi) "Xác nhận bằng mật khẩu chính" else "Confirm with master password")
                 }
-                if (settings.pinEnabled) {
-                    OutlinedTextField(
-                        value = pin,
-                        onValueChange = { pin = it.filter { ch -> ch.isDigit() }.take(12); error = null },
-                        label = { Text(if (s.isVi) "Hoặc mã PIN" else "Or PIN") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        enabled = !busy && pin.isNotEmpty(),
-                        onClick = {
-                            busy = true
-                            scope.launch {
-                                val outcome = repository.unlockWithPin(pin)
-                                if (outcome.success) {
-                                    busy = false
-                                    onVerified()
-                                } else {
-                                    fail(outcome.errorMessage)
-                                }
-                            }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text(if (s.isVi) "Xác nhận bằng mã PIN" else "Confirm with PIN")
-                    }
-                }
                 if (settings.biometricEnabled && activity != null) {
                     Button(
                         enabled = !busy,
@@ -1936,6 +1810,7 @@ private fun StepUpAuthDialog(
                                 activity = host,
                                 title = if (s.isVi) "Xác thực xuất kho" else "Verify export",
                                 subtitle = account.email,
+                                negativeText = s.cancel,
                                 cipher = cipher,
                                 onSuccess = { authed ->
                                     if (repository.unlockWithBiometricCipher(authed)) {

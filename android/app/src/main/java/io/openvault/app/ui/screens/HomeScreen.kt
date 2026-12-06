@@ -1,7 +1,13 @@
 package io.openvault.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,15 +30,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,21 +51,30 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.openvault.app.core.crypto.TotpEngine
 import io.openvault.app.core.crypto.VaultItem
+import io.openvault.app.core.crypto.WatchtowerReport
 import io.openvault.app.core.security.HomeSectionPref
 import io.openvault.app.core.security.HomeSectionType
 import io.openvault.app.ui.components.CategoryIconBadge
+import io.openvault.app.ui.components.HomeGreetingTopBar
 import io.openvault.app.ui.components.ItemIconTile
 import io.openvault.app.ui.components.OnePassCard
 import io.openvault.app.ui.components.OnePassItemRow
-import io.openvault.app.ui.components.OnePassSearchModeView
-import io.openvault.app.ui.components.OnePassTopSearchBar
+import io.openvault.app.ui.components.OpenVaultAmbientBackdrop
 import io.openvault.app.ui.components.TotpInlineCountdown
 import io.openvault.app.ui.components.TrackFabScrollEffect
 import io.openvault.app.ui.theme.LocalFoldableLayout
@@ -66,39 +82,42 @@ import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
 import io.openvault.app.ui.theme.OpenVaultMonoFontFamily
 import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * Authentic 1Password 8 Android Home Screen:
- * - Single-row Search Pill + Pencil Customize button + Avatar dropdown
- * - User-customizable ordered sections: Pinned 2FA, Profile, Favorites, Recently Created, Frequently Used
- * - By default, only the FIRST visible non-empty collapsible section (excluding Pinned 2FA & Profile) expands; all others start collapsed.
- * - Blue-outlined "✎ Customize" button at bottom
+ * Redesigned Home Screen (Frames 10, 12, 15):
+ * - Ambient gradient + dot grid backdrop
+ * - 3-part Greeting top bar (Search left, "Xin Chào, <Name>" center, Avatar dropdown right)
+ * - Swipe left -> right opens Search Mode; swipe right -> left opens Settings/Account
+ * - User-customizable ordered sections: Summary Card (Gauge + Weak/Reused + 2FA/Passkeys),
+ *   Pinned 2FA, Profile, Favorites, Recently Created, Frequently Used
+ * - Tonal "Tùy chỉnh" button at bottom opening the Customize Home bottom sheet
  */
 @Composable
 fun HomeScreen(
     email: String,
     items: List<VaultItem>,
     homeSections: List<HomeSectionPref>,
+    watchtowerReport: WatchtowerReport,
     usageCounts: Map<String, Int>,
-    isSyncing: Boolean,
     selectedItemId: String? = null,
     onFabExpandedChange: (Boolean) -> Unit = {},
+    onOpenSearch: () -> Unit,
+    onOpenAccounts: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenCustomizeHome: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenGenerator: () -> Unit,
-    onOpenQrScanner: () -> Unit,
+    onOpenWatchtower: () -> Unit,
+    onOpenTotpHub: () -> Unit,
     onOpenNewItem: () -> Unit,
-    onSync: () -> Unit,
-    onLock: () -> Unit,
     onSelectItem: (VaultItem) -> Unit,
     onCopyTotp: (title: String, code: String) -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
     val s = LocalStrings.current
     val fold = LocalFoldableLayout.current
-    var searchActive by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+
     var sectionExpansionOverrides by remember { mutableStateOf<Map<HomeSectionType, Boolean>>(emptyMap()) }
     val listState = rememberLazyListState()
 
@@ -113,6 +132,8 @@ fun HomeScreen(
     }
 
     val activeItems = remember(items) { items.filter { !it.isDeleted } }
+    val totpCount = remember(activeItems) { activeItems.count { it.hasTotp } }
+    val passkeyCount = remember(activeItems) { activeItems.count { it.hasPasskeys } }
     val pinnedTotpItems = remember(activeItems) { activeItems.filter { it.hasTotp }.take(8) }
     val favoriteItems = remember(activeItems) { activeItems.filter { it.favorite } }
     val recentItems = remember(activeItems) {
@@ -125,7 +146,7 @@ fun HomeScreen(
             .take(8)
     }
 
-    // Determine the first visible non-empty collapsible section (excluding Pinned 2FA and Profile)
+    // Default expansion: first visible non-empty collapsible section starts expanded
     val firstExpandedSection = remember(homeSections, favoriteItems.size, frequentItems.size) {
         homeSections
             .filter { it.visible }
@@ -135,7 +156,7 @@ fun HomeScreen(
                     HomeSectionType.FAVORITES -> favoriteItems.isNotEmpty()
                     HomeSectionType.RECENT -> true
                     HomeSectionType.FREQUENT -> frequentItems.isNotEmpty()
-                    HomeSectionType.PINNED_TOTP, HomeSectionType.PROFILE -> false
+                    HomeSectionType.SUMMARY_CARD, HomeSectionType.PINNED_TOTP, HomeSectionType.PROFILE -> false
                 }
             }
     }
@@ -149,197 +170,123 @@ fun HomeScreen(
 
     TrackFabScrollEffect(listState = listState, onExpandedChange = onFabExpandedChange)
 
-    val searchResults = remember(activeItems, query) {
-        val q = query.trim().lowercase()
-        if (q.isEmpty()) emptyList()
-        else activeItems.filter { item ->
-            item.name.lowercase().contains(q) ||
-                item.login?.username?.lowercase()?.contains(q) == true ||
-                item.login?.uris?.any { it.uri.lowercase().contains(q) } == true ||
-                item.card?.cardholderName?.lowercase()?.contains(q) == true ||
-                item.identity?.fullName?.lowercase()?.contains(q) == true ||
-                item.notes.lowercase().contains(q)
-        }
-    }
+    val bottomInset = if (fold.isTwoPane) 28.dp else 118.dp
 
-    val bottomInset = if (fold.isTwoPane) 28.dp else 156.dp
-
-    if (searchActive) {
-        OnePassSearchModeView(
-            email = email,
-            query = query,
-            onQueryChange = { query = it },
-            placeholder = s.searchInVault,
-            results = searchResults,
-            selectedItemId = selectedItemId,
-            onSelectItem = {
-                searchActive = false
-                query = ""
-                onSelectItem(it)
-            },
-            onCloseSearch = {
-                searchActive = false
-                query = ""
-            },
-            onOpenSettings = onOpenSettings,
-            onOpenGenerator = onOpenGenerator,
-            onOpenQrScanner = onOpenQrScanner,
-            onSync = onSync,
-            onLock = onLock,
-            isSyncing = isSyncing,
-        )
-        return
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.background)
-            .statusBarsPadding(),
-    ) {
-        OnePassTopSearchBar(
-            email = email,
-            query = "",
-            onQueryChange = { },
-            placeholder = if (fold.isNarrowCover) s.searchShort else s.searchInVault,
-            isSyncing = isSyncing,
-            onSearchActivated = { searchActive = true },
-            onSync = onSync,
-            onOpenGenerator = onOpenGenerator,
-            onOpenQrScanner = onOpenQrScanner,
-            onOpenSettings = onOpenSettings,
-            onLock = onLock,
-            trailingAction = {
-                IconButton(
-                    onClick = onOpenCustomizeHome,
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = s.customize,
-                        tint = c.textPrimary,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            },
-        )
-
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            LazyColumn(
-                state = listState,
+    Box(modifier = Modifier.fillMaxSize()) {
+        OpenVaultAmbientBackdrop(showDotGrid = true) {
+            Column(
                 modifier = Modifier
-                    .widthIn(max = 680.dp)
-                    .fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = fold.horizontalPadding,
-                    end = fold.horizontalPadding,
-                    top = 4.dp,
-                    bottom = bottomInset,
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .fillMaxSize()
+                    .statusBarsPadding(),
             ) {
-                if (query.isNotBlank()) {
-                    item {
-                        if (searchResults.isEmpty()) {
-                            OnePassCard(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "${s.noMatchingItems} \"$query\"",
-                                    color = c.textSecondary,
-                                    fontSize = 15.5.sp,
-                                )
-                            }
-                        } else {
-                            OnePassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                padding = PaddingValues(vertical = 6.dp),
-                            ) {
-                                Column {
-                                    searchResults.forEach { item ->
-                                        OnePassItemRow(
-                                            item = item,
-                                            showFavoriteBadge = true,
-                                            selected = fold.isTwoPane && item.id == selectedItemId,
-                                            onClick = { onSelectItem(item) },
+                HomeGreetingTopBar(
+                    email = email,
+                    onSearchActivated = onOpenSearch,
+                    onOpenAccounts = onOpenAccounts,
+                )
+
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = fold.horizontalPadding,
+                            end = fold.horizontalPadding,
+                            top = 8.dp,
+                            bottom = bottomInset,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        homeSections.filter { it.visible }.forEach { pref ->
+                            when (pref.toTypeOrNull()) {
+                                HomeSectionType.SUMMARY_CARD -> {
+                                    item(key = "section_summary_card") {
+                                        HomeSummaryCard(
+                                            report = watchtowerReport,
+                                            totpCount = totpCount,
+                                            passkeyCount = passkeyCount,
+                                            onOpenWatchtower = onOpenWatchtower,
+                                            onOpenTotpHub = onOpenTotpHub,
                                         )
                                     }
                                 }
-                            }
-                        }
-                    }
-                } else {
-                    homeSections.filter { it.visible }.forEach { pref ->
-                        when (pref.toTypeOrNull()) {
-                            HomeSectionType.PINNED_TOTP -> {
-                                if (pinnedTotpItems.isNotEmpty()) {
-                                    item(key = "section_totp") {
-                                        val cardWidth = if (fold.isNarrowCover) 190.dp else 212.dp
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            pinnedTotpItems.forEach { item ->
-                                                val totp = remember(item.login?.totp, nowSec) {
-                                                    item.login?.totp?.let { TotpEngine.generateFromInput(it, nowSec) }
-                                                }
-                                                if (totp != null) {
-                                                    val dotFormatted = if (totp.code.length == 6) {
-                                                        "${totp.code.substring(0, 3)} · ${totp.code.substring(3)}"
-                                                    } else {
-                                                        totp.formattedCode
+
+                                HomeSectionType.PINNED_TOTP -> {
+                                    if (pinnedTotpItems.isNotEmpty()) {
+                                        item(key = "section_totp") {
+                                            val cardWidth = if (fold.isNarrowCover) 190.dp else 212.dp
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                pinnedTotpItems.forEach { item ->
+                                                    val totp = remember(item.login?.totp, nowSec) {
+                                                        item.login?.totp?.let { TotpEngine.generateFromInput(it, nowSec) }
                                                     }
-                                                    OnePassCard(
-                                                        modifier = Modifier.width(cardWidth),
-                                                        cornerRadius = 16.dp,
-                                                        padding = PaddingValues(14.dp),
-                                                        onClick = { onCopyTotp(item.name, totp.code) },
-                                                    ) {
-                                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                            Row(
-                                                                verticalAlignment = Alignment.CenterVertically,
-                                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                            ) {
-                                                                ItemIconTile(
-                                                                    title = item.name,
-                                                                    type = item.type,
-                                                                    size = 26.dp,
-                                                                    secureNoteType = item.secureNoteType,
-                                                                    customIconBase64 = item.customIconBase64,
-                                                                    websiteUrl = item.primaryWebsiteUrl,
-                                                                )
-                                                                Text(
-                                                                    text = item.name,
-                                                                    color = c.textPrimary,
-                                                                    fontSize = 15.sp,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                )
-                                                            }
-                                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                                Text(
-                                                                    text = s.oneTimePassword,
-                                                                    color = c.fieldLabel,
-                                                                    fontSize = 12.5.sp,
-                                                                    fontWeight = FontWeight.Medium,
-                                                                )
+                                                    if (totp != null) {
+                                                        val dotFormatted = if (totp.code.length == 6) {
+                                                            "${totp.code.substring(0, 3)} · ${totp.code.substring(3)}"
+                                                        } else {
+                                                            totp.formattedCode
+                                                        }
+                                                        OnePassCard(
+                                                            modifier = Modifier.width(cardWidth),
+                                                            cornerRadius = 16.dp,
+                                                            backgroundColor = c.midnightCard,
+                                                            borderColor = c.midnightBorder,
+                                                            padding = PaddingValues(14.dp),
+                                                            onClick = { onCopyTotp(item.name, totp.code) },
+                                                        ) {
+                                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                                 Row(
-                                                                    modifier = Modifier.fillMaxWidth(),
-                                                                    horizontalArrangement = Arrangement.SpaceBetween,
                                                                     verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                                 ) {
-                                                                    Text(
-                                                                        text = dotFormatted,
-                                                                        color = c.textPrimary,
-                                                                        fontFamily = OpenVaultMonoFontFamily,
-                                                                        fontSize = 18.sp,
-                                                                        fontWeight = FontWeight.SemiBold,
+                                                                    ItemIconTile(
+                                                                        title = item.name,
+                                                                        type = item.type,
+                                                                        size = 26.dp,
+                                                                        secureNoteType = item.secureNoteType,
+                                                                        customIconBase64 = item.customIconBase64,
+                                                                        websiteUrl = item.primaryWebsiteUrl,
                                                                     )
-                                                                    TotpInlineCountdown(totp = totp)
+                                                                    Text(
+                                                                        text = item.name,
+                                                                        color = c.textPrimary,
+                                                                        fontSize = 15.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                }
+                                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                                    Text(
+                                                                        text = s.oneTimePassword,
+                                                                        color = c.fieldLabel,
+                                                                        fontSize = 12.5.sp,
+                                                                        fontWeight = FontWeight.Medium,
+                                                                    )
+                                                                    Row(
+                                                                        modifier = Modifier.fillMaxWidth(),
+                                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                    ) {
+                                                                        Text(
+                                                                            text = dotFormatted,
+                                                                            color = c.textPrimary,
+                                                                            fontFamily = OpenVaultMonoFontFamily,
+                                                                            fontSize = 18.sp,
+                                                                            fontWeight = FontWeight.SemiBold,
+                                                                        )
+                                                                        TotpInlineCountdown(totp = totp)
+                                                                    }
                                                                 }
                                                             }
                                                         }
@@ -349,274 +296,485 @@ fun HomeScreen(
                                         }
                                     }
                                 }
-                            }
 
-                            HomeSectionType.PROFILE -> {
-                                item(key = "section_profile") {
-                                    OnePassCard(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
-                                        onClick = onOpenProfile,
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        ) {
-                                            CategoryIconBadge(
-                                                icon = Icons.Rounded.Person,
-                                                tint = Color(0xFF0C74F2),
-                                                background = Color.White,
-                                                size = 38.dp,
-                                                circular = true,
-                                            )
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = s.profile,
-                                                    color = c.textPrimary,
-                                                    fontSize = 17.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                )
-                                                Text(
-                                                    text = s.profileSubtitle,
-                                                    color = c.textSecondary,
-                                                    fontSize = 14.5.sp,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            HomeSectionType.FAVORITES -> {
-                                if (favoriteItems.isNotEmpty()) {
-                                    item(key = "section_favorites") {
+                                HomeSectionType.PROFILE -> {
+                                    item(key = "section_profile") {
                                         OnePassCard(
                                             modifier = Modifier.fillMaxWidth(),
-                                            padding = PaddingValues(vertical = 6.dp),
+                                            backgroundColor = c.midnightCard,
+                                            borderColor = c.midnightBorder,
+                                            padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
+                                            onClick = onOpenProfile,
                                         ) {
-                                            Column {
-                                                Row(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable {
-                                                            sectionExpansionOverrides = sectionExpansionOverrides + (
-                                                                HomeSectionType.FAVORITES to !favoritesExpanded
-                                                            )
-                                                        }
-                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                                ) {
-                                                    CategoryIconBadge(
-                                                        icon = Icons.Rounded.Star,
-                                                        tint = Color(0xFF1F1604),
-                                                        background = Color(0xFFFBBF24),
-                                                        size = 38.dp,
-                                                        circular = true,
-                                                    )
-                                                    Text(
-                                                        text = s.favorites,
-                                                        color = c.textPrimary,
-                                                        fontSize = 17.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    Icon(
-                                                        imageVector = if (favoritesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                                        contentDescription = null,
-                                                        tint = c.accent,
-                                                        modifier = Modifier.size(24.dp),
-                                                    )
-                                                }
-
-                                                AnimatedVisibility(visible = favoritesExpanded) {
-                                                    Column(modifier = Modifier.padding(bottom = 4.dp)) {
-                                                        favoriteItems.forEach { item ->
-                                                            OnePassItemRow(
-                                                                item = item,
-                                                                showFavoriteBadge = true,
-                                                                selected = fold.isTwoPane && item.id == selectedItemId,
-                                                                onClick = { onSelectItem(item) },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            HomeSectionType.RECENT -> {
-                                item(key = "section_recent") {
-                                    OnePassCard(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        padding = PaddingValues(vertical = 6.dp),
-                                    ) {
-                                        Column {
                                             Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clickable {
-                                                        sectionExpansionOverrides = sectionExpansionOverrides + (
-                                                            HomeSectionType.RECENT to !recentExpanded
-                                                        )
-                                                    }
-                                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                             ) {
                                                 CategoryIconBadge(
-                                                    icon = Icons.Rounded.History,
-                                                    tint = Color(0xFF07233B),
-                                                    background = Color(0xFF60B8FF),
+                                                    icon = Icons.Rounded.Person,
+                                                    tint = c.accentButtonBg,
+                                                    background = Color.White,
                                                     size = 38.dp,
                                                     circular = true,
                                                 )
-                                                Text(
-                                                    text = s.recentlyCreated,
-                                                    color = c.textPrimary,
-                                                    fontSize = 17.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                Icon(
-                                                    imageVector = if (recentExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                                    contentDescription = null,
-                                                    tint = c.accent,
-                                                    modifier = Modifier.size(24.dp),
-                                                )
-                                            }
-
-                                            AnimatedVisibility(visible = recentExpanded) {
-                                                if (recentItems.isEmpty()) {
-                                                    Row(
-                                                        modifier = Modifier
-                                                            .fillMaxWidth()
-                                                            .clickable(onClick = onOpenNewItem)
-                                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                                    ) {
-                                                        Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = c.accent)
-                                                        Text(
-                                                            text = s.emptyHomeHint,
-                                                            color = c.textSecondary,
-                                                            fontSize = 14.5.sp,
-                                                        )
-                                                    }
-                                                } else {
-                                                    Column(modifier = Modifier.padding(bottom = 4.dp)) {
-                                                        recentItems.forEach { item ->
-                                                            OnePassItemRow(
-                                                                item = item,
-                                                                showFavoriteBadge = true,
-                                                                selected = fold.isTwoPane && item.id == selectedItemId,
-                                                                onClick = { onSelectItem(item) },
-                                                            )
-                                                        }
-                                                    }
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        text = s.profile,
+                                                        color = c.textPrimary,
+                                                        fontSize = 17.sp,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                    Text(
+                                                        text = s.profileSubtitle,
+                                                        color = c.textSecondary,
+                                                        fontSize = 14.sp,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
                                                 }
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            HomeSectionType.FREQUENT -> {
-                                if (frequentItems.isNotEmpty()) {
-                                    item(key = "section_frequent") {
-                                        OnePassCard(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            padding = PaddingValues(vertical = 6.dp),
-                                        ) {
-                                            Column {
+                                HomeSectionType.FAVORITES -> {
+                                    if (favoriteItems.isNotEmpty()) {
+                                        item(key = "section_favorites") {
+                                            CollapsibleHomeSectionCard(
+                                                title = s.favorites,
+                                                icon = Icons.Rounded.Star,
+                                                iconTint = Color(0xFF1F1604),
+                                                iconBg = c.warning,
+                                                expanded = favoritesExpanded,
+                                                onToggleExpand = {
+                                                    sectionExpansionOverrides = sectionExpansionOverrides + (
+                                                        HomeSectionType.FAVORITES to !favoritesExpanded
+                                                    )
+                                                },
+                                                items = favoriteItems,
+                                                selectedItemId = if (fold.isTwoPane) selectedItemId else null,
+                                                onSelectItem = onSelectItem,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HomeSectionType.RECENT -> {
+                                    item(key = "section_recent") {
+                                        CollapsibleHomeSectionCard(
+                                            title = s.recentlyCreated,
+                                            icon = Icons.Rounded.History,
+                                            iconTint = Color(0xFF07233B),
+                                            iconBg = Color(0xFF60B8FF),
+                                            expanded = recentExpanded,
+                                            onToggleExpand = {
+                                                sectionExpansionOverrides = sectionExpansionOverrides + (
+                                                    HomeSectionType.RECENT to !recentExpanded
+                                                )
+                                            },
+                                            items = recentItems,
+                                            selectedItemId = if (fold.isTwoPane) selectedItemId else null,
+                                            onSelectItem = onSelectItem,
+                                            emptyContent = {
                                                 Row(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .clickable {
-                                                            sectionExpansionOverrides = sectionExpansionOverrides + (
-                                                                HomeSectionType.FREQUENT to !frequentExpanded
-                                                            )
-                                                        }
-                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                        .clickable(onClick = onOpenNewItem)
+                                                        .padding(horizontal = 16.dp, vertical = 14.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                                 ) {
-                                                    CategoryIconBadge(
-                                                        icon = Icons.Rounded.KeyboardDoubleArrowRight,
-                                                        tint = Color(0xFF052E16),
-                                                        background = Color(0xFF4ADE80),
-                                                        size = 38.dp,
-                                                        circular = true,
-                                                    )
+                                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = c.accent)
                                                     Text(
-                                                        text = s.frequentlyUsed,
-                                                        color = c.textPrimary,
-                                                        fontSize = 17.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.weight(1f),
-                                                    )
-                                                    Icon(
-                                                        imageVector = if (frequentExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                                        contentDescription = null,
-                                                        tint = c.accent,
-                                                        modifier = Modifier.size(24.dp),
+                                                        text = s.emptyHomeHint,
+                                                        color = c.textSecondary,
+                                                        fontSize = 14.5.sp,
                                                     )
                                                 }
+                                            },
+                                        )
+                                    }
+                                }
 
-                                                AnimatedVisibility(visible = frequentExpanded) {
-                                                    Column(modifier = Modifier.padding(bottom = 4.dp)) {
-                                                        frequentItems.forEach { item ->
-                                                            OnePassItemRow(
-                                                                item = item,
-                                                                showFavoriteBadge = true,
-                                                                selected = fold.isTwoPane && item.id == selectedItemId,
-                                                                onClick = { onSelectItem(item) },
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                HomeSectionType.FREQUENT -> {
+                                    if (frequentItems.isNotEmpty()) {
+                                        item(key = "section_frequent") {
+                                            CollapsibleHomeSectionCard(
+                                                title = s.frequentlyUsed,
+                                                icon = Icons.Rounded.KeyboardDoubleArrowRight,
+                                                iconTint = Color(0xFF052E16),
+                                                iconBg = c.success,
+                                                expanded = frequentExpanded,
+                                                onToggleExpand = {
+                                                    sectionExpansionOverrides = sectionExpansionOverrides + (
+                                                        HomeSectionType.FREQUENT to !frequentExpanded
+                                                    )
+                                                },
+                                                items = frequentItems,
+                                                selectedItemId = if (fold.isTwoPane) selectedItemId else null,
+                                                onSelectItem = onSelectItem,
+                                            )
                                         }
                                     }
                                 }
-                            }
 
-                            null -> Unit
+                                null -> Unit
+                            }
+                        }
+
+                        // Tonal Customize Button (Frame 10)
+                        item(key = "btn_customize") {
+                            Surface(
+                                onClick = onOpenCustomizeHome,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(49.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = c.tonalButtonBg,
+                                border = BorderStroke(1.dp, c.tonalButtonBorder),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = s.customize,
+                                        color = c.navActiveContent,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+}
 
-                    // Authentic Blue-Outlined "✎ Customize" Button
-                    item(key = "btn_customize") {
-                        Surface(
-                            onClick = onOpenCustomizeHome,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (c.isDark) Color(0xFF10131A) else c.surface,
-                            border = BorderStroke(1.dp, c.accent.copy(alpha = 0.72f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = null,
-                                    tint = c.navActiveContent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Text(
-                                    text = "  ${s.customize}",
-                                    color = c.navActiveContent,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Medium,
+@Composable
+private fun HomeSummaryCard(
+    report: WatchtowerReport,
+    totpCount: Int,
+    passkeyCount: Int,
+    onOpenWatchtower: () -> Unit,
+    onOpenTotpHub: () -> Unit,
+) {
+    val c = LocalOpenVaultColors.current
+    val s = LocalStrings.current
+    val fold = LocalFoldableLayout.current
+
+    val targetScore = (report.score * 10).coerceIn(0, 1000)
+    val animatedProgress = remember { Animatable(0f) }
+    LaunchedEffect(targetScore) {
+        animatedProgress.animateTo(
+            targetValue = (targetScore / 1000f).coerceIn(0f, 1f),
+            animationSpec = tween(durationMillis = 850, easing = FastOutSlowInEasing),
+        )
+    }
+
+    val displayedScore = (animatedProgress.value * 1000f).roundToInt()
+    val ratingLabel = when {
+        targetScore >= 850 -> s.ratingFantastic
+        targetScore >= 700 -> s.ratingVeryGood
+        targetScore >= 500 -> s.ratingGood
+        else -> s.ratingNeedsWork
+    }
+    val ratingColor = when {
+        targetScore >= 850 -> c.success
+        targetScore >= 700 -> Color(0xFF38BDF8)
+        targetScore >= 500 -> c.warning
+        else -> c.danger
+    }
+
+    val weakCount = report.weakItems.size
+    val reusedCount = report.reusedItems.size
+    val issueCount = weakCount + reusedCount
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 16.dp else 18.dp),
+    ) {
+        val arcOuterDiameter = if (fold.isNarrowCover) 202.dp else 238.dp
+        val strokeWidthDp = if (fold.isNarrowCover) 15.dp else 18.dp
+        val ringRadiusDp = (arcOuterDiameter - strokeWidthDp) / 2f
+        val outerVisualRadiusDp = arcOuterDiameter / 2f
+        val boxWidth = arcOuterDiameter + 4.dp
+        val boxHeight = if (fold.isNarrowCover) 166.dp else 194.dp
+
+        Box(
+            modifier = Modifier
+                .padding(top = 12.dp)
+                .size(width = boxWidth, height = boxHeight)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(onClick = onOpenWatchtower),
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokeW = strokeWidthDp.toPx()
+                val ringRadius = ringRadiusDp.toPx()
+                val outerVisualRadius = outerVisualRadiusDp.toPx()
+                val gaugeCenter = Offset(x = size.width / 2f, y = outerVisualRadius + 2.dp.toPx())
+                val diameter = ringRadius * 2f
+                val topLeft = Offset(gaugeCenter.x - ringRadius, gaugeCenter.y - ringRadius)
+                val arcSize = Size(diameter, diameter)
+                val startDeg = 150f
+                val totalSweep = 240f
+
+                drawArc(
+                    color = if (c.isDark) Color(0xFF23262F) else Color(0xFFE2E6EE),
+                    startAngle = startDeg,
+                    sweepAngle = totalSweep,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                )
+
+                val activeSweep = (totalSweep * animatedProgress.value).coerceAtLeast(if (targetScore > 0) 6f else 0f)
+                if (activeSweep > 0f) {
+                    drawArc(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xFF22C55E),
+                                Color(0xFF34D399),
+                                Color(0xFF22D3EE),
+                                Color(0xFF3B82F6),
+                            ),
+                            startX = topLeft.x,
+                            endX = topLeft.x + diameter,
+                        ),
+                        startAngle = startDeg,
+                        sweepAngle = activeSweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
+                    )
+                }
+
+                // Crisp centered radial tick marks directly on the arc stroke centerline (matching Frame 21)
+                val tickInner = ringRadius - strokeW * 0.28f
+                val tickOuter = ringRadius + strokeW * 0.28f
+                val tickCount = 24
+                val tickColor = if (c.isDark) Color(0x4D000000) else Color(0x4DFFFFFF)
+                for (i in 1 until tickCount) {
+                    val deg = startDeg + (totalSweep * i / tickCount)
+                    val rad = Math.toRadians(deg.toDouble())
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(
+                            x = gaugeCenter.x + (tickInner * cos(rad)).toFloat(),
+                            y = gaugeCenter.y + (tickInner * sin(rad)).toFloat(),
+                        ),
+                        end = Offset(
+                            x = gaugeCenter.x + (tickOuter * cos(rad)).toFloat(),
+                            y = gaugeCenter.y + (tickOuter * sin(rad)).toFloat(),
+                        ),
+                        strokeWidth = 1.6.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    )
+                }
+
+                // Small cyan indicator triangle above score
+                val triY = gaugeCenter.y - ringRadius * 0.44f
+                val tri = Path().apply {
+                    moveTo(gaugeCenter.x, triY - 5.dp.toPx())
+                    lineTo(gaugeCenter.x - 5.dp.toPx(), triY + 3.dp.toPx())
+                    lineTo(gaugeCenter.x + 5.dp.toPx(), triY + 3.dp.toPx())
+                    close()
+                }
+                drawPath(tri, color = Color(0xFF22D3EE))
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 12.dp else 16.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (fold.isNarrowCover) 74.dp else 88.dp),
+            ) {
+                Text(
+                    text = "$displayedScore",
+                    color = c.textPrimary,
+                    fontSize = if (fold.isNarrowCover) 44.sp else 52.sp,
+                    lineHeight = if (fold.isNarrowCover) 48.sp else 56.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp,
+                )
+                Text(
+                    text = ratingLabel,
+                    color = ratingColor,
+                    fontSize = if (fold.isNarrowCover) 12.sp else 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = if (fold.isNarrowCover) 2.2.sp else 2.6.sp,
+                )
+            }
+        }
+
+        // Two compact stat cards under gauge (Frame 10)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 10.dp else 14.dp),
+        ) {
+            SummaryStatCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.Lock,
+                iconTint = c.danger,
+                iconBg = c.dangerSoft,
+                title = "$issueCount ${s.weakAndReusedLabel}",
+                subtitle = "$weakCount ${s.weakShort} · $reusedCount ${s.reusedShort}",
+                onClick = onOpenWatchtower,
+            )
+            SummaryStatCard(
+                modifier = Modifier.weight(1f),
+                icon = Icons.Rounded.Fingerprint,
+                iconTint = c.fieldLabel,
+                iconBg = c.fieldLabel.copy(alpha = 0.16f),
+                title = s.twoFaAndPasskeysLabel,
+                subtitle = "$totpCount TOTP · $passkeyCount ${s.passkeysShort}",
+                onClick = onOpenTotpHub,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatCard(
+    modifier: Modifier = Modifier,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val c = LocalOpenVaultColors.current
+    OnePassCard(
+        modifier = modifier,
+        cornerRadius = 16.dp,
+        backgroundColor = c.midnightCard,
+        borderColor = c.midnightBorder,
+        padding = PaddingValues(14.dp),
+        onClick = onClick,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    color = c.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    color = c.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleHomeSectionCard(
+    title: String,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    items: List<VaultItem>,
+    selectedItemId: String?,
+    onSelectItem: (VaultItem) -> Unit,
+    emptyContent: (@Composable () -> Unit)? = null,
+) {
+    val c = LocalOpenVaultColors.current
+    OnePassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
+        backgroundColor = c.midnightCard,
+        borderColor = c.midnightBorder,
+        padding = PaddingValues(vertical = 4.dp),
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                CategoryIconBadge(
+                    icon = icon,
+                    tint = iconTint,
+                    background = iconBg,
+                    size = 38.dp,
+                    circular = true,
+                )
+                Text(
+                    text = title,
+                    color = c.textPrimary,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = c.textSecondary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                if (items.isEmpty() && emptyContent != null) {
+                    Column {
+                        HorizontalDivider(color = c.midnightBorder, thickness = 0.6.dp)
+                        emptyContent()
+                    }
+                } else {
+                    Column(modifier = Modifier.padding(bottom = 4.dp)) {
+                        HorizontalDivider(
+                            color = c.midnightBorder,
+                            thickness = 0.6.dp,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        items.forEachIndexed { idx, item ->
+                            OnePassItemRow(
+                                item = item,
+                                showFavoriteBadge = true,
+                                selected = item.id == selectedItemId,
+                                onClick = { onSelectItem(item) },
+                            )
+                            if (idx < items.lastIndex) {
+                                HorizontalDivider(
+                                    color = c.midnightBorder,
+                                    thickness = 0.6.dp,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
                         }

@@ -207,13 +207,14 @@ class PasskeyAuthActivity : FragmentActivity() {
                 showWebsiteIcons = settings.showWebsiteIcons,
                 allowThirdPartyFavicons = settings.allowThirdPartyFavicons,
                 accountAvatarBase64 = settings.accountAvatarBase64,
+                customFingerprintDialog = settings.customFingerprintDialog,
             ) {
                 ProvideFoldableLayout(activity = this@PasskeyAuthActivity) {
                     if (lockState != VaultLockState.UNLOCKED) {
                         UnlockScreen(
                             repository = container.repository,
                             activity = this@PasskeyAuthActivity,
-                            autoTriggerBiometric = true,
+                            autoTriggerBiometric = false,
                             allowLogout = false,
                             onUnlocked = { },
                         )
@@ -395,9 +396,11 @@ class PasskeyAuthActivity : FragmentActivity() {
                 val pkOption = providerReq?.credentialOptions
                     ?.filterIsInstance<GetPublicKeyCredentialOption>()
                     ?.firstOrNull()
-                val parsed = pkOption?.requestJson?.let { PasskeyCryptoEngine.parseGetRequestJson(it) }
                 val origin = providerReq?.callingAppInfo?.let {
                     PrivilegedBrowserAllowlist.resolveOrigin(this, it)
+                }
+                val parsed = pkOption?.requestJson?.let {
+                    PasskeyCryptoEngine.parseGetRequestJson(it, fallbackOrigin = origin)
                 }
                 val cipherId = intent.getStringExtra(EXTRA_CIPHER_ID).orEmpty()
                 val credentialId = intent.getStringExtra(EXTRA_CREDENTIAL_ID).orEmpty()
@@ -429,15 +432,16 @@ class PasskeyAuthActivity : FragmentActivity() {
                         clientDataHashOverride = pkOption.clientDataHash,
                         packageName = providerReq.callingAppInfo.packageName,
                     )
-                    // Audit M-AN-7: persist the incremented signature counter so the RP can
-                    // detect cloned credentials. Best-effort: a failed save must not block
-                    // the sign-in itself (see VaultRepository.updatePasskeyCounter).
-                    runCatching {
-                        container.repository.updatePasskeyCounter(
-                            cipherId = cipherId,
-                            credentialId = credentialId,
-                            nextCounter = signed.nextCounter,
-                        )
+                    // Audit M-AN-7: persist the incremented signature counter asynchronously so
+                    // slow/offline networks never hang or time out WebAuthn sign-in.
+                    container.appScope.launch {
+                        runCatching {
+                            container.repository.updatePasskeyCounter(
+                                cipherId = cipherId,
+                                credentialId = credentialId,
+                                nextCounter = signed.nextCounter,
+                            )
+                        }
                     }
                     signed.authenticationResponseJson
                 }.fold(
@@ -460,9 +464,11 @@ class PasskeyAuthActivity : FragmentActivity() {
             ACTION_CREATE_PASSKEY -> {
                 val providerReq = PendingIntentHandler.retrieveProviderCreateCredentialRequest(intent)
                 val pkReq = providerReq?.callingRequest as? CreatePublicKeyCredentialRequest
-                val parsed = pkReq?.requestJson?.let { PasskeyCryptoEngine.parseCreateRequestJson(it) }
                 val origin = providerReq?.callingAppInfo?.let {
                     PrivilegedBrowserAllowlist.resolveOrigin(this, it)
+                }
+                val parsed = pkReq?.requestJson?.let {
+                    PasskeyCryptoEngine.parseCreateRequestJson(it, fallbackOrigin = origin)
                 }
 
                 if (providerReq == null || pkReq == null || parsed == null || origin == null) {

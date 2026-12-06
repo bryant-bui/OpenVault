@@ -1,6 +1,8 @@
 package io.openvault.app.core.security
 
+import android.app.Activity
 import android.content.Context
+import android.hardware.fingerprint.FingerprintManager
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -10,10 +12,15 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import io.openvault.app.core.crypto.SymmetricKey
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
 import java.util.Base64
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -47,10 +54,56 @@ object BiometricKeyManager {
     private const val DATABASE_KEY_ALIAS = "openvault_db_key_v1"
     private const val GCM_TAG_BITS = 128
 
+    data class CustomFingerprintRequest(
+        val id: Long,
+        val activity: FragmentActivity,
+        val title: String,
+        val subtitle: String,
+        val negativeText: String,
+        val cipher: Cipher,
+        val onSuccess: (Cipher) -> Unit,
+        val onError: (String) -> Unit,
+        val fallbackToSystem: () -> Unit,
+    )
+
+    @Volatile
+    var preferCustomFingerprintDialog: Boolean = true
+
+    private val requestIdSeq = AtomicLong(0L)
+    private val activeHostActivities = Collections.synchronizedSet(mutableSetOf<Int>())
+    private val _customFingerprintRequest = MutableStateFlow<CustomFingerprintRequest?>(null)
+    val customFingerprintRequest: StateFlow<CustomFingerprintRequest?> =
+        _customFingerprintRequest.asStateFlow()
+
+    fun registerCustomPromptHost(activity: Activity) {
+        activeHostActivities.add(System.identityHashCode(activity))
+    }
+
+    fun unregisterCustomPromptHost(activity: Activity) {
+        val hash = System.identityHashCode(activity)
+        activeHostActivities.remove(hash)
+        val current = _customFingerprintRequest.value
+        if (current != null && System.identityHashCode(current.activity) == hash) {
+            _customFingerprintRequest.value = null
+        }
+    }
+
+    fun dismissCustomFingerprintRequest(requestId: Long) {
+        if (_customFingerprintRequest.value?.id == requestId) {
+            _customFingerprintRequest.value = null
+        }
+    }
+
     fun isBiometricAvailable(context: Context): Boolean {
         val manager = BiometricManager.from(context)
         return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
             BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    @Suppress("DEPRECATION")
+    fun isLegacyFingerprintAvailable(context: Context): Boolean {
+        val fm = context.getSystemService(FingerprintManager::class.java) ?: return false
+        return runCatching { fm.isHardwareDetected && fm.hasEnrolledFingerprints() }.getOrDefault(false)
     }
 
     private fun loadKeyStore(): KeyStore =
@@ -186,7 +239,54 @@ object BiometricKeyManager {
         activity: FragmentActivity,
         title: String,
         subtitle: String,
-        negativeText: String = "Dùng mã PIN / Mật khẩu",
+        negativeText: String = "Dùng Mật khẩu chính",
+        cipher: Cipher,
+        onSuccess: (Cipher) -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        val canUseCustom = preferCustomFingerprintDialog &&
+            activeHostActivities.contains(System.identityHashCode(activity)) &&
+            isLegacyFingerprintAvailable(activity)
+        if (canUseCustom) {
+            _customFingerprintRequest.value = CustomFingerprintRequest(
+                id = requestIdSeq.incrementAndGet(),
+                activity = activity,
+                title = title,
+                subtitle = subtitle,
+                negativeText = negativeText,
+                cipher = cipher,
+                onSuccess = onSuccess,
+                onError = onError,
+                fallbackToSystem = {
+                    showSystemBiometricPrompt(
+                        activity = activity,
+                        title = title,
+                        subtitle = subtitle,
+                        negativeText = negativeText,
+                        cipher = cipher,
+                        onSuccess = onSuccess,
+                        onError = onError,
+                    )
+                },
+            )
+            return
+        }
+        showSystemBiometricPrompt(
+            activity = activity,
+            title = title,
+            subtitle = subtitle,
+            negativeText = negativeText,
+            cipher = cipher,
+            onSuccess = onSuccess,
+            onError = onError,
+        )
+    }
+
+    private fun showSystemBiometricPrompt(
+        activity: FragmentActivity,
+        title: String,
+        subtitle: String,
+        negativeText: String,
         cipher: Cipher,
         onSuccess: (Cipher) -> Unit,
         onError: (String) -> Unit,

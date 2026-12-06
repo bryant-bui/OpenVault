@@ -193,12 +193,12 @@ object SafeCrypto {
         return decoded
     }
 
-    private fun derivePinWrappingKey(
-        pin: String,
+    private fun derivePasscodeWrappingKey(
+        secret: String,
         saltBytes: ByteArray,
         config: KdfConfig,
     ): SymmetricKey {
-        validateSafePin(pin)
+        require(secret.isNotEmpty()) { "Passcode secret must not be empty" }
         require(saltBytes.size == 16) { "Passcode salt must be 16 bytes" }
 
         val derived32 = when (config.kdfType) {
@@ -212,18 +212,18 @@ object SafeCrypto {
                     .build()
                 val gen = Argon2BytesGenerator()
                 gen.init(params)
-                val pinBytes = pin.toByteArray(StandardCharsets.UTF_8)
+                val secretBytes = secret.toByteArray(StandardCharsets.UTF_8)
                 val out = ByteArray(32)
                 try {
-                    gen.generateBytes(pinBytes, out)
+                    gen.generateBytes(secretBytes, out)
                     out
                 } finally {
-                    pinBytes.fill(0)
+                    secretBytes.fill(0)
                 }
             }
 
             KdfConfig.KDF_PBKDF2 -> {
-                val chars = pin.toCharArray()
+                val chars = secret.toCharArray()
                 try {
                     val spec = PBEKeySpec(chars, saltBytes, config.iterations, 256)
                     SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
@@ -243,15 +243,15 @@ object SafeCrypto {
         }
     }
 
-    fun protectSafeKeyWithPin(
+    private fun protectSafeKeyWithSecret(
         safeKey: SymmetricKey,
-        pin: String,
-        kdfConfig: KdfConfig = DEFAULT_SAFE_KDF_CONFIG,
-        explicitSalt: ByteArray? = null,
-        explicitIv: ByteArray? = null,
+        secret: String,
+        kdfConfig: KdfConfig,
+        explicitSalt: ByteArray?,
+        explicitIv: ByteArray?,
     ): ProtectedSafePinKey {
         val salt = explicitSalt ?: BitwardenCryptoEngine.randomBytes(16)
-        val wrappingKey = derivePinWrappingKey(pin, salt, kdfConfig)
+        val wrappingKey = derivePasscodeWrappingKey(secret, salt, kdfConfig)
         val rawSafe = safeKey.toCombinedBytes()
         return try {
             val encrypted = BitwardenCryptoEngine.encryptBytes(rawSafe, wrappingKey, explicitIv)
@@ -266,20 +266,78 @@ object SafeCrypto {
         }
     }
 
-    fun unprotectSafeKeyWithPin(
+    private fun unprotectSafeKeyWithSecret(
         encryptedSafeKey: String,
-        pin: String,
+        secret: String,
         saltB64: String,
         kdfConfig: KdfConfig,
     ): SymmetricKey {
         val salt = Base64.getDecoder().decode(saltB64)
-        val wrappingKey = derivePinWrappingKey(pin, salt, kdfConfig)
+        val wrappingKey = derivePasscodeWrappingKey(secret, salt, kdfConfig)
         return try {
             BitwardenCryptoEngine.unprotectSymmetricKey(encryptedSafeKey, wrappingKey)
         } finally {
             wrappingKey.wipe()
         }
     }
+
+    private fun deriveSafeVerifierWithSecret(
+        secret: String,
+        saltB64: String,
+        kdfConfig: KdfConfig,
+    ): String {
+        val salt = Base64.getDecoder().decode(saltB64)
+        val wrappingKey = derivePasscodeWrappingKey(secret, salt, kdfConfig)
+        return try {
+            val mac = BitwardenCryptoEngine.hmacSha256(
+                wrappingKey.macKey,
+                SAFE_PIN_VERIFIER_DOMAIN.toByteArray(StandardCharsets.UTF_8),
+            )
+            Base64.getEncoder().encodeToString(mac)
+        } finally {
+            wrappingKey.wipe()
+        }
+    }
+
+    fun protectSafeKeyWithPin(
+        safeKey: SymmetricKey,
+        pin: String,
+        kdfConfig: KdfConfig = DEFAULT_SAFE_KDF_CONFIG,
+        explicitSalt: ByteArray? = null,
+        explicitIv: ByteArray? = null,
+    ): ProtectedSafePinKey {
+        validateSafePin(pin)
+        return protectSafeKeyWithSecret(safeKey, pin, kdfConfig, explicitSalt, explicitIv)
+    }
+
+    fun unprotectSafeKeyWithPin(
+        encryptedSafeKey: String,
+        pin: String,
+        saltB64: String,
+        kdfConfig: KdfConfig,
+    ): SymmetricKey {
+        validateSafePin(pin)
+        return unprotectSafeKeyWithSecret(encryptedSafeKey, pin, saltB64, kdfConfig)
+    }
+
+    /** Wraps [safeKey] using an arbitrary non-empty passphrase secret (e.g. encoded Vault UserKey). */
+    fun protectSafeKeyWithPassphrase(
+        safeKey: SymmetricKey,
+        passphrase: String,
+        kdfConfig: KdfConfig = DEFAULT_SAFE_KDF_CONFIG,
+        explicitSalt: ByteArray? = null,
+        explicitIv: ByteArray? = null,
+    ): ProtectedSafePinKey =
+        protectSafeKeyWithSecret(safeKey, passphrase, kdfConfig, explicitSalt, explicitIv)
+
+    /** Unwraps a passphrase-protected [safeKey] encrypted via [protectSafeKeyWithPassphrase]. */
+    fun unprotectSafeKeyWithPassphrase(
+        encryptedSafeKey: String,
+        passphrase: String,
+        saltB64: String,
+        kdfConfig: KdfConfig,
+    ): SymmetricKey =
+        unprotectSafeKeyWithSecret(encryptedSafeKey, passphrase, saltB64, kdfConfig)
 
     /**
      * Derives the Vault+ PIN verifier sent to `POST /api/openvault/safe/unlock-attempt`
@@ -292,18 +350,16 @@ object SafeCrypto {
         saltB64: String,
         kdfConfig: KdfConfig,
     ): String {
-        val salt = Base64.getDecoder().decode(saltB64)
-        val wrappingKey = derivePinWrappingKey(pin, salt, kdfConfig)
-        return try {
-            val mac = BitwardenCryptoEngine.hmacSha256(
-                wrappingKey.macKey,
-                SAFE_PIN_VERIFIER_DOMAIN.toByteArray(StandardCharsets.UTF_8),
-            )
-            Base64.getEncoder().encodeToString(mac)
-        } finally {
-            wrappingKey.wipe()
-        }
+        validateSafePin(pin)
+        return deriveSafeVerifierWithSecret(pin, saltB64, kdfConfig)
     }
+
+    /** Derives the server unlock-attempt verifier for a non-PIN passphrase secret. */
+    fun deriveSafePassphraseVerifier(
+        passphrase: String,
+        saltB64: String,
+        kdfConfig: KdfConfig,
+    ): String = deriveSafeVerifierWithSecret(passphrase, saltB64, kdfConfig)
 
     /** Lowercase SHA-256 hex digest of a Base64 PIN verifier, stored server-side. */
     fun computePinVerifierHashHex(verifierB64: String): String =

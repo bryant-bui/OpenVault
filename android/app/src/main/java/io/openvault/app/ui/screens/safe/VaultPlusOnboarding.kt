@@ -1,8 +1,9 @@
 package io.openvault.app.ui.screens.safe
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,11 +37,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.EnhancedEncryption
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,15 +67,15 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.openvault.app.core.crypto.SafeCrypto
+import androidx.fragment.app.FragmentActivity
+import io.openvault.app.core.security.BiometricKeyManager
 import io.openvault.app.data.SafeRepository
+import io.openvault.app.ui.components.OnePassCard
 import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
@@ -78,19 +83,19 @@ import kotlinx.coroutines.launch
 
 private enum class VaultPlusSetupStep {
     INTRO,
-    PIN_SETUP,
+    BIOMETRIC_SETUP,
 }
 
 /**
  * First-time Vault+ onboarding & setup flow:
  * 1) Interactive 4-slide flash carousel explaining isolated encrypted storage & SafeKey
  * 2) Final slide reveals the primary "Khởi tạo ngay" / "Set Up Now" button
- * 3) Dedicated 6-digit PIN creation & confirmation keypad (biometrics are configured
- *    inside Vault+ Settings after initialization).
+ * 3) Hardware Fingerprint / Biometric authentication step to seal & initialize SafeKey.
  */
 @Composable
 fun SafeSetupFlow(
     safeRepository: SafeRepository,
+    activity: FragmentActivity,
     onSetupCreated: (String) -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
@@ -103,12 +108,13 @@ fun SafeSetupFlow(
     ) { currentStep ->
         when (currentStep) {
             VaultPlusSetupStep.INTRO -> SafeFlashIntroCarousel(
-                onStartSetup = { step = VaultPlusSetupStep.PIN_SETUP },
+                onStartSetup = { step = VaultPlusSetupStep.BIOMETRIC_SETUP },
             )
 
-            VaultPlusSetupStep.PIN_SETUP -> SafeSetupPinStepScreen(
+            VaultPlusSetupStep.BIOMETRIC_SETUP -> SafeSetupBiometricStepScreen(
                 onBackToIntro = { step = VaultPlusSetupStep.INTRO },
                 safeRepository = safeRepository,
+                activity = activity,
                 onSetupCreated = onSetupCreated,
                 onShowMessage = onShowMessage,
             )
@@ -231,18 +237,18 @@ private fun SafeFlashIntroCarousel(
 
                         2 -> if (s.isVi) {
                             "Bảo Vệ Chủ Động Đa Lớp" to
-                                "Chống chụp trộm màn hình, tự động khóa thông minh, khóa 15 phút sau 5 lần sai PIN và khôi phục an toàn qua Recovery Key."
+                                "Chống chụp trộm màn hình, tự động khóa thông minh, bảo vệ bằng vân tay phần cứng và khôi phục an toàn qua Recovery Key."
                         } else {
                             "Multi-Layer Active Defense" to
-                                "Anti-screenshot protection, smart auto-lock, 15-minute cooldown after 5 wrong PINs, and offline Recovery Key recovery."
+                                "Anti-screenshot protection, smart auto-lock, hardware fingerprint protection, and offline Recovery Key recovery."
                         }
 
                         else -> if (s.isVi) {
                             "Sẵn Sàng Khởi Tạo Vault+" to
-                                "Thiết lập mã PIN 6 chữ số riêng ngay bây giờ. Bạn có thể bật thêm Mở khoá Sinh Trắc Học trong Cài đặt sau khi hoàn tất."
+                                "Xác thực vân tay trên thiết bị để khởi tạo két bảo mật Vault+ và tạo Recovery Key dự phòng."
                         } else {
                             "Ready to Create Your Vault+" to
-                                "Set up your dedicated 6-digit PIN now. You can enable Biometric Unlock inside Vault+ Settings right after."
+                                "Authenticate with your fingerprint to initialize your encrypted Vault+ safe and generate a backup Recovery Key."
                         }
                     }
 
@@ -365,88 +371,62 @@ private fun SafeFlashIntroCarousel(
 }
 
 @Composable
-private fun SafeSetupPinStepScreen(
+private fun SafeSetupBiometricStepScreen(
     onBackToIntro: () -> Unit,
     safeRepository: SafeRepository,
+    activity: FragmentActivity,
     onSetupCreated: (String) -> Unit,
     onShowMessage: (String) -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
     val s = LocalStrings.current
     val fold = LocalFoldableLayout.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
-    val haptic = LocalHapticFeedback.current
 
-    var isConfirmStep by remember { mutableStateOf(false) }
-    var firstPin by remember { mutableStateOf("") }
-    var confirmPin by remember { mutableStateOf("") }
+    val biometricReady = remember { BiometricKeyManager.isBiometricAvailable(context) }
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    val shakeOffset = remember { Animatable(0f) }
 
-    val activePin = if (isConfirmStep) confirmPin else firstPin
     val bottomPadding = if (fold.isTwoPane) 18.dp else 86.dp
 
     fun handleBack() {
-        if (busy) return
-        if (isConfirmStep) {
-            firstPin = ""
-            confirmPin = ""
-            errorMsg = null
-            isConfirmStep = false
-        } else {
-            firstPin = ""
-            confirmPin = ""
-            errorMsg = null
-            onBackToIntro()
-        }
+        if (!busy) onBackToIntro()
     }
 
     BackHandler(onBack = ::handleBack)
 
-    fun triggerMismatchShake() {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        scope.launch {
-            val px = with(density) { 10.dp.toPx() }
-            for (target in listOf(-px, px, -px * 0.6f, px * 0.6f, 0f)) {
-                shakeOffset.animateTo(target, tween(40))
-            }
-        }
-    }
-
-    fun handlePinComplete(completed: String) {
-        if (!isConfirmStep) {
-            firstPin = completed
-            confirmPin = ""
-            errorMsg = null
-            isConfirmStep = true
+    fun startBiometricSetup() {
+        if (busy) return
+        val encryptCipher = runCatching { BiometricKeyManager.createSafeBiometricEncryptCipher() }.getOrElse { ex ->
+            errorMsg = ex.message ?: if (s.isVi) "Không thể tạo khóa sinh trắc học." else "Could not create biometric key."
             return
         }
-        if (completed != firstPin) {
-            confirmPin = ""
-            errorMsg = if (s.isVi) "Mã PIN xác nhận không khớp. Vui lòng nhập lại." else "PINs do not match. Please try again."
-            triggerMismatchShake()
-            return
-        }
-        busy = true
-        errorMsg = null
-        scope.launch {
-            runCatching { safeRepository.setupVaultPlus(completed, biometricEncryptCipher = null) }
-                .onSuccess { recoveryKey ->
-                    busy = false
-                    firstPin = ""
-                    confirmPin = ""
-                    onSetupCreated(recoveryKey)
+        BiometricKeyManager.showBiometricPrompt(
+            activity = activity,
+            title = s.vaultPlusCreateAction,
+            subtitle = s.vaultPlusBiometricSetupTitle,
+            negativeText = s.cancel,
+            cipher = encryptCipher,
+            onSuccess = { authedCipher ->
+                busy = true
+                errorMsg = null
+                scope.launch {
+                    runCatching { safeRepository.setupVaultPlusWithBiometric(authedCipher) }
+                        .onSuccess { recoveryKey ->
+                            busy = false
+                            onSetupCreated(recoveryKey)
+                        }
+                        .onFailure { ex ->
+                            busy = false
+                            val msg = ex.message ?: if (s.isVi) "Không thể khởi tạo Vault+." else "Could not create Vault+."
+                            errorMsg = msg
+                            onShowMessage(msg)
+                        }
                 }
-                .onFailure { ex ->
-                    busy = false
-                    confirmPin = ""
-                    val msg = ex.message ?: if (s.isVi) "Không thể khởi tạo Vault+." else "Could not create Vault+."
-                    errorMsg = msg
-                    onShowMessage(msg)
-                }
-        }
+            },
+            onError = { msg -> errorMsg = msg },
+        )
     }
 
     Column(
@@ -458,7 +438,6 @@ private fun SafeSetupPinStepScreen(
             .padding(bottom = bottomPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Top navigation & step badge
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -477,27 +456,17 @@ private fun SafeSetupPinStepScreen(
                 )
             }
 
-            AnimatedContent(
-                targetState = isConfirmStep,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                label = "safe_setup_step_badge",
-            ) { confirm ->
-                Surface(
-                    shape = CircleShape,
-                    color = c.accentSoft,
-                ) {
-                    Text(
-                        text = if (s.isVi) {
-                            if (confirm) "Bước 2 / 2" else "Bước 1 / 2"
-                        } else {
-                            if (confirm) "Step 2 / 2" else "Step 1 / 2"
-                        },
-                        color = c.accent,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    )
-                }
+            Surface(
+                shape = CircleShape,
+                color = c.accentSoft,
+            ) {
+                Text(
+                    text = if (s.isVi) "Xác thực sinh trắc học" else "Biometric Setup",
+                    color = c.accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
 
             Spacer(modifier = Modifier.size(48.dp))
@@ -515,113 +484,113 @@ private fun SafeSetupPinStepScreen(
         ) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(c.accentSoft),
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(if (biometricReady) c.accentSoft else c.warningSoft),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.EnhancedEncryption,
+                    imageVector = if (biometricReady) Icons.Rounded.Fingerprint else Icons.Rounded.Warning,
                     contentDescription = null,
-                    tint = c.accent,
-                    modifier = Modifier.size(32.dp),
+                    tint = if (biometricReady) c.accent else c.warning,
+                    modifier = Modifier.size(38.dp),
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            AnimatedContent(
-                targetState = isConfirmStep,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                label = "safe_setup_step_heading",
-            ) { confirm ->
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = if (confirm) {
-                            s.vaultPlusPinConfirmLabel
-                        } else {
-                            s.vaultPlusPinLabel
-                        },
-                        color = c.textPrimary,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Text(
-                        text = if (confirm) {
-                            if (s.isVi) "Nhập lại chính xác 6 chữ số để khóa két bảo mật." else "Re-enter the exact 6 digits to lock your safe."
-                        } else {
-                            if (s.isVi) "Mã PIN 6 số riêng biệt cho Vault+. Sinh trắc học có thể bật sau trong Cài đặt."
-                            else "Dedicated 6-digit Vault+ PIN. Biometrics can be enabled later in Settings."
-                        },
-                        color = c.textSecondary,
-                        fontSize = 13.5.sp,
-                        lineHeight = 19.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            SafePinIndicatorRow(
-                pinLength = activePin.length,
-                targetLength = SafeCrypto.SAFE_PIN_LENGTH,
-                isError = errorMsg != null,
-                enabled = !busy,
-                shakeOffsetPx = shakeOffset.value,
+            Text(
+                text = s.vaultPlusBiometricSetupTitle,
+                color = c.textPrimary,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Box(
-                modifier = Modifier.height(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                when {
-                    busy -> CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = c.accent,
-                        strokeWidth = 2.dp,
-                    )
+            Text(
+                text = if (biometricReady) s.vaultPlusBiometricSetupDesc else s.vaultPlusBiometricRequiredNotice,
+                color = c.textSecondary,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
 
-                    errorMsg != null -> Text(
+            if (errorMsg != null) {
+                Spacer(modifier = Modifier.height(16.dp))
+                OnePassCard(
+                    backgroundColor = c.dangerSoft,
+                    borderColor = c.danger.copy(alpha = 0.4f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
                         text = errorMsg.orEmpty(),
                         color = c.danger,
                         fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(26.dp))
 
-            SafeNumericKeypad(
-                enabled = !busy,
-                showBiometric = false,
-                onDigit = { d ->
-                    errorMsg = null
-                    if (activePin.length < SafeCrypto.SAFE_PIN_LENGTH) {
-                        val next = activePin + d
-                        if (isConfirmStep) confirmPin = next else firstPin = next
-                        if (next.length == SafeCrypto.SAFE_PIN_LENGTH) {
-                            handlePinComplete(next)
+            if (biometricReady) {
+                Button(
+                    onClick = ::startBiometricSetup,
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.accentButtonBg,
+                        contentColor = c.accentButtonFg,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = c.accentButtonFg,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = s.vaultPlusInitWithBiometricCta,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
                         }
-                    }
-                },
-                onBackspace = {
-                    errorMsg = null
-                    if (activePin.isNotEmpty()) {
-                        if (isConfirmStep) confirmPin = confirmPin.dropLast(1)
-                        else firstPin = firstPin.dropLast(1)
-                    }
-                },
-            )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Text(
+                        text = s.openSettings,
+                        color = c.accent,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }

@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
+import android.graphics.BlendMode
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.service.autofill.Dataset
@@ -44,13 +46,47 @@ object AutofillDatasetBuilder {
             Intent(),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val icon = Icon.createWithResource(context, R.drawable.ic_openvault_logo).apply {
+            setTintBlendMode(BlendMode.DST)
+        }
         val content = InlineSuggestionUi.newContentBuilder(attribution)
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setStartIcon(Icon.createWithResource(context, R.drawable.ic_openvault_logo))
+            .setStartIcon(icon)
             .build()
         InlinePresentation(content.slice, spec, false)
     }.getOrNull()
+
+    @Suppress("DEPRECATION")
+    fun buildAuthDataset(
+        context: Context,
+        title: String,
+        subtitle: String,
+        inlineTitle: String,
+        inlineSubtitle: String,
+        targetIds: List<AutofillId>,
+        intentSender: IntentSender,
+        inlineSpec: InlinePresentationSpec? = null,
+        requestCode: Int,
+    ): Dataset? {
+        if (targetIds.isEmpty()) return null
+        val dropdown = createDropdownPresentation(context, title, subtitle)
+        val builder = Dataset.Builder(dropdown)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineSpec != null) {
+            createInlinePresentation(
+                context = context,
+                spec = inlineSpec,
+                title = inlineTitle,
+                subtitle = inlineSubtitle,
+                requestCode = requestCode,
+            )?.let { builder.setInlinePresentation(it) }
+        }
+        builder.setAuthentication(intentSender)
+        for (id in targetIds) {
+            builder.setValue(id, null)
+        }
+        return builder.build()
+    }
 
     @Suppress("DEPRECATION")
     fun buildCredentialDataset(

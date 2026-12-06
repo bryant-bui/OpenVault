@@ -19,7 +19,7 @@ import java.util.UUID
 
 enum class AppThemeMode(val labelEn: String, val labelVi: String) {
     SYSTEM("System default", "Hệ thống"),
-    DARK("Dark (OLED)", "Tối (OLED)"),
+    DARK("Dark", "Tối"),
     LIGHT("Light", "Sáng"),
 }
 
@@ -48,6 +48,7 @@ data class AccountProfileInfo(
 )
 
 enum class HomeSectionType {
+    SUMMARY_CARD,
     PINNED_TOTP,
     PROFILE,
     FAVORITES,
@@ -82,6 +83,8 @@ data class SecuritySettings(
     val allowThirdPartyFavicons: Boolean = false,
     val certificatePinningEnabled: Boolean = true,
     val prefillUsername: Boolean = true,
+    val addButtonOnLeft: Boolean = false,
+    val customFingerprintDialog: Boolean = true,
     val checkWeakPasswords: Boolean = true,
     val checkReusedPasswords: Boolean = true,
     val checkTwoFactor: Boolean = true,
@@ -93,11 +96,12 @@ data class SecuritySettings(
 ) {
     companion object {
         val DEFAULT_HOME_SECTIONS = listOf(
-            HomeSectionPref(HomeSectionType.PINNED_TOTP.name, true),
-            HomeSectionPref(HomeSectionType.PROFILE.name, true),
+            HomeSectionPref(HomeSectionType.SUMMARY_CARD.name, true),
+            HomeSectionPref(HomeSectionType.PINNED_TOTP.name, false),
+            HomeSectionPref(HomeSectionType.PROFILE.name, false),
             HomeSectionPref(HomeSectionType.FAVORITES.name, true),
             HomeSectionPref(HomeSectionType.RECENT.name, true),
-            HomeSectionPref(HomeSectionType.FREQUENT.name, true),
+            HomeSectionPref(HomeSectionType.FREQUENT.name, false),
         )
     }
 }
@@ -182,6 +186,8 @@ class AppPreferences(context: Context) {
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_SHOW_WEBSITE_ICONS = "show_website_icons"
         private const val KEY_PREFILL_USERNAME = "prefill_username"
+        private const val KEY_ADD_BUTTON_ON_LEFT = "add_button_on_left"
+        private const val KEY_CUSTOM_FINGERPRINT_DIALOG = "custom_fingerprint_dialog"
         private const val KEY_WT_WEAK = "wt_check_weak"
         private const val KEY_WT_REUSED = "wt_check_reused"
         private const val KEY_WT_2FA = "wt_check_2fa"
@@ -570,6 +576,16 @@ class AppPreferences(context: Context) {
         _settings.value = readSettings()
     }
 
+    fun setAddButtonOnLeft(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_ADD_BUTTON_ON_LEFT, enabled).apply()
+        _settings.value = readSettings()
+    }
+
+    fun setCustomFingerprintDialog(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CUSTOM_FINGERPRINT_DIALOG, enabled).apply()
+        _settings.value = readSettings()
+    }
+
     fun setWatchtowerChecks(weak: Boolean? = null, reused: Boolean? = null, twoFactor: Boolean? = null) {
         prefs.edit().apply {
             if (weak != null) putBoolean(KEY_WT_WEAK, weak)
@@ -819,10 +835,18 @@ class AppPreferences(context: Context) {
         val raw = prefs.getString(KEY_HOME_SECTIONS, null)
         val parsed = raw?.let { runCatching { json.decodeFromString<List<HomeSectionPref>>(it) }.getOrNull() }
         if (parsed.isNullOrEmpty()) return SecuritySettings.DEFAULT_HOME_SECTIONS
-        // Ensure any newly introduced section types are appended cleanly
-        val knownIds = parsed.map { it.id }.toSet()
-        val missing = SecuritySettings.DEFAULT_HOME_SECTIONS.filter { it.id !in knownIds }
-        return (parsed.filter { it.toTypeOrNull() != null } + missing).ifEmpty {
+        // Ensure any newly introduced section types are added cleanly (Summary Card prepended)
+        val valid = parsed.filter { it.toTypeOrNull() != null }
+        val knownIds = valid.map { it.id }.toSet()
+        val summaryMissing = if (HomeSectionType.SUMMARY_CARD.name !in knownIds) {
+            listOf(HomeSectionPref(HomeSectionType.SUMMARY_CARD.name, true))
+        } else {
+            emptyList()
+        }
+        val otherMissing = SecuritySettings.DEFAULT_HOME_SECTIONS.filter {
+            it.id !in knownIds && it.id != HomeSectionType.SUMMARY_CARD.name
+        }
+        return (summaryMissing + valid + otherMissing).ifEmpty {
             SecuritySettings.DEFAULT_HOME_SECTIONS
         }
     }
@@ -862,6 +886,8 @@ class AppPreferences(context: Context) {
             allowThirdPartyFavicons = prefs.getBoolean(KEY_ALLOW_3P_FAVICONS, false),
             certificatePinningEnabled = prefs.getBoolean(KEY_CERT_PINNING_ENABLED, true),
             prefillUsername = prefs.getBoolean(KEY_PREFILL_USERNAME, true),
+            addButtonOnLeft = prefs.getBoolean(KEY_ADD_BUTTON_ON_LEFT, false),
+            customFingerprintDialog = prefs.getBoolean(KEY_CUSTOM_FINGERPRINT_DIALOG, true),
             checkWeakPasswords = prefs.getBoolean(KEY_WT_WEAK, true),
             checkReusedPasswords = prefs.getBoolean(KEY_WT_REUSED, true),
             checkTwoFactor = prefs.getBoolean(KEY_WT_2FA, true),

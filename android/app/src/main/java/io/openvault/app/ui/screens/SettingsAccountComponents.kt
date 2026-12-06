@@ -579,8 +579,8 @@ fun SettingsAccountsContent(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (s.isVi) "Xóa bộ nhớ đệm cục bộ, PIN & khóa vân tay trên thiết bị này"
-                        else "Wipes local encrypted cache, PIN, and biometric keys on this device",
+                        text = if (s.isVi) "Xóa bộ nhớ đệm cục bộ & khóa vân tay trên thiết bị này"
+                        else "Wipes local encrypted cache and biometric keys on this device",
                         color = c.textSecondary,
                         fontSize = 12.sp,
                     )

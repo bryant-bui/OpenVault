@@ -8,6 +8,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -20,13 +21,15 @@ import androidx.compose.ui.unit.sp
 import io.openvault.app.R
 import io.openvault.app.core.security.AppLanguage
 import io.openvault.app.core.security.AppThemeMode
+import io.openvault.app.core.security.BiometricKeyManager
+import io.openvault.app.ui.components.OpenVaultFingerprintDialogHost
 import java.util.Locale
 
 val OpenVaultSansFontFamily = FontFamily(
-    Font(R.font.inter_regular, FontWeight.Normal),
-    Font(R.font.inter_medium, FontWeight.Medium),
-    Font(R.font.inter_semibold, FontWeight.SemiBold),
-    Font(R.font.inter_bold, FontWeight.Bold),
+    Font(R.font.be_vietnam_pro_regular, FontWeight.Normal),
+    Font(R.font.be_vietnam_pro_medium, FontWeight.Medium),
+    Font(R.font.be_vietnam_pro_semibold, FontWeight.SemiBold),
+    Font(R.font.be_vietnam_pro_bold, FontWeight.Bold),
 )
 
 val OpenVaultMonoFontFamily = FontFamily(
@@ -36,12 +39,9 @@ val OpenVaultMonoFontFamily = FontFamily(
 )
 
 /**
- * Authentic 1Password 8 Android (Material 3) flat design tokens:
- * - Pure OLED Black (#000000) canvas + matte charcoal (#161719) cards on Home/Items/Watchtower
- * - Elevated matte charcoal (#1C1D1F) on Item Detail, Item Editor, and Settings
- * - Signature Midnight Navy rounded search pill (#1B2336), Cobalt FAB (#0C74F2),
- *   Periwinkle Lavender field labels (#A9A2F8), and Purple Diagonal-Striped Edit Banner
- * - ZERO glass/blur/aurora effects
+ * OpenVault Android (Material 3) design tokens:
+ * - Supports Dark (#000000 -> #041B35 ambient backdrop, #010120 midnight surfaces) and Light themes
+ * - Legacy flat surface tokens retained for secondary screens pending redesign
  */
 @Immutable
 data class OpenVaultColors(
@@ -76,6 +76,24 @@ data class OpenVaultColors(
     val navActivePill: Color,
     val navActiveContent: Color,
     val navInactiveContent: Color,
+    val ambientBgTop: Color,
+    val ambientBgBottom: Color,
+    val dotGridTint: Color,
+    val midnightCard: Color,
+    val midnightSheet: Color,
+    val midnightBorder: Color,
+    val inputFill: Color,
+    val tonalButtonBg: Color,
+    val tonalButtonBorder: Color,
+    val floatingPillBg: Color,
+    val floatingPillActive: Color,
+    val floatingPillActiveFg: Color,
+    val unlockTopPlate: Color,
+    val unlockBottomPlate: Color,
+    val unlockSeamDark: Color,
+    val unlockSeamHighlight: Color,
+    val pinCapsuleBg: Color,
+    val keypadKeyBg: Color,
 )
 
 private val DarkOnePassColors = OpenVaultColors(
@@ -89,7 +107,7 @@ private val DarkOnePassColors = OpenVaultColors(
     cardBorder = Color(0xFF33363C),
     accent = Color(0xFF60A8FF),
     accentSoft = Color(0xFF1D314B),
-    accentButtonBg = Color(0xFF0C74F2),
+    accentButtonBg = Color(0xFF0A66D6),
     accentButtonFg = Color(0xFFFFFFFF),
     fieldLabel = Color(0xFFA9A2F8),
     editBannerBg = Color(0xFF271B4A),
@@ -110,6 +128,24 @@ private val DarkOnePassColors = OpenVaultColors(
     navActivePill = Color(0xFF1E334D),
     navActiveContent = Color(0xFF9DC7FB),
     navInactiveContent = Color(0xFFB3BAC4),
+    ambientBgTop = Color(0xFF000000),
+    ambientBgBottom = Color(0xFF041B35),
+    dotGridTint = Color(0xFFD9D9D9),
+    midnightCard = Color(0xA6010120),
+    midnightSheet = Color(0xFF010120),
+    midnightBorder = Color(0x4044444C),
+    inputFill = Color(0xA6010120),
+    tonalButtonBg = Color(0xFF1D314B),
+    tonalButtonBorder = Color(0xFF294C7A),
+    floatingPillBg = Color(0xBF232326),
+    floatingPillActive = Color(0xFF9DC7FB),
+    floatingPillActiveFg = Color(0xFF1E334D),
+    unlockTopPlate = Color(0xFF000000),
+    unlockBottomPlate = Color(0xFF1C1C1E),
+    unlockSeamDark = Color(0xFF1C1C1E),
+    unlockSeamHighlight = Color(0x403A3A40),
+    pinCapsuleBg = Color(0xA6010120),
+    keypadKeyBg = Color(0xA6010120),
 )
 
 private val LightOnePassColors = OpenVaultColors(
@@ -144,6 +180,24 @@ private val LightOnePassColors = OpenVaultColors(
     navActivePill = Color(0xFFDBEAFE),
     navActiveContent = Color(0xFF0572EC),
     navInactiveContent = Color(0xFF5F6672),
+    ambientBgTop = Color(0xFFF3F5F8),
+    ambientBgBottom = Color(0xFFE4EEFC),
+    dotGridTint = Color(0xFF1E334D),
+    midnightCard = Color(0xFFFFFFFF),
+    midnightSheet = Color(0xFFFFFFFF),
+    midnightBorder = Color(0xFFD4DAE4),
+    inputFill = Color(0xFFF8FAFC),
+    tonalButtonBg = Color(0xFFE0ECFF),
+    tonalButtonBorder = Color(0xFFBFDBFE),
+    floatingPillBg = Color(0xEBFFFFFF),
+    floatingPillActive = Color(0xFF0572EC),
+    floatingPillActiveFg = Color(0xFFFFFFFF),
+    unlockTopPlate = Color(0xFFDFE4EC),
+    unlockBottomPlate = Color(0xFFF3F5F8),
+    unlockSeamDark = Color(0xFFD4DAE4),
+    unlockSeamHighlight = Color(0xFFFFFFFF),
+    pinCapsuleBg = Color(0xFFFFFFFF),
+    keypadKeyBg = Color(0xFFFFFFFF),
 )
 
 val LocalOpenVaultColors = staticCompositionLocalOf { DarkOnePassColors }
@@ -208,8 +262,12 @@ fun OpenVaultTheme(
     allowThirdPartyFavicons: Boolean = false,
     accountAvatarBase64: String? = null,
     accountDisplayName: String? = null,
+    customFingerprintDialog: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    SideEffect {
+        BiometricKeyManager.preferCustomFingerprintDialog = customFingerprintDialog
+    }
     val isDark = when (themeMode) {
         AppThemeMode.DARK -> true
         AppThemeMode.LIGHT -> false
@@ -259,7 +317,9 @@ fun OpenVaultTheme(
         MaterialTheme(
             colorScheme = materialColors,
             typography = OnePassTypography,
-            content = content,
-        )
+        ) {
+            content()
+            OpenVaultFingerprintDialogHost()
+        }
     }
 }

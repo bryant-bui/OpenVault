@@ -7,6 +7,7 @@ import io.openvault.app.core.crypto.DomainMatcher
 import io.openvault.app.core.crypto.ImportVaultSummary
 import io.openvault.app.core.crypto.KdfConfig
 import io.openvault.app.core.crypto.MacVerificationException
+import io.openvault.app.core.crypto.PasskeyCryptoEngine
 import io.openvault.app.core.crypto.PinCrypto
 import io.openvault.app.core.crypto.SecureNoteCategory
 import io.openvault.app.core.crypto.SymmetricKey
@@ -799,7 +800,10 @@ class VaultRepository(
     ): List<Pair<VaultItem, VaultFido2Credential>> = withContext(Dispatchers.Default) {
         val key = session.getActiveKey() ?: return@withContext emptyList()
         val cleanRp = rpId.trim().lowercase().trimEnd('.')
-        val allowSet = allowCredentialIds.takeIf { it.isNotEmpty() }?.toSet()
+        val allowSet = allowCredentialIds
+            .takeIf { it.isNotEmpty() }
+            ?.map(PasskeyCryptoEngine::normalizeCredentialId)
+            ?.toSet()
 
         val matches = mutableListOf<Pair<VaultItem, VaultFido2Credential>>()
         for (entity in dao.getAllCiphersOnce()) {
@@ -811,7 +815,7 @@ class VaultRepository(
             val creds = item.login?.fido2Credentials.orEmpty()
             for (cred in creds) {
                 if (cred.rpId.trim().lowercase().trimEnd('.') != cleanRp) continue
-                if (allowSet != null && cred.credentialId !in allowSet) continue
+                if (allowSet != null && PasskeyCryptoEngine.normalizeCredentialId(cred.credentialId) !in allowSet) continue
                 matches += (item to cred)
             }
         }
@@ -855,6 +859,7 @@ class VaultRepository(
         credentialId: String,
     ): Pair<VaultItem, VaultFido2Credential>? = withContext(Dispatchers.Default) {
         val key = session.getActiveKey() ?: return@withContext null
+        val targetCredId = PasskeyCryptoEngine.normalizeCredentialId(credentialId)
         for (entity in dao.getAllCiphersOnce()) {
             if (entity.id != cipherId) continue
             val item = runCatching {
@@ -862,8 +867,9 @@ class VaultRepository(
                 VaultCipherCodec.decryptCipher(dto, key)
             }.getOrNull() ?: return@withContext null
             if (item.isDeleted || item.isInternalProfileItem) return@withContext null
-            val cred = item.login?.fido2Credentials?.firstOrNull { it.credentialId == credentialId }
-                ?: return@withContext null
+            val cred = item.login?.fido2Credentials?.firstOrNull {
+                PasskeyCryptoEngine.normalizeCredentialId(it.credentialId) == targetCredId
+            } ?: return@withContext null
             return@withContext (item to cred)
         }
         null

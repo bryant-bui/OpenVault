@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,6 +68,7 @@ import io.openvault.app.ui.components.CategoryIconBadge
 import io.openvault.app.ui.components.OnePassAccountAvatar
 import io.openvault.app.ui.components.OnePassCard
 import io.openvault.app.ui.components.OnePassItemRow
+import io.openvault.app.ui.components.OpenVaultAmbientBackdrop
 import io.openvault.app.ui.theme.LocalAccountAvatar
 import io.openvault.app.ui.theme.LocalAccountDisplayName
 import io.openvault.app.ui.theme.LocalFoldableLayout
@@ -168,206 +171,218 @@ fun ProfileScreen(
         }
     }
 
-    val heroBg = if (c.isDark) Color(0xFF151E34) else Color(0xFFE7F0FE)
+    val heroBg = if (c.isDark) c.midnightCard else Color(0xFFE7F0FE)
     val hPad = if (fold.isNarrowCover) 14.dp else 20.dp
+    val heroDomeShape = remember {
+        GenericShape { size, _ ->
+            val curveDrop = (size.height * 0.11f).coerceIn(16f, 44f)
+            moveTo(0f, 0f)
+            lineTo(size.width, 0f)
+            lineTo(size.width, size.height - curveDrop)
+            quadraticTo(
+                size.width / 2f,
+                size.height + curveDrop,
+                0f,
+                size.height - curveDrop,
+            )
+            close()
+        }
+    }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.sheetBackground)
-            .navigationBarsPadding(),
-    ) {
-        Box(
+    OpenVaultAmbientBackdrop(showDotGrid = true) {
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.TopCenter,
+                .navigationBarsPadding(),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                contentAlignment = Alignment.TopCenter,
             ) {
-                // Curved Midnight-Navy Hero Banner
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(heroBg),
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // Curved Midnight Hero Banner over Ambient Backdrop (Frame 14)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(heroDomeShape)
+                            .background(heroBg),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 640.dp)
+                                .fillMaxWidth()
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                IconButton(onClick = onBack) {
+                                    Icon(Icons.Rounded.Close, contentDescription = s.close, tint = c.textPrimary)
+                                }
+                                Text(
+                                    text = s.profile,
+                                    color = c.textPrimary,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = hPad, end = hPad, top = 6.dp, bottom = 34.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = s.profileHeroTitle,
+                                        color = c.textPrimary,
+                                        fontSize = if (fold.isNarrowCover) 19.sp else 22.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = if (fold.isNarrowCover) 24.sp else 28.sp,
+                                    )
+                                    Text(
+                                        text = s.profileHeroDesc,
+                                        color = c.textSecondary,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 19.sp,
+                                    )
+                                }
+
+                                ProfileKeychainArtwork(
+                                    modifier = Modifier.size(if (fold.isNarrowCover) 114.dp else 136.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Body content constrained cleanly for Z Fold 3
                     Column(
                         modifier = Modifier
-                            .widthIn(max = 640.dp)
+                            .widthIn(max = 620.dp)
                             .fillMaxWidth()
-                            .align(Alignment.TopCenter)
-                            .statusBarsPadding(),
+                            .padding(horizontal = hPad, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
+                        // Account Identity Row with Avatar photo picker
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            IconButton(onClick = onBack) {
-                                Icon(Icons.Rounded.Close, contentDescription = s.close, tint = c.textPrimary)
-                            }
-                            Text(
-                                text = s.profile,
-                                color = c.textPrimary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = hPad, end = hPad, top = 6.dp, bottom = 30.dp),
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !avatarBusy) {
+                                    if (currentAvatar != null) {
+                                        showAvatarOptions = true
+                                    } else {
+                                        launchAvatarPicker()
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            OnePassAccountAvatar(
+                                email = email,
+                                size = 44.dp,
+                                avatarBase64Override = currentAvatar,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = s.profileHeroTitle,
+                                    text = ownerName,
                                     color = c.textPrimary,
-                                    fontSize = if (fold.isNarrowCover) 19.sp else 22.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = if (fold.isNarrowCover) 24.sp else 28.sp,
-                                )
-                                Text(
-                                    text = s.profileHeroDesc,
-                                    color = c.textSecondary,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 19.sp,
-                                )
-                            }
-
-                            ProfileKeychainArtwork(
-                                modifier = Modifier.size(if (fold.isNarrowCover) 114.dp else 136.dp),
-                            )
-                        }
-                    }
-
-                    // Smooth curved transition into sheetBackground
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(22.dp)
-                            .align(Alignment.BottomCenter),
-                    ) {
-                        val path = Path().apply {
-                            moveTo(0f, 0f)
-                            quadraticTo(size.width / 2f, size.height * 1.9f, size.width, 0f)
-                            lineTo(size.width, size.height)
-                            lineTo(0f, size.height)
-                            close()
-                        }
-                        drawPath(path, color = c.sheetBackground)
-                    }
-                }
-
-                // Body content constrained cleanly for Z Fold 3
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 620.dp)
-                        .fillMaxWidth()
-                        .padding(horizontal = hPad, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    // Account Identity Row with Avatar photo picker
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = !avatarBusy) {
-                                if (currentAvatar != null) {
-                                    showAvatarOptions = true
-                                } else {
-                                    launchAvatarPicker()
-                                }
-                            }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        OnePassAccountAvatar(
-                            email = email,
-                            size = 44.dp,
-                            avatarBase64Override = currentAvatar,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ownerName,
-                                color = c.textPrimary,
-                                fontSize = 16.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (email.isNotBlank()) {
-                                Text(
-                                    text = email,
-                                    color = c.textSecondary,
-                                    fontSize = 13.sp,
+                                    fontSize = 16.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (email.isNotBlank()) {
+                                    Text(
+                                        text = email,
+                                        color = c.textSecondary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = c.accent, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = if (avatarBusy) (if (s.isVi) "Đang xử lý…" else "Processing…") else s.changeAvatar,
+                                    color = c.accent,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             }
                         }
+
+                        // Trust badge row (Frame 14)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Rounded.CameraAlt, contentDescription = null, tint = c.accent, modifier = Modifier.size(16.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = null,
+                                tint = c.success,
+                                modifier = Modifier.size(18.dp),
+                            )
                             Text(
-                                text = if (avatarBusy) (if (s.isVi) "Đang xử lý…" else "Processing…") else s.changeAvatar,
-                                color = c.accent,
+                                text = s.profileFooterTitle,
+                                color = c.textSecondary,
                                 fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
+                                lineHeight = 18.sp,
                             )
                         }
+
+                        // Card 1: Personal Details (Green top stripe)
+                        ProfileAccentCard(
+                            topAccent = c.success,
+                            title = s.personalDetailsTitle,
+                            description = s.personalDetailsDesc,
+                            heroIcon = Icons.Rounded.AccountBalanceWallet,
+                            heroTint = c.success,
+                            rowBadgeIcon = Icons.Rounded.Badge,
+                            rowBadgeTint = Color(0xFF042F1A),
+                            rowBadgeBg = c.success,
+                            rowLabel = s.defaultIdentity,
+                            actionText = selectedIdentity?.name ?: s.select,
+                            onClick = { pickerMode = CipherType.IDENTITY },
+                        )
+
+                        // Card 2: Payment Details (Blue top stripe)
+                        ProfileAccentCard(
+                            topAccent = c.accentButtonBg,
+                            title = s.paymentDetailsTitle,
+                            description = s.paymentDetailsDesc,
+                            heroIcon = Icons.Rounded.AccountBalanceWallet,
+                            heroTint = c.accent,
+                            rowBadgeIcon = Icons.Rounded.CreditCard,
+                            rowBadgeTint = Color.White,
+                            rowBadgeBg = c.accentButtonBg,
+                            rowLabel = s.defaultPayment,
+                            actionText = selectedCard?.name ?: s.select,
+                            onClick = { pickerMode = CipherType.CARD },
+                        )
+
+                        Spacer(modifier = Modifier.height(16.dp))
                     }
-
-                    // Card 1: Personal Details (Green top stripe)
-                    ProfileAccentCard(
-                        topAccent = Color(0xFF16A34A),
-                        title = s.personalDetailsTitle,
-                        description = s.personalDetailsDesc,
-                        heroIcon = Icons.Rounded.AccountBalanceWallet,
-                        heroTint = Color(0xFF4F8A70),
-                        rowBadgeIcon = Icons.Rounded.Badge,
-                        rowBadgeTint = Color(0xFF042F1A),
-                        rowBadgeBg = Color(0xFF4ADE80),
-                        rowLabel = s.defaultIdentity,
-                        actionText = selectedIdentity?.name ?: s.select,
-                        onClick = { pickerMode = CipherType.IDENTITY },
-                    )
-
-                    // Card 2: Payment Details (Blue top stripe)
-                    ProfileAccentCard(
-                        topAccent = Color(0xFF0C74F2),
-                        title = s.paymentDetailsTitle,
-                        description = s.paymentDetailsDesc,
-                        heroIcon = Icons.Rounded.AccountBalanceWallet,
-                        heroTint = Color(0xFF3E7CB1),
-                        rowBadgeIcon = Icons.Rounded.CreditCard,
-                        rowBadgeTint = Color.White,
-                        rowBadgeBg = Color(0xFF0284C7),
-                        rowLabel = s.defaultPayment,
-                        actionText = selectedCard?.name ?: s.select,
-                        onClick = { pickerMode = CipherType.CARD },
-                    )
-
-                    Text(
-                        text = s.profileFooterTitle,
-                        color = c.textPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 22.sp,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
-                    )
                 }
             }
         }
@@ -506,8 +521,8 @@ private fun ProfileAccentCard(
     OnePassCard(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
-        backgroundColor = c.surface,
-        borderColor = c.divider,
+        backgroundColor = c.midnightCard,
+        borderColor = c.midnightBorder,
         padding = PaddingValues(0.dp),
         onClick = onClick,
     ) {

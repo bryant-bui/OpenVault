@@ -73,15 +73,21 @@ class VaultCredentialProviderService : CredentialProviderService() {
             return
         }
 
-        val parsed = PasskeyCryptoEngine.parseCreateRequestJson(request.requestJson)
+        val callingAppInfo = request.callingAppInfo
+        val origin = callingAppInfo?.let {
+            PrivilegedBrowserAllowlist.resolveOrigin(this, it)
+        }
+
+        val parsed = PasskeyCryptoEngine.parseCreateRequestJson(
+            requestJson = request.requestJson,
+            fallbackOrigin = origin,
+        )
         if (parsed == null || !parsed.supportsEs256) {
             callback.onError(CreateCredentialUnsupportedException("Trang web không hỗ trợ thuật toán ES256 (P-256)."))
             return
         }
 
-        val callingAppInfo = request.callingAppInfo
         if (callingAppInfo != null) {
-            val origin = PrivilegedBrowserAllowlist.resolveOrigin(this, callingAppInfo)
             if (origin == null || !PasskeyCryptoEngine.isValidRpIdForOrigin(parsed.rpId, origin)) {
                 callback.onError(CreateCredentialUnsupportedException("Nguồn gọi không khớp với RP ID '${parsed.rpId}'."))
                 return
@@ -213,7 +219,10 @@ class VaultCredentialProviderService : CredentialProviderService() {
             for (option in request.beginGetCredentialOptions) {
                 when (option) {
                     is BeginGetPublicKeyCredentialOption -> {
-                        val parsed = PasskeyCryptoEngine.parseGetRequestJson(option.requestJson) ?: continue
+                        val parsed = PasskeyCryptoEngine.parseGetRequestJson(
+                            requestJson = option.requestJson,
+                            fallbackOrigin = resolvedOrigin,
+                        ) ?: continue
                         if (resolvedOrigin != null && !PasskeyCryptoEngine.isValidRpIdForOrigin(parsed.rpId, resolvedOrigin)) {
                             continue
                         }

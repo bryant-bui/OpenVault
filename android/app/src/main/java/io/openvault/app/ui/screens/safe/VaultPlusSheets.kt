@@ -156,7 +156,6 @@ fun SafeSettingsBottomSheet(
     val canBio = remember { BiometricKeyManager.isBiometricAvailable(context) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showChangePin by remember { mutableStateOf(false) }
     var showWipe by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
@@ -420,61 +419,7 @@ fun SafeSettingsBottomSheet(
                     }
                 }
 
-                // Section 2: Passcode Management
-                SafeSheetSectionHeader(
-                    text = if (s.isVi) "QUẢN LÝ MÃ KHÓA" else "PASSCODE",
-                )
-
-                Surface(
-                    onClick = { showChangePin = true },
-                    shape = RoundedCornerShape(18.dp),
-                    color = c.surface,
-                    border = BorderStroke(1.dp, c.cardBorder),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(c.accentSoft),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Key,
-                                contentDescription = null,
-                                tint = c.accent,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (s.isVi) "Đổi mã PIN 6 số" else "Change 6-Digit PIN",
-                                color = c.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = if (s.isVi) "Cập nhật mã PIN bảo vệ lớp 2" else "Update your secondary protection PIN",
-                                color = c.textSecondary,
-                                fontSize = 12.5.sp,
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = c.textMuted,
-                        )
-                    }
-                }
-
-                // Section 3: Danger Zone
+                // Section 2: Danger Zone
                 SafeSheetSectionHeader(
                     text = if (s.isVi) "VÙNG NGUY HIỂM" else "DANGER ZONE",
                     color = c.danger,
@@ -532,17 +477,6 @@ fun SafeSettingsBottomSheet(
                 Spacer(modifier = Modifier.height(6.dp))
             }
         }
-    }
-
-    if (showChangePin) {
-        SafeChangePinBottomSheet(
-            safeRepository = safeRepository,
-            onDismiss = { showChangePin = false },
-            onChanged = {
-                showChangePin = false
-                onShowMessage(if (s.isVi) "Đã đổi mã PIN Vault+." else "Vault+ PIN updated.")
-            },
-        )
     }
 
     if (showWipe) {
@@ -1733,198 +1667,6 @@ private fun SafeSettingsToggleRow(
 }
 
 @Composable
-internal fun SafeChangePinBottomSheet(
-    safeRepository: SafeRepository,
-    onDismiss: () -> Unit,
-    onChanged: () -> Unit,
-) {
-    val s = LocalStrings.current
-    val c = LocalOpenVaultColors.current
-    val scope = rememberCoroutineScope()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-
-    var currentPin by remember { mutableStateOf("") }
-    var newPin by remember { mutableStateOf("") }
-    var confirmPin by remember { mutableStateOf("") }
-    // H-BE-3 (integration): backend requires master-password re-auth to
-    // change the Safe passcode. Collected here only, never stored.
-    var masterPassword by remember { mutableStateOf("") }
-    var revealPins by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
-    var err by remember { mutableStateOf<String?>(null) }
-
-    ModalBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = c.sheetBackground,
-        scrimColor = Color.Black.copy(alpha = 0.62f),
-        dragHandle = { BottomSheetDefaults.DragHandle(color = c.textMuted.copy(alpha = 0.45f)) },
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        properties = ModalBottomSheetProperties(
-            securePolicy = SecureFlagPolicy.Inherit,
-            shouldDismissOnBackPress = !busy,
-        ),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(c.accentSoft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Key, contentDescription = null, tint = c.accent, modifier = Modifier.size(22.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (s.isVi) "Đổi Mã PIN Vault+" else "Change Vault+ PIN",
-                        color = c.textPrimary,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = if (s.isVi) "Nhập PIN hiện tại và mã PIN 6 số mới" else "Enter current PIN and your new 6-digit PIN",
-                        color = c.textSecondary,
-                        fontSize = 12.5.sp,
-                    )
-                }
-                IconButton(onClick = { revealPins = !revealPins }) {
-                    Icon(
-                        imageVector = if (revealPins) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                        contentDescription = null,
-                        tint = c.textSecondary,
-                    )
-                }
-            }
-
-            HorizontalDivider(color = c.divider.copy(alpha = 0.7f))
-
-            val vis = if (revealPins) VisualTransformation.None else PasswordVisualTransformation()
-
-            OutlinedTextField(
-                value = currentPin,
-                onValueChange = { currentPin = it.filter(Char::isDigit).take(6); err = null },
-                label = { Text(if (s.isVi) "PIN hiện tại" else "Current PIN") },
-                trailingIcon = {
-                    Text("${currentPin.length}/6", color = c.textMuted, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
-                },
-                visualTransformation = vis,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = newPin,
-                onValueChange = { newPin = it.filter(Char::isDigit).take(6); err = null },
-                label = { Text(if (s.isVi) "PIN mới (6 số)" else "New 6-digit PIN") },
-                trailingIcon = {
-                    Text("${newPin.length}/6", color = c.textMuted, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
-                },
-                visualTransformation = vis,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = confirmPin,
-                onValueChange = { confirmPin = it.filter(Char::isDigit).take(6); err = null },
-                label = { Text(s.vaultPlusPinConfirmLabel) },
-                trailingIcon = {
-                    Text("${confirmPin.length}/6", color = c.textMuted, fontSize = 12.sp, modifier = Modifier.padding(end = 10.dp))
-                },
-                visualTransformation = vis,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            OutlinedTextField(
-                value = masterPassword,
-                onValueChange = { masterPassword = it; err = null },
-                label = { Text(if (s.isVi) "Master Password (để xác thực)" else "Master Password (to confirm)") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (err != null) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = c.dangerSoft,
-                    border = BorderStroke(1.dp, c.danger.copy(alpha = 0.35f)),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = err.orEmpty(),
-                        color = c.danger,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
-                }
-            }
-
-            Button(
-                enabled = !busy && currentPin.length == 6 && newPin.length == 6 && confirmPin.length == 6 && masterPassword.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = c.accentButtonBg, contentColor = c.accentButtonFg),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                onClick = {
-                    if (newPin != confirmPin) {
-                        err = if (s.isVi) "PIN mới không khớp." else "New PINs do not match."
-                        return@Button
-                    }
-                    busy = true
-                    err = null
-                    scope.launch {
-                        runCatching { safeRepository.changePin(currentPin, newPin, masterPassword) }
-                            .onSuccess {
-                                busy = false
-                                masterPassword = ""
-                                sheetState.hide()
-                                onChanged()
-                            }
-                            .onFailure { ex ->
-                                busy = false
-                                err = ex.message
-                            }
-                    }
-                },
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = c.accentButtonFg, strokeWidth = 2.dp)
-                } else {
-                    Text(if (s.isVi) "Cập Nhật Mã PIN" else "Update PIN", fontSize = 15.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 internal fun SafeNuclearWipeBottomSheet(
     safeRepository: SafeRepository,
     onDismiss: () -> Unit,
@@ -2012,9 +1754,9 @@ internal fun SafeNuclearWipeBottomSheet(
             ) {
                 Text(
                     text = if (s.isVi) {
-                        "Hành động này sẽ xóa vĩnh viễn toàn bộ tài liệu, thư mục, cấu hình PIN và SafeKey của Vault+ trên Cloudflare R2 & D1."
+                        "Hành động này sẽ xóa vĩnh viễn toàn bộ tài liệu, thư mục, cấu hình và SafeKey của Vault+ trên Cloudflare R2 & D1."
                     } else {
-                        "This permanently deletes all Vault+ files, folders, PIN configuration, and SafeKey from Cloudflare R2 & D1."
+                        "This permanently deletes all Vault+ files, folders, configuration, and SafeKey from Cloudflare R2 & D1."
                     },
                     color = c.textPrimary,
                     fontSize = 13.5.sp,
@@ -2110,8 +1852,6 @@ internal fun SafeRecoveryBottomSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var recoveryKey by remember { mutableStateOf("") }
-    var newPin by remember { mutableStateOf("") }
-    var confirmPin by remember { mutableStateOf("") }
     // H-BE-3 (integration): backend POST /api/openvault/safe/recover requires
     // master-password re-auth. Collected here only, never stored.
     var masterPassword by remember { mutableStateOf("") }
@@ -2164,8 +1904,8 @@ internal fun SafeRecoveryBottomSheet(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = if (s.isVi) "Nhập Recovery Key OVRK-... và tạo mã PIN mới"
-                        else "Enter your OVRK-... Recovery Key and choose a new PIN",
+                        text = if (s.isVi) "Nhập Recovery Key OVRK-... và Mật khẩu chính để khôi phục Vault+"
+                        else "Enter your OVRK-... Recovery Key and Master Password to recover Vault+",
                         color = c.textSecondary,
                         fontSize = 12.5.sp,
                     )
@@ -2188,27 +1928,7 @@ internal fun SafeRecoveryBottomSheet(
                 onValueChange = { masterPassword = it; err = null },
                 label = { Text(if (s.isVi) "Master Password (để xác thực)" else "Master Password (to confirm)") },
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = newPin,
-                onValueChange = { newPin = it.filter(Char::isDigit).take(6); err = null },
-                label = { Text(if (s.isVi) "Mã PIN mới (6 số)" else "New 6-digit PIN") },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = confirmPin,
-                onValueChange = { confirmPin = it.filter(Char::isDigit).take(6); err = null },
-                label = { Text(s.vaultPlusPinConfirmLabel) },
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -2238,21 +1958,17 @@ internal fun SafeRecoveryBottomSheet(
                 }
             }
             Button(
-                enabled = !busy && recoveryKey.isNotBlank() && newPin.length == 6 && confirmPin.length == 6 && masterPassword.isNotBlank(),
+                enabled = !busy && recoveryKey.isNotBlank() && masterPassword.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = c.accentButtonBg, contentColor = c.accentButtonFg),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
                 onClick = {
-                    if (newPin != confirmPin) {
-                        err = if (s.isVi) "Hai mã PIN không khớp." else "PINs do not match."
-                        return@Button
-                    }
                     busy = true
                     err = null
                     scope.launch {
-                        runCatching { safeRepository.recoverWithRecoveryKey(recoveryKey, newPin, rotateKey, masterPassword) }
+                        runCatching { safeRepository.recoverWithRecoveryKey(recoveryKey, rotateKey, masterPassword) }
                             .onSuccess { newKey ->
                                 busy = false
                                 masterPassword = ""

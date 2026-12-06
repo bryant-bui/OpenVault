@@ -3,16 +3,16 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="100"
-    android:viewportHeight="100">
+    android:viewportWidth="72"
+    android:viewportHeight="72">
     <!-- Canonical Cobalt Squircle (#0C74F2 -> #0558C9) -->
-    <path android:pathData="M28,4 L72,4 A24,24 0 0,1 96,28 L96,72 A24,24 0 0,1 72,96 L28,96 A24,24 0 0,1 4,72 L4,28 A24,24 0 0,1 28,4 Z">
+    <path android:pathData="M54,0 H18 C8.059,0 0,8.059 0,18 V54 C0,63.941 8.059,72 18,72 H54 C63.941,72 72,63.941 72,54 V18 C72,8.059 63.941,0 54,0 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:startX="0"
                 android:startY="0"
-                android:endX="100"
-                android:endY="100"
+                android:endX="72"
+                android:endY="72"
                 android:type="linear">
                 <item android:color="#FF0C74F2" android:offset="0" />
                 <item android:color="#FF0558C9" android:offset="1" />
@@ -20,17 +20,28 @@
         </aapt:attr>
     </path>
     <!-- Outer silver/white dial ring -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M50,16 A34,34 0 1,1 49.99,16 Z" />
-    <!-- Inner Cobalt-to-Sky bevel ring -->
-    <path android:pathData="M50,22.5 A27.5,27.5 0 1,1 49.99,22.5 Z">
+    <path android:pathData="M36,60.5 C49.531,60.5 60.5,49.531 60.5,36 C60.5,22.469 49.531,11.5 36,11.5 C22.469,11.5 11.5,22.469 11.5,36 C11.5,49.531 22.469,60.5 36,60.5 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="50"
-                android:startY="22"
-                android:endX="50"
-                android:endY="78"
+                android:startX="12"
+                android:startY="12"
+                android:endX="60"
+                android:endY="60"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFE2E8F0" android:offset="0.55" />
+                <item android:color="#FFF1F5F9" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner Cobalt-to-Sky bevel ring -->
+    <path android:pathData="M36,55.8 C46.935,55.8 55.8,46.935 55.8,36 C55.8,25.065 46.935,16.2 36,16.2 C25.065,16.2 16.2,25.065 16.2,36 C16.2,46.935 25.065,55.8 36,55.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="36"
+                android:startY="16"
+                android:endX="36"
+                android:endY="56"
                 android:type="linear">
                 <item android:color="#FF1A56DB" android:offset="0" />
                 <item android:color="#FF0C74F2" android:offset="0.55" />
@@ -38,12 +49,34 @@
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Bright recessed center disc -->
+    <!-- Subtle sky-blue halo ring inside Cobalt -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M50,30.8 A19.2,19.2 0 1,1 49.99,30.8 Z" />
+        android:pathData="M52.4,36 C52.4,45.057 45.057,52.4 36,52.4 C26.943,52.4 19.6,45.057 19.6,36 C19.6,26.943 26.943,19.6 36,19.6 C45.057,19.6 52.4,26.943 52.4,36 Z"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FF93C5FD"
+        android:strokeAlpha="0.45" />
+    <!-- Recessed bright center disc -->
+    <path android:pathData="M36,49.8 C43.622,49.8 49.8,43.622 49.8,36 C49.8,28.378 43.622,22.2 36,22.2 C28.378,22.2 22.2,28.378 22.2,36 C22.2,43.622 28.378,49.8 36,49.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="25"
+                android:startY="25"
+                android:endX="47"
+                android:endY="47"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFE5ECF6" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <!-- Notched dark-navy keyhole bolt -->
     <path
         android:fillColor="#FF0F172A"
-        android:pathData="M48.1,37.6 L51.9,37.6 A2.5,2.5 0 0,1 54.4,40.1 L54.4,49.2 L50.5,52 L54.4,54.6 L54.4,59.9 A2.5,2.5 0 0,1 51.9,62.4 L48.1,62.4 A2.5,2.5 0 0,1 45.6,59.9 L45.6,51.5 L49.5,48.8 L45.6,46 L45.6,40.1 A2.5,2.5 0 0,1 48.1,37.6 Z" />
+        android:pathData="M37.4,27 H34.6 C33.606,27 32.8,27.806 32.8,28.8 V43.2 C32.8,44.194 33.606,45 34.6,45 H37.4 C38.394,45 39.2,44.194 39.2,43.2 V28.8 C39.2,27.806 38.394,27 37.4,27 Z" />
+    <path
+        android:fillColor="#FFE5ECF6"
+        android:pathData="M32.5,33 L35.6,35 L32.5,37 V33 Z" />
+    <path
+        android:fillColor="#FFE5ECF6"
+        android:pathData="M39.5,35.4 L36.4,37.4 L39.5,39.4 V35.4 Z" />
 </vector>

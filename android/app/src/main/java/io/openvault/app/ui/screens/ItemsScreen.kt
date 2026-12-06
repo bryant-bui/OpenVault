@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CreditCard
@@ -28,18 +30,23 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,10 +68,11 @@ import io.openvault.app.core.crypto.SecureNoteCategory
 import io.openvault.app.core.crypto.VaultFolder
 import io.openvault.app.core.crypto.VaultItem
 import io.openvault.app.ui.components.CategoryIconBadge
+import io.openvault.app.ui.components.HomeGreetingTopBar
 import io.openvault.app.ui.components.OnePassCard
 import io.openvault.app.ui.components.OnePassItemRow
 import io.openvault.app.ui.components.OnePassSearchModeView
-import io.openvault.app.ui.components.OnePassTopSearchBar
+import io.openvault.app.ui.components.OpenVaultAmbientBackdrop
 import io.openvault.app.ui.components.TrackFabScrollEffect
 import io.openvault.app.ui.components.visual
 import io.openvault.app.ui.theme.LocalFoldableLayout
@@ -90,6 +98,7 @@ fun ItemsScreen(
     isForeground: Boolean = true,
     selectedItemId: String? = null,
     onFabExpandedChange: (Boolean) -> Unit = {},
+    onOpenAccounts: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenGenerator: () -> Unit,
     onOpenQrScanner: () -> Unit,
@@ -163,7 +172,7 @@ fun ItemsScreen(
         }
     }
 
-    val bottomInset = if (fold.isTwoPane) 28.dp else 156.dp
+    val bottomInset = if (fold.isTwoPane) 28.dp else 118.dp
 
     if (searchActive) {
         OnePassSearchModeView(
@@ -192,36 +201,36 @@ fun ItemsScreen(
         return
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.background)
-            .statusBarsPadding(),
-    ) {
-        OnePassTopSearchBar(
-            email = email,
-            query = "",
-            onQueryChange = { },
-            placeholder = if (scope == ItemsScope.Root) {
-                if (fold.isNarrowCover) s.searchShort else s.searchAllItems
+    OpenVaultAmbientBackdrop(showDotGrid = true) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            if (scope == ItemsScope.Root) {
+                HomeGreetingTopBar(
+                    email = email,
+                    subtitle = s.personalVault,
+                    title = s.itemsAndFoldersTitle,
+                    onSearchActivated = { searchActive = true },
+                    onOpenAccounts = onOpenAccounts,
+                )
             } else {
-                "${s.searchInPrefix}$listTitle"
-            },
-            isSyncing = isSyncing,
-            onSearchActivated = { searchActive = true },
-            onSync = onSync,
-            onOpenGenerator = onOpenGenerator,
-            onOpenQrScanner = onOpenQrScanner,
-            onOpenSettings = onOpenSettings,
-            onLock = onLock,
-            leadingAction = if (scope != ItemsScope.Root) {
-                {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = fold.horizontalPadding,
+                            vertical = if (fold.isNarrowCover) 8.dp else 10.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     IconButton(
                         onClick = {
                             scope = ItemsScope.Root
                             query = ""
                         },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(38.dp),
                     ) {
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowBack,
@@ -230,269 +239,311 @@ fun ItemsScreen(
                             modifier = Modifier.size(24.dp),
                         )
                     }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = s.personalVault,
+                            color = c.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "$listTitle (${filteredList.size})",
+                            color = c.textPrimary,
+                            fontSize = if (fold.isNarrowCover) 15.sp else 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = { searchActive = true },
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = s.searchInVault,
+                            tint = c.textPrimary,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
-            } else null,
-        )
+            }
 
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (scope == ItemsScope.Root && query.isBlank()) {
-                LazyColumn(
-                    state = rootListState,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = fold.horizontalPadding,
-                        end = fold.horizontalPadding,
-                        top = 4.dp,
-                        bottom = bottomInset,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    item {
-                        OnePassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            padding = PaddingValues(vertical = 4.dp),
-                        ) {
-                            DirectoryRow(
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                if (scope == ItemsScope.Root && query.isBlank()) {
+                    LazyColumn(
+                        state = rootListState,
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = fold.horizontalPadding,
+                            end = fold.horizontalPadding,
+                            top = 4.dp,
+                            bottom = bottomInset,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        item(key = "header_all_items") {
+                            ItemsSectionHeaderCard(
                                 icon = Icons.Rounded.Inventory2,
-                                iconTint = Color(0xFF1A1C20),
-                                iconBg = Color(0xFFA7B1C2),
-                                title = s.allItems,
-                                count = activeItems.size,
+                                iconTint = Color(0xFF041B35),
+                                iconBg = Color(0xFF60A8FF),
+                                title = "${s.allItems} · ${activeItems.size}",
+                                trailingIcon = Icons.Rounded.ViewAgenda,
+                                trailingTint = c.textSecondary,
                                 onClick = { scope = ItemsScope.AllItems },
                             )
                         }
-                    }
 
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CollapsibleSectionHeader(
-                                title = s.categories,
-                                expanded = categoriesExpanded,
-                                onToggle = { categoriesExpanded = !categoriesExpanded },
+                        item(key = "header_categories") {
+                            ItemsSectionHeaderCard(
+                                icon = Icons.Rounded.GridView,
+                                iconTint = Color(0xFF2E1065),
+                                iconBg = Color(0xFFC4B5FD),
+                                title = "${s.categories} (20)",
+                                trailingIcon = if (categoriesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                trailingTint = c.textPrimary,
+                                onClick = { categoriesExpanded = !categoriesExpanded },
                             )
-                            AnimatedVisibility(visible = categoriesExpanded) {
-                                OnePassCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
+                        }
+
+                        if (categoriesExpanded) {
+                            item(key = "cat_login") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Key,
+                                    iconTint = Color(0xFF042F2E),
+                                    iconBg = Color(0xFF5EEAD4),
+                                    title = s.logins,
+                                    count = activeItems.count { it.type == CipherType.LOGIN },
+                                    onClick = { scope = ItemsScope.Category(CipherType.LOGIN) },
+                                )
+                            }
+                            item(key = "cat_totp") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.QrCode2,
+                                    iconTint = Color.White,
+                                    iconBg = Color(0xFF6366F1),
+                                    title = s.twoFactorCodes,
+                                    count = activeItems.count { it.hasTotp },
+                                    onClick = onOpenTotpHub,
+                                )
+                            }
+                            item(key = "cat_card") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.CreditCard,
+                                    iconTint = Color.White,
+                                    iconBg = Color(0xFF0284C7),
+                                    title = s.creditCards,
+                                    count = activeItems.count { it.type == CipherType.CARD },
+                                    onClick = { scope = ItemsScope.Category(CipherType.CARD) },
+                                )
+                            }
+                            item(key = "cat_software") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Terminal,
+                                    iconTint = Color(0xFF075985),
+                                    iconBg = Color(0xFFBAE6FD),
+                                    title = s.categorySoftware,
+                                    count = activeItems.count {
+                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.SOFTWARE
+                                    },
+                                    onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.SOFTWARE) },
+                                )
+                            }
+                            item(key = "cat_notes") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Description,
+                                    iconTint = Color(0xFF2E1E04),
+                                    iconBg = Color(0xFFFBBF24),
+                                    title = s.categoryNotes,
+                                    count = activeItems.count {
+                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.NOTE
+                                    },
+                                    onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.NOTE) },
+                                )
+                            }
+                            item(key = "cat_passport") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Public,
+                                    iconTint = Color(0xFF4C1D95),
+                                    iconBg = Color(0xFFDDD6FE),
+                                    title = s.categoryPassport,
+                                    count = activeItems.count {
+                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.PASSPORT
+                                    },
+                                    onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.PASSPORT) },
+                                )
+                            }
+                            item(key = "cat_id_card") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Badge,
+                                    iconTint = Color(0xFF064E3B),
+                                    iconBg = Color(0xFFA7F3D0),
+                                    title = s.categoryIdCard,
+                                    count = activeItems.count {
+                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.ID_CARD
+                                    },
+                                    onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.ID_CARD) },
+                                )
+                            }
+                            item(key = "cat_identity") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Person,
+                                    iconTint = Color(0xFF042F1A),
+                                    iconBg = Color(0xFF4ADE80),
+                                    title = s.identities,
+                                    count = activeItems.count { it.type == CipherType.IDENTITY },
+                                    onClick = { scope = ItemsScope.Category(CipherType.IDENTITY) },
+                                )
+                            }
+                            val extraCategories = SecureNoteCategory.entries.filter { it.typeCode >= 4 }
+                            items(extraCategories, key = { "cat_${it.name}" }) { cat ->
+                                val v = cat.visual()
+                                ItemsDirectoryRowCard(
+                                    icon = v.icon,
+                                    iconTint = v.badgeIconTint,
+                                    iconBg = v.badgeBgColor,
+                                    title = cat.label(s.isVi),
+                                    count = activeItems.count {
+                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == cat
+                                    },
+                                    onClick = { scope = ItemsScope.NoteSubCategory(cat) },
+                                )
+                            }
+                        }
+
+                        item(key = "header_vaults") {
+                            ItemsSectionHeaderCard(
+                                icon = Icons.Rounded.Folder,
+                                iconTint = Color(0xFF0D1E36),
+                                iconBg = Color(0xFF93C5FD),
+                                title = s.vaultsAndFolders,
+                                trailingIcon = if (vaultsExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                trailingTint = c.textPrimary,
+                                onClick = { vaultsExpanded = !vaultsExpanded },
+                            )
+                        }
+
+                        if (vaultsExpanded) {
+                            item(key = "vault_personal") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Shield,
+                                    iconTint = Color(0xFF0D1E36),
+                                    iconBg = Color(0xFF93C5FD),
+                                    title = s.personalVault,
+                                    count = activeItems.size,
+                                    circular = true,
+                                    onClick = { scope = ItemsScope.AllItems },
+                                )
+                            }
+                            items(folders, key = { "folder_${it.id}" }) { folder ->
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Folder,
+                                    iconTint = Color.White,
+                                    iconBg = Color(0xFF475569),
+                                    title = folder.name,
+                                    count = activeItems.count { it.folderId == folder.id },
+                                    onClick = { scope = ItemsScope.Folder(folder) },
+                                )
+                            }
+                            item(key = "action_new_folder") {
+                                ItemsDirectoryRowCard(
+                                    icon = Icons.Rounded.Add,
+                                    iconTint = c.accent,
+                                    iconBg = c.accentSoft,
+                                    title = "+ ${s.newFolder}",
+                                    count = 0,
+                                    titleColor = c.navActiveContent,
+                                    onClick = { showNewFolderDialog = true },
+                                )
+                            }
+                        }
+
+                        item(key = "header_favorites") {
+                            ItemsSectionHeaderCard(
+                                icon = Icons.Rounded.Star,
+                                iconTint = Color(0xFF1F1604),
+                                iconBg = Color(0xFFFBBF24),
+                                title = "${s.favorites} · ${activeItems.count { it.favorite }}",
+                                trailingIcon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                trailingTint = c.textSecondary,
+                                onClick = { scope = ItemsScope.Favorites },
+                            )
+                        }
+
+                        item(key = "row_trash") {
+                            ItemsDirectoryRowCard(
+                                icon = Icons.Rounded.DeleteOutline,
+                                iconTint = Color(0xFF1A1C20),
+                                iconBg = Color(0xFF9CA3AF),
+                                title = s.recentlyDeleted,
+                                count = trashItems.size,
+                                onClick = { scope = ItemsScope.Trash },
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        state = scopedListState,
+                        modifier = Modifier
+                            .widthIn(max = 680.dp)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = fold.horizontalPadding,
+                            end = fold.horizontalPadding,
+                            top = 4.dp,
+                            bottom = bottomInset,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        item {
+                            if (filteredList.isEmpty()) {
+                                OnePassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    cornerRadius = 16.dp,
+                                    backgroundColor = c.midnightCard,
+                                    borderColor = c.midnightBorder,
+                                ) {
+                                    Text(
+                                        text = "${s.emptyFolderPrefix} \"$listTitle\".",
+                                        color = c.textSecondary,
+                                        fontSize = 15.5.sp,
+                                    )
+                                }
+                            } else {
+                                OnePassCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    cornerRadius = 16.dp,
+                                    backgroundColor = c.midnightCard,
+                                    borderColor = c.midnightBorder,
+                                    padding = PaddingValues(vertical = 6.dp),
+                                ) {
                                     Column {
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Key,
-                                            iconTint = Color(0xFF042F2E),
-                                            iconBg = Color(0xFF5EEAD4),
-                                            title = s.logins,
-                                            count = activeItems.count { it.type == CipherType.LOGIN },
-                                            onClick = { scope = ItemsScope.Category(CipherType.LOGIN) },
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.QrCode2,
-                                            iconTint = Color.White,
-                                            iconBg = Color(0xFF6366F1),
-                                            title = s.twoFactorCodes,
-                                            count = activeItems.count { it.hasTotp },
-                                            onClick = onOpenTotpHub,
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.CreditCard,
-                                            iconTint = Color.White,
-                                            iconBg = Color(0xFF0284C7),
-                                            title = s.creditCards,
-                                            count = activeItems.count { it.type == CipherType.CARD },
-                                            onClick = { scope = ItemsScope.Category(CipherType.CARD) },
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Terminal,
-                                            iconTint = Color(0xFF075985),
-                                            iconBg = Color(0xFFBAE6FD),
-                                            title = s.categorySoftware,
-                                            count = activeItems.count {
-                                                it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.SOFTWARE
-                                            },
-                                            onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.SOFTWARE) },
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Description,
-                                            iconTint = Color(0xFF2E1E04),
-                                            iconBg = Color(0xFFFBBF24),
-                                            title = s.categoryNotes,
-                                            count = activeItems.count {
-                                                it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.NOTE
-                                            },
-                                            onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.NOTE) },
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Public,
-                                            iconTint = Color(0xFF4C1D95),
-                                            iconBg = Color(0xFFDDD6FE),
-                                            title = s.categoryPassport,
-                                            count = activeItems.count {
-                                                it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.PASSPORT
-                                            },
-                                            onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.PASSPORT) },
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Badge,
-                                            iconTint = Color(0xFF064E3B),
-                                            iconBg = Color(0xFFA7F3D0),
-                                            title = s.categoryIdCard,
-                                            count = activeItems.count {
-                                                it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == SecureNoteCategory.ID_CARD
-                                            },
-                                            onClick = { scope = ItemsScope.NoteSubCategory(SecureNoteCategory.ID_CARD) },
-                                        )
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Person,
-                                            iconTint = Color(0xFF042F1A),
-                                            iconBg = Color(0xFF4ADE80),
-                                            title = s.identities,
-                                            count = activeItems.count { it.type == CipherType.IDENTITY },
-                                            onClick = { scope = ItemsScope.Category(CipherType.IDENTITY) },
-                                        )
-                                        SecureNoteCategory.entries
-                                            .filter { it.typeCode >= 4 }
-                                            .forEach { cat ->
-                                                val v = cat.visual()
-                                                DirectoryRow(
-                                                    icon = v.icon,
-                                                    iconTint = v.badgeIconTint,
-                                                    iconBg = v.badgeBgColor,
-                                                    title = cat.label(s.isVi),
-                                                    count = activeItems.count {
-                                                        it.type == CipherType.SECURE_NOTE && it.secureNoteCategory == cat
-                                                    },
-                                                    onClick = { scope = ItemsScope.NoteSubCategory(cat) },
+                                        filteredList.forEachIndexed { idx, item ->
+                                            if (idx > 0) {
+                                                HorizontalDivider(
+                                                    color = c.midnightBorder,
+                                                    thickness = 0.6.dp,
+                                                    modifier = Modifier.padding(horizontal = 16.dp),
                                                 )
                                             }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CollapsibleSectionHeader(
-                                title = s.vaultsAndFolders,
-                                expanded = vaultsExpanded,
-                                onToggle = { vaultsExpanded = !vaultsExpanded },
-                            )
-                            AnimatedVisibility(visible = vaultsExpanded) {
-                                OnePassCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
-                                    Column {
-                                        DirectoryRow(
-                                            icon = Icons.Rounded.Shield,
-                                            iconTint = Color(0xFF0D1E36),
-                                            iconBg = Color(0xFF93C5FD),
-                                            title = s.personalVault,
-                                            count = activeItems.size,
-                                            circular = true,
-                                            onClick = { scope = ItemsScope.AllItems },
-                                        )
-                                        folders.forEach { folder ->
-                                            DirectoryRow(
-                                                icon = Icons.Rounded.Folder,
-                                                iconTint = Color.White,
-                                                iconBg = Color(0xFF475569),
-                                                title = folder.name,
-                                                count = activeItems.count { it.folderId == folder.id },
-                                                onClick = { scope = ItemsScope.Folder(folder) },
+                                            OnePassItemRow(
+                                                item = item,
+                                                showFavoriteBadge = true,
+                                                selected = fold.isTwoPane && item.id == selectedItemId,
+                                                onClick = { onSelectItem(item) },
                                             )
                                         }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { showNewFolderDialog = true }
-                                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        ) {
-                                            Box(modifier = Modifier.size(38.dp), contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Rounded.Add, contentDescription = null, tint = c.navActiveContent, modifier = Modifier.size(24.dp))
-                                            }
-                                            Text(
-                                                text = s.newFolder,
-                                                color = c.navActiveContent,
-                                                fontSize = 16.5.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        OnePassCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
-                            Column {
-                                DirectoryRow(
-                                    icon = Icons.Rounded.Star,
-                                    iconTint = Color(0xFF1F1604),
-                                    iconBg = Color(0xFFFBBF24),
-                                    title = s.favorites,
-                                    count = activeItems.count { it.favorite },
-                                    circular = true,
-                                    onClick = { scope = ItemsScope.Favorites },
-                                )
-                                DirectoryRow(
-                                    icon = Icons.Rounded.DeleteOutline,
-                                    iconTint = Color(0xFF1A1C20),
-                                    iconBg = Color(0xFF9CA3AF),
-                                    title = s.recentlyDeleted,
-                                    count = trashItems.size,
-                                    onClick = { scope = ItemsScope.Trash },
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = scopedListState,
-                    modifier = Modifier
-                        .widthIn(max = 680.dp)
-                        .fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = fold.horizontalPadding,
-                        end = fold.horizontalPadding,
-                        top = 4.dp,
-                        bottom = bottomInset,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (scope != ItemsScope.Root) {
-                        item {
-                            Text(
-                                text = "$listTitle (${filteredList.size})",
-                                color = c.textPrimary,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-
-                    item {
-                        if (filteredList.isEmpty()) {
-                            OnePassCard(modifier = Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = "${s.emptyFolderPrefix} \"$listTitle\".",
-                                    color = c.textSecondary,
-                                    fontSize = 15.5.sp,
-                                )
-                            }
-                        } else {
-                            OnePassCard(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
-                                Column {
-                                    filteredList.forEach { item ->
-                                        OnePassItemRow(
-                                            item = item,
-                                            showFavoriteBadge = true,
-                                            selected = fold.isTwoPane && item.id == selectedItemId,
-                                            onClick = { onSelectItem(item) },
-                                        )
                                     }
                                 }
                             }
@@ -506,7 +557,7 @@ fun ItemsScreen(
     if (showNewFolderDialog) {
         AlertDialog(
             onDismissRequest = { showNewFolderDialog = false },
-            containerColor = c.surfaceElevated,
+            containerColor = c.midnightSheet,
             title = { Text(s.createFolderTitle, color = c.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
@@ -515,6 +566,17 @@ fun ItemsScreen(
                     label = { Text(s.folderNameLabel) },
                     singleLine = true,
                     shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = c.inputFill,
+                        unfocusedContainerColor = c.inputFill,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.midnightBorder,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.textSecondary,
+                        cursorColor = c.accent,
+                    ),
                 )
             },
             confirmButton = {
@@ -541,77 +603,104 @@ fun ItemsScreen(
 }
 
 @Composable
-private fun CollapsibleSectionHeader(
+private fun ItemsSectionHeaderCard(
+    icon: ImageVector,
+    iconTint: Color,
+    iconBg: Color,
     title: String,
-    expanded: Boolean,
-    onToggle: () -> Unit,
+    trailingIcon: ImageVector,
+    trailingTint: Color,
+    onClick: () -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+    OnePassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 16.dp,
+        backgroundColor = c.midnightCard,
+        borderColor = c.midnightBorder,
+        padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        onClick = onClick,
     ) {
-        Text(
-            text = title,
-            color = c.textPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-        )
-        Icon(
-            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-            contentDescription = null,
-            tint = c.accent,
-            modifier = Modifier.size(24.dp),
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CategoryIconBadge(
+                icon = icon,
+                tint = iconTint,
+                background = iconBg,
+                size = 38.dp,
+                circular = true,
+            )
+            Text(
+                text = title,
+                color = c.textPrimary,
+                fontSize = 16.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = trailingIcon,
+                contentDescription = null,
+                tint = trailingTint,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun DirectoryRow(
+private fun ItemsDirectoryRowCard(
     icon: ImageVector,
     iconTint: Color,
     iconBg: Color,
     title: String,
     count: Int,
     circular: Boolean = false,
+    titleColor: Color? = null,
     onClick: () -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    OnePassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 14.dp,
+        backgroundColor = c.midnightCard,
+        borderColor = c.midnightBorder,
+        padding = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+        onClick = onClick,
     ) {
-        CategoryIconBadge(
-            icon = icon,
-            tint = iconTint,
-            background = iconBg,
-            size = 38.dp,
-            circular = circular,
-        )
-        Text(
-            text = title,
-            color = c.textPrimary,
-            fontSize = 16.5.sp,
-            fontWeight = FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (count > 0) {
-            Text(
-                text = count.toString(),
-                color = c.textSecondary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CategoryIconBadge(
+                icon = icon,
+                tint = iconTint,
+                background = iconBg,
+                size = 38.dp,
+                circular = circular,
             )
+            Text(
+                text = title,
+                color = titleColor ?: c.textPrimary,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (count > 0) {
+                Text(
+                    text = count.toString(),
+                    color = c.textSecondary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }

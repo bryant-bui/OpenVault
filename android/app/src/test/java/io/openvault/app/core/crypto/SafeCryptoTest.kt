@@ -227,4 +227,23 @@ class SafeCryptoTest {
         assertEquals(SafeDocumentCategory.PASSPORT.wireValue, decMeta.category)
         assertEquals(sha, decMeta.originalSha256)
     }
+
+    @Test
+    fun passphraseProtectUnprotectAndVerifierRoundTripWorkCorrectly() {
+        val safeKey = SafeCrypto.generateSafeKey()
+        val vaultSecret = Base64.getEncoder().encodeToString(SafeCrypto.generateSafeKey().toCombinedBytes())
+        val wrapped = SafeCrypto.protectSafeKeyWithPassphrase(safeKey, vaultSecret)
+        val unwrapped = SafeCrypto.unprotectSafeKeyWithPassphrase(
+            encryptedSafeKey = wrapped.encryptedSafeKey,
+            passphrase = vaultSecret,
+            saltB64 = wrapped.saltB64,
+            kdfConfig = wrapped.kdfConfig,
+        )
+        assertArrayEquals(safeKey.toCombinedBytes(), unwrapped.toCombinedBytes())
+
+        val verifier1 = SafeCrypto.deriveSafePassphraseVerifier(vaultSecret, wrapped.saltB64, wrapped.kdfConfig)
+        val verifier2 = SafeCrypto.deriveSafePassphraseVerifier(vaultSecret, wrapped.saltB64, wrapped.kdfConfig)
+        assertEquals(verifier1, verifier2)
+        assertEquals(64, SafeCrypto.computePinVerifierHashHex(verifier1).length)
+    }
 }

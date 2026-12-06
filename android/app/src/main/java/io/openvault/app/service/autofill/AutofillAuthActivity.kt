@@ -151,13 +151,14 @@ class AutofillAuthActivity : FragmentActivity() {
                 showWebsiteIcons = settings.showWebsiteIcons,
                 allowThirdPartyFavicons = settings.allowThirdPartyFavicons,
                 accountAvatarBase64 = settings.accountAvatarBase64,
+                customFingerprintDialog = settings.customFingerprintDialog,
             ) {
                 ProvideFoldableLayout(activity = this@AutofillAuthActivity) {
                     if (lockState != VaultLockState.UNLOCKED) {
                         UnlockScreen(
                             repository = container.repository,
                             activity = this@AutofillAuthActivity,
-                            autoTriggerBiometric = true,
+                            autoTriggerBiometric = false,
                             allowLogout = false,
                             onUnlocked = { },
                         )

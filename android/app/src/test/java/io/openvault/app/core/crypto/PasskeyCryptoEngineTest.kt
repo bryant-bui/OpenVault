@@ -198,4 +198,38 @@ class PasskeyCryptoEngineTest {
         assertEquals(0x20.toByte(), cose[44])
         assertEquals(0x22.toByte(), cose[45])
     }
+
+    @Test
+    fun fallsBackToOriginHostWhenRpIdOmittedAndNormalizesCredentialIds() {
+        val createWithoutRpId = """
+            {
+              "rp": { "name": "Example App" },
+              "user": { "id": "dXNlcg", "name": "alice@example.com" },
+              "challenge": "Y2hhbGxlbmdl",
+              "pubKeyCredParams": [{ "type": "public-key", "alg": -7 }],
+              "excludeCredentials": [{ "type": "public-key", "id": "YWJj+ZGVm/w==" }]
+            }
+        """.trimIndent()
+        val parsedCreate = PasskeyCryptoEngine.parseCreateRequestJson(
+            requestJson = createWithoutRpId,
+            fallbackOrigin = "https://login.example.com:8443",
+        )
+        assertNotNull(parsedCreate)
+        assertEquals("login.example.com", parsedCreate!!.rpId)
+        assertEquals(listOf("YWJj-ZGVm_w"), parsedCreate.excludeCredentialIds)
+
+        val getWithoutRpId = """
+            {
+              "challenge": "Z2V0LWNoYWxsZW5nZQ",
+              "allowCredentials": [{ "type": "public-key", "id": "YWJj+ZGVm/w==" }]
+            }
+        """.trimIndent()
+        val parsedGet = PasskeyCryptoEngine.parseGetRequestJson(
+            requestJson = getWithoutRpId,
+            fallbackOrigin = "https://app.example.com",
+        )
+        assertNotNull(parsedGet)
+        assertEquals("app.example.com", parsedGet!!.rpId)
+        assertEquals(listOf("YWJj-ZGVm_w"), parsedGet.allowCredentialIds)
+    }
 }

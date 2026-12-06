@@ -1,18 +1,16 @@
 package io.openvault.app.service.autofill
 
 import android.app.PendingIntent
-import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
-import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
-import android.view.autofill.AutofillId
+import android.widget.inline.InlinePresentationSpec
 import io.openvault.app.OpenVaultApplication
 import io.openvault.app.core.crypto.CipherType
 import io.openvault.app.core.crypto.TotpEngine
@@ -24,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Android System AutofillService with:
@@ -35,6 +34,9 @@ import kotlinx.coroutines.launch
 class VaultAutofillService : AutofillService() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val requestCodeCounter = AtomicInteger(1000)
+
+    private fun nextRequestCode(): Int = requestCodeCounter.incrementAndGet()
 
     override fun onDestroy() {
         super.onDestroy()
@@ -47,9 +49,10 @@ class VaultAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback,
     ) {
+        val isManual = (request.flags and FillRequest.FLAG_MANUAL_REQUEST) != 0
         val parsed = try {
             val structure = request.fillContexts.lastOrNull()?.structure
-            AutofillStructureParser.parse(structure)
+            AutofillStructureParser.parse(structure, isManualRequest = isManual)
         } catch (_: Throwable) {
             runCatching { callback.onSuccess(null) }
             return
@@ -66,11 +69,28 @@ class VaultAutofillService : AutofillService() {
             return
         }
 
-        val inlineSpecs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            request.inlineSuggestionsRequest?.inlinePresentationSpecs.orEmpty()
+        val inlineReq = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            request.inlineSuggestionsRequest
+        } else {
+            null
+        }
+        val inlineSpecs: List<InlinePresentationSpec> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            inlineReq?.inlinePresentationSpecs.orEmpty()
         } else {
             emptyList()
         }
+        val maxInline = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            inlineReq?.maxSuggestionCount ?: 0
+        } else {
+            0
+        }
+
+        fun inlineSpecAt(index: Int): InlinePresentationSpec? =
+            if (inlineSpecs.isNotEmpty() && index < maxInline) {
+                inlineSpecs[index.coerceAtMost(inlineSpecs.lastIndex)]
+            } else {
+                null
+            }
 
         serviceScope.launch {
             try {
@@ -83,7 +103,7 @@ class VaultAutofillService : AutofillService() {
                     responseBuilder.setSaveInfo(SaveInfo.Builder(saveType, saveIds).build())
                 }
 
-                if (!container.sessionManager.isUnlocked()) {
+                if (!container.sessionManager.enforceAutoLockIfExpired()) {
                     val authIntent = AutofillAuthActivity.createIntent(
                         context = this@VaultAutofillService,
                         webDomain = parsed.webDomain,
@@ -95,39 +115,24 @@ class VaultAutofillService : AutofillService() {
                     // FLAG_MUTABLE is kept deliberately: the Autofill framework fires this
                     // authentication IntentSender with fill-in extras for the request, and
                     // the target activity is exported=false and carries no secret in extras.
-                    // Re-checked in the 2026-11-29 follow-up (see H-AN-2 in
-                    // VaultCredentialProviderService): FLAG_IMMUTABLE would stop the framework
-                    // from attaching the request, so there is no immutable alternative here.
                     val sender = PendingIntent.getActivity(
                         this@VaultAutofillService,
-                        1001,
+                        nextRequestCode(),
                         authIntent,
                         PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ).intentSender
 
-                    val presentation = AutofillDatasetBuilder.createDropdownPresentation(
+                    AutofillDatasetBuilder.buildAuthDataset(
                         context = this@VaultAutofillService,
                         title = "Mở khóa OpenVault",
                         subtitle = "Chạm để mở bằng vân tay / PIN",
-                    )
-                    val inlinePresentation = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlineSpecs.isNotEmpty()) {
-                        AutofillDatasetBuilder.createInlinePresentation(
-                            context = this@VaultAutofillService,
-                            spec = inlineSpecs[0],
-                            title = "Mở khóa OpenVault",
-                            subtitle = "Vân tay / PIN",
-                            requestCode = 1002,
-                        )
-                    } else {
-                        null
-                    }
-
-                    val targetIds = parsed.allTargetIds.toTypedArray()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && inlinePresentation != null) {
-                        responseBuilder.setAuthentication(targetIds, sender, presentation, inlinePresentation)
-                    } else {
-                        responseBuilder.setAuthentication(targetIds, sender, presentation)
-                    }
+                        inlineTitle = "Mở khóa OpenVault",
+                        inlineSubtitle = "Vân tay / PIN",
+                        targetIds = parsed.allTargetIds,
+                        intentSender = sender,
+                        inlineSpec = inlineSpecAt(0),
+                        requestCode = nextRequestCode(),
+                    )?.let { responseBuilder.addDataset(it) }
 
                     callback.onSuccess(responseBuilder.build())
                     return@launch
@@ -138,9 +143,11 @@ class VaultAutofillService : AutofillService() {
                     packageName = parsed.packageName,
                 )
 
+                // Reserve one inline slot for the manual "OpenVault…" picker when possible
+                val inlineMatchBudget = if (maxInline >= 2) (maxInline - 1).coerceAtLeast(1) else maxInline
                 var specIndex = 0
-                for ((idx, item) in matches.take(5).withIndex()) {
-                    val spec = inlineSpecs.getOrNull(specIndex)
+                for (item in matches.take(5)) {
+                    val spec = if (specIndex < inlineMatchBudget) inlineSpecAt(specIndex) else null
                     val dataset = AutofillDatasetBuilder.buildCredentialDataset(
                         context = this@VaultAutofillService,
                         item = item,
@@ -148,7 +155,7 @@ class VaultAutofillService : AutofillService() {
                         passwordIds = parsed.passwordIds,
                         otpIds = parsed.otpIds,
                         inlineSpec = spec,
-                        requestCode = 2000 + idx,
+                        requestCode = nextRequestCode(),
                     )
                     if (dataset != null) {
                         responseBuilder.addDataset(dataset)
@@ -167,33 +174,29 @@ class VaultAutofillService : AutofillService() {
                 )
                 val pickerSender = PendingIntent.getActivity(
                     this@VaultAutofillService,
-                    2999,
+                    nextRequestCode(),
                     pickerIntent,
-                    // FLAG_MUTABLE: see the note on the auth PendingIntent above.
                     PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ).intentSender
 
-                val pickerDropdown = AutofillDatasetBuilder.createDropdownPresentation(
+                val pickerSpec = if (specIndex < maxInline) {
+                    inlineSpecAt(specIndex)
+                } else if (matches.isEmpty()) {
+                    inlineSpecAt(0)
+                } else {
+                    null
+                }
+                AutofillDatasetBuilder.buildAuthDataset(
                     context = this@VaultAutofillService,
                     title = "Chọn từ OpenVault…",
                     subtitle = if (matches.isEmpty()) "Tìm trong toàn bộ kho" else "Xem thêm tài khoản khác",
-                )
-                val pickerBuilder = Dataset.Builder(pickerDropdown)
-                val pickerSpec = inlineSpecs.getOrNull(specIndex)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pickerSpec != null) {
-                    AutofillDatasetBuilder.createInlinePresentation(
-                        context = this@VaultAutofillService,
-                        spec = pickerSpec,
-                        title = "OpenVault…",
-                        subtitle = "Tìm kiếm",
-                        requestCode = 2998,
-                    )?.let { pickerBuilder.setInlinePresentation(it) }
-                }
-                pickerBuilder.setAuthentication(pickerSender)
-                for (id: AutofillId in parsed.allTargetIds) {
-                    pickerBuilder.setValue(id, null)
-                }
-                responseBuilder.addDataset(pickerBuilder.build())
+                    inlineTitle = "OpenVault…",
+                    inlineSubtitle = "Tìm kiếm",
+                    targetIds = parsed.allTargetIds,
+                    intentSender = pickerSender,
+                    inlineSpec = pickerSpec,
+                    requestCode = nextRequestCode(),
+                )?.let { responseBuilder.addDataset(it) }
 
                 // Copy TOTP automatically ONLY for an exact single match (audit M-AN-8):
                 // a base-domain (75) or heuristic match must never silently put a 2FA code
@@ -224,7 +227,7 @@ class VaultAutofillService : AutofillService() {
         val app = application as? OpenVaultApplication
         val container = app?.container
 
-        if (structure == null || container == null || !container.sessionManager.isUnlocked()) {
+        if (structure == null || container == null || !container.sessionManager.enforceAutoLockIfExpired()) {
             callback.onFailure("Vui lòng mở khóa OpenVault để lưu tài khoản mới.")
             return
         }

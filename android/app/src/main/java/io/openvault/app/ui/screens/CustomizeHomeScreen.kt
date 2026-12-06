@@ -1,8 +1,12 @@
 package io.openvault.app.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,12 +16,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -27,6 +34,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -35,8 +43,11 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -69,15 +80,100 @@ import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
 
 /**
- * Customize Home Screen:
- * Hold and drag rows vertically to reorder Home sections, toggle visibility checkboxes,
- * and tap the primary Save button to commit changes.
+ * Customize Home Modal Bottom Sheet (Frame 13):
+ * Displays a dimmed backdrop over Home and a bottom sheet with drag-to-reorder section cards.
+ */
+@Composable
+fun CustomizeHomeBottomSheet(
+    sections: List<HomeSectionPref>,
+    onUpdateSections: (List<HomeSectionPref>) -> Unit,
+    onBack: () -> Unit,
+) {
+    val c = LocalOpenVaultColors.current
+    BackHandler(onBack = onBack)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.75f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onBack,
+            ),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
+                .heightIn(max = 680.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { /* consume touches inside sheet */ },
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = c.midnightSheet,
+            border = BorderStroke(0.9.dp, c.midnightBorder),
+            shadowElevation = 24.dp,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
+                    modifier = Modifier
+                        .width(28.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(c.textMuted.copy(alpha = 0.65f)),
+                )
+                CustomizeHomeContent(
+                    sections = sections,
+                    onUpdateSections = onUpdateSections,
+                    onBack = onBack,
+                    fillHeight = false,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Full-height Customize Home Screen (used inside two-pane elevated modal dialog on tablets/foldables).
  */
 @Composable
 fun CustomizeHomeScreen(
     sections: List<HomeSectionPref>,
     onUpdateSections: (List<HomeSectionPref>) -> Unit,
     onBack: () -> Unit,
+) {
+    val c = LocalOpenVaultColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.midnightSheet)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        CustomizeHomeContent(
+            sections = sections,
+            onUpdateSections = onUpdateSections,
+            onBack = onBack,
+            fillHeight = true,
+        )
+    }
+}
+
+@Composable
+private fun CustomizeHomeContent(
+    sections: List<HomeSectionPref>,
+    onUpdateSections: (List<HomeSectionPref>) -> Unit,
+    onBack: () -> Unit,
+    fillHeight: Boolean,
 ) {
     val c = LocalOpenVaultColors.current
     val s = LocalStrings.current
@@ -90,13 +186,7 @@ fun CustomizeHomeScreen(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val itemHeights = remember { mutableStateMapOf<String, Int>() }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.sheetBackground)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
+    Column(modifier = if (fillHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -114,15 +204,16 @@ fun CustomizeHomeScreen(
                         Icons.Rounded.Close,
                         contentDescription = s.close,
                         tint = c.textPrimary,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
                 Text(
                     text = s.customizeHomeTitle,
                     color = c.textPrimary,
-                    fontSize = 20.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Button(
@@ -137,17 +228,18 @@ fun CustomizeHomeScreen(
                 ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
                 modifier = Modifier
-                    .padding(end = 4.dp)
-                    .height(40.dp),
+                    .padding(end = 6.dp)
+                    .height(38.dp),
             ) {
-                Text(s.save, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(s.save, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
         HorizontalDivider(color = c.divider, thickness = 0.8.dp)
 
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .let { if (fillHeight) it.weight(1f) else it }
                 .verticalScroll(rememberScrollState(), enabled = draggedId == null),
             contentAlignment = Alignment.TopCenter,
         ) {
@@ -155,14 +247,14 @@ fun CustomizeHomeScreen(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = fold.horizontalPadding, vertical = 16.dp),
+                    .padding(horizontal = fold.horizontalPadding, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = s.customizeHomeSubtitle,
                     color = c.textSecondary,
-                    fontSize = 14.5.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                 )
 
                 draftSections.forEach { pref ->
@@ -232,8 +324,8 @@ fun CustomizeHomeScreen(
                                     )
                                 },
                             cornerRadius = 14.dp,
-                            backgroundColor = if (isDragged) c.surfaceElevated else c.surface,
-                            borderColor = if (isDragged) c.accent else c.divider,
+                            backgroundColor = if (isDragged) c.surfaceElevated else c.midnightCard,
+                            borderColor = if (isDragged) c.accent else c.midnightBorder,
                             padding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         ) {
                             Row(
@@ -269,8 +361,10 @@ fun CustomizeHomeScreen(
                                 Text(
                                     text = label,
                                     color = if (pref.visible) c.textPrimary else c.textSecondary,
-                                    fontSize = 16.5.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f),
                                 )
 
@@ -280,7 +374,7 @@ fun CustomizeHomeScreen(
                                     tint = if (isDragged) c.accent else c.textSecondary,
                                     modifier = Modifier
                                         .padding(end = 8.dp)
-                                        .size(24.dp),
+                                        .size(22.dp),
                                 )
                             }
                         }
@@ -290,20 +384,18 @@ fun CustomizeHomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp),
+                        .padding(top = 4.dp, bottom = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     TextButton(onClick = { draftSections = SecuritySettings.DEFAULT_HOME_SECTIONS }) {
                         Text(
                             text = s.resetDefault,
                             color = c.textSecondary,
-                            fontSize = 14.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
                     }
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
@@ -320,6 +412,7 @@ private fun sectionVisuals(
     type: HomeSectionType,
     s: io.openvault.app.ui.theme.AppStrings,
 ): SectionVisual = when (type) {
+    HomeSectionType.SUMMARY_CARD -> SectionVisual(s.summaryCard, Icons.Rounded.Shield, Color(0xFF052E16), Color(0xFF4ADE80))
     HomeSectionType.PINNED_TOTP -> SectionVisual(s.pinned2fa, Icons.Rounded.QrCode2, Color(0xFF2E1065), Color(0xFFC4B5FD))
     HomeSectionType.PROFILE -> SectionVisual(s.profile, Icons.Rounded.Person, Color(0xFF0C74F2), Color.White)
     HomeSectionType.FAVORITES -> SectionVisual(s.favorites, Icons.Rounded.Star, Color(0xFF1F1604), Color(0xFFFBBF24))

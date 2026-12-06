@@ -12,8 +12,12 @@ import io.openvault.app.core.security.SensitiveClipboard
 import io.openvault.app.core.security.VaultSessionManager
 import io.openvault.app.data.SafeRepository
 import io.openvault.app.data.VaultRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 class AppContainer(application: Application) {
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val preferences = AppPreferences(application)
     val database = OpenVaultDatabase.create(application)
     val safeSessionManager = SafeSessionManager().also {
@@ -32,6 +36,7 @@ class AppContainer(application: Application) {
         api = safeApiClient,
         safeDao = database.safeDao(),
         session = safeSessionManager,
+        vaultSession = sessionManager,
         preferences = preferences,
     )
     val repository = VaultRepository(

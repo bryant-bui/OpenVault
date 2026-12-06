@@ -10,14 +10,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +46,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -61,7 +72,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,11 +94,16 @@ import io.openvault.app.core.security.AppThemeMode
 import io.openvault.app.core.security.ClipboardNotificationHelper
 import io.openvault.app.core.security.DeviceIntegrityChecker
 import io.openvault.app.core.security.VaultLockState
+import io.openvault.app.ui.components.AddItemsRadialMenuOverlay
 import io.openvault.app.ui.components.MainTab
-import io.openvault.app.ui.components.OnePassBottomBar
-import io.openvault.app.ui.components.OnePassExtendedFab
 import io.openvault.app.ui.components.OnePassNavigationRail
+import io.openvault.app.ui.components.OnePassSearchModeView
+import io.openvault.app.ui.components.OpenVaultAmbientBackdrop
+import io.openvault.app.ui.components.OpenVaultFloatingPillNavBar
+import io.openvault.app.ui.components.OpenVaultFooterBlurScrim
+import io.openvault.app.ui.components.QuickMenuAction
 import io.openvault.app.ui.screens.AuthScreen
+import io.openvault.app.ui.screens.CustomizeHomeBottomSheet
 import io.openvault.app.ui.screens.CustomizeHomeScreen
 import io.openvault.app.ui.screens.GeneratorScreen
 import io.openvault.app.ui.screens.HomeScreen
@@ -104,6 +127,7 @@ import io.openvault.app.ui.theme.ProvideFoldableLayout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 class MainActivity : FragmentActivity() {
 
@@ -159,6 +183,7 @@ class MainActivity : FragmentActivity() {
                 allowThirdPartyFavicons = settings.allowThirdPartyFavicons,
                 accountAvatarBase64 = settings.accountAvatarBase64,
                 accountDisplayName = settings.accountProfile.displayName.takeIf { it.isNotBlank() },
+                customFingerprintDialog = settings.customFingerprintDialog,
             ) {
                 ProvideFoldableLayout(activity = this@MainActivity) {
                     OpenVaultRootApp(
@@ -175,10 +200,12 @@ private sealed interface OverlayRoute {
     data object None : OverlayRoute
     data object NewItemPicker : OverlayRoute
     data object Profile : OverlayRoute
+    data object Accounts : OverlayRoute
     data object CustomizeHome : OverlayRoute
     data object Settings : OverlayRoute
     data object Generator : OverlayRoute
     data object TotpHub : OverlayRoute
+    data object Watchtower : OverlayRoute
     data object WelcomeTour : OverlayRoute
     data class Detail(val itemId: String) : OverlayRoute
     data class Editor(
@@ -209,13 +236,38 @@ private fun OpenVaultRootApp(
     val watchtower by container.repository.watchtower.collectAsState()
     val isSyncing by container.repository.isSyncing.collectAsState()
 
+    var showSplash by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(Unit) {
+        delay(780L)
+        showSplash = false
+    }
+
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.HOME.name) }
     val selectedTab = remember(selectedTabName) {
         runCatching { MainTab.valueOf(selectedTabName) }.getOrDefault(MainTab.HOME)
     }
     var selectedItemId by rememberSaveable { mutableStateOf<String?>(null) }
 
+    val homePagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+    var homeSearchQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(selectedTab) {
+        if (selectedTab != MainTab.HOME && homePagerState.currentPage != 1) {
+            homePagerState.scrollToPage(1)
+        }
+    }
+
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+    var quickMenuOpen by remember { mutableStateOf(false) }
+    var hoveredQuickAction by remember { mutableStateOf<QuickMenuAction?>(null) }
+    var activatedQuickAction by remember { mutableStateOf<QuickMenuAction?>(null) }
+    var addButtonCenterInRoot by remember { mutableStateOf(Offset.Zero) }
+    LaunchedEffect(selectedTab, overlay, lockState) {
+        if (quickMenuOpen) {
+            quickMenuOpen = false
+            hoveredQuickAction = null
+            activatedQuickAction = null
+        }
+    }
     var pendingScannedTotp by remember { mutableStateOf<String?>(null) }
     var editingReturnItem by remember { mutableStateOf<VaultItem?>(null) }
     var isSavingItem by remember { mutableStateOf(false) }
@@ -350,7 +402,42 @@ private fun OpenVaultRootApp(
         overlay = OverlayRoute.QrScanner(returnToEditor = returnToEditor)
     }
 
-    // Tab-level edge-back: Watchtower or Items root navigates cleanly back to Home instead of exiting app
+    fun handleQuickAction(action: QuickMenuAction) {
+        if (activatedQuickAction != null) return
+        hoveredQuickAction = null
+        activatedQuickAction = action
+        scope.launch {
+            delay(180)
+            quickMenuOpen = false
+            activatedQuickAction = null
+            when (action) {
+                QuickMenuAction.LOCK -> container.sessionManager.lock()
+                QuickMenuAction.GENERATOR -> overlay = OverlayRoute.Generator
+                QuickMenuAction.QR_SCANNER -> openQrScanner(returnToEditor = false)
+                QuickMenuAction.SETTINGS -> overlay = OverlayRoute.Settings
+            }
+        }
+    }
+
+    // Close the Hold-0.5s radial menu first if Back is pressed while open
+    BackHandler(enabled = lockState == VaultLockState.UNLOCKED && quickMenuOpen) {
+        if (activatedQuickAction == null) {
+            quickMenuOpen = false
+            hoveredQuickAction = null
+        }
+    }
+
+    // Edge-back when inside Search (page 0) or Accounts (page 2) of Home pager -> slide back to Home (page 1)
+    BackHandler(
+        enabled = lockState == VaultLockState.UNLOCKED &&
+            overlay == OverlayRoute.None &&
+            selectedTab == MainTab.HOME &&
+            homePagerState.currentPage != 1,
+    ) {
+        scope.launch { homePagerState.animateScrollToPage(1) }
+    }
+
+    // Tab-level edge-back: Vault+ or Items root navigates cleanly back to Home instead of exiting app
     BackHandler(enabled = lockState == VaultLockState.UNLOCKED && overlay == OverlayRoute.None && selectedTab != MainTab.HOME) {
         selectedTabName = MainTab.HOME.name
     }
@@ -366,27 +453,107 @@ private fun OpenVaultRootApp(
 
     @Composable
     fun ActiveTabContent(modifier: Modifier = Modifier) {
-        Box(modifier = modifier) {
-            when (selectedTab) {
-                MainTab.HOME -> HomeScreen(
-                    email = account.email,
-                    items = items,
-                    homeSections = settings.homeSections,
-                    usageCounts = usageCounts,
-                    isSyncing = isSyncing,
-                    selectedItemId = if (overlay is OverlayRoute.Detail) (overlay as OverlayRoute.Detail).itemId else null,
-                    onFabExpandedChange = { homeFabExpanded = it },
-                    onOpenProfile = { overlay = OverlayRoute.Profile },
-                    onOpenCustomizeHome = { overlay = OverlayRoute.CustomizeHome },
-                    onOpenSettings = { overlay = OverlayRoute.Settings },
-                    onOpenGenerator = { overlay = OverlayRoute.Generator },
-                    onOpenQrScanner = { openQrScanner(returnToEditor = false) },
-                    onOpenNewItem = { overlay = OverlayRoute.NewItemPicker },
-                    onSync = ::triggerSync,
-                    onLock = { container.sessionManager.lock() },
-                    onSelectItem = ::openItem,
-                    onCopyTotp = { title, code -> copyToClipboard("2FA $title", code, true) },
-                )
+        val activeItems = remember(items) { items.filter { !it.isDeleted } }
+        val homeSearchResults = remember(activeItems, homeSearchQuery) {
+            val q = homeSearchQuery.trim().lowercase()
+            if (q.isEmpty()) emptyList()
+            else activeItems.filter { item ->
+                item.name.lowercase().contains(q) ||
+                    item.login?.username?.lowercase()?.contains(q) == true ||
+                    item.login?.uris?.any { it.uri.lowercase().contains(q) } == true ||
+                    item.card?.cardholderName?.lowercase()?.contains(q) == true ||
+                    item.identity?.fullName?.lowercase()?.contains(q) == true ||
+                    item.notes.lowercase().contains(q)
+            }
+        }
+
+        AnimatedContent(
+            targetState = selectedTab,
+            modifier = modifier,
+            transitionSpec = {
+                val forward = targetState.ordinal >= initialState.ordinal
+                val enterSlide = slideInHorizontally(
+                    animationSpec = spring(
+                        dampingRatio = 0.85f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ) { width -> if (forward) width / 4 else -width / 4 }
+                val exitSlide = slideOutHorizontally(
+                    animationSpec = tween(220),
+                ) { width -> if (forward) -width / 5 else width / 5 }
+                (enterSlide + fadeIn(tween(240))) togetherWith (exitSlide + fadeOut(tween(180)))
+            },
+            label = "main_tab_transition",
+        ) { tab ->
+            when (tab) {
+                MainTab.HOME -> HorizontalPager(
+                    state = homePagerState,
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = overlay == OverlayRoute.None && !quickMenuOpen,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    when (page) {
+                        0 -> OnePassSearchModeView(
+                            email = account.email,
+                            query = homeSearchQuery,
+                            onQueryChange = { homeSearchQuery = it },
+                            placeholder = s.searchInVault,
+                            results = homeSearchResults,
+                            selectedItemId = selectedItemId,
+                            autoFocus = lockState == VaultLockState.UNLOCKED &&
+                                overlay == OverlayRoute.None &&
+                                selectedTab == MainTab.HOME &&
+                                homePagerState.settledPage == 0,
+                            onSelectItem = { item ->
+                                homeSearchQuery = ""
+                                openItem(item)
+                            },
+                            onCloseSearch = {
+                                homeSearchQuery = ""
+                                scope.launch { homePagerState.animateScrollToPage(1) }
+                            },
+                            onOpenSettings = { overlay = OverlayRoute.Settings },
+                            onOpenGenerator = { overlay = OverlayRoute.Generator },
+                            onOpenQrScanner = { openQrScanner(returnToEditor = false) },
+                            onSync = ::triggerSync,
+                            onLock = { container.sessionManager.lock() },
+                            isSyncing = isSyncing,
+                        )
+
+                        1 -> HomeScreen(
+                            email = account.email,
+                            items = items,
+                            homeSections = settings.homeSections,
+                            watchtowerReport = watchtower,
+                            usageCounts = usageCounts,
+                            selectedItemId = if (overlay is OverlayRoute.Detail) (overlay as OverlayRoute.Detail).itemId else null,
+                            onFabExpandedChange = { homeFabExpanded = it },
+                            onOpenSearch = { scope.launch { homePagerState.animateScrollToPage(0) } },
+                            onOpenAccounts = {
+                                if (fold.isTwoPane) overlay = OverlayRoute.Accounts
+                                else scope.launch { homePagerState.animateScrollToPage(2) }
+                            },
+                            onOpenProfile = { overlay = OverlayRoute.Profile },
+                            onOpenCustomizeHome = { overlay = OverlayRoute.CustomizeHome },
+                            onOpenWatchtower = { overlay = OverlayRoute.Watchtower },
+                            onOpenTotpHub = { overlay = OverlayRoute.TotpHub },
+                            onOpenNewItem = { overlay = OverlayRoute.NewItemPicker },
+                            onSelectItem = ::openItem,
+                            onCopyTotp = { title, code -> copyToClipboard("2FA $title", code, true) },
+                        )
+
+                        else -> SettingsScreen(
+                            repository = container.repository,
+                            activity = activity,
+                            showCloseButton = false,
+                            accountsOnly = true,
+                            onOpenWelcomeTour = { overlay = OverlayRoute.WelcomeTour },
+                            onBack = { scope.launch { homePagerState.animateScrollToPage(1) } },
+                            onShowMessage = ::showToast,
+                            onLock = { container.sessionManager.lock() },
+                        )
+                    }
+                }
 
                 MainTab.VAULT_PLUS -> VaultPlusScreen(
                     safeRepository = container.safeRepository,
@@ -403,6 +570,7 @@ private fun OpenVaultRootApp(
                     isForeground = (overlay == OverlayRoute.None),
                     selectedItemId = if (overlay is OverlayRoute.Detail) (overlay as OverlayRoute.Detail).itemId else null,
                     onFabExpandedChange = { itemsFabExpanded = it },
+                    onOpenAccounts = { overlay = OverlayRoute.Accounts },
                     onOpenSettings = { overlay = OverlayRoute.Settings },
                     onOpenGenerator = { overlay = OverlayRoute.Generator },
                     onOpenQrScanner = { openQrScanner(returnToEditor = false) },
@@ -417,22 +585,6 @@ private fun OpenVaultRootApp(
                                 .onFailure { showToast("${it.message}") }
                         }
                     },
-                )
-
-                MainTab.WATCHTOWER -> WatchtowerTabScreen(
-                    email = account.email,
-                    report = watchtower,
-                    checkWeak = settings.checkWeakPasswords,
-                    checkReused = settings.checkReusedPasswords,
-                    checkTwoFactor = settings.checkTwoFactor,
-                    isSyncing = isSyncing,
-                    selectedItemId = if (overlay is OverlayRoute.Detail) (overlay as OverlayRoute.Detail).itemId else null,
-                    onOpenSettings = { overlay = OverlayRoute.Settings },
-                    onOpenGenerator = { overlay = OverlayRoute.Generator },
-                    onOpenQrScanner = { openQrScanner(returnToEditor = false) },
-                    onSync = ::triggerSync,
-                    onLock = { container.sessionManager.lock() },
-                    onOpenItem = ::openItem,
                 )
             }
         }
@@ -551,6 +703,20 @@ private fun OpenVaultRootApp(
                 onShowMessage = ::showToast,
             )
 
+            OverlayRoute.Accounts -> SettingsScreen(
+                repository = container.repository,
+                activity = activity,
+                showCloseButton = false,
+                accountsOnly = true,
+                onOpenWelcomeTour = { overlay = OverlayRoute.WelcomeTour },
+                onBack = { overlay = OverlayRoute.None },
+                onShowMessage = ::showToast,
+                onLock = {
+                    overlay = OverlayRoute.None
+                    container.sessionManager.lock()
+                },
+            )
+
             OverlayRoute.CustomizeHome -> CustomizeHomeScreen(
                 sections = settings.homeSections,
                 onUpdateSections = { container.preferences.setHomeSections(it) },
@@ -581,6 +747,25 @@ private fun OpenVaultRootApp(
                 onScanQrToAdd = { openQrScanner(returnToEditor = false) },
                 onOpenItem = ::openItem,
                 onCopyCode = { title, code -> copyToClipboard("2FA $title", code, true) },
+            )
+
+            OverlayRoute.Watchtower -> WatchtowerTabScreen(
+                email = account.email,
+                report = watchtower,
+                checkWeak = settings.checkWeakPasswords,
+                checkReused = settings.checkReusedPasswords,
+                checkTwoFactor = settings.checkTwoFactor,
+                isSyncing = isSyncing,
+                showBackButton = true,
+                onBack = { overlay = OverlayRoute.None },
+                selectedItemId = null,
+                onOpenAccounts = { overlay = OverlayRoute.Accounts },
+                onOpenSettings = { overlay = OverlayRoute.Settings },
+                onOpenGenerator = { overlay = OverlayRoute.Generator },
+                onOpenQrScanner = { openQrScanner(returnToEditor = false) },
+                onSync = ::triggerSync,
+                onLock = { container.sessionManager.lock() },
+                onOpenItem = ::openItem,
             )
 
             OverlayRoute.WelcomeTour -> OnboardingScreen(
@@ -673,6 +858,8 @@ private fun OpenVaultRootApp(
                                 if (overlay != OverlayRoute.None) overlay = OverlayRoute.None
                             },
                             onNewItem = { overlay = OverlayRoute.NewItemPicker },
+                            onQuickMenuOpen = { quickMenuOpen = true },
+                            onAddButtonCenterPositioned = { addButtonCenterInRoot = it },
                         )
 
                         ActiveTabContent(
@@ -681,6 +868,19 @@ private fun OpenVaultRootApp(
                                 .fillMaxHeight(),
                         )
                     }
+
+                    AddItemsRadialMenuOverlay(
+                        visible = quickMenuOpen,
+                        anchorCenterInRoot = addButtonCenterInRoot,
+                        hoveredAction = hoveredQuickAction,
+                        activatedAction = activatedQuickAction,
+                        onSelectAction = ::handleQuickAction,
+                        onDismiss = {
+                            quickMenuOpen = false
+                            hoveredQuickAction = null
+                            activatedQuickAction = null
+                        },
+                    )
 
                     // Floating Elevated Overlay Sheet above the spacious canvas
                     var cachedFloatingOverlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
@@ -744,32 +944,99 @@ private fun OpenVaultRootApp(
                         .fillMaxSize()
                         .background(c.background),
                 ) {
-                    ActiveTabContent(modifier = Modifier.fillMaxSize())
+                    val navHideProgress = if (selectedTab == MainTab.HOME) {
+                        abs((homePagerState.currentPage - 1) + homePagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val supportsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    val recordFooterBlur = supportsLiveBlur &&
+                        navHideProgress < 0.98f &&
+                        currentOverlay == OverlayRoute.None
+                    val contentLayer = rememberGraphicsLayer()
 
-                    if (selectedTab != MainTab.WATCHTOWER && selectedTab != MainTab.VAULT_PLUS) {
-                        val fabExpanded = when (selectedTab) {
-                            MainTab.HOME -> homeFabExpanded
-                            MainTab.ITEMS -> itemsFabExpanded
-                            MainTab.VAULT_PLUS, MainTab.WATCHTOWER -> true
-                        }
-                        OnePassExtendedFab(
-                            text = s.newItem,
-                            expanded = fabExpanded,
-                            onClick = { overlay = OverlayRoute.NewItemPicker },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .navigationBarsPadding()
-                                .padding(end = fold.horizontalPadding, bottom = 84.dp),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (recordFooterBlur) {
+                                    Modifier.drawWithContent {
+                                        contentLayer.record {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                        drawLayer(contentLayer)
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    ) {
+                        ActiveTabContent(modifier = Modifier.fillMaxSize())
+                    }
+
+                    OpenVaultFooterBlurScrim(
+                        contentLayer = if (recordFooterBlur) contentLayer else null,
+                        enableLiveBlur = recordFooterBlur,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer {
+                                alpha = (1f - navHideProgress * 1.25f).coerceIn(0f, 1f)
+                            },
+                    )
+
+                    val navShiftPx = with(LocalDensity.current) { 120.dp.toPx() }
+                    OpenVaultFloatingPillNavBar(
+                        selectedTab = selectedTab,
+                        showAddButton = selectedTab != MainTab.VAULT_PLUS,
+                        addButtonOnLeft = settings.addButtonOnLeft,
+                        onSelect = { tab -> selectedTabName = tab.name },
+                        onNewItem = { overlay = OverlayRoute.NewItemPicker },
+                        quickMenuOpen = quickMenuOpen,
+                        onQuickMenuOpenChange = { open ->
+                            quickMenuOpen = open
+                            if (!open) hoveredQuickAction = null
+                        },
+                        hoveredQuickAction = hoveredQuickAction,
+                        onHoveredQuickActionChange = { hoveredQuickAction = it },
+                        onTriggerQuickAction = ::handleQuickAction,
+                        onAddButtonCenterPositioned = { addButtonCenterInRoot = it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .graphicsLayer {
+                                translationY = navHideProgress * navShiftPx
+                                alpha = (1f - navHideProgress * 1.25f).coerceIn(0f, 1f)
+                            },
+                    )
+
+                    AddItemsRadialMenuOverlay(
+                        visible = quickMenuOpen,
+                        anchorCenterInRoot = addButtonCenterInRoot,
+                        hoveredAction = hoveredQuickAction,
+                        activatedAction = activatedQuickAction,
+                        onSelectAction = ::handleQuickAction,
+                        onDismiss = {
+                            quickMenuOpen = false
+                            hoveredQuickAction = null
+                            activatedQuickAction = null
+                        },
+                    )
+
+                    AnimatedVisibility(
+                        visible = currentOverlay == OverlayRoute.CustomizeHome,
+                        enter = fadeIn(tween(180)) + slideInVertically(tween(240)) { it / 3 },
+                        exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 3 },
+                    ) {
+                        CustomizeHomeBottomSheet(
+                            sections = settings.homeSections,
+                            onUpdateSections = { container.preferences.setHomeSections(it) },
+                            onBack = { overlay = OverlayRoute.None },
                         )
                     }
 
-                    OnePassBottomBar(
-                        selectedTab = selectedTab,
-                        onSelect = { tab -> selectedTabName = tab.name },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-
-                    if (currentOverlay != OverlayRoute.None && currentOverlay != OverlayRoute.NewItemPicker) {
+                    if (currentOverlay != OverlayRoute.None &&
+                        currentOverlay != OverlayRoute.NewItemPicker &&
+                        currentOverlay != OverlayRoute.CustomizeHome
+                    ) {
                         Surface(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -803,7 +1070,7 @@ private fun OpenVaultRootApp(
             UnlockScreen(
                 repository = container.repository,
                 activity = activity,
-                autoTriggerBiometric = true,
+                autoTriggerBiometric = false,
                 allowLogout = true,
                 animateDoorReveal = true,
                 isUnlockedReveal = lockState == VaultLockState.UNLOCKED,
@@ -954,6 +1221,38 @@ private fun OpenVaultRootApp(
                     }
                 },
             )
+        }
+
+        // ── 6. BRANDED SPLASH OVERLAY (Frame 00) ─────────────────────────────
+        AnimatedVisibility(
+            visible = showSplash,
+            exit = fadeOut(tween(320)),
+        ) {
+            val splashScale by animateFloatAsState(
+                targetValue = if (showSplash) 1f else 0.94f,
+                animationSpec = spring(
+                    dampingRatio = 0.65f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                label = "splash_crest_scale",
+            )
+            OpenVaultAmbientBackdrop(showDotGrid = true) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_openvault_logo),
+                        contentDescription = "OpenVault",
+                        modifier = Modifier
+                            .size(84.dp)
+                            .graphicsLayer {
+                                scaleX = splashScale
+                                scaleY = splashScale
+                            },
+                    )
+                }
+            }
         }
     }
 }
