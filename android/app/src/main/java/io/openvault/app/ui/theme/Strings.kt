@@ -182,8 +182,6 @@ interface AppStrings {
     val fingerprintPromptHint: String
     val fingerprintNotRecognized: String
     val fingerprintVerified: String
-    val unlockWithPin: String
-    val pinAttemptLimit: String
     val autoLockOnExit: String
     val clearClipboard: String
     val clearClipboardNote: String
@@ -219,6 +217,7 @@ interface AppStrings {
     val backingUp: String
     val viewHistory: String
     val signOut: String
+    val signOutShort: String
     val signOutConfirmTitle: String
     val signOutConfirmMsg: String
     val never: String
@@ -233,8 +232,10 @@ interface AppStrings {
     val enterPinPrefix: String
     val unlocking: String
     val useMasterPassword: String
+    val usePasswordShort: String
     val usePin: String
     val masterPassword: String
+    val passwordPlaceholder: String
     val unlockButton: String
     val unlockWithBiometricsCta: String
     val twoPaneHintPrefix: String
@@ -291,8 +292,6 @@ interface AppStrings {
     val vaultPlusSubtitle: String
     val vaultPlusSetupTitle: String
     val vaultPlusSetupDesc: String
-    val vaultPlusPinLabel: String
-    val vaultPlusPinConfirmLabel: String
     val vaultPlusEnableBioToggle: String
     val vaultPlusAntiScreenshotTitle: String
     val vaultPlusAntiScreenshotDesc: String
@@ -306,7 +305,6 @@ interface AppStrings {
     val vaultPlusSaveRecoveryFile: String
     val vaultPlusFinishSetup: String
     val vaultPlusLockedTitle: String
-    val vaultPlusEnterPinPrompt: String
     val vaultPlusCooldownTitle: String
     val vaultPlusRecoveryRequiredTitle: String
     val vaultPlusRecoveryRequiredDesc: String
@@ -491,8 +489,6 @@ object EnglishStrings : AppStrings {
     override val fingerprintPromptHint = "Scan your fingerprint to continue"
     override val fingerprintNotRecognized = "Fingerprint not recognized. Try again."
     override val fingerprintVerified = "Verified"
-    override val unlockWithPin = "Unlock With 6-Digit PIN"
-    override val pinAttemptLimit = "Wipe PIN After Failed Attempts"
     override val autoLockOnExit = "Auto-Lock On Exit"
     override val clearClipboard = "Clear Clipboard"
     override val clearClipboardNote = "Remove Copied Secrets After %d Seconds."
@@ -528,8 +524,9 @@ object EnglishStrings : AppStrings {
     override val backingUp = "Backing Up…"
     override val viewHistory = "History"
     override val signOut = "Sign Out Of This Device"
+    override val signOutShort = "Sign out"
     override val signOutConfirmTitle = "Sign Out Of OpenVault?"
-    override val signOutConfirmMsg = "Local Encrypted Cache, PIN, And Biometric Keys On This Device Will Be Wiped."
+    override val signOutConfirmMsg = "Local Encrypted Cache And Biometric Keys On This Device Will Be Wiped."
     override val never = "Never"
     override val autoLockImmediately = "Immediately on exit"
     override val minutesSuffix = "Minutes"
@@ -541,8 +538,10 @@ object EnglishStrings : AppStrings {
     override val enterPinPrefix = "Enter PIN"
     override val unlocking = "Unlocking…"
     override val useMasterPassword = "Use Master Password"
+    override val usePasswordShort = "Use Password"
     override val usePin = "Use PIN"
     override val masterPassword = "Master Password"
+    override val passwordPlaceholder = "Password"
     override val unlockButton = "Unlock"
     override val unlockWithBiometricsCta = "Unlock With Biometrics"
     override val twoPaneHintPrefix = "Select An Item On The Left To View Details"
@@ -594,8 +593,6 @@ object EnglishStrings : AppStrings {
     override val vaultPlusSubtitle = "Zero-Knowledge Encrypted Personal Safe"
     override val vaultPlusSetupTitle = "Set Up Vault+"
     override val vaultPlusSetupDesc = "Store sensitive IDs, passports, driver's licenses, medical PDFs, and photos (max 5 MB each) in an isolated Zero-Knowledge safe."
-    override val vaultPlusPinLabel = "Create 6-Digit Vault+ PIN"
-    override val vaultPlusPinConfirmLabel = "Confirm 6-Digit PIN"
     override val vaultPlusEnableBioToggle = "Biometric Unlock"
     override val vaultPlusAntiScreenshotTitle = "Screenshot Protection"
     override val vaultPlusAntiScreenshotDesc = "Block screenshots, screen recording, and hide Vault+ in recents"
@@ -609,7 +606,6 @@ object EnglishStrings : AppStrings {
     override val vaultPlusSaveRecoveryFile = "Save Recovery Kit (.txt)"
     override val vaultPlusFinishSetup = "Open Vault+"
     override val vaultPlusLockedTitle = "Vault+ Locked"
-    override val vaultPlusEnterPinPrompt = "Tap Fingerprint or enter Master Password"
     override val vaultPlusCooldownTitle = "Cooldown Active (15 Min)"
     override val vaultPlusRecoveryRequiredTitle = "Vault+ Locked After 15 Failed Attempts"
     override val vaultPlusRecoveryRequiredDesc = "For your security, Vault+ unlock is disabled. Restore access with your Recovery Key or permanently wipe Vault+."
@@ -794,8 +790,6 @@ object VietnameseStrings : AppStrings {
     override val fingerprintPromptHint = "Vui lòng quét vân tay để tiếp tục"
     override val fingerprintNotRecognized = "Vân tay không khớp. Vui lòng thử lại."
     override val fingerprintVerified = "Xác thực thành công"
-    override val unlockWithPin = "Mở Khóa Bằng Mã PIN 6 Số"
-    override val pinAttemptLimit = "Xóa PIN Sau Số Lần Nhập Sai"
     override val autoLockOnExit = "Tự Khóa Khi Thoát Ứng Dụng"
     override val clearClipboard = "Tự Xóa Bảng Tạm"
     override val clearClipboardNote = "Tự Xóa Nội Dung Đã Sao Chép Sau %d Giây."
@@ -831,8 +825,9 @@ object VietnameseStrings : AppStrings {
     override val backingUp = "Đang Sao Lưu…"
     override val viewHistory = "Lịch Sử"
     override val signOut = "Đăng Xuất Khỏi Thiết Bị Này"
+    override val signOutShort = "Đăng xuất"
     override val signOutConfirmTitle = "Đăng Xuất Khỏi OpenVault?"
-    override val signOutConfirmMsg = "Toàn Bộ Cache Cục Bộ, Mã PIN Và Khóa Vân Tay Trên Máy Này Sẽ Bị Xóa Sạch."
+    override val signOutConfirmMsg = "Toàn Bộ Cache Cục Bộ Và Khóa Vân Tay Trên Máy Này Sẽ Bị Xóa Sạch."
     override val never = "Không Bao Giờ"
     override val autoLockImmediately = "Ngay lập tức khi thoát ứng dụng"
     override val minutesSuffix = "Phút"
@@ -844,8 +839,10 @@ object VietnameseStrings : AppStrings {
     override val enterPinPrefix = "Nhập Mã PIN"
     override val unlocking = "Đang Mở Khóa…"
     override val useMasterPassword = "Dùng Mật Khẩu Chính"
+    override val usePasswordShort = "Dùng mật khẩu"
     override val usePin = "Dùng Mã PIN"
     override val masterPassword = "Mật Khẩu Chính"
+    override val passwordPlaceholder = "Mật khẩu"
     override val unlockButton = "Mở Khóa"
     override val unlockWithBiometricsCta = "Mở Nhanh Bằng Sinh Trắc Học"
     override val twoPaneHintPrefix = "Chọn Một Mục Bên Trái Để Xem Chi Tiết"
@@ -897,8 +894,6 @@ object VietnameseStrings : AppStrings {
     override val vaultPlusSubtitle = "Két Cá Nhân Mã Hóa Zero-Knowledge Độc Lập"
     override val vaultPlusSetupTitle = "Thiết Lập Vault+"
     override val vaultPlusSetupDesc = "Lưu giữ CCCD, hộ chiếu, bằng lái xe, hồ sơ y tế, PDF và ảnh riêng tư (tối đa 5 MB/tệp) trong không gian mã hóa độc lập."
-    override val vaultPlusPinLabel = "Tạo Mã PIN 6 Số Cho Vault+"
-    override val vaultPlusPinConfirmLabel = "Xác Nhận Lại Mã PIN 6 Số"
     override val vaultPlusEnableBioToggle = "Mở khoá Sinh Trắc Học"
     override val vaultPlusAntiScreenshotTitle = "Chống chụp trộm màn hình"
     override val vaultPlusAntiScreenshotDesc = "Chặn chụp ảnh, quay màn hình và ẩn nội dung Vault+ trong đa nhiệm"
@@ -912,7 +907,6 @@ object VietnameseStrings : AppStrings {
     override val vaultPlusSaveRecoveryFile = "Lưu Tệp Khôi Phục (.txt)"
     override val vaultPlusFinishSetup = "Vào Vault+"
     override val vaultPlusLockedTitle = "Vault+ Đang Khóa"
-    override val vaultPlusEnterPinPrompt = "Chạm vân tay hoặc nhập Mật khẩu chính"
     override val vaultPlusCooldownTitle = "Đang Tạm Khóa 15 Phút"
     override val vaultPlusRecoveryRequiredTitle = "Đã Khóa Sau 15 Lần Thử Sai"
     override val vaultPlusRecoveryRequiredDesc = "Vì an toàn dữ liệu, mở khóa tạm thời bị vô hiệu hóa. Hãy dùng Recovery Key để khôi phục hoặc xóa toàn bộ dữ liệu Vault+."

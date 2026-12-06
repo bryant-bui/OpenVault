@@ -14,20 +14,16 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -39,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,14 +44,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -253,9 +249,11 @@ private fun OpenVaultFingerprintDialog(request: CustomFingerprintRequest) {
             securePolicy = SecureFlagPolicy.Inherit,
         ),
     ) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            dialogWindow?.setDimAmount(0.85f)
+        }
         OpenVaultFingerprintCard(
-            title = request.title,
-            subtitle = request.subtitle,
             status = status,
             statusMessage = message,
             negativeText = request.negativeText,
@@ -267,8 +265,6 @@ private fun OpenVaultFingerprintDialog(request: CustomFingerprintRequest) {
 
 @Composable
 private fun OpenVaultFingerprintCard(
-    title: String,
-    subtitle: String,
     status: FingerprintPromptStatus,
     statusMessage: String,
     negativeText: String,
@@ -309,7 +305,10 @@ private fun OpenVaultFingerprintCard(
         ),
         label = "fp_pulse_fraction",
     )
+    val iconScale = if (status == FingerprintPromptStatus.SCANNING) 0.96f + pulseFraction * 0.08f else 1f
+    val iconAlpha = if (status == FingerprintPromptStatus.SCANNING) 0.84f + pulseFraction * 0.16f else 1f
 
+    // Minimalist Fingerprint Popup matching Figma Frame 10
     Surface(
         modifier = Modifier
             .fillMaxWidth(0.88f)
@@ -326,78 +325,24 @@ private fun OpenVaultFingerprintCard(
                 .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(
-                modifier = Modifier.size(76.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val haloScale = if (status == FingerprintPromptStatus.SCANNING) {
-                    0.88f + pulseFraction * 0.20f
+            Icon(
+                imageVector = if (status == FingerprintPromptStatus.SUCCESS) {
+                    Icons.Rounded.CheckCircle
                 } else {
-                    1f
-                }
-                val haloAlpha = if (status == FingerprintPromptStatus.SCANNING) {
-                    0.18f - pulseFraction * 0.08f
-                } else {
-                    0.16f
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .graphicsLayer {
-                            scaleX = haloScale
-                            scaleY = haloScale
-                        }
-                        .clip(CircleShape)
-                        .background(accentColor.copy(alpha = haloAlpha)),
-                )
-
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val strokePx = 2.5.dp.toPx()
-                    val inset = strokePx / 2f + 2.dp.toPx()
-                    val arm = 14.dp.toPx()
-                    val w = size.width
-                    val h = size.height
-
-                    // Top-left bracket
-                    drawLine(accentColor, Offset(inset, inset + arm), Offset(inset, inset), strokePx, StrokeCap.Round)
-                    drawLine(accentColor, Offset(inset, inset), Offset(inset + arm, inset), strokePx, StrokeCap.Round)
-                    // Top-right bracket
-                    drawLine(accentColor, Offset(w - inset - arm, inset), Offset(w - inset, inset), strokePx, StrokeCap.Round)
-                    drawLine(accentColor, Offset(w - inset, inset), Offset(w - inset, inset + arm), strokePx, StrokeCap.Round)
-                    // Bottom-left bracket
-                    drawLine(accentColor, Offset(inset, h - inset - arm), Offset(inset, h - inset), strokePx, StrokeCap.Round)
-                    drawLine(accentColor, Offset(inset, h - inset), Offset(inset + arm, h - inset), strokePx, StrokeCap.Round)
-                    // Bottom-right bracket
-                    drawLine(accentColor, Offset(w - inset - arm, h - inset), Offset(w - inset, h - inset), strokePx, StrokeCap.Round)
-                    drawLine(accentColor, Offset(w - inset, h - inset - arm), Offset(w - inset, h - inset), strokePx, StrokeCap.Round)
-                }
-
-                Icon(
-                    imageVector = if (status == FingerprintPromptStatus.SUCCESS) {
-                        Icons.Rounded.CheckCircle
-                    } else {
-                        Icons.Rounded.Fingerprint
+                    Icons.Rounded.Fingerprint
+                },
+                contentDescription = null,
+                tint = accentColor,
+                modifier = Modifier
+                    .size(46.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                        alpha = iconAlpha
                     },
-                    contentDescription = null,
-                    tint = accentColor,
-                    modifier = Modifier.size(38.dp),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = title,
-                color = c.textPrimary,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = statusMessage,
@@ -409,26 +354,14 @@ private fun OpenVaultFingerprintCard(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            if (subtitle.isNotBlank() && subtitle != title) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    color = c.textMuted,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Button(
                 onClick = onNegativeClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(46.dp),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = c.accentButtonBg,
                     contentColor = c.accentButtonFg,
@@ -453,11 +386,9 @@ private fun OpenVaultFingerprintCardDarkPreview() {
     OpenVaultTheme(themeMode = AppThemeMode.DARK) {
         Box(modifier = Modifier.padding(24.dp)) {
             OpenVaultFingerprintCard(
-                title = "Mở khóa OpenVault",
-                subtitle = "alex.nguyen@openvault.io",
                 status = FingerprintPromptStatus.SCANNING,
                 statusMessage = "Vui lòng quét vân tay để tiếp tục",
-                negativeText = "Dùng Mật khẩu chính",
+                negativeText = "Dùng mật khẩu",
                 shakeOffsetPx = 0f,
                 onNegativeClick = {},
             )
@@ -471,11 +402,9 @@ private fun OpenVaultFingerprintCardLightPreview() {
     OpenVaultTheme(themeMode = AppThemeMode.LIGHT) {
         Box(modifier = Modifier.padding(24.dp)) {
             OpenVaultFingerprintCard(
-                title = "Mở khóa OpenVault",
-                subtitle = "alex.nguyen@openvault.io",
                 status = FingerprintPromptStatus.ERROR,
                 statusMessage = "Vân tay không khớp. Vui lòng thử lại.",
-                negativeText = "Dùng Mật khẩu chính",
+                negativeText = "Dùng mật khẩu",
                 shakeOffsetPx = 0f,
                 onNegativeClick = {},
             )

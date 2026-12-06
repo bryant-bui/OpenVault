@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import io.openvault.app.BuildConfig
 import io.openvault.app.core.crypto.KdfConfig
-import io.openvault.app.core.crypto.PinCrypto
-import io.openvault.app.core.crypto.PinProtectedRecord
 import io.openvault.app.core.network.CertificatePinning
 import io.openvault.app.core.network.ServerUrlValidator
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,10 +73,6 @@ data class SecuritySettings(
     val safeBiometricEnabled: Boolean = false,
     val safeFlagSecureEnabled: Boolean = true,
     val safeLockOnExit: Boolean = false,
-    val pinEnabled: Boolean = false,
-    val pinLength: Int = 6,
-    val pinMaxAttempts: Int = PinCrypto.DEFAULT_PIN_MAX_ATTEMPTS,
-    val pinFailedAttempts: Int = 0,
     val showWebsiteIcons: Boolean = true,
     val allowThirdPartyFavicons: Boolean = false,
     val certificatePinningEnabled: Boolean = true,
@@ -166,9 +160,6 @@ class AppPreferences(context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LAST_SYNC = "last_sync_ms"
         private const val KEY_LAST_REV = "last_rev_ms"
-        private const val KEY_PIN_RECORD = "pin_record_json"
-        private const val KEY_PIN_MAX_ATTEMPTS = "pin_max_attempts"
-        private const val KEY_PIN_FAILED = "pin_failed_attempts"
         private const val KEY_MP_FAILED = "mp_failed_attempts"
         private const val KEY_MP_LOCKED_UNTIL_MS = "mp_locked_until_ms"
         private const val KEY_CERT_PINNING_ENABLED = "certificate_pinning_enabled"
@@ -349,61 +340,6 @@ class AppPreferences(context: Context) {
         if (raw.isNullOrBlank()) return null
         if (!raw.startsWith("ks1:")) return raw
         return BiometricKeyManager.unsealStringFromDisk(raw.removePrefix("ks1:"))
-    }
-
-    fun savePinRecord(record: PinProtectedRecord) {
-        // Audit H-CR-1: the PIN record is wrapped with the hardware Keystore key before it
-        // touches disk. The record itself is already PIN-encrypted (PBKDF2 600k), so the
-        // Keystore layer is defence-in-depth against offline brute-force of a copied file.
-        // Fail-closed: if the Keystore cannot seal, enabling PIN fails instead of writing
-        // the record unsealed. The user can still unlock with the master password.
-        val rawJson = json.encodeToString(record)
-        val stored = sealOrNull(rawJson)
-            ?: throw BiometricKeyManager.TokenSealException(
-                "Không thể bọc mã PIN bằng Keystore. Mã PIN chưa được bật — hãy thử lại.",
-            )
-        prefs.edit()
-            .putString(KEY_PIN_RECORD, stored)
-            .putInt(KEY_PIN_FAILED, 0)
-            .apply()
-        _settings.value = readSettings()
-    }
-
-    fun getPinRecord(): PinProtectedRecord? {
-        val raw = prefs.getString(KEY_PIN_RECORD, null) ?: return null
-        // Sealed rows (ks1:…) need unsealing first; legacy rows are plain JSON.
-        val decodedJson = if (raw.startsWith("ks1:")) {
-            BiometricKeyManager.unsealStringFromDisk(raw.removePrefix("ks1:"))
-                ?: return null // Keystore key lost/invalidated → PIN unusable; use master password.
-        } else {
-            // Best-effort migration: re-wrap the legacy record so it is sealed from now on.
-            runCatching {
-                val parsed = json.decodeFromString<PinProtectedRecord>(raw)
-                sealOrNull(raw)?.let { sealed ->
-                    prefs.edit().putString(KEY_PIN_RECORD, sealed).apply()
-                }
-                return parsed
-            }.getOrNull() ?: return null
-        }
-        return runCatching { json.decodeFromString<PinProtectedRecord>(decodedJson) }.getOrNull()
-    }
-
-    fun clearPinRecord() {
-        prefs.edit()
-            .remove(KEY_PIN_RECORD)
-            .putInt(KEY_PIN_FAILED, 0)
-            .apply()
-        _settings.value = readSettings()
-    }
-
-    fun setPinFailedAttempts(count: Int) {
-        prefs.edit().putInt(KEY_PIN_FAILED, count.coerceAtLeast(0)).apply()
-        _settings.value = readSettings()
-    }
-
-    fun setPinMaxAttempts(maxAttempts: Int) {
-        prefs.edit().putInt(KEY_PIN_MAX_ATTEMPTS, maxAttempts.coerceIn(3, 10)).apply()
-        _settings.value = readSettings()
     }
 
     fun saveBiometricBlob(blob: BiometricWrappedBlob) {
@@ -785,8 +721,9 @@ class AppPreferences(context: Context) {
             .remove(KEY_REFRESH_TOKEN)
             .remove(KEY_LAST_SYNC)
             .remove(KEY_LAST_REV)
-            .remove(KEY_PIN_RECORD)
-            .remove(KEY_PIN_FAILED)
+            .remove("pin_record_json")
+            .remove("pin_failed_attempts")
+            .remove("pin_max_attempts")
             .remove(KEY_MP_FAILED)
             .remove(KEY_MP_LOCKED_UNTIL_MS)
             .remove(KEY_CLIPBOARD_PENDING_HASH)
@@ -857,7 +794,6 @@ class AppPreferences(context: Context) {
     }
 
     private fun readSettings(): SecuritySettings {
-        val pinRec = getPinRecord()
         val bioBlob = getBiometricBlob()
         val safeBioBlob = getSafeBiometricBlob()
         val themeName = prefs.getString(KEY_THEME_MODE, AppThemeMode.DARK.name)
@@ -878,10 +814,6 @@ class AppPreferences(context: Context) {
             safeBiometricEnabled = safeBioBlob != null,
             safeFlagSecureEnabled = prefs.getBoolean(KEY_SAFE_FLAG_SECURE, true),
             safeLockOnExit = prefs.getBoolean(KEY_SAFE_LOCK_ON_EXIT, false),
-            pinEnabled = pinRec != null,
-            pinLength = pinRec?.pinLength ?: 6,
-            pinMaxAttempts = prefs.getInt(KEY_PIN_MAX_ATTEMPTS, PinCrypto.DEFAULT_PIN_MAX_ATTEMPTS),
-            pinFailedAttempts = prefs.getInt(KEY_PIN_FAILED, 0),
             showWebsiteIcons = prefs.getBoolean(KEY_SHOW_WEBSITE_ICONS, true),
             allowThirdPartyFavicons = prefs.getBoolean(KEY_ALLOW_3P_FAVICONS, false),
             certificatePinningEnabled = prefs.getBoolean(KEY_CERT_PINNING_ENABLED, true),

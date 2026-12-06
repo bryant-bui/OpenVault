@@ -1136,7 +1136,9 @@ safeRoutes.post("/api/openvault/safe/recover", async (c) => {
   if (!existing) {
     return c.json({ error: "not_initialized" }, 404);
   }
-  if (existing.recovery_required !== 1) {
+  const nowMs = Date.now();
+  const isCoolingDown = existing.locked_until !== null && existing.locked_until > nowMs;
+  if (existing.recovery_required !== 1 && !isCoolingDown) {
     return c.json(
       {
         error: "recovery_not_required",

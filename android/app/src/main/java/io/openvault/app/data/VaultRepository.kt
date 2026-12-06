@@ -8,7 +8,6 @@ import io.openvault.app.core.crypto.ImportVaultSummary
 import io.openvault.app.core.crypto.KdfConfig
 import io.openvault.app.core.crypto.MacVerificationException
 import io.openvault.app.core.crypto.PasskeyCryptoEngine
-import io.openvault.app.core.crypto.PinCrypto
 import io.openvault.app.core.crypto.SecureNoteCategory
 import io.openvault.app.core.crypto.SymmetricKey
 import io.openvault.app.core.crypto.VaultCipherCodec
@@ -56,13 +55,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import javax.crypto.Cipher
-
-data class PinUnlockOutcome(
-    val success: Boolean,
-    val errorMessage: String? = null,
-    val remainingAttempts: Int = 0,
-    val pinWiped: Boolean = false,
-)
 
 /** Result of a master-password unlock attempt (audit H-AN-4). */
 data class MasterPasswordUnlockOutcome(
@@ -322,7 +314,6 @@ class VaultRepository(
                 try {
                     session.unlock(userKey)
                     preferences.resetMasterPasswordFailures()
-                    preferences.setPinFailedAttempts(0)
                 } finally {
                     userKey.wipe()
                 }
@@ -350,52 +341,6 @@ class VaultRepository(
             }
         }
 
-    suspend fun unlockWithPin(pin: String): PinUnlockOutcome = withContext(Dispatchers.Default) {
-        val record = preferences.getPinRecord()
-            ?: return@withContext PinUnlockOutcome(false, "Mã PIN chưa được thiết lập.")
-        val settings = preferences.settings.value
-
-        try {
-            val userKey = PinCrypto.unprotectUserKeyWithPin(record, pin)
-            try {
-                session.unlock(userKey)
-                preferences.setPinFailedAttempts(0)
-            } finally {
-                userKey.wipe()
-            }
-            PinUnlockOutcome(success = true)
-        } catch (_: MacVerificationException) {
-            val nextFailed = settings.pinFailedAttempts + 1
-            val remaining = (settings.pinMaxAttempts - nextFailed).coerceAtLeast(0)
-            if (remaining <= 0) {
-                preferences.clearPinRecord()
-                PinUnlockOutcome(
-                    success = false,
-                    errorMessage = "Nhập sai mã PIN quá giới hạn. Mã PIN đã bị xóa — hãy dùng Mật khẩu chính.",
-                    remainingAttempts = 0,
-                    pinWiped = true,
-                )
-            } else {
-                preferences.setPinFailedAttempts(nextFailed)
-                PinUnlockOutcome(
-                    success = false,
-                    errorMessage = "Mã PIN không đúng (còn $remaining lần thử).",
-                    remainingAttempts = remaining,
-                )
-            }
-        }
-    }
-
-    suspend fun enablePin(pin: String) = withContext(Dispatchers.Default) {
-        val key = session.getActiveKey() ?: error("Kho đang bị khóa.")
-        val record = PinCrypto.protectUserKeyWithPin(key, pin)
-        preferences.savePinRecord(record)
-    }
-
-    fun disablePin() {
-        preferences.clearPinRecord()
-    }
-
     fun enableBiometricWithCipher(authenticatedCipher: Cipher) {
         val key = session.getActiveKey() ?: error("Kho đang bị khóa.")
         val blob = BiometricKeyManager.encryptUserKeyWithAuthenticatedCipher(authenticatedCipher, key)
@@ -411,7 +356,6 @@ class VaultRepository(
             )
             try {
                 session.unlock(userKey)
-                preferences.setPinFailedAttempts(0)
             } finally {
                 userKey.wipe()
             }

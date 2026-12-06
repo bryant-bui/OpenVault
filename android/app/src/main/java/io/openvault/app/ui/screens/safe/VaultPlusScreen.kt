@@ -496,6 +496,7 @@ private fun SafeLockedScreen(
     var showMasterPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var needsRecoveryMigration by remember { mutableStateOf(false) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
     var showWipeDialog by remember { mutableStateOf(false) }
@@ -541,7 +542,7 @@ private fun SafeLockedScreen(
             activity = activity,
             title = s.tabVaultPlus,
             subtitle = s.vaultPlusEnableBioToggle,
-            negativeText = s.useMasterPassword,
+            negativeText = s.usePasswordShort,
             cipher = decryptCipher,
             onSuccess = { authed ->
                 busy = true
@@ -561,6 +562,7 @@ private fun SafeLockedScreen(
         if (busy || isCoolingDown || recoveryRequired || masterPassword.isEmpty()) return
         busy = true
         errorMsg = null
+        needsRecoveryMigration = false
         scope.launch {
             val res = safeRepository.unlockWithMasterPassword(masterPassword)
             busy = false
@@ -568,6 +570,7 @@ private fun SafeLockedScreen(
                 masterPassword = ""
             } else {
                 errorMsg = res.errorMessage
+                needsRecoveryMigration = res.needsRecoveryMigration
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 val px = with(density) { 10.dp.toPx() }
                 for (target in listOf(-px, px, -px * 0.6f, px * 0.6f, 0f)) {
@@ -771,7 +774,7 @@ private fun SafeLockedScreen(
                         ) {
                             if (masterPassword.isEmpty()) {
                                 Text(
-                                    text = if (s.isVi) "Nhập mật khẩu chính" else "Enter master password",
+                                    text = s.passwordPlaceholder,
                                     color = c.textSecondary,
                                     fontSize = 14.sp,
                                 )
@@ -781,6 +784,7 @@ private fun SafeLockedScreen(
                                 onValueChange = {
                                     masterPassword = it
                                     errorMsg = null
+                                    needsRecoveryMigration = false
                                 },
                                 singleLine = true,
                                 enabled = !busy,
@@ -900,6 +904,22 @@ private fun SafeLockedScreen(
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
                         )
+                        if (needsRecoveryMigration) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            OutlinedButton(
+                                onClick = { showRecoveryDialog = true },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = c.accent),
+                                border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = s.vaultPlusRecoverCta,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))

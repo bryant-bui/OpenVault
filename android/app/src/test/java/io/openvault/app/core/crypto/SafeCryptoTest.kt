@@ -163,6 +163,19 @@ class SafeCryptoTest {
     }
 
     @Test
+    fun parseRecoveryKeyExtractsEmbeddedTokenFromMultilineText() {
+        val v = loadSafeVectors()
+        val formatted = v.recoveryKey.expectedFormatted
+        val pastedCard = """
+            OpenVault Vault+ Recovery Kit
+            Account: demo@openvault.io
+            Recovery Key: $formatted
+            Keep this safe offline.
+        """.trimIndent()
+        assertEquals(v.recoveryKey.rawHex, SafeCrypto.parseRecoveryKey(pastedCard).toHex())
+    }
+
+    @Test
     fun ovsfBinaryEnvelopeMatchesSpecVectorsAndRejectsTampering() {
         val v = loadSafeVectors().ovsfBinary
         val fileKey = v.fileKeyHex.hexToBytes()

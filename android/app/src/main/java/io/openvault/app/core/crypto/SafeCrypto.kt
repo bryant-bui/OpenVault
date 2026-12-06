@@ -179,7 +179,12 @@ object SafeCrypto {
     }
 
     fun parseRecoveryKey(input: String): ByteArray {
-        var cleaned = input.trim().uppercase(Locale.ROOT).replace(Regex("[\\s-]+"), "")
+        val upper = input.trim().uppercase(Locale.ROOT)
+        // Extract OVRK-XXXX-... token even if pasted from a full recovery kit card.
+        val embedded = Regex("""OVRK[\s-]*([0-9A-Z]{4}[\s-]*){8}|OVRK[\s-]*[0-9A-Z]{32}""")
+            .find(upper)
+            ?.value
+        var cleaned = (embedded ?: upper).replace(Regex("[\\s-]+"), "")
         if (cleaned.startsWith("OVRK")) {
             cleaned = cleaned.substring(4)
         }
