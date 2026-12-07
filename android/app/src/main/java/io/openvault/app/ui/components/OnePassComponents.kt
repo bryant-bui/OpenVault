@@ -1,5 +1,6 @@
 package io.openvault.app.ui.components
 
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
@@ -98,6 +99,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -119,6 +121,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -126,6 +129,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
@@ -135,6 +139,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -157,6 +162,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -240,6 +246,8 @@ fun OpenVaultDotGridOverlay(
 /**
  * Ambient backdrop matching the redesigned Dark (#000000 -> #041B35) and Light (#F3F5F8 -> #E4EEFC) canvases,
  * optionally overlaid with a subtle bottom-weighted dot grid texture.
+ * Records only the background canvas into [LocalGlassBackdrop] (API 31+) so in-screen cards and buttons
+ * can optically sample and refract it via [OnePassGlassSurface].
  */
 @Composable
 fun OpenVaultAmbientBackdrop(
@@ -248,22 +256,50 @@ fun OpenVaultAmbientBackdrop(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
+    val supportsBackdropCapture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val backdropLayer = rememberGraphicsLayer()
+    val originInRoot = remember { mutableStateOf(Offset.Zero) }
+    val backdropState = remember(backdropLayer) { GlassBackdropState(backdropLayer, originInRoot) }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.0f to c.ambientBgTop,
-                    0.54f to c.ambientBgTop,
-                    0.84f to c.ambientBgBottom,
-                    1.0f to c.ambientBgBottom,
-                ),
-            ),
+            .onGloballyPositioned { originInRoot.value = it.positionInRoot() },
     ) {
-        if (showDotGrid) {
-            OpenVaultDotGridOverlay(modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .then(
+                    if (supportsBackdropCapture) {
+                        Modifier.drawWithContent {
+                            backdropLayer.record {
+                                this@drawWithContent.drawContent()
+                            }
+                            drawLayer(backdropLayer)
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to c.ambientBgTop,
+                        0.54f to c.ambientBgTop,
+                        0.84f to c.ambientBgBottom,
+                        1.0f to c.ambientBgBottom,
+                    ),
+                ),
+        ) {
+            if (showDotGrid) {
+                OpenVaultDotGridOverlay(modifier = Modifier.fillMaxSize())
+            }
         }
-        content()
+
+        CompositionLocalProvider(
+            LocalGlassBackdrop provides if (supportsBackdropCapture) backdropState else null,
+        ) {
+            content()
+        }
     }
 }
 
@@ -486,7 +522,7 @@ fun HomeGreetingTopBar(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = s.searchInVault,
                 tint = c.textPrimary,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
 
@@ -498,7 +534,7 @@ fun HomeGreetingTopBar(
         ) {
             Text(
                 text = subtitle ?: s.greetingHello,
-                color = c.textSecondary,
+                color = c.textPrimary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -609,90 +645,133 @@ fun OnePassExtendedFab(
 }
 
 /**
- * Progressive bottom footer blur & atmospheric fade scrim rendered behind
- * [OpenVaultFloatingPillNavBar] so scrolling content smoothly blurs as it passes
- * behind the floating navigation pill (real GPU BlurEffect on API 31+, smooth fade on API 28-30).
+ * Figma `Shadow/Footer Blur` (`Frame 65`, Progressive Layer Blur Start: 0 -> End: 10):
+ * progressively blurs scrolling content cleanly at the bottom edge behind [OpenVaultFloatingPillNavBar]
+ * (real AGSL progressive blur on API 33+, masked BlurEffect on API 31–32, smooth vignette on API 28–30).
  */
 @Composable
 fun OpenVaultFooterBlurScrim(
-    contentLayer: GraphicsLayer?,
-    enableLiveBlur: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val c = LocalOpenVaultColors.current
     val fold = LocalFoldableLayout.current
     val density = LocalDensity.current
+    val backdrop = LocalGlassContentBackdrop.current
     val navBottomDp = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
-    val totalHeight = (if (fold.isNarrowCover) 106.dp else 118.dp) + navBottomDp
-    val blurRadiusPx = with(density) { 16.dp.toPx() }
+    val totalHeight = (if (fold.isNarrowCover) 86.dp else 98.dp) + navBottomDp
+
+    val rootTopLeftState = remember { mutableStateOf(Offset.Unspecified) }
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val supportsAgsl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val supportsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val progressiveEffect = rememberProgressiveBlurEffect(
+        size = boxSize,
+        startBlurDp = 0.dp,
+        endBlurDp = 10.dp,
+    )
+    val fallbackBlurPx = with(density) { 10.dp.toPx() }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(totalHeight),
+            .height(totalHeight)
+            .onSizeChanged { boxSize = it }
+            .onGloballyPositioned { coords ->
+                rootTopLeftState.value = coords.positionInRoot()
+            },
     ) {
-        if (enableLiveBlur && contentLayer != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                    }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.0f to Color.Transparent,
-                                0.24f to Color.Black.copy(alpha = 0.35f),
-                                0.52f to Color.Black.copy(alpha = 0.88f),
-                                0.72f to Color.Black,
-                                1.0f to Color.Black,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            ) {
+        when {
+            supportsAgsl && progressiveEffect != null && backdrop != null -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             clip = true
-                            renderEffect = BlurEffect(
-                                radiusX = blurRadiusPx,
-                                radiusY = blurRadiusPx,
-                                edgeTreatment = TileMode.Clamp,
-                            )
+                            renderEffect = progressiveEffect
                         }
                         .drawWithContent {
-                            val layerH = contentLayer.size.height.toFloat()
-                            if (layerH > 0f && contentLayer.size.width > 0) {
-                                translate(top = -(layerH - size.height)) {
-                                    drawLayer(contentLayer)
+                            val rootTopLeft = rootTopLeftState.value
+                            val origin = backdrop.originInRoot.value
+                            if (
+                                rootTopLeft.isSpecified &&
+                                origin.isSpecified &&
+                                backdrop.layer.size.width > 0 &&
+                                backdrop.layer.size.height > 0
+                            ) {
+                                translate(
+                                    left = -(rootTopLeft.x - origin.x),
+                                    top = -(rootTopLeft.y - origin.y),
+                                ) {
+                                    drawLayer(backdrop.layer)
                                 }
                             }
                         },
                 )
             }
-        }
 
-        val scrimColor = c.ambientBgBottom
-        val peakAlpha = if (enableLiveBlur) {
-            if (c.isDark) 0.72f else 0.78f
-        } else {
-            if (c.isDark) 0.92f else 0.94f
+            supportsLiveBlur && backdrop != null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.Offscreen
+                        }
+                        .drawWithContent {
+                            drawContent()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    0.0f to Color.Transparent,
+                                    1.0f to Color.Black,
+                                ),
+                                blendMode = BlendMode.DstIn,
+                            )
+                        },
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                clip = true
+                                renderEffect = BlurEffect(
+                                    radiusX = fallbackBlurPx,
+                                    radiusY = fallbackBlurPx,
+                                    edgeTreatment = TileMode.Clamp,
+                                )
+                            }
+                            .drawWithContent {
+                                val rootTopLeft = rootTopLeftState.value
+                                val origin = backdrop.originInRoot.value
+                                if (
+                                    rootTopLeft.isSpecified &&
+                                    origin.isSpecified &&
+                                    backdrop.layer.size.width > 0 &&
+                                    backdrop.layer.size.height > 0
+                                ) {
+                                    translate(
+                                        left = -(rootTopLeft.x - origin.x),
+                                        top = -(rootTopLeft.y - origin.y),
+                                    ) {
+                                        drawLayer(backdrop.layer)
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                1.0f to c.ambientBgBottom.copy(alpha = 0.72f),
+                            ),
+                        ),
+                )
+            }
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.30f to scrimColor.copy(alpha = peakAlpha * 0.28f),
-                        0.65f to scrimColor.copy(alpha = peakAlpha * 0.78f),
-                        1.0f to scrimColor.copy(alpha = peakAlpha),
-                    ),
-                ),
-        )
     }
 }
 
@@ -750,6 +829,7 @@ fun OpenVaultFloatingPillNavBar(
     onHoveredQuickActionChange: (QuickMenuAction?) -> Unit = {},
     onTriggerQuickAction: (QuickMenuAction) -> Unit = {},
     onAddButtonCenterPositioned: (Offset) -> Unit = {},
+    backdrop: GlassBackdropState? = null,
     modifier: Modifier = Modifier,
 ) {
     val c = LocalOpenVaultColors.current
@@ -758,8 +838,9 @@ fun OpenVaultFloatingPillNavBar(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    val resolvedBackdrop = backdrop ?: LocalGlassContentBackdrop.current
     val tabs = MainTab.entries
-    val pillHeight = if (fold.isNarrowCover) 60.dp else 70.dp
+    val pillHeight = if (fold.isNarrowCover) 58.dp else 66.dp
 
     val latestSelectedTab by rememberUpdatedState(selectedTab)
     val latestOnSelect by rememberUpdatedState(onSelect)
@@ -788,11 +869,11 @@ fun OpenVaultFloatingPillNavBar(
     ) {
         BoxWithConstraints(
             modifier = Modifier
-                .widthIn(max = 368.dp)
+                .widthIn(max = 352.dp)
                 .fillMaxWidth(),
         ) {
             val totalRowWidth = maxWidth
-            val addGap = if (fold.isNarrowCover) 10.dp else 14.dp
+            val addGap = if (fold.isNarrowCover) 10.dp else 15.dp
             val normalPillWidth = if (showAddButton) {
                 (totalRowWidth - addGap - pillHeight).coerceAtLeast(160.dp)
             } else {
@@ -811,19 +892,22 @@ fun OpenVaultFloatingPillNavBar(
             )
 
             val navPill: @Composable () -> Unit = {
-                Surface(
+                OnePassGlassSurface(
                     modifier = Modifier
                         .width(animatedPillWidth)
                         .height(pillHeight),
                     shape = CircleShape,
-                    color = c.floatingPillBg,
-                    border = BorderStroke(0.9.dp, c.midnightBorder),
-                    shadowElevation = 10.dp,
+                    style = GlassStyle.PILL,
+                    tintColor = c.floatingPillBg,
+                    backdrop = resolvedBackdrop,
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .padding(
+                                horizontal = if (fold.isNarrowCover) 6.dp else 8.dp,
+                                vertical = if (fold.isNarrowCover) 6.dp else 7.dp,
+                            )
                             .onSizeChanged { innerWidthPx = it.width.toFloat() }
                             .pointerInput(Unit) {
                                 detectHorizontalDragGestures(
@@ -911,7 +995,7 @@ fun OpenVaultFloatingPillNavBar(
                                 animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
                                 label = "fp_drag_sy",
                             )
-                            Box(
+                            OnePassGlassSurface(
                                 modifier = Modifier
                                     .offset { IntOffset(pillLeft.roundToInt(), 0) }
                                     .width(with(density) { pillWidth.toDp() })
@@ -920,10 +1004,12 @@ fun OpenVaultFloatingPillNavBar(
                                         scaleX = dragScaleX
                                         scaleY = dragScaleY
                                         alpha = activePillAlpha
-                                    }
-                                    .clip(CircleShape)
-                                    .background(c.floatingPillActive),
-                            )
+                                    },
+                                shape = CircleShape,
+                                style = GlassStyle.PILL,
+                                tintColor = c.floatingPillActive,
+                                backdrop = resolvedBackdrop,
+                            ) { }
                         }
 
                         Row(
@@ -992,9 +1078,9 @@ fun OpenVaultFloatingPillNavBar(
                                         modifier = Modifier
                                             .size(
                                                 if (active) {
-                                                    if (fold.isNarrowCover) 22.dp else 26.dp
+                                                    if (fold.isNarrowCover) 24.dp else 30.dp
                                                 } else {
-                                                    if (fold.isNarrowCover) 20.dp else 23.dp
+                                                    20.dp
                                                 },
                                             )
                                             .graphicsLayer {
@@ -1022,7 +1108,7 @@ fun OpenVaultFloatingPillNavBar(
                                             Text(
                                                 text = label,
                                                 color = c.floatingPillActiveFg,
-                                                fontSize = if (fold.isNarrowCover) 14.sp else 16.sp,
+                                                fontSize = if (fold.isNarrowCover) 14.sp else 17.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 softWrap = false,
@@ -1181,7 +1267,7 @@ fun OpenVaultFloatingPillNavBar(
                             }
                         }
 
-                        Surface(
+                        OnePassGlassSurface(
                             modifier = Modifier
                                 .size(pillHeight)
                                 .graphicsLayer {
@@ -1190,17 +1276,20 @@ fun OpenVaultFloatingPillNavBar(
                                     alpha = buttonAlpha
                                 },
                             shape = CircleShape,
-                            color = c.floatingPillActive,
-                            contentColor = c.floatingPillActiveFg,
-                            shadowElevation = if (quickMenuOpen) 0.dp else 10.dp,
+                            style = GlassStyle.PILL,
+                            tintColor = c.floatingPillBg,
+                            backdrop = resolvedBackdrop,
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center,
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = s.newItem,
-                                    tint = c.floatingPillActiveFg,
+                                    tint = c.floatingAddFg,
                                     modifier = Modifier
-                                        .size(if (fold.isNarrowCover) 24.dp else 28.dp)
+                                        .size(if (fold.isNarrowCover) 26.dp else 30.dp)
                                         .graphicsLayer {
                                             rotationZ = pulseFraction * 20f
                                         },
@@ -1283,7 +1372,7 @@ fun AddItemsRadialMenuOverlay(
     var overlayTopLeft by remember { mutableStateOf(Offset.Zero) }
     var overlayWidthPx by remember { mutableFloatStateOf(0f) }
 
-    val pillHeight = if (fold.isNarrowCover) 60.dp else 70.dp
+    val pillHeight = if (fold.isNarrowCover) 58.dp else 66.dp
     val expandedSize = if (fold.isNarrowCover) 86.dp else 103.dp
     val actionSize = if (fold.isNarrowCover) 55.dp else 64.dp
     val shiftPx = with(density) { quickExpandedShiftDp(pillHeight, fold.isNarrowCover).toPx() }
@@ -1975,7 +2064,7 @@ fun OnePassAccountAvatar(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(if (c.isDark) Color(0xFF28354D) else Color(0xFFDBEAFE))
+            .background(c.accentSoft)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
         contentAlignment = Alignment.Center,
     ) {

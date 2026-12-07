@@ -74,7 +74,10 @@ import io.openvault.app.core.security.HomeSectionPref
 import io.openvault.app.core.security.HomeSectionType
 import io.openvault.app.core.security.SecuritySettings
 import io.openvault.app.ui.components.CategoryIconBadge
+import io.openvault.app.ui.components.GlassStyle
+import io.openvault.app.ui.components.LocalGlassContentBackdrop
 import io.openvault.app.ui.components.OnePassCard
+import io.openvault.app.ui.components.OnePassGlassSurface
 import io.openvault.app.ui.theme.LocalFoldableLayout
 import io.openvault.app.ui.theme.LocalOpenVaultColors
 import io.openvault.app.ui.theme.LocalStrings
@@ -90,12 +93,13 @@ fun CustomizeHomeBottomSheet(
     onBack: () -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
+    val contentBackdrop = LocalGlassContentBackdrop.current
     BackHandler(onBack = onBack)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.75f))
+            .background(Color.Black.copy(alpha = if (c.isDark) 0.72f else 0.40f))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -103,7 +107,7 @@ fun CustomizeHomeBottomSheet(
             ),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Surface(
+        OnePassGlassSurface(
             modifier = Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
@@ -113,9 +117,9 @@ fun CustomizeHomeBottomSheet(
                     indication = null,
                 ) { /* consume touches inside sheet */ },
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = c.midnightSheet,
-            border = BorderStroke(0.9.dp, c.midnightBorder),
-            shadowElevation = 24.dp,
+            style = GlassStyle.SHEET,
+            backdrop = contentBackdrop,
+            tintColor = c.surfaceGlass,
         ) {
             Column(
                 modifier = Modifier
@@ -123,13 +127,13 @@ fun CustomizeHomeBottomSheet(
                     .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
                         .width(28.dp)
                         .height(3.dp)
                         .clip(CircleShape)
-                        .background(c.textMuted.copy(alpha = 0.65f)),
+                        .background(c.floatingPillActive),
                 )
                 CustomizeHomeContent(
                     sections = sections,
@@ -324,8 +328,8 @@ private fun CustomizeHomeContent(
                                     )
                                 },
                             cornerRadius = 14.dp,
-                            backgroundColor = if (isDragged) c.surfaceElevated else c.midnightCard,
-                            borderColor = if (isDragged) c.accent else c.midnightBorder,
+                            backgroundColor = if (isDragged) c.surfaceElevated else c.surface,
+                            borderColor = if (isDragged) c.accent else c.cardBorder,
                             padding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                         ) {
                             Row(

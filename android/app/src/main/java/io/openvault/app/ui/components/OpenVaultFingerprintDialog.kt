@@ -4,7 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.hardware.fingerprint.FingerprintManager
+import android.os.Build
 import android.os.CancellationSignal
+import android.view.WindowManager
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,7 +15,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -240,6 +240,8 @@ private fun OpenVaultFingerprintDialog(request: CustomFingerprintRequest) {
         }
     }
 
+    val c = LocalOpenVaultColors.current
+    val supportsWindowBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     Dialog(
         onDismissRequest = ::cancelAndDismiss,
         properties = DialogProperties(
@@ -251,13 +253,20 @@ private fun OpenVaultFingerprintDialog(request: CustomFingerprintRequest) {
     ) {
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
-            dialogWindow?.setDimAmount(0.85f)
+            dialogWindow?.setDimAmount(if (c.isDark) 0.72f else 0.40f)
+            if (supportsWindowBlur && dialogWindow != null) {
+                dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                val attrs = dialogWindow.attributes
+                attrs.blurBehindRadius = with(density) { (GlassStyle.SHEET.frostDp * 0.75f).toPx().roundToInt() }
+                dialogWindow.attributes = attrs
+            }
         }
         OpenVaultFingerprintCard(
             status = status,
             statusMessage = message,
             negativeText = request.negativeText,
             shakeOffsetPx = shakeOffset.value,
+            supportsWindowBlur = supportsWindowBlur,
             onNegativeClick = ::cancelAndDismiss,
         )
     }
@@ -269,6 +278,7 @@ private fun OpenVaultFingerprintCard(
     statusMessage: String,
     negativeText: String,
     shakeOffsetPx: Float,
+    supportsWindowBlur: Boolean = false,
     onNegativeClick: () -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
@@ -308,21 +318,22 @@ private fun OpenVaultFingerprintCard(
     val iconScale = if (status == FingerprintPromptStatus.SCANNING) 0.96f + pulseFraction * 0.08f else 1f
     val iconAlpha = if (status == FingerprintPromptStatus.SCANNING) 0.84f + pulseFraction * 0.16f else 1f
 
-    // Minimalist Fingerprint Popup matching Figma Frame 10
-    Surface(
+    // Liquid Glass Fingerprint Popup matching Figma Frame 10 (159:3229)
+    OnePassGlassSurface(
         modifier = Modifier
             .fillMaxWidth(0.88f)
             .widthIn(max = 320.dp)
             .offset { IntOffset(shakeOffsetPx.roundToInt(), 0) },
         shape = RoundedCornerShape(24.dp),
-        color = if (c.isDark) c.midnightSheet else c.surface,
-        border = BorderStroke(1.dp, if (c.isDark) c.midnightBorder else c.cardBorder),
-        shadowElevation = if (c.isDark) 0.dp else 12.dp,
+        style = GlassStyle.SHEET,
+        backdrop = null,
+        tintColor = if (supportsWindowBlur) c.surfaceGlass else c.surface.copy(alpha = 0.94f),
+        borderColor = c.borderGlass,
+        borderWidth = 1.dp,
+        padding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
@@ -370,7 +381,7 @@ private fun OpenVaultFingerprintCard(
             ) {
                 Text(
                     text = negativeText,
-                    fontSize = 14.5.sp,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

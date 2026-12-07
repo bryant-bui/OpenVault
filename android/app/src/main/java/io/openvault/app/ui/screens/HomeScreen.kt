@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -70,9 +71,11 @@ import io.openvault.app.core.crypto.WatchtowerReport
 import io.openvault.app.core.security.HomeSectionPref
 import io.openvault.app.core.security.HomeSectionType
 import io.openvault.app.ui.components.CategoryIconBadge
+import io.openvault.app.ui.components.GlassStyle
 import io.openvault.app.ui.components.HomeGreetingTopBar
 import io.openvault.app.ui.components.ItemIconTile
 import io.openvault.app.ui.components.OnePassCard
+import io.openvault.app.ui.components.OnePassGlassSurface
 import io.openvault.app.ui.components.OnePassItemRow
 import io.openvault.app.ui.components.OpenVaultAmbientBackdrop
 import io.openvault.app.ui.components.TotpInlineCountdown
@@ -237,10 +240,10 @@ fun HomeScreen(
                                                             totp.formattedCode
                                                         }
                                                         OnePassCard(
-                                                            modifier = Modifier.width(cardWidth),
+                                                            modifier = Modifier.width(if (fold.isNarrowCover) 190.dp else 208.dp),
                                                             cornerRadius = 16.dp,
-                                                            backgroundColor = c.midnightCard,
-                                                            borderColor = c.midnightBorder,
+                                                            backgroundColor = c.surface,
+                                                            borderColor = c.cardBorder,
                                                             padding = PaddingValues(14.dp),
                                                             onClick = { onCopyTotp(item.name, totp.code) },
                                                         ) {
@@ -299,10 +302,11 @@ fun HomeScreen(
 
                                 HomeSectionType.PROFILE -> {
                                     item(key = "section_profile") {
-                                        OnePassCard(
+                                        OnePassGlassSurface(
                                             modifier = Modifier.fillMaxWidth(),
-                                            backgroundColor = c.midnightCard,
-                                            borderColor = c.midnightBorder,
+                                            shape = RoundedCornerShape(16.dp),
+                                            style = GlassStyle.SURFACE,
+                                            tintColor = c.surfaceGlass,
                                             padding = PaddingValues(horizontal = 16.dp, vertical = 15.dp),
                                             onClick = onOpenProfile,
                                         ) {
@@ -423,7 +427,7 @@ fun HomeScreen(
                             }
                         }
 
-                        // Tonal Customize Button (Frame 10)
+                        // Tonal Customize Button matching Figma Frame 10 (153:9342)
                         item(key = "btn_customize") {
                             Surface(
                                 onClick = onOpenCustomizeHome,
@@ -440,8 +444,8 @@ fun HomeScreen(
                                 ) {
                                     Text(
                                         text = s.customize,
-                                        color = c.navActiveContent,
-                                        fontSize = 15.5.sp,
+                                        color = c.accent,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
@@ -496,18 +500,18 @@ private fun HomeSummaryCard(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 16.dp else 18.dp),
+        verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 14.dp else 17.dp),
     ) {
-        val arcOuterDiameter = if (fold.isNarrowCover) 202.dp else 238.dp
-        val strokeWidthDp = if (fold.isNarrowCover) 15.dp else 18.dp
+        val arcOuterDiameter = if (fold.isNarrowCover) 142.dp else 156.dp
+        val strokeWidthDp = if (fold.isNarrowCover) 10.dp else 11.5.dp
         val ringRadiusDp = (arcOuterDiameter - strokeWidthDp) / 2f
         val outerVisualRadiusDp = arcOuterDiameter / 2f
         val boxWidth = arcOuterDiameter + 4.dp
-        val boxHeight = if (fold.isNarrowCover) 166.dp else 194.dp
+        val boxHeight = if (fold.isNarrowCover) 118.dp else 132.dp
 
         Box(
             modifier = Modifier
-                .padding(top = 12.dp)
+                .padding(top = 8.dp)
                 .size(width = boxWidth, height = boxHeight)
                 .clip(RoundedCornerShape(18.dp))
                 .clickable(onClick = onOpenWatchtower),
@@ -555,16 +559,18 @@ private fun HomeSummaryCard(
                     )
                 }
 
-                // Crisp centered radial tick marks directly on the arc stroke centerline (matching Frame 21)
-                val tickInner = ringRadius - strokeW * 0.28f
-                val tickOuter = ringRadius + strokeW * 0.28f
+                // 24 radial tick marks inside the ring (matching Frame 10 Figma)
+                val tickOuter = ringRadius - strokeW * 0.72f
+                val tickInner = tickOuter - 5.5.dp.toPx()
                 val tickCount = 24
-                val tickColor = if (c.isDark) Color(0x4D000000) else Color(0x4DFFFFFF)
-                for (i in 1 until tickCount) {
+                val activeTickColor = Color(0xFF22D3EE).copy(alpha = 0.78f)
+                val inactiveTickColor = c.textMuted.copy(alpha = 0.35f)
+                for (i in 0..tickCount) {
                     val deg = startDeg + (totalSweep * i / tickCount)
+                    val isTickActive = (deg - startDeg) <= activeSweep
                     val rad = Math.toRadians(deg.toDouble())
                     drawLine(
-                        color = tickColor,
+                        color = if (isTickActive) activeTickColor else inactiveTickColor,
                         start = Offset(
                             x = gaugeCenter.x + (tickInner * cos(rad)).toFloat(),
                             y = gaugeCenter.y + (tickInner * sin(rad)).toFloat(),
@@ -573,17 +579,17 @@ private fun HomeSummaryCard(
                             x = gaugeCenter.x + (tickOuter * cos(rad)).toFloat(),
                             y = gaugeCenter.y + (tickOuter * sin(rad)).toFloat(),
                         ),
-                        strokeWidth = 1.6.dp.toPx(),
+                        strokeWidth = 1.4.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                 }
 
-                // Small cyan indicator triangle above score
-                val triY = gaugeCenter.y - ringRadius * 0.44f
+                // Small cyan indicator triangle centered above score
+                val triY = gaugeCenter.y - ringRadius * 0.48f
                 val tri = Path().apply {
-                    moveTo(gaugeCenter.x, triY - 5.dp.toPx())
-                    lineTo(gaugeCenter.x - 5.dp.toPx(), triY + 3.dp.toPx())
-                    lineTo(gaugeCenter.x + 5.dp.toPx(), triY + 3.dp.toPx())
+                    moveTo(gaugeCenter.x, triY - 4.dp.toPx())
+                    lineTo(gaugeCenter.x - 4.dp.toPx(), triY + 2.5.dp.toPx())
+                    lineTo(gaugeCenter.x + 4.dp.toPx(), triY + 2.5.dp.toPx())
                     close()
                 }
                 drawPath(tri, color = Color(0xFF22D3EE))
@@ -591,33 +597,33 @@ private fun HomeSummaryCard(
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 12.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 8.dp else 10.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = if (fold.isNarrowCover) 74.dp else 88.dp),
+                    .padding(top = if (fold.isNarrowCover) 40.dp else 46.dp),
             ) {
                 Text(
                     text = "$displayedScore",
                     color = c.textPrimary,
-                    fontSize = if (fold.isNarrowCover) 44.sp else 52.sp,
-                    lineHeight = if (fold.isNarrowCover) 48.sp else 56.sp,
+                    fontSize = if (fold.isNarrowCover) 38.sp else 44.sp,
+                    lineHeight = if (fold.isNarrowCover) 44.sp else 52.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-1).sp,
+                    letterSpacing = (-0.5).sp,
                 )
                 Text(
                     text = ratingLabel,
                     color = ratingColor,
-                    fontSize = if (fold.isNarrowCover) 12.sp else 13.sp,
+                    fontSize = if (fold.isNarrowCover) 11.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = if (fold.isNarrowCover) 2.2.sp else 2.6.sp,
                 )
             }
         }
 
-        // Two compact stat cards under gauge (Frame 10)
+        // Two compact stat cards under gauge matching Frame 10 (18dp gap)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 10.dp else 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (fold.isNarrowCover) 10.dp else 18.dp),
         ) {
             SummaryStatCard(
                 modifier = Modifier.weight(1f),
@@ -631,8 +637,8 @@ private fun HomeSummaryCard(
             SummaryStatCard(
                 modifier = Modifier.weight(1f),
                 icon = Icons.Rounded.Fingerprint,
-                iconTint = c.fieldLabel,
-                iconBg = c.fieldLabel.copy(alpha = 0.16f),
+                iconTint = c.accent,
+                iconBg = c.accentSoft,
                 title = s.twoFaAndPasskeysLabel,
                 subtitle = "$totpCount TOTP · $passkeyCount ${s.passkeysShort}",
                 onClick = onOpenTotpHub,
@@ -652,18 +658,18 @@ private fun SummaryStatCard(
     onClick: () -> Unit,
 ) {
     val c = LocalOpenVaultColors.current
-    OnePassCard(
-        modifier = modifier,
-        cornerRadius = 16.dp,
-        backgroundColor = c.midnightCard,
-        borderColor = c.midnightBorder,
-        padding = PaddingValues(14.dp),
+    OnePassGlassSurface(
+        modifier = modifier.heightIn(min = 88.dp),
+        shape = RoundedCornerShape(16.dp),
+        style = GlassStyle.SURFACE,
+        tintColor = c.surfaceGlass,
+        padding = PaddingValues(start = 18.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
         onClick = onClick,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(26.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center,
@@ -672,7 +678,7 @@ private fun SummaryStatCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = iconTint,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(14.dp),
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -680,14 +686,14 @@ private fun SummaryStatCard(
                     text = title,
                     color = c.textPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     color = c.textSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -710,11 +716,11 @@ private fun CollapsibleHomeSectionCard(
     emptyContent: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalOpenVaultColors.current
-    OnePassCard(
+    OnePassGlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
-        backgroundColor = c.midnightCard,
-        borderColor = c.midnightBorder,
+        shape = RoundedCornerShape(16.dp),
+        style = GlassStyle.SURFACE,
+        tintColor = c.surfaceGlass,
         padding = PaddingValues(vertical = 4.dp),
     ) {
         Column {
@@ -753,13 +759,13 @@ private fun CollapsibleHomeSectionCard(
             AnimatedVisibility(visible = expanded) {
                 if (items.isEmpty() && emptyContent != null) {
                     Column {
-                        HorizontalDivider(color = c.midnightBorder, thickness = 0.6.dp)
+                        HorizontalDivider(color = c.divider, thickness = 0.6.dp)
                         emptyContent()
                     }
                 } else {
                     Column(modifier = Modifier.padding(bottom = 4.dp)) {
                         HorizontalDivider(
-                            color = c.midnightBorder,
+                            color = c.divider,
                             thickness = 0.6.dp,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
@@ -772,7 +778,7 @@ private fun CollapsibleHomeSectionCard(
                             )
                             if (idx < items.lastIndex) {
                                 HorizontalDivider(
-                                    color = c.midnightBorder,
+                                    color = c.divider,
                                     thickness = 0.6.dp,
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )

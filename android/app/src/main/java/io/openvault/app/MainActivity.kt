@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -60,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,10 +80,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
@@ -95,6 +100,8 @@ import io.openvault.app.core.security.ClipboardNotificationHelper
 import io.openvault.app.core.security.DeviceIntegrityChecker
 import io.openvault.app.core.security.VaultLockState
 import io.openvault.app.ui.components.AddItemsRadialMenuOverlay
+import io.openvault.app.ui.components.GlassBackdropState
+import io.openvault.app.ui.components.LocalGlassContentBackdrop
 import io.openvault.app.ui.components.MainTab
 import io.openvault.app.ui.components.OnePassNavigationRail
 import io.openvault.app.ui.components.OnePassSearchModeView
@@ -128,6 +135,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : FragmentActivity() {
 
@@ -950,16 +958,21 @@ private fun OpenVaultRootApp(
                         0f
                     }
                     val supportsLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                    val recordFooterBlur = supportsLiveBlur &&
-                        navHideProgress < 0.98f &&
-                        currentOverlay == OverlayRoute.None
+                    val recordContentBackdrop = supportsLiveBlur &&
+                        (currentOverlay == OverlayRoute.None || currentOverlay == OverlayRoute.CustomizeHome) &&
+                        (navHideProgress < 0.995f || currentOverlay == OverlayRoute.CustomizeHome || quickMenuOpen)
                     val contentLayer = rememberGraphicsLayer()
+                    val contentOriginInRoot = remember { mutableStateOf(Offset.Zero) }
+                    val contentBackdropState = remember(contentLayer) {
+                        GlassBackdropState(contentLayer, contentOriginInRoot)
+                    }
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .onGloballyPositioned { contentOriginInRoot.value = it.positionInRoot() }
                             .then(
-                                if (recordFooterBlur) {
+                                if (recordContentBackdrop) {
                                     Modifier.drawWithContent {
                                         contentLayer.record {
                                             this@drawWithContent.drawContent()
@@ -974,63 +987,65 @@ private fun OpenVaultRootApp(
                         ActiveTabContent(modifier = Modifier.fillMaxSize())
                     }
 
-                    OpenVaultFooterBlurScrim(
-                        contentLayer = if (recordFooterBlur) contentLayer else null,
-                        enableLiveBlur = recordFooterBlur,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .graphicsLayer {
-                                alpha = (1f - navHideProgress * 1.25f).coerceIn(0f, 1f)
-                            },
-                    )
-
-                    val navShiftPx = with(LocalDensity.current) { 120.dp.toPx() }
-                    OpenVaultFloatingPillNavBar(
-                        selectedTab = selectedTab,
-                        showAddButton = selectedTab != MainTab.VAULT_PLUS,
-                        addButtonOnLeft = settings.addButtonOnLeft,
-                        onSelect = { tab -> selectedTabName = tab.name },
-                        onNewItem = { overlay = OverlayRoute.NewItemPicker },
-                        quickMenuOpen = quickMenuOpen,
-                        onQuickMenuOpenChange = { open ->
-                            quickMenuOpen = open
-                            if (!open) hoveredQuickAction = null
-                        },
-                        hoveredQuickAction = hoveredQuickAction,
-                        onHoveredQuickActionChange = { hoveredQuickAction = it },
-                        onTriggerQuickAction = ::handleQuickAction,
-                        onAddButtonCenterPositioned = { addButtonCenterInRoot = it },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .graphicsLayer {
-                                translationY = navHideProgress * navShiftPx
-                                alpha = (1f - navHideProgress * 1.25f).coerceIn(0f, 1f)
-                            },
-                    )
-
-                    AddItemsRadialMenuOverlay(
-                        visible = quickMenuOpen,
-                        anchorCenterInRoot = addButtonCenterInRoot,
-                        hoveredAction = hoveredQuickAction,
-                        activatedAction = activatedQuickAction,
-                        onSelectAction = ::handleQuickAction,
-                        onDismiss = {
-                            quickMenuOpen = false
-                            hoveredQuickAction = null
-                            activatedQuickAction = null
-                        },
-                    )
-
-                    AnimatedVisibility(
-                        visible = currentOverlay == OverlayRoute.CustomizeHome,
-                        enter = fadeIn(tween(180)) + slideInVertically(tween(240)) { it / 3 },
-                        exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 3 },
+                    CompositionLocalProvider(
+                        LocalGlassContentBackdrop provides if (recordContentBackdrop) contentBackdropState else null,
                     ) {
-                        CustomizeHomeBottomSheet(
-                            sections = settings.homeSections,
-                            onUpdateSections = { container.preferences.setHomeSections(it) },
-                            onBack = { overlay = OverlayRoute.None },
+                        OpenVaultFooterBlurScrim(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .graphicsLayer {
+                                    alpha = (1f - navHideProgress * 1.25f).coerceIn(0f, 1f)
+                                },
                         )
+
+                        val navShiftPx = with(LocalDensity.current) { 120.dp.toPx() }
+                        OpenVaultFloatingPillNavBar(
+                            selectedTab = selectedTab,
+                            showAddButton = selectedTab != MainTab.VAULT_PLUS,
+                            addButtonOnLeft = settings.addButtonOnLeft,
+                            onSelect = { tab -> selectedTabName = tab.name },
+                            onNewItem = { overlay = OverlayRoute.NewItemPicker },
+                            quickMenuOpen = quickMenuOpen,
+                            onQuickMenuOpenChange = { open ->
+                                quickMenuOpen = open
+                                if (!open) hoveredQuickAction = null
+                            },
+                            hoveredQuickAction = hoveredQuickAction,
+                            onHoveredQuickActionChange = { hoveredQuickAction = it },
+                            onTriggerQuickAction = ::handleQuickAction,
+                            onAddButtonCenterPositioned = { addButtonCenterInRoot = it },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset { IntOffset(0, (navHideProgress * navShiftPx).roundToInt()) }
+                                .graphicsLayer {
+                                    alpha = (1f - navHideProgress * 1.25f).coerceIn(0f, 1f)
+                                },
+                        )
+
+                        AddItemsRadialMenuOverlay(
+                            visible = quickMenuOpen,
+                            anchorCenterInRoot = addButtonCenterInRoot,
+                            hoveredAction = hoveredQuickAction,
+                            activatedAction = activatedQuickAction,
+                            onSelectAction = ::handleQuickAction,
+                            onDismiss = {
+                                quickMenuOpen = false
+                                hoveredQuickAction = null
+                                activatedQuickAction = null
+                            },
+                        )
+
+                        AnimatedVisibility(
+                            visible = currentOverlay == OverlayRoute.CustomizeHome,
+                            enter = fadeIn(tween(180)) + slideInVertically(tween(240)) { it / 3 },
+                            exit = fadeOut(tween(150)) + slideOutVertically(tween(200)) { it / 3 },
+                        ) {
+                            CustomizeHomeBottomSheet(
+                                sections = settings.homeSections,
+                                onUpdateSections = { container.preferences.setHomeSections(it) },
+                                onBack = { overlay = OverlayRoute.None },
+                            )
+                        }
                     }
 
                     if (currentOverlay != OverlayRoute.None &&
