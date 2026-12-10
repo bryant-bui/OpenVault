@@ -25,17 +25,23 @@ import io.openvault.app.core.security.BiometricKeyManager
 import io.openvault.app.ui.components.OpenVaultFingerprintDialogHost
 import java.util.Locale
 
+val OpenVaultDisplayFontFamily = FontFamily(
+    Font(R.font.wix_madefor_display_semibold, FontWeight.SemiBold),
+    Font(R.font.wix_madefor_display_bold, FontWeight.Bold),
+)
+
 val OpenVaultSansFontFamily = FontFamily(
-    Font(R.font.be_vietnam_pro_regular, FontWeight.Normal),
-    Font(R.font.be_vietnam_pro_medium, FontWeight.Medium),
-    Font(R.font.be_vietnam_pro_semibold, FontWeight.SemiBold),
-    Font(R.font.be_vietnam_pro_bold, FontWeight.Bold),
+    Font(R.font.instrument_sans_regular, FontWeight.Normal),
+    Font(R.font.instrument_sans_medium, FontWeight.Medium),
+    Font(R.font.instrument_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.instrument_sans_bold, FontWeight.Bold),
 )
 
 val OpenVaultMonoFontFamily = FontFamily(
-    Font(R.font.jetbrains_mono_regular, FontWeight.Normal),
-    Font(R.font.jetbrains_mono_semibold, FontWeight.SemiBold),
-    Font(R.font.jetbrains_mono_bold, FontWeight.Bold),
+    Font(R.font.red_hat_mono_medium, FontWeight.Normal),
+    Font(R.font.red_hat_mono_medium, FontWeight.Medium),
+    Font(R.font.red_hat_mono_semibold, FontWeight.SemiBold),
+    Font(R.font.red_hat_mono_semibold, FontWeight.Bold),
 )
 
 /**
@@ -227,22 +233,29 @@ val LocalAccountAvatar = compositionLocalOf<String?> { null }
 val LocalAccountDisplayName = compositionLocalOf<String?> { null }
 
 private val OnePassTypography = Typography(
-    headlineLarge = TextStyle(
-        fontFamily = OpenVaultSansFontFamily,
+    displayLarge = TextStyle(
+        fontFamily = OpenVaultDisplayFontFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.6).sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.5).sp,
     ),
-    headlineMedium = TextStyle(
-        fontFamily = OpenVaultSansFontFamily,
+    headlineLarge = TextStyle(
+        fontFamily = OpenVaultDisplayFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 25.sp,
-        lineHeight = 31.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         letterSpacing = (-0.4).sp,
     ),
+    headlineMedium = TextStyle(
+        fontFamily = OpenVaultDisplayFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp,
+    ),
     titleLarge = TextStyle(
-        fontFamily = OpenVaultSansFontFamily,
+        fontFamily = OpenVaultDisplayFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
@@ -251,26 +264,51 @@ private val OnePassTypography = Typography(
     titleMedium = TextStyle(
         fontFamily = OpenVaultSansFontFamily,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 23.sp,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = OpenVaultSansFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 22.sp,
+        letterSpacing = 0.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = OpenVaultSansFontFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.5.sp,
+        fontSize = 14.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = OpenVaultSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = OpenVaultSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = OpenVaultSansFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.3.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = OpenVaultSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.3.sp,
     ),
 )
 

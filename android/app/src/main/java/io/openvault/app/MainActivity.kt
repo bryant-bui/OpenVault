@@ -148,7 +148,7 @@ class MainActivity : FragmentActivity() {
         // frame — the old LaunchedEffect ran after the first frame, leaving a window
         // where vault content could land in a recent-apps thumbnail / screenshot.
         // The Compose effect below still adjusts the flag per setting/tab afterwards.
-        if (container.preferences.settings.value.flagSecureEnabled) {
+        if (!BuildConfig.DEBUG && container.preferences.settings.value.flagSecureEnabled) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE,
@@ -315,7 +315,7 @@ private fun OpenVaultRootApp(
         } else {
             settings.flagSecureEnabled
         }
-        if (enforceSecure) {
+        if (!BuildConfig.DEBUG && enforceSecure) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

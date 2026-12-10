@@ -1,0 +1,1204 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trang chủ Bento — OpenVault Liquid Glass (Light)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="447fb3719159f404===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'royal-blue': '#2454E8',
+        'light-success': '#0E7032',
+        'light-warning': '#AD5F05',
+        'light-primary': '#003BC3',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#2454E8',
+        'light-on-primary-container': '#DADFFF',
+        'light-secondary': '#4B5B9A',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#A9B8FE',
+        'light-on-secondary-container': '#374785',
+        'light-tertiary': '#892B00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#B23A00',
+        'light-on-tertiary-container': '#FFD8CB',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FBF8FF',
+        'light-on-background': '#191B24',
+        'light-surface': '#FBF8FF',
+        'light-surface-dim': '#D9D9E5',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F2FF',
+        'light-surface-container': '#EDEDF9',
+        'light-surface-container-high': '#E8E7F3',
+        'light-surface-container-highest': '#E2E1EE',
+        'light-on-surface': '#191B24',
+        'light-surface-variant': '#E0E1F4',
+        'light-on-surface-variant': '#434655',
+        'light-outline': '#717283',
+        'light-outline-variant': '#C4C5D8',
+        'light-inverse-surface': '#2E3039',
+        'light-inverse-on-surface': '#F0F0FC',
+        'light-inverse-primary': '#B7C4FF',
+        'dark-success': '#4ADE80',
+        'dark-warning': '#FBBF24',
+        'dark-primary': '#B7C4FF',
+        'dark-on-primary': '#002584',
+        'dark-primary-container': '#2454E8',
+        'dark-on-primary-container': '#DADFFF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#1B2B68',
+        'dark-secondary-container': '#354583',
+        'dark-on-secondary-container': '#A6B5FB',
+        'dark-tertiary': '#FFB59B',
+        'dark-on-tertiary': '#5C1A00',
+        'dark-tertiary-container': '#B23A00',
+        'dark-on-tertiary-container': '#FFD8CB',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131B',
+        'dark-on-background': '#E2E1EE',
+        'dark-surface': '#11131B',
+        'dark-surface-dim': '#0C0E16',
+        'dark-surface-bright': '#373942',
+        'dark-surface-container-lowest': '#0C0E16',
+        'dark-surface-container-low': '#191B24',
+        'dark-surface-container': '#1E1F28',
+        'dark-surface-container-high': '#282933',
+        'dark-surface-container-highest': '#33343E',
+        'dark-on-surface': '#E2E1EE',
+        'dark-surface-variant': '#434655',
+        'dark-on-surface-variant': '#C4C5D8',
+        'dark-outline': '#8E90A1',
+        'dark-outline-variant': '#434655',
+        'dark-inverse-surface': '#E2E1EE',
+        'dark-inverse-on-surface': '#2E3039',
+        'dark-inverse-primary': '#1B4EE3',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Red Hat Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '52px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '36px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '260ms',
+        'surface-exit': '180ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-enter': 'cubic-bezier(0.16, 1, 0.3, 1)',
+        'surface-exit': 'cubic-bezier(0.4, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Mono:wght@500;600&amp;family=Wix+Madefor+Display:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .bento-ambient-light {
+      background-image:
+        radial-gradient(circle at 18% 8%, rgba(36, 84, 232, 0.16) 0%, rgba(251, 248, 255, 0) 48%),
+        radial-gradient(circle at 86% 36%, rgba(169, 184, 254, 0.35) 0%, rgba(251, 248, 255, 0) 46%),
+        radial-gradient(circle at 50% 90%, rgba(36, 84, 232, 0.10) 0%, rgba(251, 248, 255, 0) 52%);
+    }
+    .royal-hero-gradient {
+      background: linear-gradient(155deg, #003BC3 0%, #2454E8 52%, #6B89FF 100%);
+      box-shadow:
+        inset 0 1.5px 0 0 rgba(255, 255, 255, 0.45),
+        0 18px 40px -14px rgba(36, 84, 232, 0.45);
+    }
+    .liquid-glass-light {
+      box-shadow:
+        inset 0 1.5px 0 0 rgba(255, 255, 255, 0.92),
+        inset 0 -1px 0 0 rgba(36, 84, 232, 0.06),
+        0 14px 32px -12px rgba(27, 43, 104, 0.14);
+    }
+    .liquid-subtile-light {
+      box-shadow:
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.85),
+        0 8px 20px -8px rgba(0, 37, 132, 0.2);
+    }
+    .liquid-orb-royal {
+      box-shadow:
+        inset 0 1.5px 0 0 rgba(255, 255, 255, 0.38),
+        0 12px 28px -6px rgba(36, 84, 232, 0.45);
+    }
+    .liquid-dock-light {
+      box-shadow:
+        inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95),
+        0 18px 36px -10px rgba(27, 43, 104, 0.2);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    .ov-glass-pill {
+      position: relative;
+      background: rgba(255, 255, 255, 0.45);
+      backdrop-filter: blur(4px) saturate(1.45);
+      -webkit-backdrop-filter: blur(4px) saturate(1.45);
+      box-shadow:
+        inset 0 2px 8px 0 rgba(255, 255, 255, 0.28),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+        inset 0 -1px 0 0 rgba(65, 105, 225, 0.22),
+        0 8px 20px 0 rgba(0, 0, 0, 0.16);
+    }
+    .ov-glass-pill::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.05px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.27) 50%, rgba(65, 105, 225, 0.35) 100%);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+    }
+    .ov-glass-pill-active {
+      position: relative;
+      background: rgba(220, 228, 253, 0.90);
+      color: #3559C6;
+      backdrop-filter: blur(4px) saturate(1.3);
+      -webkit-backdrop-filter: blur(4px) saturate(1.3);
+      box-shadow:
+        inset 0 2px 8px 0 rgba(255, 255, 255, 0.45),
+        inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+        0 4px 12px -2px rgba(53, 89, 198, 0.16);
+    }
+    .ov-glass-pill-active::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.05px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.27) 50%, rgba(65, 105, 225, 0.35) 100%);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+    }
+    .ov-nav-inactive {
+      color: #6B778C;
+    }
+    .ov-add-fg {
+      color: #4169E1;
+    }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased selection:bg-royal-blue selection:text-light-on-primary">
+  <div class="min-h-screen w-full max-w-md mx-auto bento-ambient-light relative flex flex-col">
+
+    <!-- Top Atmospheric Header -->
+    <header class="px-page-margin pt-gutter-xl pb-gutter-md flex flex-col gap-gutter-md">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-10 h-10 rounded-full bg-royal-blue text-light-on-primary flex items-center justify-center liquid-orb-royal">
+            <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">shield_lock</span>
+          </span>
+          <span data-design-text-token="label-lg" class="font-headline text-label-lg text-light-on-surface">OpenVault</span>
+        </div>
+
+        <button type="button" aria-label="Hồ sơ Alex Nguyễn" class="inline-flex items-center gap-gutter-sm pl-gutter-xs pr-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest/80 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light">
+          <span class="w-8 h-8 rounded-full bg-royal-blue text-light-on-primary flex items-center justify-center font-headline text-label-lg">A</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Alex</span>
+        </button>
+      </div>
+
+      <div class="flex flex-col gap-gutter-xs">
+        <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-light-on-surface">Kho Bảo Mật</h1>
+        <p id="home-subtitle" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums">42 mục đã mã hóa · Đồng bộ vừa xong</p>
+      </div>
+
+      <!-- Horizontal Scrollable Liquid Glass Context Tabs -->
+      <div id="vault-filter-tabs" class="flex items-center gap-gutter-sm overflow-x-auto no-scrollbar pb-gutter-xs -mx-page-margin px-page-margin" role="tablist" aria-label="Góc nhìn trang chủ">
+        <button type="button" role="tab" aria-selected="true" data-tab="overview" class="px-gutter-lg py-gutter-sm rounded-full bg-royal-blue text-light-on-primary liquid-orb-royal shrink-0 transition duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Tổng quan</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="work" class="px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 text-light-on-surface-variant hover:text-light-on-surface shrink-0 transition duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Công việc</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="personal" class="px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 text-light-on-surface-variant hover:text-light-on-surface shrink-0 transition duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Cá nhân</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="finance" class="px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 text-light-on-surface-variant hover:text-light-on-surface shrink-0 transition duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Tài chính</span>
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab="alerts" class="px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 text-light-on-surface-variant hover:text-light-on-surface shrink-0 transition duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Cần xử lý</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Bento Content -->
+    <main class="flex-1 px-page-margin flex flex-col gap-gutter-lg pb-32">
+
+      <!-- Blue Royal Atmospheric Hero Card with Nested Frosted Glass Sub-Tiles (Inspired by Light Ref) -->
+      <!-- Frosted Liquid Glass Blue Wave Chart Hero Card -->
+      <!-- COMPONENT: card-elevated -->
+      <section data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" aria-label="Tổng quan bảo mật" class="rounded-xl bg-light-surface-container-lowest/90 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light text-light-on-surface flex flex-col relative overflow-hidden">
+        <!-- Top Metric Header -->
+        <div class="p-gutter-lg pb-gutter-xs flex items-start justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <span id="hero-eyebrow" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant uppercase tracking-wider">Điểm an toàn</span>
+            <div class="flex items-baseline gap-gutter-sm">
+              <span id="hero-score" data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile text-light-on-surface tabular-nums">890</span>
+              <span id="hero-unit" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">/ 1000</span>
+              <span id="hero-delta" data-design-text-token="label-sm" class="font-label text-label-sm text-light-success tabular-nums">+9%</span>
+            </div>
+          </div>
+
+          <button type="button" id="hero-badge" class="px-gutter-md py-gutter-xs rounded-full bg-royal-blue text-light-on-primary font-label text-label-sm liquid-orb-royal shrink-0 hover:scale-105 active:scale-95 transition duration-state-change ease-state-change">
+            89% Xuất sắc
+          </button>
+        </div>
+
+        <!-- Multi-Layer Blue Royal Wave Chart (Interactive Scrubbing) -->
+        <div id="hero-wave-wrap" class="relative w-full h-24 mt-gutter-xs cursor-pointer select-none" role="slider" aria-label="Lịch sử điểm an toàn" aria-valuemin="0" aria-valuemax="4" aria-valuenow="4" tabindex="0">
+          <div id="hero-wave-tooltip" class="hidden absolute top-1 left-gutter-lg px-2 py-0.5 rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant/60 text-light-primary font-label text-[11px] font-semibold pointer-events-none">Hôm nay · 890</div>
+          <svg id="hero-wave-svg" viewBox="0 0 360 96" preserveAspectRatio="none" class="w-full h-full block" aria-hidden="true">
+            <defs>
+              <linearGradient id="homeWavePrimary" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#2454E8" stop-opacity="0.34"></stop>
+                <stop offset="65%" stop-color="#6B89FF" stop-opacity="0.14"></stop>
+                <stop offset="100%" stop-color="#2454E8" stop-opacity="0.02"></stop>
+              </linearGradient>
+              <linearGradient id="homeWaveSecondary" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#A9B8FE" stop-opacity="0.45"></stop>
+                <stop offset="100%" stop-color="#A9B8FE" stop-opacity="0.04"></stop>
+              </linearGradient>
+              <linearGradient id="homeWaveRisk" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#BA1A1A" stop-opacity="0.16"></stop>
+                <stop offset="100%" stop-color="#BA1A1A" stop-opacity="0.01"></stop>
+              </linearGradient>
+            </defs>
+
+            <!-- Subtle Dashed Reference Lines -->
+            <line x1="0" y1="22" x2="360" y2="22" stroke="#C4C5D8" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4 4"></line>
+            <line x1="0" y1="50" x2="360" y2="50" stroke="#C4C5D8" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="4 4"></line>
+            <line x1="0" y1="78" x2="360" y2="78" stroke="#C4C5D8" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="4 4"></line>
+
+            <!-- Back Undulating Wave -->
+            <path d="M0,64 C42,46 74,72 118,54 C162,36 198,62 246,38 C284,20 318,34 360,22 L360,96 L0,96 Z" fill="url(#homeWaveSecondary)"></path>
+
+            <!-- Red Needs-Attention / Risk Wave (Descending as Security Improves) -->
+            <path d="M0,34 C42,36 74,48 110,50 C148,52 184,64 224,62 C264,60 296,74 332,76 C346,77 354,77 360,78 L360,96 L0,96 Z" fill="url(#homeWaveRisk)"></path>
+            <path d="M0,34 C42,36 74,48 110,50 C148,52 184,64 224,62 C264,60 296,74 332,76 C346,77 354,77 360,78" fill="none" stroke="#BA1A1A" stroke-opacity="0.82" stroke-width="2" stroke-linecap="round"></path>
+
+            <!-- Front Primary Wave Fill -->
+            <path d="M0,74 C42,74 68,50 110,54 C152,58 180,32 224,38 C268,44 294,18 332,16 C346,15 354,16 360,18 L360,96 L0,96 Z" fill="url(#homeWavePrimary)"></path>
+
+            <!-- Crisp Wave Crest Stroke -->
+            <path d="M0,74 C42,74 68,50 110,54 C152,58 180,32 224,38 C268,44 294,18 332,16 C346,15 354,16 360,18" fill="none" stroke="#2454E8" stroke-width="3" stroke-linecap="round"></path>
+
+            <!-- Subtle Milestone Dots -->
+            <circle cx="42" cy="70" r="3" fill="#2454E8" fill-opacity="0.35"></circle>
+            <circle cx="110" cy="54" r="3" fill="#2454E8" fill-opacity="0.35"></circle>
+            <circle cx="186" cy="37" r="3" fill="#2454E8" fill-opacity="0.35"></circle>
+            <circle cx="260" cy="38" r="3" fill="#2454E8" fill-opacity="0.35"></circle>
+
+            <!-- Vertical Highlight Line at Current Point -->
+            <line id="hero-wave-line" x1="332" y1="16" x2="332" y2="96" stroke="#2454E8" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="3 3"></line>
+
+            <!-- Glowing Current Risk Point -->
+            <circle id="hero-risk-halo" cx="332" cy="76" r="7" fill="#BA1A1A" fill-opacity="0.16"></circle>
+            <circle id="hero-risk-dot" cx="332" cy="76" r="3.5" fill="#BA1A1A" stroke="#FFFFFF" stroke-width="1.5"></circle>
+
+            <!-- Glowing Current Security Point -->
+            <circle id="hero-wave-halo" cx="332" cy="16" r="10" fill="#2454E8" fill-opacity="0.16"></circle>
+            <circle id="hero-wave-dot" cx="332" cy="16" r="5" fill="#2454E8" stroke="#FFFFFF" stroke-width="2"></circle>
+          </svg>
+        </div>
+
+        <!-- 2 Integrated Footer Sub-Tiles -->
+        <div class="grid grid-cols-2 border-t border-light-outline-variant/40 divide-x divide-light-outline-variant/40 bg-light-surface-container-low/55">
+          <button type="button" id="hero-weak-tile" class="p-gutter-md flex flex-col gap-gutter-xs text-left hover:bg-light-surface-container-lowest/80 transition duration-state-change ease-state-change">
+            <div class="flex items-center gap-gutter-xs">
+              <span id="hero-left-icon" class="material-symbols-outlined text-title-md text-light-error shrink-0" aria-hidden="true">gpp_maybe</span>
+              <span id="hero-left-label" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant truncate">Cần xử lý</span>
+            </div>
+            <span id="hero-left-value" data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">7 Yếu &amp; Trùng</span>
+          </button>
+
+          <a id="hero-auth-tile" href="../authenticator-hub-opt-a-light/AuthenticatorHubOptALight.html" class="p-gutter-md flex flex-col gap-gutter-xs hover:bg-light-surface-container-lowest/80 transition duration-state-change ease-state-change">
+            <div class="flex items-center gap-gutter-xs">
+              <span id="hero-right-icon" class="material-symbols-outlined text-title-md text-light-primary shrink-0" aria-hidden="true">fingerprint</span>
+              <span id="hero-right-label" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant truncate">Xác thực</span>
+            </div>
+            <span id="hero-right-value" data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">8 TOTP · 6 Key</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Floating Glass Search / Quick Command Row -->
+      <section aria-label="Tìm kiếm nhanh" class="flex items-center gap-gutter-sm">
+        <button type="button" aria-label="Mở trình tạo mật khẩu" class="w-12 h-12 rounded-full bg-royal-blue text-light-on-primary flex items-center justify-center liquid-orb-royal shrink-0 hover:scale-105 active:scale-95 transition duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">key</span>
+        </button>
+
+        <div class="flex-1 h-12 rounded-full px-gutter-lg bg-light-surface-container-lowest/80 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light flex items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm text-light-on-surface-variant">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">search</span>
+            <span id="home-search-placeholder" data-design-text-token="body-md" class="font-body text-body-md">Tìm mật khẩu, 2FA...</span>
+          </div>
+          <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">qr_code_scanner</span>
+        </div>
+      </section>
+
+      <!-- Asymmetric 2-Column Bento Grid -->
+      <section aria-label="Truy cập nhanh" class="grid grid-cols-12 gap-gutter-md items-stretch">
+
+        <!-- Left Tall Glass Card: Yêu Thích -->
+        <article class="col-span-7 rounded-xl bg-light-surface-container-lowest/85 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light flex flex-col justify-between overflow-hidden min-w-0">
+          <div class="px-gutter-lg pt-gutter-lg pb-gutter-sm flex items-center justify-between gap-gutter-xs">
+            <div class="flex items-center gap-gutter-xs min-w-0">
+              <span id="fav-card-icon" class="material-symbols-outlined text-title-md text-light-warning shrink-0" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">star</span>
+              <h2 id="fav-card-title" data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Yêu Thích</h2>
+            </div>
+            <!-- COMPONENT: badge-numeric -->
+            <span data-component-id="badge-numeric" data-component-type="badge" data-component-variant="numeric" role="status" class="inline-flex items-center justify-center px-gutter-sm py-0.5 rounded-full bg-light-secondary-container/75 text-light-primary tabular-nums shrink-0">
+              <span id="fav-card-count" data-design-text-token="label-sm" class="font-label text-label-sm">6</span>
+            </span>
+          </div>
+
+          <div id="fav-card-list" class="flex-1 flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth" aria-label="Danh sách ghim trên trang chủ">
+            <!-- Page 1: 3 mục đầu -->
+            <ul class="w-full shrink-0 snap-start px-gutter-lg flex flex-col justify-evenly divide-y divide-light-outline-variant/35">
+              <li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">
+                <a href="../item-detail-github-light/ItemDetailGitHubLight.html" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+                  <span class="w-8 h-8 rounded-lg bg-royal-blue text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">G</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">GitHub</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">alex@dev</span>
+                  </div>
+                </a>
+                <button type="button" aria-label="Sao chép GitHub" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+                </button>
+              </li>
+
+              <li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">
+                <a href="#cloudflare" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+                  <span class="w-8 h-8 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">C</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">Cloudflare</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">ops@vault</span>
+                  </div>
+                </a>
+                <button type="button" aria-label="Sao chép Cloudflare" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+                </button>
+              </li>
+
+              <li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">
+                <a href="#figma" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+                  <span class="w-8 h-8 rounded-lg bg-light-secondary-container text-light-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">F</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">Figma</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">studio.vn</span>
+                  </div>
+                </a>
+                <button type="button" aria-label="Sao chép Figma" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+                </button>
+              </li>
+            </ul>
+
+            <!-- Page 2: 3 mục ghim tiếp theo (vuốt sang phải) -->
+            <ul class="w-full shrink-0 snap-start px-gutter-lg flex flex-col justify-evenly divide-y divide-light-outline-variant/35">
+              <li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">
+                <a href="#gmail" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+                  <span class="w-8 h-8 rounded-lg bg-light-secondary-container text-light-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">M</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">Gmail</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">alex.nguyen@gmail.com</span>
+                  </div>
+                </a>
+                <button type="button" aria-label="Sao chép Gmail" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+                </button>
+              </li>
+
+              <li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">
+                <a href="../editor-card-light/EditorCardLight.html" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+                  <span class="w-8 h-8 rounded-lg bg-royal-blue text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">T</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">Techcombank</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">•••• 4829</span>
+                  </div>
+                </a>
+                <button type="button" aria-label="Sao chép Techcombank" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+                </button>
+              </li>
+
+              <li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">
+                <a href="../vault-folder-work-light/VaultFolderWorkLight.html" class="flex items-center gap-gutter-sm min-w-0 flex-1">
+                  <span class="w-8 h-8 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">A</span>
+                  <div class="flex flex-col min-w-0">
+                    <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">AWS Prod</span>
+                    <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">aws-prod@dev</span>
+                  </div>
+                </a>
+                <button type="button" aria-label="Sao chép AWS Prod" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <!-- Horizontal Swipe Pager Indicator -->
+          <div id="fav-pager" class="px-gutter-lg py-1.5 flex items-center justify-between gap-gutter-xs">
+            <div id="fav-dots" class="flex items-center gap-1" aria-hidden="true">
+              <span class="w-4 h-1.5 rounded-full bg-royal-blue transition-all duration-state-change"></span>
+              <span class="w-1.5 h-1.5 rounded-full bg-light-outline-variant/80 transition-all duration-state-change"></span>
+            </div>
+            <button type="button" id="fav-next-btn" aria-label="Vuốt xem thêm mục ghim" class="inline-flex items-center gap-0.5 text-light-primary hover:text-royal-blue font-label text-[11px] font-medium transition duration-state-change ease-state-change">
+              <span>Vuốt thêm</span>
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">chevron_right</span>
+            </button>
+          </div>
+
+          <a href="../favorites-list-light/FavoritesListLight.html" class="px-gutter-lg py-gutter-sm border-t border-light-outline-variant/40 bg-light-surface-container-low/55 flex items-center justify-between text-light-primary hover:bg-light-surface-container-low transition duration-state-change ease-state-change">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm">Xem tất cả</span>
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">chevron_right</span>
+          </a>
+        </article>
+
+        <!-- Right Stacked Glass Tiles -->
+        <div class="col-span-5 flex flex-col gap-gutter-md min-w-0">
+          <!-- Live 2FA TOTP Tile -->
+          <article data-category="2fa" class="flex-1 rounded-xl p-gutter-md bg-light-surface-container-lowest/85 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light flex flex-col justify-between gap-gutter-sm min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span class="px-2 py-0.5 rounded-full bg-light-secondary-container/75 text-light-primary font-label text-[11px] font-semibold">2FA</span>
+              <div class="flex items-center gap-1 shrink-0" aria-label="Còn 7 giây">
+                <svg viewBox="0 0 24 24" class="w-5 h-5 -rotate-90" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="#E0E1F4" stroke-width="2.5"></circle>
+                  <circle cx="12" cy="12" r="9" fill="none" stroke="#2454E8" stroke-width="2.5" stroke-dasharray="56.5" stroke-dashoffset="42" stroke-linecap="round"></circle>
+                </svg>
+                <span data-design-text-token="label-sm" class="font-mono text-label-sm text-light-primary tabular-nums">7s</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-0.5 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span id="totp-service" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">GitHub</span>
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <button type="button" id="totp-prev" aria-label="Mã 2FA trước" class="w-5 h-5 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-primary flex items-center justify-center transition duration-state-change ease-state-change">
+                    <span class="material-symbols-outlined text-body-sm" aria-hidden="true">chevron_left</span>
+                  </button>
+                  <button type="button" id="totp-next" aria-label="Mã 2FA tiếp theo" class="w-5 h-5 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-primary flex items-center justify-center transition duration-state-change ease-state-change">
+                    <span class="material-symbols-outlined text-body-sm" aria-hidden="true">chevron_right</span>
+                  </button>
+                </div>
+              </div>
+              <div id="totp-code" data-design-text-token="headline-md" class="font-mono text-headline-md text-light-on-surface tabular-nums tracking-tight truncate">096 236</div>
+            </div>
+
+            <button type="button" id="totp-copy-btn" aria-label="Sao chép mã 2FA GitHub" class="w-full py-1.5 rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant/50 hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center gap-1 transition duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm">Sao chép</span>
+            </button>
+          </article>
+
+          <!-- Quick Generator Tile (Matching 2FA Anatomy) -->
+          <article data-category="tools" class="flex-1 rounded-xl p-gutter-md bg-light-surface-container-lowest/85 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light flex flex-col justify-between gap-gutter-sm min-w-0">
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span id="quick-gen-badge" class="px-2 py-0.5 rounded-full bg-light-secondary-container/75 text-light-primary font-label text-[11px] font-semibold">Tạo nhanh</span>
+              <span class="w-6 h-6 rounded-full bg-light-success/15 text-light-success flex items-center justify-center shrink-0" role="img" aria-label="Độ mạnh mật khẩu: Xuất sắc">
+                <span class="material-symbols-outlined text-[15px] leading-none" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">verified_user</span>
+              </span>
+            </div>
+
+            <div class="flex flex-col gap-0.5 min-w-0">
+              <div class="flex items-center justify-between gap-1">
+                <span id="quick-gen-sub" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">Ngẫu nhiên</span>
+                <button type="button" id="quick-gen-refresh" aria-label="Tạo mật khẩu mới" class="w-5 h-5 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">
+                  <span class="material-symbols-outlined text-body-sm" aria-hidden="true">refresh</span>
+                </button>
+              </div>
+              <div id="quick-gen-value" data-design-text-token="headline-md" class="font-mono text-title-md text-light-on-surface tracking-tight truncate">K9#mP2!vL</div>
+            </div>
+
+            <button type="button" id="quick-gen-copy" class="w-full py-1.5 rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant/50 hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center gap-1 transition duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-body-md" aria-hidden="true">content_copy</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm">Sao chép</span>
+            </button>
+          </article>
+        </div>
+
+      </section>
+
+      <!-- Widget: Thường dùng (2x2 Horizontal Quick Launch) -->
+      <section id="section-frequent" aria-label="Thường dùng" class="rounded-xl p-gutter-lg bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-title-md text-light-success" aria-hidden="true">bolt</span>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Thường dùng</h2>
+          </div>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Hay truy cập</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-gutter-sm">
+          <a href="../item-detail-github-light/ItemDetailGitHubLight.html" class="px-gutter-sm py-gutter-sm rounded-lg bg-light-surface-container-low/80 hover:bg-light-secondary-container/40 flex items-center gap-gutter-sm min-w-0 transition duration-state-change ease-state-change">
+            <span class="w-8 h-8 rounded-md bg-royal-blue text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">G</span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">GitHub</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">18 lần/tuần</span>
+            </div>
+          </a>
+          <a href="#gmail" class="px-gutter-sm py-gutter-sm rounded-lg bg-light-surface-container-low/80 hover:bg-light-secondary-container/40 flex items-center gap-gutter-sm min-w-0 transition duration-state-change ease-state-change">
+            <span class="w-8 h-8 rounded-md bg-light-secondary-container text-light-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">M</span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Gmail</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">12 lần/tuần</span>
+            </div>
+          </a>
+          <a href="#bank" class="px-gutter-sm py-gutter-sm rounded-lg bg-light-surface-container-low/80 hover:bg-light-secondary-container/40 flex items-center gap-gutter-sm min-w-0 transition duration-state-change ease-state-change">
+            <span class="w-8 h-8 rounded-md bg-light-secondary-container text-light-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">T</span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Techcombank</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">9 lần/tuần</span>
+            </div>
+          </a>
+          <a href="#cloudflare" class="px-gutter-sm py-gutter-sm rounded-lg bg-light-surface-container-low/80 hover:bg-light-secondary-container/40 flex items-center gap-gutter-sm min-w-0 transition duration-state-change ease-state-change">
+            <span class="w-8 h-8 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">C</span>
+            <div class="flex flex-col min-w-0">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface truncate">Cloudflare</span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">6 lần/tuần</span>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- Widget: Mới tạo & Cập nhật -->
+      <section aria-label="Mới tạo và cập nhật" class="rounded-xl bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light overflow-hidden">
+        <div class="px-gutter-lg pt-gutter-lg pb-gutter-sm flex items-center justify-between">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">schedule</span>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Mới tạo &amp; Cập nhật</h2>
+          </div>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary">Gần đây</span>
+        </div>
+
+        <div class="divide-y divide-light-outline-variant/40">
+          <div class="px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="w-9 h-9 rounded-lg bg-light-secondary-container/75 text-light-primary flex items-center justify-center font-headline text-label-lg shrink-0">L</span>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Linear Workspace</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums truncate">Cập nhật · Hôm nay 14:20</span>
+              </div>
+            </div>
+            <span class="px-gutter-sm py-0.5 rounded-full bg-light-surface-container-low text-light-primary font-label text-label-sm shrink-0">Mới sửa</span>
+          </div>
+
+          <div class="px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <span class="w-9 h-9 rounded-lg bg-light-secondary-container/75 text-light-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">api</span>
+              </span>
+              <div class="flex flex-col min-w-0">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface truncate">Stripe Live API</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant tabular-nums truncate">Tạo mới · Hôm qua 19:05</span>
+              </div>
+            </div>
+            <span class="px-gutter-sm py-0.5 rounded-full bg-light-secondary-container/60 text-light-on-secondary-container font-label text-label-sm shrink-0">API</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Customize Home Button -->
+      <div class="flex justify-center pt-gutter-xs">
+        <a href="../customize-home-light/CustomizeHomeLight.html" class="px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/85 backdrop-blur-xl border border-light-outline-variant/60 liquid-glass-light text-light-primary font-label text-label-lg inline-flex items-center gap-gutter-sm hover:bg-light-secondary-container/40 transition duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">dashboard_customize</span>
+          <span data-design-text-token="label-lg">Tùy biến giao diện Home</span>
+        </a>
+      </div>
+
+    </main>
+
+    <!-- Floating Liquid Glass Bottom Dock + Detached Liquid Glass Add Button (GlassStyle.PILL) -->
+    <div class="fixed bottom-gutter-lg left-0 right-0 z-40 px-page-margin max-w-md mx-auto flex items-center justify-between gap-[15px] pointer-events-none">
+      <nav aria-label="Điều hướng chính" class="flex-1 pointer-events-auto rounded-full px-2 py-[7px] h-[58px] flex items-center ov-glass-pill">
+        <ul data-component-id="list-interactive" data-component-type="list" data-component-variant="interactive" class="w-full h-full flex items-center justify-between gap-1">
+          <li class="h-full flex-1">
+            <a href="#home" aria-current="page" class="h-full flex items-center justify-center gap-2 px-4 rounded-full ov-glass-pill-active">
+              <span class="material-symbols-outlined text-title-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+              <span data-design-text-token="label-lg" class="font-label text-label-lg font-semibold">Trang chủ</span>
+            </a>
+          </li>
+          <li class="h-full">
+            <a href="#vault" aria-label="Kho lưu trữ" class="h-full flex items-center justify-center w-12 rounded-full ov-nav-inactive hover:text-light-on-surface transition duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">folder_open</span>
+            </a>
+          </li>
+          <li class="h-full">
+            <a href="#tools" aria-label="Công cụ bảo mật" class="h-full flex items-center justify-center w-12 rounded-full ov-nav-inactive hover:text-light-on-surface transition duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">shield</span>
+            </a>
+          </li>
+        </ul>
+      </nav>
+
+      <button type="button" aria-label="Thêm mục mới" class="pointer-events-auto inline-flex items-center justify-center w-[58px] h-[58px] rounded-full ov-glass-pill ov-add-fg hover:scale-105 active:scale-95 transition duration-state-change ease-state-change">
+        <span class="material-symbols-outlined text-[28px]" aria-hidden="true">add</span>
+      </button>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      // Smart Context Modes for Home Tabs
+      var CONTEXT_MODES = {
+        overview: {
+          subtitle: '42 mục đã mã hóa · Đồng bộ vừa xong',
+          eyebrow: 'Điểm an toàn',
+          score: '890',
+          unit: '/ 1000',
+          delta: '+9%',
+          badge: '89% Xuất sắc',
+          leftLabel: 'Cần xử lý',
+          leftValue: '7 Yếu & Trùng',
+          rightLabel: 'Xác thực',
+          rightValue: '8 TOTP · 6 Key',
+          search: 'Tìm mật khẩu, 2FA...',
+          favIcon: 'star',
+          favIconColor: 'text-light-warning',
+          favTitle: 'Yêu Thích',
+          favCount: '6',
+          favItems: [
+            { letter: 'G', bg: 'bg-royal-blue text-light-on-primary', name: 'GitHub', sub: 'alex@dev', href: '../item-detail-github-light/ItemDetailGitHubLight.html' },
+            { letter: 'C', bg: 'bg-light-primary text-light-on-primary', name: 'Cloudflare', sub: 'ops@vault', href: '#cloudflare' },
+            { letter: 'F', bg: 'bg-light-secondary-container text-light-primary', name: 'Figma', sub: 'studio.vn', href: '#figma' },
+            { letter: 'M', bg: 'bg-light-secondary-container text-light-primary', name: 'Gmail', sub: 'alex.nguyen@gmail.com', href: '#gmail' },
+            { letter: 'T', bg: 'bg-royal-blue text-light-on-primary', name: 'Techcombank', sub: '•••• 4829', href: '../editor-card-light/EditorCardLight.html' },
+            { letter: 'A', bg: 'bg-light-primary text-light-on-primary', name: 'AWS Prod', sub: 'aws-prod@dev', href: '../vault-folder-work-light/VaultFolderWorkLight.html' }
+          ],
+          totpName: 'GitHub',
+          totpCode: '096 236',
+          genBadge: 'Tạo nhanh',
+          genSub: 'Ngẫu nhiên',
+          genVal: 'K9#mP2!vL',
+          showFrequent: true
+        },
+        work: {
+          subtitle: '18 mục Công việc · Nhóm DevOps',
+          eyebrow: 'An toàn công việc',
+          score: '940',
+          unit: '/ 1000',
+          delta: '+4%',
+          badge: '94% Rất tốt',
+          leftLabel: 'Xoay khóa',
+          leftValue: '2 API sắp hạn',
+          rightLabel: 'Xác thực nhóm',
+          rightValue: '5 TOTP · 4 Key',
+          search: 'Tìm SSH, API Key, GitHub...',
+          favIcon: 'star',
+          favIconColor: 'text-light-warning',
+          favTitle: 'Công việc',
+          favCount: '5',
+          favItems: [
+            { letter: 'G', bg: 'bg-royal-blue text-light-on-primary', name: 'GitHub', sub: 'alex@company.dev', href: '../item-detail-github-light/ItemDetailGitHubLight.html' },
+            { letter: 'A', bg: 'bg-light-primary text-light-on-primary', name: 'AWS Prod', sub: 'aws-prod@dev', href: '#aws' },
+            { letter: 'L', bg: 'bg-light-secondary-container text-light-primary', name: 'Linear', sub: 'team.linear.app', href: '#linear' },
+            { letter: 'C', bg: 'bg-light-primary text-light-on-primary', name: 'Cloudflare', sub: 'ops@vault', href: '#cloudflare' },
+            { letter: 'S', bg: 'bg-royal-blue text-light-on-primary', name: 'Stripe API', sub: 'sk_live_•••92', href: '#stripe' }
+          ],
+          totpName: 'AWS Prod',
+          totpCode: '482 910',
+          genBadge: 'Khóa API',
+          genSub: 'Ký tự mạnh',
+          genVal: 'Xv8$qR4!mN',
+          showFrequent: true
+        },
+        personal: {
+          subtitle: '16 mục Cá nhân · Đã đồng bộ',
+          eyebrow: 'An toàn cá nhân',
+          score: '915',
+          unit: '/ 1000',
+          delta: '+6%',
+          badge: '91% Xuất sắc',
+          leftLabel: 'Kiểm tra',
+          leftValue: '1 Mật khẩu cũ',
+          rightLabel: 'Passkey',
+          rightValue: '3 TOTP · 2 Key',
+          search: 'Tìm Gmail, Apple ID, giải trí...',
+          favIcon: 'star',
+          favIconColor: 'text-light-warning',
+          favTitle: 'Cá nhân',
+          favCount: '4',
+          favItems: [
+            { letter: 'M', bg: 'bg-royal-blue text-light-on-primary', name: 'Gmail', sub: 'alex.nguyen@gmail.com', href: '#gmail' },
+            { letter: 'A', bg: 'bg-light-primary text-light-on-primary', name: 'Apple ID', sub: 'alex@icloud.com', href: '#apple' },
+            { letter: 'N', bg: 'bg-light-secondary-container text-light-primary', name: 'Netflix', sub: 'family.plan', href: '#netflix' },
+            { letter: 'S', bg: 'bg-royal-blue text-light-on-primary', name: 'Spotify', sub: 'alex.music', href: '#spotify' }
+          ],
+          totpName: 'Gmail',
+          totpCode: '319 842',
+          genBadge: 'Tạo nhanh',
+          genSub: 'Ngẫu nhiên',
+          genVal: 'P4@tL9#wZ',
+          showFrequent: true
+        },
+        finance: {
+          subtitle: '8 mục Tài chính · Khóa sinh trắc học',
+          eyebrow: 'Bảo mật tài chính',
+          score: '980',
+          unit: '/ 1000',
+          delta: '+2%',
+          badge: '98% Tối đa',
+          leftLabel: 'Cảnh báo',
+          leftValue: '0 Rủi ro',
+          rightLabel: 'Bảo vệ',
+          rightValue: 'Khóa 2 lớp',
+          search: 'Tìm thẻ ngân hàng, ví, chứng khoán...',
+          favIcon: 'account_balance',
+          favIconColor: 'text-light-primary',
+          favTitle: 'Tài chính',
+          favCount: '3',
+          favItems: [
+            { letter: 'T', bg: 'bg-royal-blue text-light-on-primary', name: 'Techcombank', sub: '•••• 4829', href: '../editor-card-light/EditorCardLight.html' },
+            { letter: 'V', bg: 'bg-light-primary text-light-on-primary', name: 'Vietcombank', sub: '•••• 9012', href: '#vcb' },
+            { letter: 'B', bg: 'bg-light-secondary-container text-light-primary', name: 'Binance', sub: 'alex.invest', href: '#binance' }
+          ],
+          totpName: 'Binance',
+          totpCode: '604 118',
+          genBadge: 'Mã PIN',
+          genSub: '6 số ngẫu nhiên',
+          genVal: '849 205',
+          showFrequent: true
+        },
+        alerts: {
+          subtitle: '7 cảnh báo cần xử lý ngay · Ưu tiên cao',
+          eyebrow: 'Mục cần xử lý',
+          score: '7',
+          unit: 'cảnh báo',
+          delta: '-3 tuần này',
+          badge: 'Cần hành động',
+          leftLabel: 'Mật khẩu yếu',
+          leftValue: '3 Tài khoản',
+          rightLabel: 'Trùng lặp',
+          rightValue: '4 Tài khoản',
+          search: 'Tìm mục yếu, trùng hoặc rò rỉ...',
+          favIcon: 'gpp_maybe',
+          favIconColor: 'text-light-error',
+          favTitle: 'Đổi mật khẩu',
+          favCount: '7',
+          favItems: [
+            { letter: 'A', bg: 'bg-light-error text-light-on-primary', name: 'Adobe CC', sub: 'Trùng 3 nơi', href: '../watchtower-opt-a-light/WatchtowerOptALight.html', actionIcon: 'lock_reset', actionLabel: 'Đổi mật khẩu Adobe CC' },
+            { letter: 'S', bg: 'bg-light-error text-light-on-primary', name: 'Shopee', sub: 'Mật khẩu yếu', href: '../watchtower-opt-a-light/WatchtowerOptALight.html', actionIcon: 'lock_reset', actionLabel: 'Đổi mật khẩu Shopee' },
+            { letter: 'D', bg: 'bg-light-warning text-light-on-primary', name: 'Dropbox', sub: 'Chưa bật 2FA', href: '../watchtower-opt-a-light/WatchtowerOptALight.html', actionIcon: 'lock_reset', actionLabel: 'Cập nhật bảo mật Dropbox' },
+            { letter: 'T', bg: 'bg-light-error text-light-on-primary', name: 'Trello', sub: 'Mật khẩu cũ', href: '../watchtower-opt-a-light/WatchtowerOptALight.html', actionIcon: 'lock_reset', actionLabel: 'Đổi mật khẩu Trello' },
+            { letter: 'N', bg: 'bg-light-error text-light-on-primary', name: 'Notion', sub: 'Trùng 2 nơi', href: '../watchtower-opt-a-light/WatchtowerOptALight.html', actionIcon: 'lock_reset', actionLabel: 'Đổi mật khẩu Notion' },
+            { letter: 'Z', bg: 'bg-light-warning text-light-on-primary', name: 'Zoom', sub: 'Chưa bật 2FA', href: '../watchtower-opt-a-light/WatchtowerOptALight.html', actionIcon: 'lock_reset', actionLabel: 'Cập nhật bảo mật Zoom' }
+          ],
+          totpName: 'Dropbox',
+          totpCode: 'Chưa bật',
+          genBadge: 'Đổi ngay',
+          genSub: 'Mật khẩu thay thế',
+          genVal: 'W7!zQ3@vB',
+          showFrequent: false
+        }
+      };
+
+      var favTotalPages = 2;
+      var favCurrentPage = 0;
+
+      function updateFavPagerUI() {
+        var pager = document.getElementById('fav-pager');
+        var dots = document.getElementById('fav-dots');
+        var nextBtn = document.getElementById('fav-next-btn');
+        if (!pager || !dots) return;
+        if (favTotalPages <= 1) {
+          pager.classList.add('hidden');
+          return;
+        }
+        pager.classList.remove('hidden');
+        var dotHtml = '';
+        for (var i = 0; i < favTotalPages; i++) {
+          dotHtml += i === favCurrentPage
+            ? '<span class="w-4 h-1.5 rounded-full bg-royal-blue transition-all duration-state-change"></span>'
+            : '<span class="w-1.5 h-1.5 rounded-full bg-light-outline-variant/80 transition-all duration-state-change"></span>';
+        }
+        dots.innerHTML = dotHtml;
+        if (nextBtn) {
+          var isLast = favCurrentPage >= favTotalPages - 1;
+          nextBtn.innerHTML = isLast
+            ? '<span class="material-symbols-outlined text-[15px]" aria-hidden="true">chevron_left</span><span>Quay lại</span>'
+            : '<span>Vuốt thêm</span><span class="material-symbols-outlined text-[15px]" aria-hidden="true">chevron_right</span>';
+        }
+      }
+
+      var favListEl = document.getElementById('fav-card-list');
+      var favNextBtnEl = document.getElementById('fav-next-btn');
+      if (favListEl) {
+        favListEl.addEventListener('scroll', function () {
+          if (!favListEl.clientWidth) return;
+          var nextIdx = Math.round(favListEl.scrollLeft / favListEl.clientWidth);
+          if (nextIdx !== favCurrentPage) {
+            favCurrentPage = nextIdx;
+            updateFavPagerUI();
+          }
+        });
+      }
+      if (favNextBtnEl && favListEl) {
+        favNextBtnEl.addEventListener('click', function () {
+          var nextIdx = (favCurrentPage + 1) % favTotalPages;
+          favListEl.scrollTo({ left: nextIdx * favListEl.clientWidth, behavior: 'smooth' });
+        });
+      }
+
+      function applyContextMode(key) {
+        var m = CONTEXT_MODES[key] || CONTEXT_MODES.overview;
+        var setText = function (id, val) {
+          var el = document.getElementById(id);
+          if (el) el.textContent = val;
+        };
+        setText('home-subtitle', m.subtitle);
+        setText('hero-eyebrow', m.eyebrow);
+        setText('hero-score', m.score);
+        setText('hero-unit', m.unit);
+        setText('hero-delta', m.delta);
+        setText('hero-badge', m.badge);
+        setText('hero-left-label', m.leftLabel);
+        setText('hero-left-value', m.leftValue);
+        setText('hero-right-label', m.rightLabel);
+        setText('hero-right-value', m.rightValue);
+        setText('home-search-placeholder', m.search);
+        setText('fav-card-title', m.favTitle);
+        setText('fav-card-count', m.favCount);
+        setText('totp-service', m.totpName);
+        setText('totp-code', m.totpCode);
+        setText('quick-gen-badge', m.genBadge);
+        setText('quick-gen-sub', m.genSub);
+        setText('quick-gen-value', m.genVal);
+
+        var favIcon = document.getElementById('fav-card-icon');
+        if (favIcon) {
+          favIcon.textContent = m.favIcon;
+          favIcon.className = 'material-symbols-outlined text-title-md shrink-0 ' + m.favIconColor;
+        }
+
+        var favList = document.getElementById('fav-card-list');
+        if (favList) {
+          var pages = [];
+          for (var p = 0; p < m.favItems.length; p += 3) {
+            pages.push(m.favItems.slice(p, p + 3));
+          }
+          favTotalPages = pages.length;
+          favCurrentPage = 0;
+          favList.innerHTML = pages.map(function (pageItems) {
+            var rows = pageItems.map(function (item) {
+              var iconName = item.actionIcon || 'content_copy';
+              var trailingBtn = item.actionIcon
+                ? '<a href="' + item.href + '" aria-label="' + item.actionLabel + '" class="w-8 h-8 rounded-full bg-light-error/10 text-light-error hover:bg-light-error hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">' +
+                    '<span class="material-symbols-outlined text-body-md" aria-hidden="true">' + iconName + '</span>' +
+                  '</a>'
+                : '<button type="button" aria-label="Sao chép ' + item.name + '" class="w-8 h-8 rounded-full bg-light-surface-container-low text-light-primary hover:bg-royal-blue hover:text-light-on-primary flex items-center justify-center transition duration-state-change ease-state-change shrink-0">' +
+                    '<span class="material-symbols-outlined text-body-md" aria-hidden="true">' + iconName + '</span>' +
+                  '</button>';
+              return '<li class="py-gutter-sm flex items-center justify-between gap-gutter-xs min-w-0">' +
+                '<a href="' + item.href + '" class="flex items-center gap-gutter-sm min-w-0 flex-1">' +
+                  '<span class="w-8 h-8 rounded-lg ' + item.bg + ' flex items-center justify-center font-headline text-label-lg shrink-0" aria-hidden="true">' + item.letter + '</span>' +
+                  '<div class="flex flex-col min-w-0">' +
+                    '<span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface truncate">' + item.name + '</span>' +
+                    '<span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant truncate">' + item.sub + '</span>' +
+                  '</div>' +
+                '</a>' +
+                trailingBtn +
+              '</li>';
+            }).join('');
+            return '<ul class="w-full shrink-0 snap-start px-gutter-lg flex flex-col justify-evenly divide-y divide-light-outline-variant/35">' + rows + '</ul>';
+          }).join('');
+          favList.scrollLeft = 0;
+          updateFavPagerUI();
+          favList.querySelectorAll('button[aria-label^="Sao chép "]').forEach(wireIconCopy);
+        }
+
+        var freqSection = document.getElementById('section-frequent');
+        if (freqSection) {
+          freqSection.classList.toggle('hidden', !m.showFrequent);
+        }
+      }
+
+      // Scrollable filter tabs
+      var tabsContainer = document.getElementById('vault-filter-tabs');
+      if (tabsContainer) {
+        var tabs = tabsContainer.querySelectorAll('button[role="tab"]');
+        tabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            tabs.forEach(function (t) {
+              t.setAttribute('aria-selected', 'false');
+              t.className = 'px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest/75 backdrop-blur-xl border border-light-outline-variant/60 text-light-on-surface-variant hover:text-light-on-surface shrink-0 transition duration-state-change ease-state-change';
+            });
+            tab.setAttribute('aria-selected', 'true');
+            tab.className = 'px-gutter-lg py-gutter-sm rounded-full bg-royal-blue text-light-on-primary liquid-orb-royal shrink-0 transition duration-state-change ease-state-change';
+            applyContextMode(tab.getAttribute('data-tab'));
+          });
+        });
+      }
+
+      // Copy buttons in Favorites & 2FA
+      function wireIconCopy(btn) {
+        btn.addEventListener('click', function () {
+          var icon = btn.querySelector('.material-symbols-outlined');
+          if (!icon) return;
+          icon.textContent = 'check';
+          btn.classList.add('text-light-success');
+          btn.classList.remove('text-light-on-surface-variant');
+          setTimeout(function () {
+            icon.textContent = 'content_copy';
+            btn.classList.remove('text-light-success');
+            btn.classList.add('text-light-on-surface-variant');
+          }, 1400);
+        });
+      }
+
+      document.querySelectorAll('button[aria-label^="Sao chép "]').forEach(wireIconCopy);
+
+      // Quick password generator
+      var genRefresh = document.getElementById('quick-gen-refresh');
+      var genValue = document.getElementById('quick-gen-value');
+      var genCopy = document.getElementById('quick-gen-copy');
+      var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+
+      if (genRefresh && genValue) {
+        genRefresh.addEventListener('click', function () {
+          var out = '';
+          for (var i = 0; i < 8; i++) {
+            out += chars.charAt(Math.floor(Math.random() * chars.length));
+          }
+          genValue.textContent = out;
+        });
+      }
+
+      if (genCopy) {
+        genCopy.addEventListener('click', function () {
+          var label = genCopy.querySelector('span:last-child');
+          if (!label) return;
+          label.textContent = 'Đã chép';
+          genCopy.classList.add('bg-royal-blue', 'text-light-on-primary');
+          genCopy.classList.remove('bg-light-surface-container-low', 'text-light-primary');
+          setTimeout(function () {
+            label.textContent = 'Sao chép';
+            genCopy.classList.remove('bg-royal-blue', 'text-light-on-primary');
+            genCopy.classList.add('bg-light-surface-container-low', 'text-light-primary');
+          }, 1400);
+        });
+      }
+
+      // Autofill toggle switch
+      var autofillToggle = document.getElementById('autofill-toggle');
+      var autofillLabel = document.getElementById('autofill-label');
+      var autofillTrack = document.getElementById('autofill-track');
+      var autofillThumb = document.getElementById('autofill-thumb');
+
+      if (autofillToggle && autofillLabel && autofillTrack && autofillThumb) {
+        autofillToggle.addEventListener('click', function () {
+          var isOn = autofillToggle.getAttribute('aria-checked') === 'true';
+          var next = !isOn;
+          autofillToggle.setAttribute('aria-checked', String(next));
+          autofillLabel.textContent = next ? 'Bật' : 'Tắt';
+          if (next) {
+            autofillTrack.classList.add('bg-royal-blue');
+            autofillTrack.classList.remove('bg-light-outline-variant');
+            autofillThumb.classList.add('translate-x-4');
+            autofillThumb.classList.remove('translate-x-0');
+          } else {
+            autofillTrack.classList.remove('bg-royal-blue');
+            autofillTrack.classList.add('bg-light-outline-variant');
+            autofillThumb.classList.remove('translate-x-4');
+            autofillThumb.classList.add('translate-x-0');
+          }
+        });
+      }
+      // 2FA Pinned Quick Switcher
+      var totpService = document.getElementById('totp-service');
+      var totpCode = document.getElementById('totp-code');
+      var totpPrev = document.getElementById('totp-prev');
+      var totpNext = document.getElementById('totp-next');
+      var totpEntries = [
+        { name: 'GitHub', code: '096 236' },
+        { name: 'AWS Prod', code: '482 910' },
+        { name: 'Cloudflare', code: '731 045' }
+      ];
+      var totpIdx = 0;
+      function renderTotp() {
+        if (totpService) totpService.textContent = totpEntries[totpIdx].name;
+        if (totpCode) totpCode.textContent = totpEntries[totpIdx].code;
+      }
+      if (totpPrev) {
+        totpPrev.addEventListener('click', function () {
+          totpIdx = (totpIdx - 1 + totpEntries.length) % totpEntries.length;
+          renderTotp();
+        });
+      }
+      if (totpNext) {
+        totpNext.addEventListener('click', function () {
+          totpIdx = (totpIdx + 1) % totpEntries.length;
+          renderTotp();
+        });
+      }
+
+      // Hero Security Score Card Interactions
+      var waveWrap = document.getElementById('hero-wave-wrap');
+      var waveLine = document.getElementById('hero-wave-line');
+      var waveHalo = document.getElementById('hero-wave-halo');
+      var waveDot = document.getElementById('hero-wave-dot');
+      var waveRiskHalo = document.getElementById('hero-risk-halo');
+      var waveRiskDot = document.getElementById('hero-risk-dot');
+      var waveTooltip = document.getElementById('hero-wave-tooltip');
+      var wavePoints = [
+        { x: 42, y: 70, riskY: 36, score: '710', delta: '-4%', badge: '71% Khá', label: 'T7 · 710 điểm · 18 cần xử lý' },
+        { x: 110, y: 54, riskY: 50, score: '780', delta: '+2%', badge: '78% Tốt', label: 'T8 · 780 điểm · 14 cần xử lý' },
+        { x: 186, y: 37, riskY: 62, score: '835', delta: '+5%', badge: '83% Rất tốt', label: 'T9 · 835 điểm · 10 cần xử lý' },
+        { x: 260, y: 38, riskY: 64, score: '820', delta: '+4%', badge: '82% Rất tốt', label: 'T10 · 820 điểm · 11 cần xử lý' },
+        { x: 332, y: 16, riskY: 76, score: '890', delta: '+9%', badge: '89% Xuất sắc', label: 'Hôm nay · 890 điểm · 7 cần xử lý' }
+      ];
+
+      function selectWavePoint(idx) {
+        var pt = wavePoints[idx];
+        if (!pt) return;
+        if (waveLine) {
+          waveLine.setAttribute('x1', pt.x);
+          waveLine.setAttribute('x2', pt.x);
+          waveLine.setAttribute('y1', pt.y);
+        }
+        if (waveHalo) {
+          waveHalo.setAttribute('cx', pt.x);
+          waveHalo.setAttribute('cy', pt.y);
+        }
+        if (waveDot) {
+          waveDot.setAttribute('cx', pt.x);
+          waveDot.setAttribute('cy', pt.y);
+        }
+        if (waveRiskHalo) {
+          waveRiskHalo.setAttribute('cx', pt.x);
+          waveRiskHalo.setAttribute('cy', pt.riskY);
+        }
+        if (waveRiskDot) {
+          waveRiskDot.setAttribute('cx', pt.x);
+          waveRiskDot.setAttribute('cy', pt.riskY);
+        }
+        var sc = document.getElementById('hero-score');
+        var dl = document.getElementById('hero-delta');
+        var bg = document.getElementById('hero-badge');
+        if (sc) sc.textContent = pt.score;
+        if (dl) dl.textContent = pt.delta;
+        if (bg) bg.textContent = pt.badge;
+        if (waveTooltip) {
+          waveTooltip.textContent = pt.label;
+          waveTooltip.classList.remove('hidden');
+        }
+        if (waveWrap) waveWrap.setAttribute('aria-valuenow', String(idx));
+      }
+
+      if (waveWrap) {
+        waveWrap.addEventListener('click', function (e) {
+          var rect = waveWrap.getBoundingClientRect();
+          var relX = ((e.clientX - rect.left) / rect.width) * 360;
+          var bestIdx = 0;
+          var bestDist = Infinity;
+          wavePoints.forEach(function (pt, i) {
+            var d = Math.abs(pt.x - relX);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
+          });
+          selectWavePoint(bestIdx);
+        });
+      }
+
+      var heroBadge = document.getElementById('hero-badge');
+      if (heroBadge) {
+        heroBadge.addEventListener('click', function () {
+          var prevText = heroBadge.textContent;
+          heroBadge.textContent = 'Đang quét...';
+          setTimeout(function () {
+            selectWavePoint(4);
+            heroBadge.textContent = '89% Đã kiểm tra ✓';
+            setTimeout(function () {
+              heroBadge.textContent = '89% Xuất sắc';
+            }, 1400);
+          }, 600);
+        });
+      }
+
+      var heroWeakTile = document.getElementById('hero-weak-tile');
+      if (heroWeakTile) {
+        heroWeakTile.addEventListener('click', function () {
+          var alertsTab = document.querySelector('#vault-filter-tabs button[data-tab="alerts"]');
+          if (alertsTab) alertsTab.click();
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>
