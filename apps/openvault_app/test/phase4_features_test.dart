@@ -889,4 +889,49 @@ void main() {
     expect(find.byIcon(Symbols.visibility_off), findsOneWidget);
     expect(find.text('482910#'), findsOneWidget);
   });
+
+  testWidgets(
+      'Finding 11: Login Detail shows open_in_new only for http/https URLs with host',
+      (tester) async {
+    expect(parseLaunchableHttpUri('https://github.com/login')?.host, 'github.com');
+    expect(parseLaunchableHttpUri('http://localhost:8080')?.scheme, 'http');
+    expect(parseLaunchableHttpUri('javascript:alert(1)'), isNull);
+    expect(parseLaunchableHttpUri('file:///etc/passwd'), isNull);
+    expect(parseLaunchableHttpUri('intent://scan/#Intent;end'), isNull);
+    expect(parseLaunchableHttpUri('mailto:user@example.com'), isNull);
+    expect(parseLaunchableHttpUri('https://'), isNull);
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'f11-https',
+            kind: VaultItemKind.login,
+            name: 'GitHub',
+            uris: ['https://github.com/login'],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'f11-js',
+            kind: VaultItemKind.login,
+            name: 'BadScheme',
+            uris: ['javascript:alert(1)'],
+          ),
+        );
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(key: ValueKey('f11-https'), itemId: 'f11-https'),
+      container: container,
+    );
+    expect(find.byIcon(Symbols.open_in_new), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(key: ValueKey('f11-js'), itemId: 'f11-js'),
+      container: container,
+    );
+    expect(find.byIcon(Symbols.open_in_new), findsNothing);
+  });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
@@ -15,6 +16,16 @@ import '../../core/widgets/syntax_password_text.dart';
 import '../../core/widgets/totp_countdown_ring.dart';
 import '../../l10n/app_localizations.dart';
 import 'item_shared_widgets.dart';
+
+Uri? parseLaunchableHttpUri(String raw) {
+  final parsed = Uri.tryParse(raw.trim());
+  if (parsed == null) return null;
+  final scheme = parsed.scheme.toLowerCase();
+  if ((scheme != 'http' && scheme != 'https') || parsed.host.isEmpty) {
+    return null;
+  }
+  return parsed;
+}
 
 class ItemDetailScreen extends ConsumerStatefulWidget {
   const ItemDetailScreen({super.key, required this.itemId});
@@ -73,6 +84,12 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           ),
         ),
       );
+  }
+
+  Future<void> _launchWebsite(String raw) async {
+    final uri = parseLaunchableHttpUri(raw);
+    if (uri == null) return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   String _totpCodeFor(VaultItem item) {
@@ -608,6 +625,9 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
               value: uri,
               monospace: true,
               onCopy: () => _copy('URL', uri),
+              onOpenExternal: parseLaunchableHttpUri(uri) != null
+                  ? () => _launchWebsite(uri)
+                  : null,
             ),
           ],
         ];
@@ -1360,6 +1380,7 @@ class _DetailFieldRow extends StatelessWidget {
     this.revealed = false,
     this.onReveal,
     this.onCopy,
+    this.onOpenExternal,
   });
 
   final String label;
@@ -1368,6 +1389,7 @@ class _DetailFieldRow extends StatelessWidget {
   final bool revealed;
   final VoidCallback? onReveal;
   final VoidCallback? onCopy;
+  final VoidCallback? onOpenExternal;
 
   @override
   Widget build(BuildContext context) {
@@ -1419,6 +1441,11 @@ class _DetailFieldRow extends StatelessWidget {
             IconButton(
               onPressed: onCopy,
               icon: Icon(Symbols.content_copy, color: ov.primary),
+            ),
+          if (onOpenExternal != null)
+            IconButton(
+              onPressed: onOpenExternal,
+              icon: Icon(Symbols.open_in_new, color: ov.primary),
             ),
         ],
       ),
