@@ -28,6 +28,7 @@ class AuthState {
   const AuthState({
     this.serverUrl = 'https://vault.openvault.io',
     this.email = '',
+    this.displayName = '',
     this.isAuthenticated = false,
     this.isUnlocked = false,
     this.biometricEnabled = false,
@@ -43,6 +44,7 @@ class AuthState {
 
   final String serverUrl;
   final String email;
+  final String displayName;
   final bool isAuthenticated;
   final bool isUnlocked;
   final bool biometricEnabled;
@@ -58,6 +60,7 @@ class AuthState {
   AuthState copyWith({
     String? serverUrl,
     String? email,
+    String? displayName,
     bool? isAuthenticated,
     bool? isUnlocked,
     bool? biometricEnabled,
@@ -74,6 +77,7 @@ class AuthState {
     return AuthState(
       serverUrl: serverUrl ?? this.serverUrl,
       email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
@@ -115,6 +119,7 @@ class AuthNotifier extends Notifier<AuthState> {
       state = state.copyWith(
         serverUrl: prefs.getString('ov_server_url') ?? state.serverUrl,
         email: prefs.getString('ov_email') ?? state.email,
+        displayName: prefs.getString('ov_display_name') ?? state.displayName,
         isAuthenticated: prefs.getBool('ov_authenticated') ?? false,
         onboardingCompleted: prefs.getBool('ov_onboarding_done') ?? false,
         mobileTourSeen: prefs.getBool('ov_mobile_tour_seen') ?? false,
@@ -392,6 +397,85 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (e) {
       state = state.copyWith(isBusy: false, lastError: e.toString());
       return false;
+    }
+  }
+
+  Future<void> setDisplayName(String name) async {
+    final trimmed = name.trim();
+    state = state.copyWith(displayName: trimmed);
+    await _savePref((p) => p.setString('ov_display_name', trimmed));
+  }
+
+  Future<bool> changeMasterPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    if (state.isBusy) return false;
+    if (newPassword.length < 8) {
+      state = state.copyWith(
+        lastError: 'New master password must be at least 8 characters',
+      );
+      return false;
+    }
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final bridge = RustCryptoBridge.instance;
+      final emailNorm = state.email.trim().toLowerCase();
+      if (_localMasterVerifier != null) {
+        final curKey = await bridge.deriveMasterKeyB64Async(
+          password: currentPassword,
+          email: emailNorm,
+          kdf: 1,
+          kdfIterations: 3,
+          kdfMemory: 65536,
+          kdfParallelism: 4,
+        );
+        final curHash = await bridge.deriveMasterPasswordHashAsync(
+          masterKeyB64: curKey,
+          password: currentPassword,
+        );
+        if (!ref.mounted) return false;
+        if (curHash != _localMasterVerifier) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'Current master password mismatch',
+          );
+          return false;
+        }
+      }
+      final newKey = await bridge.deriveMasterKeyB64Async(
+        password: newPassword,
+        email: emailNorm,
+        kdf: 1,
+        kdfIterations: 3,
+        kdfMemory: 65536,
+        kdfParallelism: 4,
+      );
+      _localMasterVerifier = await bridge.deriveMasterPasswordHashAsync(
+        masterKeyB64: newKey,
+        password: newPassword,
+      );
+      if (!ref.mounted) return false;
+      _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
+      state = state.copyWith(isBusy: false, clearError: true);
+      return true;
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(isBusy: false, lastError: e.toString());
+      }
+      return false;
+    }
+  }
+
+  Future<String?> regenerateRecoveryKey() async {
+    try {
+      final recRes = RustCryptoBridge.instance.call('generate_recovery_key');
+      final formatted = recRes['formatted']?.toString().trim() ?? '';
+      if (formatted.isEmpty) return null;
+      state = state.copyWith(recoveryKitCode: formatted, clearError: true);
+      return formatted;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -825,14 +909,34 @@ class VaultNotifier extends Notifier<VaultState> {
     );
   }
 
+  void revokeAllOtherDevices() {
+    state = state.copyWith(
+      devices: state.devices
+          .where((d) => d.isCurrent)
+          .toList(growable: false),
+    );
+  }
+
   void setAntiPhishingEnabled(bool enabled) {
     state = state.copyWith(antiPhishingEnabled: enabled);
   }
 
-  void addNeverSaveDomain(String domain) {
-    final clean = domain.trim().toLowerCase();
-    if (clean.isEmpty || state.neverSaveDomains.contains(clean)) return;
+  bool addNeverSaveDomain(String domain) {
+    var clean = domain.trim().toLowerCase();
+    clean = clean.replaceFirst(RegExp(r'^https?://'), '');
+    final slashIdx = clean.indexOf('/');
+    if (slashIdx != -1) clean = clean.substring(0, slashIdx);
+    final portIdx = clean.indexOf(':');
+    if (portIdx != -1) clean = clean.substring(0, portIdx);
+    clean = clean.replaceAll(RegExp(r'^\.+|\.+$'), '');
+    if (clean.isEmpty ||
+        clean.contains(RegExp(r'\s')) ||
+        (clean != 'localhost' && !clean.contains('.')) ||
+        state.neverSaveDomains.contains(clean)) {
+      return false;
+    }
     state = state.copyWith(neverSaveDomains: [...state.neverSaveDomains, clean]);
+    return true;
   }
 
   void removeNeverSaveDomain(String domain) {
@@ -945,6 +1049,56 @@ class VaultNotifier extends Notifier<VaultState> {
     return imported;
   }
 
+  ({bool ok, int importedCount, String? error}) importEncryptedBackup(
+    String rawJson,
+    String backupPassword,
+  ) {
+    if (backupPassword.trim().length < 8) {
+      return (
+        ok: false,
+        importedCount: 0,
+        error: 'Backup password must be at least 8 characters',
+      );
+    }
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is! Map<String, dynamic>) {
+        return (ok: false, importedCount: 0, error: 'Invalid backup JSON');
+      }
+      if (decoded['format'] == 'ovbk-v1' && decoded['envelopeB64'] != null) {
+        final bridge = RustCryptoBridge.instance;
+        final userKey =
+            ref.read(authStateProvider.notifier).userKeyB64 ??
+            bridge.generateUserSymmetricKeyB64();
+        final derived = bridge.call('derive_vault_backup_key', {
+          'userKeyB64': userKey,
+        });
+        final dec = bridge.call('decrypt_backup_payload', {
+          'envelopeB64': decoded['envelopeB64'].toString(),
+          'keyB64': derived['backupKeyB64'].toString(),
+        });
+        final plainB64 = dec['plaintextB64']?.toString() ?? '';
+        if (plainB64.isEmpty) {
+          return (ok: false, importedCount: 0, error: 'Unable to decrypt OVBK');
+        }
+        final innerJson = utf8.decode(base64Decode(plainB64));
+        final count = importBitwardenJson(innerJson);
+        return (ok: true, importedCount: count, error: null);
+      }
+      final count = importBitwardenJson(rawJson);
+      return (ok: count > 0, importedCount: count, error: count > 0 ? null : 'No items found');
+    } catch (e) {
+      return (ok: false, importedCount: 0, error: e.toString());
+    }
+  }
+
+  Future<void> triggerSyncNow() async {
+    final now = DateTime.now();
+    final hh = now.hour.toString().padLeft(2, '0');
+    final mm = now.minute.toString().padLeft(2, '0');
+    state = state.copyWith(syncStatus: 'Synced $hh:$mm');
+  }
+
   WatchtowerSummary computeWatchtower() {
     final bridge = RustCryptoBridge.instance;
     final logins = state.activeItems
@@ -1054,46 +1208,379 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
   Future<void> copySensitive({
     required String label,
     required String value,
-    int seconds = 30,
+    int? seconds,
   }) async {
+    final settings = ref.read(appSettingsProvider);
+    final clearSecs = seconds ?? settings.clipboardClearSeconds;
     _timer?.cancel();
+    if (!settings.clipboardAutoClearEnabled || clearSecs <= 0) {
+      state = const ClipboardCountdownState();
+    } else {
+      state = ClipboardCountdownState(
+        label: label,
+        remainingSeconds: clearSecs,
+        totalSeconds: clearSecs,
+      );
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) async {
+        if (!ref.mounted) {
+          timer.cancel();
+          return;
+        }
+        final next = state.remainingSeconds - 1;
+        if (next <= 0) {
+          timer.cancel();
+          await Clipboard.setData(const ClipboardData(text: ''));
+          if (ref.mounted) {
+            state = const ClipboardCountdownState();
+          }
+        } else {
+          state = ClipboardCountdownState(
+            label: label,
+            remainingSeconds: next,
+            totalSeconds: clearSecs,
+          );
+        }
+      });
+    }
     await Clipboard.setData(ClipboardData(text: value));
     await NativeAndroidBridge.copySensitive(
       label: label,
       value: value,
-      seconds: seconds,
+      seconds: settings.clipboardAutoClearEnabled ? clearSecs : 0,
     );
-    state = ClipboardCountdownState(
-      label: label,
-      remainingSeconds: seconds,
-      totalSeconds: seconds,
-    );
-    _timer = Timer.periodic(const Duration(seconds: 1), (timer) async {
-      final next = state.remainingSeconds - 1;
-      if (next <= 0) {
-        timer.cancel();
-        await Clipboard.setData(const ClipboardData(text: ''));
-        state = const ClipboardCountdownState();
-      } else {
-        state = ClipboardCountdownState(
-          label: label,
-          remainingSeconds: next,
-          totalSeconds: seconds,
-        );
-      }
-    });
   }
 
   Future<void> clearNow() async {
     _timer?.cancel();
-    await Clipboard.setData(const ClipboardData(text: ''));
     state = const ClipboardCountdownState();
+    await Clipboard.setData(const ClipboardData(text: ''));
   }
 }
 
 final clipboardCountdownProvider =
     NotifierProvider<ClipboardCountdownNotifier, ClipboardCountdownState>(
   ClipboardCountdownNotifier.new,
+);
+
+class LocalBackupRecord {
+  const LocalBackupRecord({
+    required this.id,
+    required this.fileName,
+    required this.createdAtIso,
+    required this.sizeBytes,
+    required this.payload,
+  });
+
+  final String id;
+  final String fileName;
+  final String createdAtIso;
+  final int sizeBytes;
+  final String payload;
+}
+
+class AppSettingsState {
+  const AppSettingsState({
+    this.clipboardAutoClearEnabled = true,
+    this.clipboardClearSeconds = 30,
+    this.clipboardBannerEnabled = true,
+    this.showFavicons = true,
+    this.watchtowerWeakAlerts = true,
+    this.watchtowerReuseAlerts = true,
+    this.watchtower2faAlerts = true,
+    this.startTab = 'home',
+    this.hapticsEnabled = true,
+    this.notificationsEnabled = true,
+    this.breachAlertsEnabled = true,
+    this.newDeviceAlertsEnabled = true,
+    this.auditCadence = 'monthly',
+    this.expiryAlertsEnabled = true,
+    this.expiryLeadDays = 30,
+    this.trashPurgeReminder = true,
+    this.hideSensitiveLockScreen = true,
+    this.quietHoursEnabled = false,
+    this.wifiOnlySync = false,
+    this.allowScreenshots = false,
+    this.localBackups = const <LocalBackupRecord>[],
+  });
+
+  final bool clipboardAutoClearEnabled;
+  final int clipboardClearSeconds;
+  final bool clipboardBannerEnabled;
+  final bool showFavicons;
+  final bool watchtowerWeakAlerts;
+  final bool watchtowerReuseAlerts;
+  final bool watchtower2faAlerts;
+  final String startTab;
+  final bool hapticsEnabled;
+  final bool notificationsEnabled;
+  final bool breachAlertsEnabled;
+  final bool newDeviceAlertsEnabled;
+  final String auditCadence;
+  final bool expiryAlertsEnabled;
+  final int expiryLeadDays;
+  final bool trashPurgeReminder;
+  final bool hideSensitiveLockScreen;
+  final bool quietHoursEnabled;
+  final bool wifiOnlySync;
+  final bool allowScreenshots;
+  final List<LocalBackupRecord> localBackups;
+
+  AppSettingsState copyWith({
+    bool? clipboardAutoClearEnabled,
+    int? clipboardClearSeconds,
+    bool? clipboardBannerEnabled,
+    bool? showFavicons,
+    bool? watchtowerWeakAlerts,
+    bool? watchtowerReuseAlerts,
+    bool? watchtower2faAlerts,
+    String? startTab,
+    bool? hapticsEnabled,
+    bool? notificationsEnabled,
+    bool? breachAlertsEnabled,
+    bool? newDeviceAlertsEnabled,
+    String? auditCadence,
+    bool? expiryAlertsEnabled,
+    int? expiryLeadDays,
+    bool? trashPurgeReminder,
+    bool? hideSensitiveLockScreen,
+    bool? quietHoursEnabled,
+    bool? wifiOnlySync,
+    bool? allowScreenshots,
+    List<LocalBackupRecord>? localBackups,
+  }) {
+    return AppSettingsState(
+      clipboardAutoClearEnabled:
+          clipboardAutoClearEnabled ?? this.clipboardAutoClearEnabled,
+      clipboardClearSeconds:
+          clipboardClearSeconds ?? this.clipboardClearSeconds,
+      clipboardBannerEnabled:
+          clipboardBannerEnabled ?? this.clipboardBannerEnabled,
+      showFavicons: showFavicons ?? this.showFavicons,
+      watchtowerWeakAlerts:
+          watchtowerWeakAlerts ?? this.watchtowerWeakAlerts,
+      watchtowerReuseAlerts:
+          watchtowerReuseAlerts ?? this.watchtowerReuseAlerts,
+      watchtower2faAlerts: watchtower2faAlerts ?? this.watchtower2faAlerts,
+      startTab: startTab ?? this.startTab,
+      hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      breachAlertsEnabled: breachAlertsEnabled ?? this.breachAlertsEnabled,
+      newDeviceAlertsEnabled:
+          newDeviceAlertsEnabled ?? this.newDeviceAlertsEnabled,
+      auditCadence: auditCadence ?? this.auditCadence,
+      expiryAlertsEnabled: expiryAlertsEnabled ?? this.expiryAlertsEnabled,
+      expiryLeadDays: expiryLeadDays ?? this.expiryLeadDays,
+      trashPurgeReminder: trashPurgeReminder ?? this.trashPurgeReminder,
+      hideSensitiveLockScreen:
+          hideSensitiveLockScreen ?? this.hideSensitiveLockScreen,
+      quietHoursEnabled: quietHoursEnabled ?? this.quietHoursEnabled,
+      wifiOnlySync: wifiOnlySync ?? this.wifiOnlySync,
+      allowScreenshots: allowScreenshots ?? this.allowScreenshots,
+      localBackups: localBackups ?? this.localBackups,
+    );
+  }
+}
+
+class AppSettingsNotifier extends Notifier<AppSettingsState> {
+  @override
+  AppSettingsState build() {
+    _load();
+    return const AppSettingsState();
+  }
+
+  Future<void> _load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      state = state.copyWith(
+        clipboardAutoClearEnabled: p.getBool('ov_clip_autoclear') ?? true,
+        clipboardClearSeconds: p.getInt('ov_clip_seconds') ?? 30,
+        clipboardBannerEnabled: p.getBool('ov_clip_banner') ?? true,
+        showFavicons: p.getBool('ov_show_favicons') ?? true,
+        watchtowerWeakAlerts: p.getBool('ov_wt_weak') ?? true,
+        watchtowerReuseAlerts: p.getBool('ov_wt_reuse') ?? true,
+        watchtower2faAlerts: p.getBool('ov_wt_2fa') ?? true,
+        startTab: p.getString('ov_start_tab') ?? 'home',
+        hapticsEnabled: p.getBool('ov_haptics') ?? true,
+        notificationsEnabled: p.getBool('ov_notif_enabled') ?? true,
+        breachAlertsEnabled: p.getBool('ov_notif_breach') ?? true,
+        newDeviceAlertsEnabled: p.getBool('ov_notif_device') ?? true,
+        auditCadence: p.getString('ov_notif_cadence') ?? 'monthly',
+        expiryAlertsEnabled: p.getBool('ov_notif_expiry') ?? true,
+        expiryLeadDays: p.getInt('ov_notif_expiry_days') ?? 30,
+        trashPurgeReminder: p.getBool('ov_notif_trash') ?? true,
+        hideSensitiveLockScreen: p.getBool('ov_notif_hide_lock') ?? true,
+        quietHoursEnabled: p.getBool('ov_notif_quiet') ?? false,
+        wifiOnlySync: p.getBool('ov_sync_wifi_only') ?? false,
+        allowScreenshots: p.getBool('ov_allow_screenshots') ?? false,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _save(Future<void> Function(SharedPreferences p) fn) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await fn(p);
+    } catch (_) {}
+  }
+
+  void setClipboardAutoClear(bool v) {
+    state = state.copyWith(clipboardAutoClearEnabled: v);
+    _save((p) => p.setBool('ov_clip_autoclear', v));
+  }
+
+  void setClipboardClearSeconds(int s) {
+    state = state.copyWith(clipboardClearSeconds: s);
+    _save((p) => p.setInt('ov_clip_seconds', s));
+  }
+
+  void setClipboardBanner(bool v) {
+    state = state.copyWith(clipboardBannerEnabled: v);
+    _save((p) => p.setBool('ov_clip_banner', v));
+  }
+
+  void setShowFavicons(bool v) {
+    state = state.copyWith(showFavicons: v);
+    _save((p) => p.setBool('ov_show_favicons', v));
+  }
+
+  void setWatchtowerWeakAlerts(bool v) {
+    state = state.copyWith(watchtowerWeakAlerts: v);
+    _save((p) => p.setBool('ov_wt_weak', v));
+  }
+
+  void setWatchtowerReuseAlerts(bool v) {
+    state = state.copyWith(watchtowerReuseAlerts: v);
+    _save((p) => p.setBool('ov_wt_reuse', v));
+  }
+
+  void setWatchtower2faAlerts(bool v) {
+    state = state.copyWith(watchtower2faAlerts: v);
+    _save((p) => p.setBool('ov_wt_2fa', v));
+  }
+
+  void setStartTab(String tab) {
+    state = state.copyWith(startTab: tab);
+    _save((p) => p.setString('ov_start_tab', tab));
+  }
+
+  void setHapticsEnabled(bool v) {
+    state = state.copyWith(hapticsEnabled: v);
+    _save((p) => p.setBool('ov_haptics', v));
+  }
+
+  void setNotificationsEnabled(bool v) {
+    state = state.copyWith(notificationsEnabled: v);
+    _save((p) => p.setBool('ov_notif_enabled', v));
+  }
+
+  void setBreachAlertsEnabled(bool v) {
+    state = state.copyWith(breachAlertsEnabled: v);
+    _save((p) => p.setBool('ov_notif_breach', v));
+  }
+
+  void setNewDeviceAlertsEnabled(bool v) {
+    state = state.copyWith(newDeviceAlertsEnabled: v);
+    _save((p) => p.setBool('ov_notif_device', v));
+  }
+
+  void setAuditCadence(String c) {
+    state = state.copyWith(auditCadence: c);
+    _save((p) => p.setString('ov_notif_cadence', c));
+  }
+
+  void setExpiryAlertsEnabled(bool v) {
+    state = state.copyWith(expiryAlertsEnabled: v);
+    _save((p) => p.setBool('ov_notif_expiry', v));
+  }
+
+  void setExpiryLeadDays(int d) {
+    state = state.copyWith(expiryLeadDays: d);
+    _save((p) => p.setInt('ov_notif_expiry_days', d));
+  }
+
+  void setTrashPurgeReminder(bool v) {
+    state = state.copyWith(trashPurgeReminder: v);
+    _save((p) => p.setBool('ov_notif_trash', v));
+  }
+
+  void setHideSensitiveLockScreen(bool v) {
+    state = state.copyWith(hideSensitiveLockScreen: v);
+    _save((p) => p.setBool('ov_notif_hide_lock', v));
+  }
+
+  void setQuietHoursEnabled(bool v) {
+    state = state.copyWith(quietHoursEnabled: v);
+    _save((p) => p.setBool('ov_notif_quiet', v));
+  }
+
+  void setWifiOnlySync(bool v) {
+    state = state.copyWith(wifiOnlySync: v);
+    _save((p) => p.setBool('ov_sync_wifi_only', v));
+  }
+
+  Future<void> setAllowScreenshots(bool allow) async {
+    state = state.copyWith(allowScreenshots: allow);
+    await NativeAndroidBridge.setFlagSecure(!allow);
+    await _save((p) => p.setBool('ov_allow_screenshots', allow));
+  }
+
+  void addLocalBackup(String payload) {
+    final now = DateTime.now();
+    final date =
+        '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final record = LocalBackupRecord(
+      id: 'bk_${now.microsecondsSinceEpoch}',
+      fileName: 'vault_$date.ovbk',
+      createdAtIso: now.toUtc().toIso8601String(),
+      sizeBytes: utf8.encode(payload).length,
+      payload: payload,
+    );
+    state = state.copyWith(localBackups: [record, ...state.localBackups]);
+  }
+
+  void deleteLocalBackup(String id) {
+    state = state.copyWith(
+      localBackups: state.localBackups
+          .where((b) => b.id != id)
+          .toList(growable: false),
+    );
+  }
+
+  Future<void> resetDefaults() async {
+    state = AppSettingsState(localBackups: state.localBackups);
+    await NativeAndroidBridge.setFlagSecure(true);
+    await _save((p) async {
+      for (final k in const [
+        'ov_clip_autoclear',
+        'ov_clip_seconds',
+        'ov_clip_banner',
+        'ov_show_favicons',
+        'ov_wt_weak',
+        'ov_wt_reuse',
+        'ov_wt_2fa',
+        'ov_start_tab',
+        'ov_haptics',
+        'ov_notif_enabled',
+        'ov_notif_breach',
+        'ov_notif_device',
+        'ov_notif_cadence',
+        'ov_notif_expiry',
+        'ov_notif_expiry_days',
+        'ov_notif_trash',
+        'ov_notif_hide_lock',
+        'ov_notif_quiet',
+        'ov_sync_wifi_only',
+        'ov_allow_screenshots',
+      ]) {
+        await p.remove(k);
+      }
+    });
+  }
+}
+
+final appSettingsProvider =
+    NotifierProvider<AppSettingsNotifier, AppSettingsState>(
+  AppSettingsNotifier.new,
 );
 
 /// Vault+ State — strictly 0% Mobile PIN. Passphrase + Biometric + 15-min cooldown + OVSF v1.

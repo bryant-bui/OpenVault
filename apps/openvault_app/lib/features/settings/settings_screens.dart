@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -7,585 +6,769 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
-import '../../core/widgets/matte_content_card.dart';
-import '../../l10n/app_localizations.dart';
+import '../../core/widgets/liquid_glass_surface.dart';
+import '../items/item_shared_widgets.dart';
+import 'settings_subscreens.dart';
+
+const String kOpenVaultAppVersion = '1.0.0';
+const String kOpenVaultBuildNumber = '1';
 
 enum SettingsSection {
-  general,
+  account,
   security,
+  privacy,
+  general,
   autofill,
+  reminders,
   backup,
-  devices,
-  sync,
-  recovery,
+  advanced,
   about,
-  signOut,
 }
 
+SettingsSection resolveSettingsSection(String raw) {
+  return switch (raw) {
+    'account' || 'devices' || 'recovery' => SettingsSection.account,
+    'security' => SettingsSection.security,
+    'privacy' => SettingsSection.privacy,
+    'general' => SettingsSection.general,
+    'autofill' => SettingsSection.autofill,
+    'reminders' => SettingsSection.reminders,
+    'backup' || 'sync' => SettingsSection.backup,
+    'advanced' => SettingsSection.advanced,
+    'about' => SettingsSection.about,
+    _ => SettingsSection.general,
+  };
+}
+
+String settingsAccountDisplayName(AuthState auth, bool isVi) {
+  final dn = auth.displayName.trim();
+  if (dn.isNotEmpty) return dn;
+  final em = auth.email.trim();
+  if (em.isNotEmpty) return em.split('@').first;
+  return isVi ? 'Chưa đăng nhập' : 'Not signed in';
+}
+
+Future<bool> confirmSettingsAction(
+  BuildContext context, {
+  required bool isVi,
+  required String title,
+  required String message,
+  required String confirmLabel,
+  bool destructive = true,
+}) async {
+  final ov = context.ov;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(isVi ? 'Hủy' : 'Cancel'),
+        ),
+        FilledButton(
+          style: destructive
+              ? FilledButton.styleFrom(backgroundColor: ov.error)
+              : null,
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+class SettingsPageScaffold extends ConsumerWidget {
+  const SettingsPageScaffold({
+    super.key,
+    required this.title,
+    required this.children,
+    this.trailing,
+    this.isClose = false,
+  });
+
+  final String title;
+  final List<Widget> children;
+  final Widget? trailing;
+  final bool isClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Scaffold(
+      backgroundColor: ov.surface,
+      body: DotWaveBackground(
+        mode: ref.watch(dynamicBackgroundProvider),
+        enabled: ref.watch(dynamicBgEnabledProvider),
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterMd,
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterSm,
+                ),
+                child: Row(
+                  children: [
+                    ItemGlassCircleButton(
+                      icon: isClose ? Symbols.close : Symbols.arrow_back,
+                      iconSize: 20,
+                      onTap: () {
+                        if (context.canPop()) {
+                          context.pop();
+                        } else {
+                          context.go('/home');
+                        }
+                      },
+                    ),
+                    const SizedBox(width: OvSpacing.gutterMd),
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.headlineMedium?.copyWith(
+                          color: ov.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (trailing != null) ...[
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      trailing!,
+                    ],
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    OvSpacing.pageMargin,
+                    OvSpacing.gutterSm,
+                    OvSpacing.pageMargin,
+                    OvSpacing.gutterXl,
+                  ),
+                  children: children,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsSectionLabel extends StatelessWidget {
+  const SettingsSectionLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        OvSpacing.gutterXs,
+        OvSpacing.gutterMd,
+        OvSpacing.gutterXs,
+        OvSpacing.gutterSm,
+      ),
+      child: Text(
+        text.toUpperCase(),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: ov.onSurfaceVariant,
+              letterSpacing: 0.8,
+            ),
+      ),
+    );
+  }
+}
+
+class SettingsGlassGroup extends StatelessWidget {
+  const SettingsGlassGroup({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return OvLiquidGlassSurface(
+      style: OvGlassStyle.surface,
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.88),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: ov.outlineVariant.withValues(alpha: 0.38),
+              ),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class SettingsNavRow extends StatelessWidget {
+  const SettingsNavRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.badge,
+    this.iconBg,
+    this.iconColor,
+    this.titleColor,
+    this.showChevron = true,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? badge;
+  final Color? iconBg;
+  final Color? iconColor;
+  final Color? titleColor;
+  final bool showChevron;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(OvRadius.standard),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 19,
+                  color: iconColor ?? ov.primary,
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: titleColor ?? ov.onSurface,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (badge != null && badge!.isNotEmpty) ...[
+                const SizedBox(width: OvSpacing.gutterSm),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterSm,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ov.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                  child: Text(
+                    badge!,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+              if (showChevron) ...[
+                const SizedBox(width: OvSpacing.gutterXs),
+                Icon(
+                  Symbols.chevron_right,
+                  size: 20,
+                  color: ov.onSurfaceVariant,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsSwitchRow extends StatelessWidget {
+  const SettingsSwitchRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.iconBg,
+    this.iconColor,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final Color? iconBg;
+  final Color? iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onChanged == null ? null : () => onChanged!(!value),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterSm,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(OvRadius.standard),
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  icon,
+                  size: 19,
+                  color: iconColor ?? ov.primary,
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: textTheme.titleSmall?.copyWith(color: ov.onSurface),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Switch.adaptive(
+                value: value,
+                onChanged: onChanged,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsExpandablePicker<T> extends StatefulWidget {
+  const SettingsExpandablePicker({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.selectedValue,
+    required this.options,
+    required this.onSelected,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final T selectedValue;
+  final List<({T value, String label})> options;
+  final ValueChanged<T> onSelected;
+
+  @override
+  State<SettingsExpandablePicker<T>> createState() =>
+      _SettingsExpandablePickerState<T>();
+}
+
+class _SettingsExpandablePickerState<T>
+    extends State<SettingsExpandablePicker<T>> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final currentLabel = widget.options
+        .firstWhere(
+          (o) => o.value == widget.selectedValue,
+          orElse: () => widget.options.first,
+        )
+        .label;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 54),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterLg,
+                vertical: OvSpacing.gutterMd,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: ov.secondaryContainer.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(OvRadius.standard),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(widget.icon, size: 19, color: ov.primary),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.title,
+                          style: textTheme.titleSmall?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                        ),
+                        if (widget.subtitle != null &&
+                            widget.subtitle!.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.subtitle!,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Text(
+                    currentLabel,
+                    style: textTheme.labelMedium?.copyWith(color: ov.primary),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    _expanded ? Symbols.expand_less : Symbols.expand_more,
+                    size: 20,
+                    color: ov.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          Divider(
+            height: 1,
+            color: ov.outlineVariant.withValues(alpha: 0.35),
+          ),
+          for (final opt in widget.options)
+            InkWell(
+              onTap: () {
+                widget.onSelected(opt.value);
+                setState(() => _expanded = false);
+              },
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  68,
+                  OvSpacing.gutterSm,
+                  OvSpacing.gutterLg,
+                  OvSpacing.gutterSm,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        opt.label,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: opt.value == widget.selectedValue
+                              ? ov.primary
+                              : ov.onSurface,
+                          fontWeight: opt.value == widget.selectedValue
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                    if (opt.value == widget.selectedValue)
+                      Icon(Symbols.check, size: 18, color: ov.primary),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Screen 1 of Group 8 — Stitch `Cài Đặt — Liquid Glass (Light)`.
 class SettingsHubScreen extends ConsumerWidget {
   const SettingsHubScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final l10n = AppLocalizations.of(context);
+    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
+    final settings = ref.watch(appSettingsProvider);
+    final displayName = settingsAccountDisplayName(auth, isVi);
+    final initial =
+        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'O';
+    final emailSubtitle = auth.email.trim().isNotEmpty
+        ? auth.email.trim()
+        : (auth.serverUrl.trim().isNotEmpty ? auth.serverUrl.trim() : '—');
 
-    final sections = [
-      (SettingsSection.general, Symbols.palette, l10n.settingsGeneral),
-      (SettingsSection.security, Symbols.shield_lock, l10n.settingsSecurity),
-      (SettingsSection.autofill, Symbols.phishing, l10n.settingsAutofill),
-      (SettingsSection.backup, Symbols.backup, l10n.settingsBackup),
-      (SettingsSection.devices, Symbols.devices, l10n.settingsDevices),
-      (SettingsSection.sync, Symbols.sync, l10n.settingsSync),
-      (SettingsSection.recovery, Symbols.key, l10n.settingsRecovery),
-      (SettingsSection.about, Symbols.info, l10n.settingsAbout),
-      (SettingsSection.signOut, Symbols.logout, l10n.settingsSignOut),
-    ];
-
-    return Scaffold(
-      backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Text(l10n.settingsTitle),
-      ),
-      body: DotWaveBackground(
-        mode: ref.watch(dynamicBackgroundProvider),
-        enabled: ref.watch(dynamicBgEnabledProvider),
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          children: [
-            MatteContentCard(
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 22,
-                    backgroundColor: ov.accentSoft,
-                    child: Text(
-                      (auth.email.isNotEmpty ? auth.email[0] : 'O').toUpperCase(),
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(color: ov.primaryContainer),
-                    ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterMd),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          auth.email.isNotEmpty ? auth.email : 'user@example.com',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                        Text(
-                          auth.serverUrl,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: ov.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            ...sections.map((entry) {
-              final isDanger = entry.$1 == SettingsSection.signOut;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
-                child: MatteContentCard(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterLg,
-                    vertical: OvSpacing.gutterMd,
-                  ),
-                  onTap: () {
-                    if (isDanger) {
-                      ref.read(authStateProvider.notifier).signOut();
-                      context.go('/auth/login');
-                      return;
-                    }
-                    context.push('/settings/${entry.$1.name}');
-                  },
-                  child: Row(
-                    children: [
-                      Icon(
-                        entry.$2,
-                        color: isDanger ? ov.error : ov.primaryContainer,
-                      ),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Text(
-                          entry.$3,
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                                color: isDanger ? ov.error : ov.onSurface,
-                              ),
-                        ),
-                      ),
-                      const Icon(Symbols.chevron_right),
-                    ],
-                  ),
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class SettingsDetailScreen extends ConsumerStatefulWidget {
-  const SettingsDetailScreen({super.key, required this.sectionName});
-  final String sectionName;
-
-  @override
-  ConsumerState<SettingsDetailScreen> createState() =>
-      _SettingsDetailScreenState();
-}
-
-class _SettingsDetailScreenState extends ConsumerState<SettingsDetailScreen> {
-  final _domainCtrl = TextEditingController();
-  final _backupPwCtrl = TextEditingController();
-  String? _exportedBackup;
-
-  @override
-  void dispose() {
-    _domainCtrl.dispose();
-    _backupPwCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    final l10n = AppLocalizations.of(context);
-    final locale = ref.watch(appLocaleProvider);
-    final isVi = locale.languageCode == 'vi';
-    final section = SettingsSection.values.firstWhere(
-      (s) => s.name == widget.sectionName,
-      orElse: () => SettingsSection.general,
-    );
-
-    final title = switch (section) {
-      SettingsSection.general => l10n.settingsGeneral,
-      SettingsSection.security => l10n.settingsSecurity,
-      SettingsSection.autofill => l10n.settingsAutofill,
-      SettingsSection.backup => l10n.settingsBackup,
-      SettingsSection.devices => l10n.settingsDevices,
-      SettingsSection.sync => l10n.settingsSync,
-      SettingsSection.recovery => l10n.settingsRecovery,
-      SettingsSection.about => l10n.settingsAbout,
-      SettingsSection.signOut => l10n.settingsSignOut,
-    };
-
-    return Scaffold(
-      backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: Text(title),
-      ),
-      body: DotWaveBackground(
-        mode: ref.watch(dynamicBackgroundProvider),
-        enabled: ref.watch(dynamicBgEnabledProvider),
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          children: [
-            if (section == SettingsSection.general) _buildGeneral(context, isVi, locale),
-            if (section == SettingsSection.security) _buildSecurity(context, isVi),
-            if (section == SettingsSection.autofill) _buildAutofill(context, isVi),
-            if (section == SettingsSection.backup) _buildBackup(context, isVi),
-            if (section == SettingsSection.devices) _buildDevices(context, isVi),
-            if (section == SettingsSection.sync) _buildSync(context, isVi),
-            if (section == SettingsSection.recovery) _buildRecovery(context, isVi),
-            if (section == SettingsSection.about) _buildAbout(context, isVi),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildGeneral(BuildContext context, bool isVi, Locale locale) {
-    final l10n = AppLocalizations.of(context);
-    final preset = ref.watch(accentPresetProvider);
-    final auth = ref.watch(authStateProvider);
-    final bgMode = ref.watch(dynamicBackgroundProvider);
-    final bgEnabled = ref.watch(dynamicBgEnabledProvider);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SettingsPageScaffold(
+      title: isVi ? 'Cài đặt' : 'Settings',
+      isClose: true,
       children: [
-        MatteContentCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        // Profile Hero Card -> Account & Devices
+        OvLiquidGlassSurface(
+          style: OvGlassStyle.surface,
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+          onTap: () => context.push('/settings/account'),
+          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+          child: Row(
             children: [
-              Text(
-                isVi ? 'Ngôn ngữ (VI / EN)' : 'Language (VI / EN)',
-                style: Theme.of(context).textTheme.titleSmall,
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: ov.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  initial,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: ov.onPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
               ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(value: 'vi', label: Text('Tiếng Việt')),
-                  ButtonSegment(value: 'en', label: Text('English')),
-                ],
-                selected: {locale.languageCode},
-                onSelectionChanged: (sel) => ref
-                    .read(appLocaleProvider.notifier)
-                    .select(Locale(sel.first)),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      emailSubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                ),
               ),
-              const Divider(height: 28),
-              Text(
-                isVi ? 'Màu chủ đạo (6 tùy chọn)' : 'Accent Palette (6 Presets)',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              Wrap(
-                spacing: OvSpacing.gutterSm,
-                runSpacing: OvSpacing.gutterSm,
-                children: OpenVaultAccentPreset.values.map((p) {
-                  return ChoiceChip(
-                    avatar: CircleAvatar(backgroundColor: p.container, radius: 8),
-                    label: Text(isVi ? p.labelVi : p.labelEn),
-                    selected: preset == p,
-                    onSelected: (_) =>
-                        ref.read(accentPresetProvider.notifier).select(p),
-                  );
-                }).toList(),
-              ),
-              const Divider(height: 28),
-              Text(
-                l10n.settingsAppIcon,
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              Wrap(
-                spacing: OvSpacing.gutterSm,
-                children: OpenVaultAppIcon.values.map((ic) {
-                  return ChoiceChip(
-                    label: Text(ic.label(isVi)),
-                    selected: auth.appIcon == ic,
-                    onSelected: (_) =>
-                        ref.read(authStateProvider.notifier).setAppIcon(ic),
-                  );
-                }).toList(),
-              ),
-              const Divider(height: 28),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.settingsDynamicBackground),
-                value: bgEnabled,
-                onChanged: (v) =>
-                    ref.read(dynamicBgEnabledProvider.notifier).setEnabled(v),
-              ),
-              SegmentedButton<DynamicBackgroundMode>(
-                segments: [
-                  ButtonSegment(
-                    value: DynamicBackgroundMode.wave,
-                    label: Text(l10n.settingsBgDotWave),
-                  ),
-                  ButtonSegment(
-                    value: DynamicBackgroundMode.grid,
-                    label: Text(l10n.settingsBgCleanGrid),
-                  ),
-                ],
-                selected: {bgMode},
-                onSelectionChanged: (sel) => ref
-                    .read(dynamicBackgroundProvider.notifier)
-                    .select(sel.first),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Icon(
+                Symbols.chevron_right,
+                size: 20,
+                color: ov.onSurfaceVariant,
               ),
             ],
           ),
+        ),
+
+        SettingsSectionLabel(
+          isVi ? 'Tài khoản & Bảo mật' : 'Account & Security',
+        ),
+        SettingsGlassGroup(
+          children: [
+            SettingsNavRow(
+              icon: Symbols.lock,
+              title: isVi ? 'Bảo mật' : 'Security',
+              badge: auth.biometricEnabled
+                  ? (isVi ? 'Sinh trắc học' : 'Biometrics')
+                  : null,
+              onTap: () => context.push('/settings/security'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.verified_user,
+              title: isVi ? 'Quyền riêng tư' : 'Privacy',
+              onTap: () => context.push('/settings/privacy'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.auto_fix_high,
+              title: isVi ? 'Tự động điền & Passkey' : 'Autofill & Passkey',
+              onTap: () => context.push('/settings/autofill'),
+            ),
+          ],
+        ),
+
+        SettingsSectionLabel(
+          isVi ? 'Dữ liệu & Hệ thống' : 'Data & System',
+        ),
+        SettingsGlassGroup(
+          children: [
+            SettingsNavRow(
+              icon: Symbols.notifications_active,
+              title: isVi ? 'Nhắc nhở & Thông báo' : 'Reminders & Notifications',
+              badge: settings.notificationsEnabled
+                  ? (isVi ? 'Đang bật' : 'On')
+                  : (isVi ? 'Đang tắt' : 'Off'),
+              onTap: () => context.push('/settings/reminders'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.tune,
+              title: isVi ? 'Chung & Giao diện' : 'General & Appearance',
+              badge: isVi ? 'Sáng' : 'Light',
+              onTap: () => context.push('/settings/general'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.cloud_upload,
+              title: isVi ? 'Sao lưu & Nhập/Xuất' : 'Backup & Import/Export',
+              onTap: () => context.push('/settings/backup'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.display_settings,
+              title: isVi ? 'Nâng cao' : 'Advanced',
+              onTap: () => context.push('/settings/advanced'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.info,
+              title: isVi ? 'Giới thiệu' : 'About',
+              badge: 'v$kOpenVaultAppVersion',
+              onTap: () => context.push('/settings/about'),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: OvSpacing.gutterLg),
+        SettingsGlassGroup(
+          children: [
+            SettingsNavRow(
+              icon: Symbols.lock_clock,
+              title: isVi ? 'Khóa kho ngay' : 'Lock Vault Now',
+              showChevron: false,
+              onTap: () {
+                ref.read(authStateProvider.notifier).lockVault();
+                context.go('/auth/unlock');
+              },
+            ),
+            SettingsNavRow(
+              icon: Symbols.logout,
+              title: isVi ? 'Đăng xuất' : 'Sign Out',
+              iconBg: ov.errorContainer.withValues(alpha: 0.65),
+              iconColor: ov.error,
+              titleColor: ov.error,
+              showChevron: false,
+              onTap: () async {
+                final ok = await confirmSettingsAction(
+                  context,
+                  isVi: isVi,
+                  title: isVi ? 'Đăng xuất tài khoản?' : 'Sign out?',
+                  message: isVi
+                      ? 'Khóa giải mã trong RAM sẽ bị xóa. Bạn sẽ cần Mật khẩu chính để đăng nhập lại.'
+                      : 'In-memory decryption keys will be wiped. You will need your Master Password to sign back in.',
+                  confirmLabel: isVi ? 'Đăng xuất' : 'Sign Out',
+                );
+                if (!ok || !context.mounted) return;
+                await ref.read(authStateProvider.notifier).signOut();
+                if (context.mounted) {
+                  context.go('/auth/login');
+                }
+              },
+            ),
+          ],
         ),
       ],
     );
   }
+}
 
-  Widget _buildSecurity(BuildContext context, bool isVi) {
-    final l10n = AppLocalizations.of(context);
-    final auth = ref.watch(authStateProvider);
-    return MatteContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.fingerprintUnlock),
-            subtitle: Text(
-              isVi
-                  ? 'Chỉ dùng Mật khẩu chính & Sinh trắc học — 0% PIN trên di động.'
-                  : 'Strictly Master Password & Biometrics — zero PIN on mobile.',
-            ),
-            value: auth.biometricEnabled,
-            onChanged: (v) =>
-                ref.read(authStateProvider.notifier).setBiometricEnabled(v),
-          ),
-          const Divider(height: 24),
-          Text(
-            isVi ? 'Tự động khóa sau' : 'Auto-Lock Timeout',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
-          Wrap(
-            spacing: OvSpacing.gutterSm,
-            children: [1, 5, 15, 30].map((m) {
-              return ChoiceChip(
-                label: Text('$m min'),
-                selected: auth.autoLockMinutes == m,
-                onSelected: (_) =>
-                    ref.read(authStateProvider.notifier).setAutoLockMinutes(m),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: OvSpacing.gutterLg),
-          FilledButton.icon(
-            onPressed: () {
-              ref.read(authStateProvider.notifier).lockVault();
-              context.go('/auth/unlock');
-            },
-            icon: const Icon(Symbols.lock),
-            label: Text(l10n.quickLock),
-          ),
-        ],
-      ),
-    );
-  }
+class SettingsDetailScreen extends StatelessWidget {
+  const SettingsDetailScreen({super.key, required this.sectionName});
 
-  Widget _buildAutofill(BuildContext context, bool isVi) {
-    final l10n = AppLocalizations.of(context);
-    final vault = ref.watch(vaultStateProvider);
-    return MatteContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.settingsAntiPhishingToggle),
-            value: vault.antiPhishingEnabled,
-            onChanged: (v) =>
-                ref.read(vaultStateProvider.notifier).setAntiPhishingEnabled(v),
-          ),
-          const Divider(height: 24),
-          Text(
-            l10n.settingsNeverSaveDomains,
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _domainCtrl,
-                  decoration: const InputDecoration(hintText: 'example.local'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                onPressed: () {
-                  ref
-                      .read(vaultStateProvider.notifier)
-                      .addNeverSaveDomain(_domainCtrl.text);
-                  _domainCtrl.clear();
-                },
-                icon: const Icon(Symbols.add),
-              ),
-            ],
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
-          Wrap(
-            spacing: OvSpacing.gutterSm,
-            children: vault.neverSaveDomains.map((d) {
-              return InputChip(
-                label: Text(d),
-                onDeleted: () => ref
-                    .read(vaultStateProvider.notifier)
-                    .removeNeverSaveDomain(d),
-              );
-            }).toList(),
-          ),
-        ],
-      ),
-    );
-  }
+  final String sectionName;
 
-  Widget _buildBackup(BuildContext context, bool isVi) {
-    final l10n = AppLocalizations.of(context);
-    return MatteContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: _backupPwCtrl,
-            obscureText: true,
-            decoration: InputDecoration(
-              labelText: isVi ? 'Mật khẩu mã hóa sao lưu' : 'Backup Encryption Password',
-              prefixIcon: const Icon(Symbols.encrypted),
-            ),
-          ),
-          const SizedBox(height: OvSpacing.gutterMd),
-          FilledButton.icon(
-            onPressed: () {
-              final pw = _backupPwCtrl.text.trim();
-              if (pw.length < 6) return;
-              final jsonPayload = ref
-                  .read(vaultStateProvider.notifier)
-                  .exportEncryptedBackup(pw);
-              setState(() => _exportedBackup = jsonPayload);
-            },
-            icon: const Icon(Symbols.download),
-            label: Text(l10n.settingsExportBackup),
-          ),
-          if (_exportedBackup != null) ...[
-            const SizedBox(height: OvSpacing.gutterMd),
-            SelectableText(
-              _exportedBackup!,
-              maxLines: 6,
-              style: OpenVaultTheme.monoStyle(fontSize: 11.5),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDevices(BuildContext context, bool isVi) {
-    final devices = ref.watch(vaultStateProvider.select((s) => s.devices));
-    return Column(
-      children: devices.map((dev) {
-        return Padding(
-          padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
-          child: MatteContentCard(
-            child: Row(
-              children: [
-                Icon(
-                  dev.isCurrent ? Symbols.smartphone : Symbols.laptop_windows,
-                  color: context.ov.primaryContainer,
-                ),
-                const SizedBox(width: OvSpacing.gutterMd),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        dev.deviceLabel,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      Text(
-                        '${dev.lastUsedAt} · ${dev.createdAt}',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ),
-                if (!dev.isCurrent)
-                  TextButton(
-                    onPressed: () => ref
-                        .read(vaultStateProvider.notifier)
-                        .revokeDevice(dev.id),
-                    child: Text(isVi ? 'Thu hồi' : 'Revoke'),
-                  ),
-              ],
-            ),
-          ),
-        );
-      }).toList(),
-    );
-  }
-
-  Widget _buildSync(BuildContext context, bool isVi) {
-    final l10n = AppLocalizations.of(context);
-    final vault = ref.watch(vaultStateProvider);
-    final auth = ref.watch(authStateProvider);
-    return MatteContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('${l10n.authServerUrl}: ${auth.serverUrl}'),
-          const SizedBox(height: 6),
-          Text(
-            'Delta Sync Status: ${vault.syncStatus}',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: context.ov.onSurfaceVariant),
-          ),
-          const SizedBox(height: OvSpacing.gutterMd),
-          OutlinedButton.icon(
-            onPressed: () => context.push('/conflicts'),
-            icon: const Icon(Symbols.sync_problem),
-            label: Text(l10n.vaultConflictTitle),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRecovery(BuildContext context, bool isVi) {
-    final l10n = AppLocalizations.of(context);
-    final auth = ref.watch(authStateProvider);
-    final code = auth.recoveryKitCode ?? 'OVRK-UNIFIED-KIT-READY';
-    return MatteContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(l10n.authRecoveryKitSavedBody),
-          const SizedBox(height: OvSpacing.gutterMd),
-          SelectableText(
-            code,
-            style: OpenVaultTheme.monoStyle(
-              fontSize: 13.5,
-              fontWeight: FontWeight.w600,
-              color: context.ov.primaryContainer,
-            ),
-          ),
-          const SizedBox(height: OvSpacing.gutterMd),
-          OutlinedButton.icon(
-            onPressed: () => Clipboard.setData(ClipboardData(text: code)),
-            icon: const Icon(Symbols.content_copy),
-            label: Text(l10n.copyCode),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAbout(BuildContext context, bool isVi) {
-    final l10n = AppLocalizations.of(context);
-    return MatteContentCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'OpenVault v2.0.0-wave1',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            isVi
-                ? 'Kiến trúc Zero-Knowledge E2EE với lõi mã hóa Rust (AES-256-CBC+HMAC-SHA256, Argon2id, ES256 Passkeys, OVSF v1, OVBK v1).'
-                : 'Zero-Knowledge E2EE architecture powered by Rust core (AES-256-CBC+HMAC-SHA256, Argon2id, ES256 Passkeys, OVSF v1, OVBK v1).',
-          ),
-          const SizedBox(height: OvSpacing.gutterLg),
-          FilledButton.icon(
-            onPressed: () async {
-              await ref
-                  .read(authStateProvider.notifier)
-                  .markMobileTourSeen(false);
-              if (context.mounted) {
-                context.go('/home');
-              }
-            },
-            icon: const Icon(Symbols.play_circle),
-            label: Text(l10n.settingsReplayTour),
-          ),
-        ],
-      ),
-    );
+  @override
+  Widget build(BuildContext context) {
+    final section = resolveSettingsSection(sectionName);
+    return switch (section) {
+      SettingsSection.account => const SettingsAccountScreen(),
+      SettingsSection.security => const SettingsSecurityScreen(),
+      SettingsSection.privacy => const SettingsPrivacyScreen(),
+      SettingsSection.general => const SettingsGeneralScreen(),
+      SettingsSection.autofill => const SettingsAutofillScreen(),
+      SettingsSection.reminders => const SettingsRemindersScreen(),
+      SettingsSection.backup => const SettingsBackupScreen(),
+      SettingsSection.advanced => const SettingsAdvancedScreen(),
+      SettingsSection.about => const SettingsAboutScreen(),
+    };
   }
 }

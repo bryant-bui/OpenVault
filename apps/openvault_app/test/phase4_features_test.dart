@@ -22,6 +22,7 @@ import 'package:openvault_app/features/items/new_item_picker_sheet.dart';
 import 'package:openvault_app/features/onboarding/onboarding_screen.dart';
 import 'package:openvault_app/features/onboarding/splash_screen.dart';
 import 'package:openvault_app/features/settings/settings_screens.dart';
+import 'package:openvault_app/features/settings/settings_subscreens.dart';
 import 'package:openvault_app/features/totp/totp_screens.dart';
 import 'package:openvault_app/features/tour/tour_specs.dart';
 import 'package:openvault_app/features/vault/financial_wallet_stack.dart';
@@ -155,9 +156,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.text('Cài đặt'), findsOneWidget);
+    expect(find.text('Chưa đăng nhập'), findsOneWidget);
+    expect(find.text('user@example.com'), findsNothing);
+    expect(find.text('Pro'), findsNothing);
+    expect(find.text('Bảo mật'), findsOneWidget);
+    expect(find.text('Quyền riêng tư'), findsOneWidget);
+    expect(find.text('Tự động điền & Passkey'), findsOneWidget);
+    expect(find.text('Nhắc nhở & Thông báo'), findsOneWidget);
     expect(find.text('Chung & Giao diện'), findsOneWidget);
-    expect(find.text('Bảo mật & Sinh trắc học'), findsOneWidget);
-    expect(find.text('Bộ Khôi Phục Thống Nhất'), findsOneWidget);
+    expect(find.text('Sao lưu & Nhập/Xuất'), findsOneWidget);
+    expect(find.text('Nâng cao'), findsOneWidget);
+    expect(find.text('Giới thiệu'), findsOneWidget);
   });
 
   Future<void> pumpViScreen(
@@ -1733,5 +1742,171 @@ void main() {
     expect(state.isConfigured, isTrue);
     expect(state.recoveryConfirmed, isFalse);
     expect(state.safeRecoveryCode, startsWith('OVRK-'));
+  });
+
+  testWidgets(
+      'Group 8: all 10 Settings screens survive 360x640 1.5x scale with zero fake data and Pro',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final screens = <Widget>[
+      const SettingsHubScreen(),
+      const SettingsAccountScreen(),
+      const SettingsSecurityScreen(),
+      const SettingsPrivacyScreen(),
+      const SettingsGeneralScreen(),
+      const SettingsAutofillScreen(),
+      const SettingsRemindersScreen(),
+      const SettingsBackupScreen(),
+      const SettingsAdvancedScreen(),
+      const SettingsAboutScreen(),
+    ];
+
+    for (final screen in screens) {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.5),
+            ),
+            child: MaterialApp(
+              theme: OpenVaultTheme.light(),
+              locale: const Locale('vi'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: screen,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('user@example.com'), findsNothing);
+      expect(find.text('OVRK-UNIFIED-KIT-READY'), findsNothing);
+      expect(find.text('Alex Nguyễn'), findsNothing);
+      expect(find.text('Pro'), findsNothing);
+    }
+  });
+
+  testWidgets(
+      'Group 8 regression: sign-out requires confirmation, recovery copy uses auto-clear, backup & reset validate',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'ov_authenticated': true});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final authNotifier = container.read(authStateProvider.notifier);
+    await tester.pump();
+    final signedIn = await tester.runAsync(
+      () => authNotifier.signIn(
+        serverUrl: 'local',
+        email: 'real.user@openvault.org',
+        masterPassword: 'Correct-Horse-2026',
+      ),
+    );
+    expect(signedIn, isTrue, reason: container.read(authStateProvider).lastError);
+    expect(container.read(authStateProvider).isAuthenticated, isTrue);
+
+    // 1. Sign-out requires confirmation on SettingsHubScreen
+    await pumpViScreen(tester, const SettingsHubScreen(), container: container);
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.pump();
+    await tester.tap(find.text('Đăng xuất'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Đăng xuất tài khoản?'), findsOneWidget);
+    await tester.tap(find.text('Hủy'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(authStateProvider).isAuthenticated, isTrue);
+
+    // 2. Account recovery key: empty state when null; auto-clear clipboard when generated
+    await pumpViScreen(
+      tester,
+      const SettingsAccountScreen(),
+      container: container,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pump();
+    await tester.tap(find.text('Khóa khôi phục'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(
+      find.text('Chưa có khóa khôi phục nào được tạo trên phiên này.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Tạo khóa mới'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(container.read(authStateProvider).recoveryKitCode, isNotNull);
+
+    await tester.tap(find.text('Sao chép'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(container.read(clipboardCountdownProvider).isActive, isTrue);
+    await container.read(clipboardCountdownProvider.notifier).clearNow();
+    Navigator.of(tester.element(find.text('Tạo khóa mới'))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    // 3. Backup export rejects < 8 char password and creates real backup with valid password
+    await pumpViScreen(
+      tester,
+      const SettingsBackupScreen(),
+      container: container,
+    );
+    await tester.tap(find.text('Tạo bản sao lưu mã hóa'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.enterText(find.byType(TextField), 'short');
+    await tester.tap(find.text('Xuất OVBK'));
+    await tester.pump();
+    expect(
+      find.text('Mật khẩu sao lưu cần tối thiểu 8 ký tự.'),
+      findsOneWidget,
+    );
+    expect(container.read(appSettingsProvider).localBackups, isEmpty);
+
+    await tester.enterText(find.byType(TextField), 'Backup-Pass-2026');
+    await tester.tap(find.text('Xuất OVBK'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(appSettingsProvider).localBackups.length, 1);
+
+    // Delete backup requires confirmation
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pump();
+    await tester.tap(find.byIcon(Symbols.delete));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Xóa bản sao lưu?'), findsOneWidget);
+    await tester.tap(find.text('Hủy'));
+    await tester.pump();
+    expect(container.read(appSettingsProvider).localBackups.length, 1);
+
+    // 4. Advanced reset defaults requires confirmation and resets modified settings
+    container.read(appSettingsProvider.notifier).setQuietHoursEnabled(true);
+    expect(container.read(appSettingsProvider).quietHoursEnabled, isTrue);
+    await pumpViScreen(
+      tester,
+      const SettingsAdvancedScreen(),
+      container: container,
+    );
+    await tester.tap(find.text('Đặt lại cài đặt mặc định'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Đặt lại cài đặt mặc định?'), findsOneWidget);
+    await tester.tap(find.text('Đặt lại'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(appSettingsProvider).quietHoursEnabled, isFalse);
   });
 }
