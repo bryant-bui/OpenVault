@@ -209,7 +209,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     return _cardBrand;
   }
 
-  void _save() {
+  Future<void> _save() async {
     final title = _nameCtrl.text.trim();
     if (title.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -266,7 +266,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         ? (_detectCardBrand(_cardNumberCtrl.text) ?? _cardBrand)
         : _cardBrand;
 
-    final saved = ref.read(vaultStateProvider.notifier).upsertItem(
+    final saved = await ref.read(vaultStateProvider.notifier).syncUpsertItem(
           VaultItem(
             id: widget.itemId ?? '',
             kind: _kind,
@@ -328,6 +328,13 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             rawEncryptedJson: _existing?.rawEncryptedJson,
           ),
         );
+    if (!mounted) return;
+    if (saved == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
+      );
+      return;
+    }
     context.go('/items/detail/${saved.id}');
   }
 

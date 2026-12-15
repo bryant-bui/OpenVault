@@ -419,7 +419,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
       ),
     );
     if (name != null && name.isNotEmpty) {
-      ref.read(vaultStateProvider.notifier).createFolder(name);
+      await ref.read(vaultStateProvider.notifier).syncCreateFolder(name);
     }
   }
 
@@ -3803,7 +3803,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                   InkWell(
                                     onTap: () => ref
                                         .read(vaultStateProvider.notifier)
-                                        .restore(item.id),
+                                        .syncRestore(item.id),
                                     borderRadius:
                                         BorderRadius.circular(OvRadius.full),
                                     child: Container(
@@ -3839,9 +3839,9 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                             : 'Delete Forever',
                                       );
                                       if (!ok || !context.mounted) return;
-                                      ref
+                                      await ref
                                           .read(vaultStateProvider.notifier)
-                                          .purge(item.id);
+                                          .syncPurge(item.id);
                                     },
                                     borderRadius:
                                         BorderRadius.circular(OvRadius.full),

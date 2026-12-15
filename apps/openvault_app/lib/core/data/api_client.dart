@@ -1,5 +1,25 @@
 import 'dart:convert';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+
+/// Config-driven server URL (`--dart-define=OPENVAULT_SERVER_URL=...`).
+/// Defaults to local `cf dev` origin; never hardcodes a private/production URL.
+const String kDefaultServerUrl = String.fromEnvironment(
+  'OPENVAULT_SERVER_URL',
+  defaultValue: 'http://127.0.0.1:8787',
+);
+
+/// Returns true only when [url] is a valid `http://` or `https://` origin.
+bool isRemoteServerUrl(String url) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty || trimmed == 'local') return false;
+  final uri = Uri.tryParse(trimmed);
+  return uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.isNotEmpty;
+}
+
+final httpClientProvider = Provider<http.Client>((ref) => http.Client());
 
 class ApiException implements Exception {
   const ApiException({
@@ -37,6 +57,8 @@ class PreloginParams {
     required this.kdfIterations,
     this.kdfMemory,
     this.kdfParallelism,
+    this.kdfSalt,
+    this.kdfSaltSupported = false,
   });
 
   /// 0 = PBKDF2-SHA256, 1 = Argon2id.
@@ -44,6 +66,8 @@ class PreloginParams {
   final int kdfIterations;
   final int? kdfMemory;
   final int? kdfParallelism;
+  final String? kdfSalt;
+  final bool kdfSaltSupported;
 }
 
 /// Thin HTTP client speaking OpenVault Backend v2 (Bitwarden-compatible + Vault+ + v2 sync).
@@ -139,6 +163,8 @@ class OpenVaultApiClient {
       kdfIterations: (data['kdfIterations'] as num?)?.toInt() ?? 600000,
       kdfMemory: (data['kdfMemory'] as num?)?.toInt(),
       kdfParallelism: (data['kdfParallelism'] as num?)?.toInt(),
+      kdfSalt: data['kdfSalt']?.toString(),
+      kdfSaltSupported: data['kdfSaltSupported'] == true,
     );
   }
 
@@ -150,6 +176,9 @@ class OpenVaultApiClient {
     required int kdfIterations,
     int? kdfMemory,
     int? kdfParallelism,
+    String? kdfSalt,
+    String? name,
+    String? masterPasswordHint,
   }) {
     return _requestJson(
       'POST',
@@ -157,12 +186,16 @@ class OpenVaultApiClient {
       auth: false,
       body: {
         'email': email,
+        if (name != null && name.isNotEmpty) 'name': name,
         'masterPasswordHash': masterPasswordHash,
+        if (masterPasswordHint != null && masterPasswordHint.isNotEmpty)
+          'masterPasswordHint': masterPasswordHint,
         'key': protectedUserKey,
         'kdf': kdf,
         'kdfIterations': kdfIterations,
         'kdfMemory': ?kdfMemory,
         'kdfParallelism': ?kdfParallelism,
+        'kdfSalt': ?kdfSalt,
       },
     );
   }
@@ -244,8 +277,12 @@ class OpenVaultApiClient {
 
   Future<List<Map<String, dynamic>>> listDevices() async {
     final res = await _requestJson('GET', '/api/accounts/devices');
-    final list = res['devices'] as List<dynamic>? ?? const [];
+    final list = (res['data'] ?? res['devices']) as List<dynamic>? ?? const [];
     return list.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> logout() async {
+    await _requestJson('POST', '/api/accounts/logout');
   }
 
   Future<void> revokeDevice(String id) async {

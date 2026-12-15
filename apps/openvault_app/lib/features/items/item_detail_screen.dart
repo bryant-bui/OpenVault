@@ -437,10 +437,21 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: TextButton.icon(
-                        onPressed: () {
-                          ref
+                        onPressed: () async {
+                          final ok = await ref
                               .read(vaultStateProvider.notifier)
-                              .softDelete(item.id);
+                              .syncSoftDelete(item.id);
+                          if (!context.mounted) return;
+                          if (!ok) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  ref.read(vaultStateProvider).syncStatus,
+                                ),
+                              ),
+                            );
+                            return;
+                          }
                           if (context.canPop()) {
                             context.pop();
                           } else {

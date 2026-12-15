@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../crypto/rust_crypto_bridge.dart';
 import '../platform/native_android_bridge.dart';
 import 'api_client.dart';
+import 'cipher_codec.dart';
 import 'vault_item_models.dart';
 
 /// Supported launcher icons matching 3 `activity-alias` entries on Android.
@@ -26,7 +27,7 @@ enum OpenVaultAppIcon {
 
 class AuthState {
   const AuthState({
-    this.serverUrl = 'https://vault.openvault.io',
+    this.serverUrl = kDefaultServerUrl,
     this.email = '',
     this.displayName = '',
     this.isAuthenticated = false,
@@ -96,7 +97,9 @@ class AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   // Strictly in-RAM symmetric keys; wiped immediately on lock/logout.
   String? _userKeyB64;
+  String? _protectedUserKey;
   String? _localMasterVerifier;
+  String? _localKdfSalt;
   int _localKdf = 1;
   int _localKdfIterations = 3;
   int? _localKdfMemory = 64;
@@ -109,8 +112,17 @@ class AuthNotifier extends Notifier<AuthState> {
     return const AuthState();
   }
 
-  OpenVaultApiClient get api => _api ??= OpenVaultApiClient(baseUrl: state.serverUrl);
+  OpenVaultApiClient get api => _api ??= OpenVaultApiClient(
+        baseUrl: state.serverUrl,
+        httpClient: ref.read(httpClientProvider),
+      );
   String? get userKeyB64 => _userKeyB64;
+  bool get isRemoteAuthenticated =>
+      isRemoteServerUrl(state.serverUrl) &&
+      state.isAuthenticated &&
+      api.accessToken != null &&
+      api.accessToken!.isNotEmpty &&
+      _userKeyB64 != null;
 
   Future<void> _loadPrefs() async {
     try {
@@ -188,6 +200,7 @@ class AuthNotifier extends Notifier<AuthState> {
     required int kdfIterations,
     int? kdfMemory,
     int? kdfParallelism,
+    String? saltB64,
   }) async {
     final bridge = RustCryptoBridge.instance;
     final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
@@ -197,6 +210,7 @@ class AuthNotifier extends Notifier<AuthState> {
       kdfIterations: kdfIterations,
       kdfMemory: kdfMemory,
       kdfParallelism: kdfParallelism,
+      saltB64: saltB64,
     );
     return bridge.deriveMasterPasswordHashAsync(
       masterKeyB64: masterKeyB64,
@@ -204,7 +218,8 @@ class AuthNotifier extends Notifier<AuthState> {
     );
   }
 
-  /// Registers locally or against self-hosted backend and generates Unified Recovery Key (`OVRK-...`).
+  /// Registers against the configured backend (or local sandbox when `'local'`)
+  /// and generates Unified Recovery Key (`OVRK-...`).
   Future<bool> registerAccount({
     required String serverUrl,
     required String email,
@@ -219,7 +234,13 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
-      _userKeyB64 = bridge.generateUserSymmetricKeyB64();
+      final remote = isRemoteServerUrl(serverUrl);
+      final userKey = bridge.generateUserSymmetricKeyB64();
+      String? kdfSalt;
+      if (remote) {
+        final rng = Random.secure();
+        kdfSalt = base64Encode(List<int>.generate(16, (_) => rng.nextInt(256)));
+      }
       final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
         password: masterPassword,
         email: email.trim().toLowerCase(),
@@ -227,16 +248,12 @@ class AuthNotifier extends Notifier<AuthState> {
         kdfIterations: 3,
         kdfMemory: 64,
         kdfParallelism: 4,
+        saltB64: kdfSalt,
       );
       final masterHash = await bridge.deriveMasterPasswordHashAsync(
         masterKeyB64: masterKeyB64,
         password: masterPassword,
       );
-      _localMasterVerifier = masterHash;
-      _localKdf = 1;
-      _localKdfIterations = 3;
-      _localKdfMemory = 64;
-      _localKdfParallelism = 4;
 
       final recRes = bridge.call('generate_recovery_key');
       final formattedKey = recRes['formatted']?.toString().trim() ?? '';
@@ -244,29 +261,42 @@ class AuthNotifier extends Notifier<AuthState> {
         throw StateError('Failed to generate recovery key');
       }
 
-      // Attempt remote registration if serverUrl is reachable; fall back to local-first session seamlessly.
-      if (serverUrl.trim().isNotEmpty && !serverUrl.contains('local')) {
-        try {
-          api.setServerUrl(serverUrl);
-          final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
-          final protectedKey = bridge.encryptString(_userKeyB64!, stretched);
-          await api.register(
-            email: email.trim(),
-            masterPasswordHash: masterHash,
-            protectedUserKey: protectedKey,
-            kdf: 1,
-            kdfIterations: 3,
-            kdfMemory: 65536,
-            kdfParallelism: 4,
-          );
-        } catch (_) {
-          // Local E2EE vault mode stays active when offline/self-hosted server is unreachable.
-        }
+      String? protectedKey;
+      if (remote) {
+        api.setServerUrl(serverUrl);
+        final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
+        protectedKey = bridge.encryptString(userKey, stretched);
+        await api.register(
+          email: email.trim(),
+          masterPasswordHash: masterHash,
+          protectedUserKey: protectedKey,
+          kdf: 1,
+          kdfIterations: 3,
+          kdfMemory: 64,
+          kdfParallelism: 4,
+          kdfSalt: kdfSalt,
+          name: displayName?.trim(),
+          masterPasswordHint: passwordHint?.trim(),
+        );
+        await api.login(
+          email: email.trim(),
+          masterPasswordHash: masterHash,
+        );
       }
+
+      _userKeyB64 = userKey;
+      _protectedUserKey = protectedKey;
+      _localMasterVerifier = masterHash;
+      _localKdfSalt = kdfSalt;
+      _localKdf = 1;
+      _localKdfIterations = 3;
+      _localKdfMemory = 64;
+      _localKdfParallelism = 4;
 
       state = state.copyWith(
         serverUrl: serverUrl.trim(),
         email: email.trim(),
+        displayName: displayName?.trim() ?? state.displayName,
         isAuthenticated: true,
         isUnlocked: true,
         onboardingCompleted: true,
@@ -305,31 +335,60 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
-      _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
+      final remote = isRemoteServerUrl(serverUrl);
+      var kdf = 0;
+      var kdfIterations = 600000;
+      int? kdfMemory;
+      int? kdfParallelism;
+      String? kdfSalt;
+
+      if (remote) {
+        api.setServerUrl(serverUrl);
+        final pre = await api.prelogin(email.trim());
+        kdf = pre.kdf;
+        kdfIterations = pre.kdfIterations;
+        kdfMemory = pre.kdfMemory;
+        kdfParallelism = pre.kdfParallelism;
+        kdfSalt = pre.kdfSalt;
+      }
+
       final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
         password: masterPassword,
         email: email.trim().toLowerCase(),
-        kdf: 0,
-        kdfIterations: 600000,
+        kdf: kdf,
+        kdfIterations: kdfIterations,
+        kdfMemory: kdfMemory,
+        kdfParallelism: kdfParallelism,
+        saltB64: kdfSalt,
       );
       final hash = await bridge.deriveMasterPasswordHashAsync(
         masterKeyB64: masterKeyB64,
         password: masterPassword,
       );
-      _localMasterVerifier = hash;
-      _localKdf = 0;
-      _localKdfIterations = 600000;
-      _localKdfMemory = null;
-      _localKdfParallelism = null;
 
-      if (serverUrl.trim().isNotEmpty && !serverUrl.contains('local')) {
-        try {
-          api.setServerUrl(serverUrl);
-          await api.login(email: email.trim(), masterPasswordHash: hash);
-        } catch (_) {
-          // Offline sandbox mode continues locally.
+      if (remote) {
+        final tokenRes = await api.login(
+          email: email.trim(),
+          masterPasswordHash: hash,
+        );
+        final protectedKey = tokenRes['Key']?.toString() ?? '';
+        if (protectedKey.isEmpty) {
+          throw StateError('Server response missing protected symmetric key');
         }
+        final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
+        _userKeyB64 = bridge.decryptStringAuto(protectedKey, stretched);
+        _protectedUserKey = protectedKey;
+      } else {
+        _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
+        _protectedUserKey = null;
       }
+
+      _localMasterVerifier = hash;
+      _localKdfSalt = kdfSalt;
+      _localKdf = kdf;
+      _localKdfIterations = kdfIterations;
+      _localKdfMemory = kdfMemory;
+      _localKdfParallelism = kdfParallelism;
 
       state = state.copyWith(
         serverUrl: serverUrl.trim(),
@@ -346,6 +405,9 @@ class AuthNotifier extends Notifier<AuthState> {
         await p.setBool('ov_onboarding_done', true);
       });
       ref.read(vaultStateProvider.notifier).clearDemoItemsIfPresent();
+      if (remote) {
+        await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+      }
       return true;
     } catch (e) {
       state = state.copyWith(isBusy: false, lastError: e.toString());
@@ -359,13 +421,18 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       if (_localMasterVerifier != null && state.email.isNotEmpty) {
-        final candidate = await _deriveVerifierAsync(
+        final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
           password: masterPassword,
-          email: state.email,
+          email: state.email.trim().toLowerCase(),
           kdf: _localKdf,
           kdfIterations: _localKdfIterations,
           kdfMemory: _localKdfMemory,
           kdfParallelism: _localKdfParallelism,
+          saltB64: _localKdfSalt,
+        );
+        final candidate = await bridge.deriveMasterPasswordHashAsync(
+          masterKeyB64: masterKeyB64,
+          password: masterPassword,
         );
         if (candidate != _localMasterVerifier) {
           state = state.copyWith(
@@ -374,9 +441,16 @@ class AuthNotifier extends Notifier<AuthState> {
           );
           return false;
         }
+        if (_protectedUserKey != null && _protectedUserKey!.isNotEmpty) {
+          final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
+          _userKeyB64 = bridge.decryptStringAuto(_protectedUserKey!, stretched);
+        }
       }
       _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
       state = state.copyWith(isUnlocked: true, isBusy: false, clearError: true);
+      if (isRemoteAuthenticated) {
+        await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+      }
       return true;
     } catch (e) {
       state = state.copyWith(isBusy: false, lastError: e.toString());
@@ -457,6 +531,7 @@ class AuthNotifier extends Notifier<AuthState> {
         kdfIterations: _localKdfIterations,
         kdfMemory: _localKdfMemory,
         kdfParallelism: _localKdfParallelism,
+        saltB64: _localKdfSalt,
       );
       return candidate == _localMasterVerifier;
     } catch (_) {
@@ -541,8 +616,19 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   Future<void> signOut() async {
+    if (isRemoteServerUrl(state.serverUrl) &&
+        api.accessToken != null &&
+        api.accessToken!.isNotEmpty) {
+      try {
+        await api.logout();
+      } catch (_) {
+        // Always wipe local keys even if server is unreachable.
+      }
+    }
     _userKeyB64 = null;
+    _protectedUserKey = null;
     _localMasterVerifier = null;
+    _localKdfSalt = null;
     api.setAccessToken(null);
     ref.read(vaultPlusStateProvider.notifier).lockSafe();
     ref.read(vaultStateProvider.notifier).clearVault();
@@ -1251,11 +1337,205 @@ class VaultNotifier extends Notifier<VaultState> {
     }
   }
 
-  Future<void> triggerSyncNow() async {
-    final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    state = state.copyWith(syncStatus: 'Synced $hh:$mm');
+  Future<bool> triggerSyncNow() async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      final now = DateTime.now();
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+      state = state.copyWith(syncStatus: 'Local $hh:$mm');
+      return true;
+    }
+
+    state = state.copyWith(syncStatus: 'Syncing...');
+    try {
+      final userKey = auth.userKeyB64!;
+      final payload = await auth.api.syncVault(since: state.lastSyncedAt);
+      final isDelta = payload['delta'] == true;
+
+      final foldersRaw = (payload['folders'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>();
+      final ciphersRaw = (payload['ciphers'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>();
+
+      final decFolders = foldersRaw
+          .map((f) => decryptVaultFolder(f, userKey))
+          .toList(growable: false);
+      final decItems = ciphersRaw
+          .map((c) => decryptVaultItem(c, userKey))
+          .toList(growable: false);
+
+      List<VaultFolder> nextFolders;
+      List<VaultItem> nextItems;
+      if (!isDelta) {
+        nextFolders = decFolders;
+        nextItems = decItems;
+      } else {
+        final deletedFolderIds = (payload['hardDeletedFolderIds'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toSet();
+        final deletedCipherIds = (payload['hardDeletedCipherIds'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString())
+            .toSet();
+
+        final folderMap = {
+          for (final f in state.folders)
+            if (!deletedFolderIds.contains(f.id)) f.id: f,
+        };
+        for (final f in decFolders) {
+          folderMap[f.id] = f;
+        }
+        nextFolders = folderMap.values.toList(growable: false);
+
+        final itemMap = {
+          for (final i in state.items)
+            if (!deletedCipherIds.contains(i.id)) i.id: i,
+        };
+        for (final i in decItems) {
+          itemMap[i.id] = i;
+        }
+        nextItems = itemMap.values.toList(growable: false);
+      }
+
+      final now = DateTime.now();
+      final hh = now.hour.toString().padLeft(2, '0');
+      final mm = now.minute.toString().padLeft(2, '0');
+      final revDate = payload['serverRevisionDate']?.toString();
+      _isDemoSeeded = false;
+      state = state.copyWith(
+        folders: nextFolders,
+        items: nextItems,
+        lastSyncedAt: (revDate != null && revDate.isNotEmpty)
+            ? revDate
+            : DateTime.now().toUtc().toIso8601String(),
+        syncStatus: 'Synced $hh:$mm',
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return false;
+    }
+  }
+
+  /// Creates or updates a cipher on the remote backend (when connected) with
+  /// E2EE encryption and 409 conflict detection. Never fakes success on error.
+  Future<VaultItem?> syncUpsertItem(VaultItem draft) async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      return upsertItem(draft);
+    }
+
+    try {
+      final userKey = auth.userKeyB64!;
+      final encrypted = encryptVaultItem(draft, userKey);
+      final Map<String, dynamic> res;
+      if (draft.id.isEmpty) {
+        res = await auth.api.createCipher(encrypted);
+      } else {
+        res = await auth.api.updateCipher(
+          draft.id,
+          encrypted,
+          expectedRevisionDate: draft.revisionDate,
+        );
+      }
+      final saved = decryptVaultItem(res, userKey);
+      final list = List<VaultItem>.from(state.items);
+      final idx = list.indexWhere((i) => i.id == saved.id);
+      if (idx >= 0) {
+        list[idx] = saved;
+      } else {
+        list.insert(0, saved);
+      }
+      state = state.copyWith(items: list, syncStatus: 'Synced');
+      return saved;
+    } on SyncConflictException catch (e) {
+      final userKey = auth.userKeyB64!;
+      final serverItem = decryptVaultItem(e.serverCipher, userKey);
+      addConflict(
+        VaultConflict(
+          itemId: draft.id,
+          localVersion: draft,
+          serverVersion: serverItem,
+          serverRevisionDate: e.serverRevisionDate,
+        ),
+      );
+      state = state.copyWith(syncStatus: 'Conflict (409)');
+      return null;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return null;
+    }
+  }
+
+  Future<bool> syncSoftDelete(String id) async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      softDelete(id);
+      return true;
+    }
+    try {
+      await auth.api.softDeleteCipher(id);
+      softDelete(id);
+      state = state.copyWith(syncStatus: 'Synced');
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> syncRestore(String id) async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      restore(id);
+      return true;
+    }
+    try {
+      await auth.api.restoreCipher(id);
+      restore(id);
+      state = state.copyWith(syncStatus: 'Synced');
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> syncPurge(String id) async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      purge(id);
+      return true;
+    }
+    try {
+      await auth.api.deleteCipherPermanently(id);
+      purge(id);
+      state = state.copyWith(syncStatus: 'Synced');
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return false;
+    }
+  }
+
+  Future<VaultFolder?> syncCreateFolder(String name) async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      return createFolder(name);
+    }
+    try {
+      final userKey = auth.userKeyB64!;
+      final res = await auth.api.createFolder(encryptFolderName(name, userKey));
+      final folder = decryptVaultFolder(res, userKey);
+      state = state.copyWith(
+        folders: [...state.folders, folder],
+        syncStatus: 'Synced',
+      );
+      return folder;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return null;
+    }
   }
 
   WatchtowerSummary computeWatchtower() {

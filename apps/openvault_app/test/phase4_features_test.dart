@@ -826,7 +826,7 @@ void main() {
     expect(seededText.contains('hoang phi'), isFalse);
 
     final ok = await container.read(authStateProvider.notifier).signIn(
-          serverUrl: 'https://local.openvault.test',
+          serverUrl: 'local',
           email: 'realuser@example.com',
           masterPassword: 'Correct-Horse-Battery-Staple',
         );
