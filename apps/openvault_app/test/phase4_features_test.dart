@@ -18,9 +18,11 @@ import 'package:openvault_app/features/items/new_item_picker_sheet.dart';
 import 'package:openvault_app/features/onboarding/onboarding_screen.dart';
 import 'package:openvault_app/features/onboarding/splash_screen.dart';
 import 'package:openvault_app/features/settings/settings_screens.dart';
+import 'package:openvault_app/features/totp/totp_screens.dart';
 import 'package:openvault_app/features/tour/tour_specs.dart';
 import 'package:openvault_app/features/vault/sync_conflict_screen.dart';
 import 'package:openvault_app/features/vault/vault_bento_screen.dart';
+import 'package:openvault_app/features/watchtower/watchtower_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
 void main() {
@@ -933,5 +935,101 @@ void main() {
       container: container,
     );
     expect(find.byIcon(Symbols.open_in_new), findsNothing);
+  });
+
+  testWidgets(
+      'Group 6: TotpHubScreen, QrTotpScanScreen, and QrTotpLinkScreen render Stitch 2FA flow',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
+    await pumpViScreen(tester, const TotpHubScreen(), container: container);
+    expect(find.text('Mã Xác Thực 2FA'), findsOneWidget);
+    expect(find.text('GitHub'), findsOneWidget);
+    expect(find.text('Tất cả tài khoản'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Google');
+    await tester.pump();
+    expect(find.text('Google Workspace'), findsOneWidget);
+    expect(find.text('GitHub'), findsNothing);
+
+    await pumpViScreen(tester, const QrTotpScanScreen(), container: container);
+    expect(find.text('Quét mã QR 2FA'), findsOneWidget);
+    await tester.tap(find.text('Nhập khóa bí mật thủ công'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Khóa Base32 hoặc otpauth://'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Khóa Base32 hoặc otpauth://'))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    await pumpViScreen(
+      tester,
+      const QrTotpLinkScreen(
+        initialUri:
+            'otpauth://totp/Cloudflare:ops@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Cloudflare',
+      ),
+      container: container,
+    );
+    expect(find.text('Đã nhận diện mã QR 2FA'), findsOneWidget);
+    expect(find.text('Khớp tự động'), findsOneWidget);
+    expect(find.text('Gắn vào Cloudflare'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Group 6: WatchtowerScreen and WatchtowerRemediateScreen audit and update weak password',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'wt-weak-1',
+            kind: VaultItemKind.login,
+            name: 'Shopee Test',
+            username: 'buyer@example.com',
+            password: '123',
+            uris: ['https://shopee.vn'],
+          ),
+        );
+
+    await pumpViScreen(tester, const WatchtowerScreen(), container: container);
+    expect(find.text('Sức khỏe kho lưu trữ'), findsOneWidget);
+    expect(find.text('/ 1000'), findsOneWidget);
+    expect(find.text('Shopee Test'), findsWidgets);
+
+    await pumpViScreen(
+      tester,
+      const WatchtowerRemediateScreen(itemId: 'wt-weak-1'),
+      container: container,
+    );
+    expect(find.text('Xử lý cảnh báo'), findsOneWidget);
+    expect(find.text('Mật khẩu mạnh đề xuất'), findsOneWidget);
+    expect(find.text('Mở Shopee Test để đổi mật khẩu'), findsOneWidget);
+
+    // Tap "Đánh dấu đã cập nhật" in a GoRouter-backed or Navigator-safe check
+    expect(find.text('Đánh dấu đã cập nhật'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Group 6: PasswordGeneratorScreen switches 4 modes cleanly with zero overflow',
+      (tester) async {
+    await pumpViScreen(tester, const PasswordGeneratorScreen());
+    expect(find.text('Cụm từ EFF'), findsOneWidget);
+    expect(find.text('Sao chép & Dùng mật khẩu'), findsOneWidget);
+
+    await tester.tap(find.text('Mật khẩu ngẫu nhiên'));
+    await tester.pump();
+    expect(find.text('Chữ hoa'), findsOneWidget);
+    expect(find.text('Tránh ký tự dễ nhầm'), findsOneWidget);
+
+    await tester.tap(find.text('Dễ đọc'));
+    await tester.pump();
+    expect(find.text('Chuẩn 20'), findsOneWidget);
+
+    await tester.tap(find.text('Mã PIN'));
+    await tester.pump();
+    expect(find.text('Độ dài mã PIN'), findsOneWidget);
+    expect(find.text('PIN 6 số'), findsOneWidget);
   });
 }

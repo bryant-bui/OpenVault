@@ -138,12 +138,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const TotpHubScreen(),
       ),
       GoRoute(
+        path: '/totp/scan',
+        builder: (context, state) => const QrTotpScanScreen(),
+      ),
+      GoRoute(
         path: '/totp/link',
-        builder: (context, state) => const QrTotpLinkScreen(),
+        builder: (context, state) => QrTotpLinkScreen(
+          initialUri: state.uri.queryParameters['uri'],
+        ),
       ),
       GoRoute(
         path: '/watchtower',
         builder: (context, state) => const WatchtowerScreen(),
+      ),
+      GoRoute(
+        path: '/watchtower/remediate/:itemId',
+        builder: (context, state) => WatchtowerRemediateScreen(
+          itemId: state.pathParameters['itemId'] ?? '',
+        ),
       ),
       GoRoute(
         path: '/generator',
