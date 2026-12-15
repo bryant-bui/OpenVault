@@ -258,6 +258,7 @@ void main() {
       (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 
     await pumpViScreen(tester, const VaultBentoScreen(), container: container);
     expect(find.text('Kho Lưu Trữ'), findsOneWidget);
@@ -305,6 +306,7 @@ void main() {
       (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
     final firstId = container.read(vaultStateProvider).activeItems.first.id;
     container.read(vaultStateProvider.notifier).softDelete(firstId);
 
@@ -321,6 +323,7 @@ void main() {
       (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
     container.read(vaultStateProvider.notifier).simulateDemoConflict();
     final beforeCount = container.read(vaultStateProvider).activeItems.length;
 
@@ -374,6 +377,7 @@ void main() {
       (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 
     await pumpViScreen(
       tester,
@@ -748,13 +752,15 @@ void main() {
     expect(find.text('Aztec'), findsOneWidget);
   });
 
-  test('Privacy & auth: demo items have zero personal info and signIn starts with empty vault',
+  test('Privacy & auth: initial vault is empty on boot, demo items have zero personal info, and signIn starts empty',
       () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
+    expect(container.read(vaultStateProvider).activeItems, isEmpty);
+    expect(container.read(vaultStateProvider).folders, isEmpty);
+
     final vault = container.read(vaultStateProvider.notifier);
-    vault.clearVault();
     vault.seedDefaultDemoIfEmpty();
     final seededText = container
         .read(vaultStateProvider)
@@ -772,5 +778,115 @@ void main() {
         );
     expect(ok, isTrue);
     expect(container.read(vaultStateProvider).activeItems, isEmpty);
+  });
+
+  testWidgets(
+      'Review fixes 8-9: 1.6x font scale on 360px has no overflow, Login omits strip, Membership omits 3D, SecureNote icon matches state',
+      (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'scale-login',
+            kind: VaultItemKind.login,
+            name: 'GitHub',
+            username: 'dev@example.com',
+            password: 'K9#mP2!vL4@n',
+            customFields: [
+              VaultCustomField(
+                name: 'recovery_codes',
+                value: '8492-a1f4\n3910-c8e2\n7741-9b0d\n5028-4d7a\n1934-f2c1',
+                type: 1,
+              ),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'scale-crypto',
+            kind: VaultItemKind.cryptoWallet,
+            name: 'MetaMask',
+            customFields: [
+              VaultCustomField(name: 'wallet_address', value: '0x71C94E2B'),
+              VaultCustomField(
+                name: 'seed_phrase',
+                value:
+                    'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima',
+                type: 1,
+              ),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'detail-member',
+            kind: VaultItemKind.membershipCard,
+            name: 'Lotusmiles',
+            customFields: [
+              VaultCustomField(name: 'member_id', value: '90428810'),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'detail-note',
+            kind: VaultItemKind.secureNote,
+            name: 'Safe Code',
+            notes: '482910#',
+          ),
+        );
+
+    Widget scaledApp(Widget home) => UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+            child: MaterialApp(
+              theme: OpenVaultTheme.light(),
+              locale: const Locale('vi'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: home,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(
+      scaledApp(const ItemDetailScreen(key: ValueKey('s-login'), itemId: 'scale-login')),
+    );
+    await tester.pump();
+    expect(find.text('alex@openvault.dev'), findsNothing);
+    expect(find.text('8492-a1f4'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      scaledApp(const ItemDetailScreen(key: ValueKey('s-crypto'), itemId: 'scale-crypto')),
+    );
+    await tester.pump();
+    expect(find.text('12 từ bí mật (BIP-39)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(key: ValueKey('d-member'), itemId: 'detail-member'),
+      container: container,
+    );
+    expect(find.text('Mã vạch quét nhanh'), findsOneWidget);
+    expect(find.text('Chạm để lật'), findsNothing);
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(key: ValueKey('d-note'), itemId: 'detail-note'),
+      container: container,
+    );
+    expect(find.byIcon(Symbols.visibility), findsOneWidget);
+    expect(find.byIcon(Symbols.visibility_off), findsNothing);
+    await tester.tap(find.text('Hiện nội dung'));
+    await tester.pump();
+    expect(find.byIcon(Symbols.visibility_off), findsOneWidget);
+    expect(find.text('482910#'), findsOneWidget);
   });
 }

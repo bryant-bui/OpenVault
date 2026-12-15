@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -10,6 +11,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
+import 'item_shared_widgets.dart';
 
 class ItemEditorScreen extends ConsumerStatefulWidget {
   const ItemEditorScreen({
@@ -207,21 +209,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     return _cardBrand;
   }
 
-  ({IconData icon, Color color}) _passwordStrengthMeta(
-    String password,
-    OpenVaultThemeTokens ov,
-  ) {
-    if (password.length >= 12 &&
-        RegExp(r'\d').hasMatch(password) &&
-        RegExp(r'[^A-Za-z0-9]').hasMatch(password)) {
-      return (icon: Symbols.verified_user, color: ov.success);
-    }
-    if (password.length >= 8) {
-      return (icon: Symbols.shield, color: ov.warning);
-    }
-    return (icon: Symbols.warning, color: ov.error);
-  }
-
   void _save() {
     final title = _nameCtrl.text.trim();
     if (title.isEmpty) {
@@ -350,56 +337,35 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   ) async {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final picked = await showModalBottomSheet<String?>(
+    final picked = await showItemGlassSheet<String?>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            isVi ? 'Chọn thư mục' : 'Select Folder',
+            style: textTheme.titleLarge,
           ),
-          child: Container(
-            margin: const EdgeInsets.all(OvSpacing.gutterMd),
-            child: OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      isVi ? 'Chọn thư mục' : 'Select Folder',
-                      style: textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: OvSpacing.gutterSm),
-                    ListTile(
-                      leading: Icon(Symbols.folder_off, color: ov.onSurfaceVariant),
-                      title: Text(isVi ? 'Chưa phân loại' : 'Unfiled'),
-                      trailing: _folderId == null
-                          ? Icon(Symbols.check, color: ov.primary)
-                          : null,
-                      onTap: () => Navigator.of(ctx).pop('__unfiled__'),
-                    ),
-                    for (final f in folders)
-                      ListTile(
-                        leading: Icon(Symbols.folder, color: ov.primary),
-                        title: Text(f.name),
-                        trailing: _folderId == f.id
-                            ? Icon(Symbols.check, color: ov.primary)
-                            : null,
-                        onTap: () => Navigator.of(ctx).pop(f.id),
-                      ),
-                  ],
-                ),
-              ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          ListTile(
+            leading: Icon(Symbols.folder_off, color: ov.onSurfaceVariant),
+            title: Text(isVi ? 'Chưa phân loại' : 'Unfiled'),
+            trailing: _folderId == null
+                ? Icon(Symbols.check, color: ov.primary)
+                : null,
+            onTap: () => Navigator.of(ctx).pop('__unfiled__'),
+          ),
+          for (final f in folders)
+            ListTile(
+              leading: Icon(Symbols.folder, color: ov.primary),
+              title: Text(f.name),
+              trailing: _folderId == f.id
+                  ? Icon(Symbols.check, color: ov.primary)
+                  : null,
+              onTap: () => Navigator.of(ctx).pop(f.id),
             ),
-          ),
-        ),
+        ],
       ),
     );
     if (picked == null) return;
@@ -517,62 +483,41 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final presets = _presetsForKind();
-    final picked = await showModalBottomSheet<_FieldPreset>(
+    final picked = await showItemGlassSheet<_FieldPreset>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
-          ),
-          child: Container(
-            margin: const EdgeInsets.all(OvSpacing.gutterMd),
-            child: OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            isVi ? 'Chọn loại thông tin' : 'Choose field type',
-                            style: textTheme.titleLarge,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          icon: const Icon(Symbols.close),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: OvSpacing.gutterXs),
-                    for (final preset in presets)
-                      ListTile(
-                        leading: Icon(preset.icon, color: ov.primary),
-                        title: Text(isVi ? preset.labelVi : preset.labelEn),
-                        trailing: preset.isSecret
-                            ? Icon(
-                                Symbols.lock,
-                                size: 16,
-                                color: ov.onSurfaceVariant,
-                              )
-                            : null,
-                        onTap: () => Navigator.of(ctx).pop(preset),
-                      ),
-                  ],
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isVi ? 'Chọn loại thông tin' : 'Choose field type',
+                  style: textTheme.titleLarge,
                 ),
               ),
-            ),
+              IconButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                icon: const Icon(Symbols.close),
+              ),
+            ],
           ),
-        ),
+          const SizedBox(height: OvSpacing.gutterXs),
+          for (final preset in presets)
+            ListTile(
+              leading: Icon(preset.icon, color: ov.primary),
+              title: Text(isVi ? preset.labelVi : preset.labelEn),
+              trailing: preset.isSecret
+                  ? Icon(
+                      Symbols.lock,
+                      size: 16,
+                      color: ov.onSurfaceVariant,
+                    )
+                  : null,
+              onTap: () => Navigator.of(ctx).pop(preset),
+            ),
+        ],
       ),
     );
     if (picked == null) return;
@@ -602,53 +547,32 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final ctrl = _customCtrls['barcode_format'];
     if (ctrl == null) return;
     final current = ctrl.text.isEmpty ? 'Code 128' : ctrl.text;
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showItemGlassSheet<String>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            isVi ? 'Định dạng mã' : 'Barcode Format',
+            style: Theme.of(ctx).textTheme.titleLarge,
           ),
-          child: Container(
-            margin: const EdgeInsets.all(OvSpacing.gutterMd),
-            child: OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      isVi ? 'Định dạng mã' : 'Barcode Format',
-                      style: Theme.of(ctx).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: OvSpacing.gutterSm),
-                    for (final fmt in formats)
-                      ListTile(
-                        leading: Icon(
-                          fmt == 'QR Code' || fmt == 'Aztec'
-                              ? Symbols.qr_code_2
-                              : Symbols.barcode,
-                          color: ov.primary,
-                        ),
-                        title: Text(fmt),
-                        trailing: current == fmt
-                            ? Icon(Symbols.check, color: ov.primary)
-                            : null,
-                        onTap: () => Navigator.of(ctx).pop(fmt),
-                      ),
-                  ],
-                ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          for (final fmt in formats)
+            ListTile(
+              leading: Icon(
+                fmt == 'QR Code' || fmt == 'Aztec'
+                    ? Symbols.qr_code_2
+                    : Symbols.barcode,
+                color: ov.primary,
               ),
+              title: Text(fmt),
+              trailing: current == fmt
+                  ? Icon(Symbols.check, color: ov.primary)
+                  : null,
+              onTap: () => Navigator.of(ctx).pop(fmt),
             ),
-          ),
-        ),
+        ],
       ),
     );
     if (picked != null) {
@@ -671,7 +595,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         activeFolderName ?? (isVi ? 'Chưa phân loại' : 'Unfiled');
     final accountEmail =
         auth.email.trim().isNotEmpty ? auth.email.trim() : 'alex@openvault.dev';
-    final accountInitial = accountEmail[0].toUpperCase();
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -691,25 +614,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 ),
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: OvLiquidGlassSurface(
-                        style: OvGlassStyle.pill,
-                        isCircle: true,
-                        tintColor:
-                            ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                        onTap: () => context.canPop()
-                            ? context.pop()
-                            : context.go('/items'),
-                        child: Center(
-                          child: Icon(
-                            Symbols.close,
-                            size: 20,
-                            color: ov.onSurface,
-                          ),
-                        ),
-                      ),
+                    ItemGlassCircleButton(
+                      icon: Symbols.close,
+                      onTap: () => context.canPop()
+                          ? context.pop()
+                          : context.go('/items'),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
@@ -725,24 +634,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                             ?.copyWith(color: ov.onSurface),
                       ),
                     ),
-                    SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: OvLiquidGlassSurface(
-                        style: OvGlassStyle.pill,
-                        isCircle: true,
-                        tintColor:
-                            ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                        onTap: () => setState(() => _favorite = !_favorite),
-                        child: Center(
-                          child: Icon(
-                            Symbols.star,
-                            size: 20,
-                            fill: _favorite ? 1.0 : 0.0,
-                            color: _favorite ? ov.warning : ov.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
+                    ItemGlassCircleButton(
+                      icon: Symbols.star,
+                      fill: _favorite ? 1.0 : 0.0,
+                      iconColor: _favorite ? ov.warning : ov.onSurfaceVariant,
+                      onTap: () => setState(() => _favorite = !_favorite),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     FilledButton(
@@ -778,88 +674,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                   ),
                   children: [
                     // Account & Interactive Folder Picker Strip
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        left: OvSpacing.gutterXs,
-                        bottom: OvSpacing.gutterMd,
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: ov.primaryContainer,
-                              shape: BoxShape.circle,
-                            ),
-                            child: Center(
-                              child: Text(
-                                accountInitial,
-                                style: textTheme.labelSmall
-                                    ?.copyWith(color: ov.onPrimary),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Flexible(
-                            child: Text(
-                              accountEmail,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodyMedium
-                                  ?.copyWith(color: ov.onSurface),
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterSm,
-                            ),
-                            child: Text(
-                              '|',
-                              style: textTheme.bodyMedium
-                                  ?.copyWith(color: ov.outlineVariant),
-                            ),
-                          ),
-                          OvLiquidGlassSurface(
-                            style: OvGlassStyle.pill,
-                            borderRadius:
-                                BorderRadius.circular(OvRadius.full),
-                            tintColor: ov.surfaceContainerLowest
-                                .withValues(alpha: 0.85),
-                            onTap: () => _openFolderPicker(folders, isVi),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterSm,
-                              vertical: 5,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _folderId == null
-                                      ? Symbols.folder_off
-                                      : Symbols.verified_user,
-                                  size: 16,
-                                  color: _folderId == null
-                                      ? ov.onSurfaceVariant
-                                      : ov.success,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  folderLabel,
-                                  style: textTheme.labelSmall
-                                      ?.copyWith(color: ov.primary),
-                                ),
-                                const SizedBox(width: 2),
-                                Icon(
-                                  Symbols.expand_more,
-                                  size: 16,
-                                  color: ov.onSurfaceVariant,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                    ItemAccountFolderStrip(
+                      accountEmail: accountEmail,
+                      folderLabel: folderLabel,
+                      isUnfiled: _folderId == null,
+                      onTapFolder: () => _openFolderPicker(folders, isVi),
                     ),
 
                     // Title & Icon Row
@@ -1007,11 +826,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     );
   }
 
-  Widget _formDivider(OpenVaultThemeTokens ov) => Divider(
-        height: 1,
-        thickness: 1,
-        color: ov.outlineVariant.withValues(alpha: 0.40),
-      );
+  Widget _formDivider(OpenVaultThemeTokens ov) => itemHairlineDivider(ov);
 
   List<Widget> _buildKindFormRows(
     OpenVaultThemeTokens ov,
@@ -1022,7 +837,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final rows = <Widget>[];
     if (_kind == VaultItemKind.login) {
       final pw = _passwordCtrl.text;
-      final strength = _passwordStrengthMeta(pw, ov);
+      final strength = itemPasswordStrengthMeta(pw, ov, isVi);
       rows.addAll([
         _FormInputRow(
           controller: _usernameCtrl,
@@ -1356,6 +1171,10 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     OpenVaultThemeTokens ov,
     bool isVi,
   ) {
+    final labelLower = entry.labelCtrl.text.toLowerCase();
+    final isMultiline = labelLower.contains('khôi phục') ||
+        labelLower.contains('recovery') ||
+        entry.valueCtrl.text.contains('\n');
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: OvSpacing.gutterLg,
@@ -1381,9 +1200,12 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 ),
                 TextField(
                   controller: entry.valueCtrl,
-                  obscureText: entry.isSecret && !entry.revealed,
-                  textInputAction: TextInputAction.next,
-                  style: entry.isSecret
+                  obscureText: !isMultiline && entry.isSecret && !entry.revealed,
+                  maxLines: isMultiline ? 3 : 1,
+                  textInputAction: isMultiline
+                      ? TextInputAction.newline
+                      : TextInputAction.next,
+                  style: (entry.isSecret || isMultiline)
                       ? OpenVaultTheme.monoStyle(fontSize: 13.5)
                       : null,
                   decoration: InputDecoration(
@@ -1395,7 +1217,19 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               ],
             ),
           ),
-          if (entry.isSecret)
+          if (isMultiline)
+            IconButton(
+              tooltip: isVi ? 'Dán mã' : 'Paste codes',
+              onPressed: () async {
+                final data = await Clipboard.getData('text/plain');
+                final text = data?.text?.trim() ?? '';
+                if (text.isNotEmpty) {
+                  setState(() => entry.valueCtrl.text = text);
+                }
+              },
+              icon: Icon(Symbols.content_paste, color: ov.primary),
+            ),
+          if (entry.isSecret && !isMultiline)
             IconButton(
               onPressed: () => setState(() => entry.revealed = !entry.revealed),
               icon: Icon(

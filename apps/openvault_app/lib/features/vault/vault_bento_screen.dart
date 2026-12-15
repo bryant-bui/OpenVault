@@ -15,6 +15,7 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
+import '../items/item_shared_widgets.dart';
 import '../items/new_item_picker_sheet.dart';
 import 'financial_wallet_stack.dart';
 
@@ -74,25 +75,16 @@ class _VaultGlassBackButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ov = context.ov;
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: OvLiquidGlassSurface(
-        style: OvGlassStyle.pill,
-        isCircle: true,
-        tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
-        onTap: () {
-          if (context.canPop()) {
-            context.pop();
-          } else {
-            context.go('/items');
-          }
-        },
-        child: Center(
-          child: Icon(Symbols.arrow_back, size: 22, color: ov.onSurface),
-        ),
-      ),
+    return ItemGlassCircleButton(
+      icon: Symbols.arrow_back,
+      iconSize: 22,
+      onTap: () {
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/items');
+        }
+      },
     );
   }
 }
@@ -3045,64 +3037,14 @@ class _VaultCategoryListScreenState
     int index,
     OpenVaultThemeTokens ov,
     bool isVi,
-  ) {
-    return switch (widget.kind) {
-      VaultItemKind.passport || VaultItemKind.driverLicense => (
-          label: isVi ? 'Còn hạn' : 'Valid',
-          bg: ov.surfaceContainerLow,
-          fg: ov.success,
-        ),
-      VaultItemKind.idCard => (
-          label: 'Chip',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.medicalRecord => (
-          label: item.fieldValue('blood_type') ??
-              (isVi ? 'Nhóm O+' : 'Type O+'),
-          bg: ov.errorContainer.withValues(alpha: 0.70),
-          fg: ov.error,
-        ),
-      VaultItemKind.secureNote when item.favorite => (
-          label: isVi ? 'Ghim' : 'Pinned',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.identity when index == 0 => (
-          label: isVi ? 'Mặc định' : 'Default',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.softwareLicense => (
-          label: isVi ? 'Kích hoạt' : 'Active',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.sshKey => (
-          label: item.fieldValue('key_type') ?? 'Ed25519',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.apiCredential => (
-          label: item.fieldValue('environment') ?? 'Live',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.server => (
-          label: (item.fieldValue('port')?.isNotEmpty ?? false)
-              ? 'SSH :${item.fieldValue('port')}'
-              : 'Online',
-          bg: ov.surfaceContainerLow,
-          fg: ov.success,
-        ),
-      VaultItemKind.wifi => (
-          label: item.fieldValue('security_type') ?? 'WPA3',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      _ => null,
-    };
-  }
+  ) =>
+      itemStatusBadge(
+        item,
+        ov,
+        isVi,
+        index: index,
+        forCategoryList: true,
+      );
 
   @override
   Widget build(BuildContext context) {

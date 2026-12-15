@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:openvault_app/app.dart';
 import 'package:openvault_app/core/crypto/rust_crypto_bridge.dart';
+import 'package:openvault_app/core/data/vault_repository.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/core/widgets/floating_pill_nav_bar.dart';
 import 'package:openvault_app/core/widgets/membership_card_3d.dart';
@@ -47,7 +48,13 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    await tester.pumpWidget(const ProviderScope(child: OpenVaultApp()));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const OpenVaultApp()),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -218,7 +225,13 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    await tester.pumpWidget(const ProviderScope(child: OpenVaultApp()));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const OpenVaultApp()),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -292,7 +305,13 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    await tester.pumpWidget(const ProviderScope(child: OpenVaultApp()));
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: const OpenVaultApp()),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -322,8 +341,13 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
     await tester.pumpWidget(
-      ProviderScope(
+      UncontrolledProviderScope(
+        container: container,
         child: MaterialApp(
           theme: OpenVaultTheme.light(),
           locale: const Locale('vi'),
@@ -361,8 +385,13 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
     await tester.pumpWidget(
-      ProviderScope(
+      UncontrolledProviderScope(
+        container: container,
         child: MaterialApp(
           theme: OpenVaultTheme.light(),
           locale: const Locale('vi'),

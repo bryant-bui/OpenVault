@@ -486,7 +486,7 @@ class VaultState {
 
 class VaultNotifier extends Notifier<VaultState> {
   final _rng = Random.secure();
-  bool _isDemoSeeded = true;
+  bool _isDemoSeeded = false;
 
   static const List<VaultFolder> _defaultFolders = [
     VaultFolder(id: 'fld-work', name: 'Công Việc'),
@@ -612,10 +612,7 @@ class VaultNotifier extends Notifier<VaultState> {
   ];
 
   @override
-  VaultState build() => const VaultState(
-        folders: _defaultFolders,
-        items: _defaultItems,
-      );
+  VaultState build() => const VaultState();
 
   String _newId() {
     final bytes = List<int>.generate(16, (_) => _rng.nextInt(256));
