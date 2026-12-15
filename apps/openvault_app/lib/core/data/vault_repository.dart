@@ -97,6 +97,10 @@ class AuthNotifier extends Notifier<AuthState> {
   // Strictly in-RAM symmetric keys; wiped immediately on lock/logout.
   String? _userKeyB64;
   String? _localMasterVerifier;
+  int _localKdf = 1;
+  int _localKdfIterations = 3;
+  int? _localKdfMemory = 64;
+  int? _localKdfParallelism = 4;
   OpenVaultApiClient? _api;
 
   @override
@@ -177,6 +181,29 @@ class AuthNotifier extends Notifier<AuthState> {
     await _savePref((p) => p.setString('ov_server_url', url.trim()));
   }
 
+  Future<String> _deriveVerifierAsync({
+    required String password,
+    required String email,
+    required int kdf,
+    required int kdfIterations,
+    int? kdfMemory,
+    int? kdfParallelism,
+  }) async {
+    final bridge = RustCryptoBridge.instance;
+    final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
+      password: password,
+      email: email.trim().toLowerCase(),
+      kdf: kdf,
+      kdfIterations: kdfIterations,
+      kdfMemory: kdfMemory,
+      kdfParallelism: kdfParallelism,
+    );
+    return bridge.deriveMasterPasswordHashAsync(
+      masterKeyB64: masterKeyB64,
+      password: password,
+    );
+  }
+
   /// Registers locally or against self-hosted backend and generates Unified Recovery Key (`OVRK-...`).
   Future<bool> registerAccount({
     required String serverUrl,
@@ -198,7 +225,7 @@ class AuthNotifier extends Notifier<AuthState> {
         email: email.trim().toLowerCase(),
         kdf: 1,
         kdfIterations: 3,
-        kdfMemory: 65536,
+        kdfMemory: 64,
         kdfParallelism: 4,
       );
       final masterHash = await bridge.deriveMasterPasswordHashAsync(
@@ -206,6 +233,10 @@ class AuthNotifier extends Notifier<AuthState> {
         password: masterPassword,
       );
       _localMasterVerifier = masterHash;
+      _localKdf = 1;
+      _localKdfIterations = 3;
+      _localKdfMemory = 64;
+      _localKdfParallelism = 4;
 
       final recRes = bridge.call('generate_recovery_key');
       final formattedKey = recRes['formatted']?.toString().trim() ?? '';
@@ -286,6 +317,10 @@ class AuthNotifier extends Notifier<AuthState> {
         password: masterPassword,
       );
       _localMasterVerifier = hash;
+      _localKdf = 0;
+      _localKdfIterations = 600000;
+      _localKdfMemory = null;
+      _localKdfParallelism = null;
 
       if (serverUrl.trim().isNotEmpty && !serverUrl.contains('local')) {
         try {
@@ -324,15 +359,13 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       if (_localMasterVerifier != null && state.email.isNotEmpty) {
-        final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
+        final candidate = await _deriveVerifierAsync(
           password: masterPassword,
-          email: state.email.toLowerCase(),
-          kdf: 0,
-          kdfIterations: 600000,
-        );
-        final candidate = await bridge.deriveMasterPasswordHashAsync(
-          masterKeyB64: masterKeyB64,
-          password: masterPassword,
+          email: state.email,
+          kdf: _localKdf,
+          kdfIterations: _localKdfIterations,
+          kdfMemory: _localKdfMemory,
+          kdfParallelism: _localKdfParallelism,
         );
         if (candidate != _localMasterVerifier) {
           state = state.copyWith(
@@ -378,13 +411,17 @@ class AuthNotifier extends Notifier<AuthState> {
         email: email.trim().toLowerCase(),
         kdf: 1,
         kdfIterations: 3,
-        kdfMemory: 65536,
+        kdfMemory: 64,
         kdfParallelism: 4,
       );
       _localMasterVerifier = await bridge.deriveMasterPasswordHashAsync(
         masterKeyB64: newMasterKey,
         password: newMasterPassword,
       );
+      _localKdf = 1;
+      _localKdfIterations = 3;
+      _localKdfMemory = 64;
+      _localKdfParallelism = 4;
       _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
       state = state.copyWith(
         email: email.trim(),
@@ -406,6 +443,27 @@ class AuthNotifier extends Notifier<AuthState> {
     await _savePref((p) => p.setString('ov_display_name', trimmed));
   }
 
+  /// Verifies the user's master password off the UI thread. Fails closed if no
+  /// verifier or email is loaded in memory.
+  Future<bool> verifyMasterPassword(String password) async {
+    if (password.isEmpty || _localMasterVerifier == null || state.email.isEmpty) {
+      return false;
+    }
+    try {
+      final candidate = await _deriveVerifierAsync(
+        password: password,
+        email: state.email,
+        kdf: _localKdf,
+        kdfIterations: _localKdfIterations,
+        kdfMemory: _localKdfMemory,
+        kdfParallelism: _localKdfParallelism,
+      );
+      return candidate == _localMasterVerifier;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<bool> changeMasterPassword({
     required String currentPassword,
     required String newPassword,
@@ -422,17 +480,13 @@ class AuthNotifier extends Notifier<AuthState> {
       final bridge = RustCryptoBridge.instance;
       final emailNorm = state.email.trim().toLowerCase();
       if (_localMasterVerifier != null) {
-        final curKey = await bridge.deriveMasterKeyB64Async(
+        final curHash = await _deriveVerifierAsync(
           password: currentPassword,
           email: emailNorm,
-          kdf: 1,
-          kdfIterations: 3,
-          kdfMemory: 65536,
-          kdfParallelism: 4,
-        );
-        final curHash = await bridge.deriveMasterPasswordHashAsync(
-          masterKeyB64: curKey,
-          password: currentPassword,
+          kdf: _localKdf,
+          kdfIterations: _localKdfIterations,
+          kdfMemory: _localKdfMemory,
+          kdfParallelism: _localKdfParallelism,
         );
         if (!ref.mounted) return false;
         if (curHash != _localMasterVerifier) {
@@ -443,18 +497,18 @@ class AuthNotifier extends Notifier<AuthState> {
           return false;
         }
       }
-      final newKey = await bridge.deriveMasterKeyB64Async(
+      _localMasterVerifier = await _deriveVerifierAsync(
         password: newPassword,
         email: emailNorm,
         kdf: 1,
         kdfIterations: 3,
-        kdfMemory: 65536,
+        kdfMemory: 64,
         kdfParallelism: 4,
       );
-      _localMasterVerifier = await bridge.deriveMasterPasswordHashAsync(
-        masterKeyB64: newKey,
-        password: newPassword,
-      );
+      _localKdf = 1;
+      _localKdfIterations = 3;
+      _localKdfMemory = 64;
+      _localKdfParallelism = 4;
       if (!ref.mounted) return false;
       _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
       state = state.copyWith(isBusy: false, clearError: true);
@@ -956,40 +1010,99 @@ class VaultNotifier extends Notifier<VaultState> {
     upsertItem(item.copyWith(totp: otpauthUri));
   }
 
-  /// Exports encrypted `OVBK v1` envelope via Rust FFI crypto core.
-  String exportEncryptedBackup(String backupPassword) {
+  /// Exports encrypted `OVBK v1` envelope off the UI thread using a key
+  /// derived from [backupPassword] + random 16-byte salt.
+  Future<String> exportEncryptedBackup(String backupPassword) async {
+    if (backupPassword.trim().length < 8) {
+      throw ArgumentError('Backup password must be at least 8 characters');
+    }
     final payloadJson = jsonEncode({
       'schemaVersion': 2,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'folders': state.folders.map((f) => {'id': f.id, 'name': f.name}).toList(),
-      'items': state.items.map((i) => {
-        'id': i.id,
-        'kind': i.kind.wireId,
-        'name': i.name,
-        'username': i.username,
-        'uris': i.uris,
-        'favorite': i.favorite,
+      'items': state.activeItems.map((i) {
+        return {
+          'id': i.id,
+          'type': i.kind.baseCipherType,
+          'folderId': i.folderId,
+          'name': i.name,
+          'notes': i.notes,
+          'favorite': i.favorite,
+          'login': {
+            if (i.username != null) 'username': i.username,
+            if (i.password != null) 'password': i.password,
+            if (i.totp != null) 'totp': i.totp,
+            if (i.uris.isNotEmpty)
+              'uris': i.uris.map((u) => {'uri': u}).toList(),
+          },
+          if (i.cardHolderName != null ||
+              i.cardNumber != null ||
+              i.cardBrand != null ||
+              i.cardExpMonth != null ||
+              i.cardExpYear != null ||
+              i.cardCode != null)
+            'card': {
+              'cardholderName': i.cardHolderName,
+              'number': i.cardNumber,
+              'brand': i.cardBrand,
+              'expMonth': i.cardExpMonth,
+              'expYear': i.cardExpYear,
+              'code': i.cardCode,
+            },
+          if (i.identityFirstName != null ||
+              i.identityLastName != null ||
+              i.identityEmail != null ||
+              i.identityPhone != null ||
+              i.identityAddress != null ||
+              i.identityCountry != null)
+            'identity': {
+              'firstName': i.identityFirstName,
+              'lastName': i.identityLastName,
+              'email': i.identityEmail,
+              'phone': i.identityPhone,
+              'address1': i.identityAddress,
+              'country': i.identityCountry,
+            },
+          'fields': [
+            {'name': '_ov_kind', 'value': i.kind.wireId, 'type': 0},
+            if (i.ovIcon != null && i.ovIcon!.isNotEmpty)
+              {'name': '_ov_icon', 'value': i.ovIcon, 'type': 0},
+            if (i.allowSubdomain)
+              {'name': '_ov_allow_subdomain', 'value': '1', 'type': 0},
+            for (final f in i.customFields)
+              {'name': f.name, 'value': f.value, 'type': f.type},
+          ],
+        };
       }).toList(),
     });
     final bridge = RustCryptoBridge.instance;
-    final backupSourceKey =
-        ref.read(authStateProvider.notifier).userKeyB64 ??
-        bridge.generateUserSymmetricKeyB64();
-    final derived = bridge.call('derive_vault_backup_key', {
-      'userKeyB64': backupSourceKey,
-    });
-    final res = bridge.call('encrypt_backup_payload', {
+    final rng = Random.secure();
+    final saltBytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    final saltB64 = base64Encode(saltBytes);
+    final email = ref.read(authStateProvider).email;
+    final userId = email.isNotEmpty ? email : 'local-user';
+    const kdf = 0;
+    const kdfIterations = 200000;
+    final keyB64 = await bridge.deriveMasterKeyB64Async(
+      password: backupPassword,
+      email: 'ovbk-v1',
+      kdf: kdf,
+      kdfIterations: kdfIterations,
+      saltB64: saltB64,
+    );
+    final res = await bridge.callAsync('encrypt_backup_payload', {
       'plaintextB64': base64Encode(utf8.encode(payloadJson)),
-      'keyB64': derived['backupKeyB64'].toString(),
-      'userId': ref.read(authStateProvider).email.isNotEmpty
-          ? ref.read(authStateProvider).email
-          : 'local-user',
+      'keyB64': keyB64,
+      'userId': userId,
     });
     return jsonEncode({
       'format': 'ovbk-v1',
+      'version': 2,
+      'kdf': kdf,
+      'kdfIterations': kdfIterations,
+      'saltB64': saltB64,
+      'userId': userId,
       'envelopeB64': res['envelopeB64'],
-      'fingerprintHex': derived['fingerprintHex'],
-      'kdfHint': backupPassword.isNotEmpty ? 'user-verified' : 'default',
     });
   }
 
@@ -1005,8 +1118,11 @@ class VaultNotifier extends Notifier<VaultState> {
       final type = (raw['type'] as num?)?.toInt() ?? 1;
       final login = raw['login'] as Map<String, dynamic>?;
       final card = raw['card'] as Map<String, dynamic>?;
+      final identity = raw['identity'] as Map<String, dynamic>?;
       final fieldsRaw = raw['fields'] as List<dynamic>? ?? const [];
       String? ovKind;
+      String? ovIcon;
+      var allowSubdomain = false;
       final customFields = <VaultCustomField>[];
       for (final f in fieldsRaw) {
         if (f is Map<String, dynamic>) {
@@ -1014,6 +1130,10 @@ class VaultNotifier extends Notifier<VaultState> {
           final v = f['value']?.toString() ?? '';
           if (k == '_ov_kind') {
             ovKind = v;
+          } else if (k == '_ov_icon') {
+            ovIcon = v;
+          } else if (k == '_ov_allow_subdomain') {
+            allowSubdomain = v == '1' || v.toLowerCase() == 'true';
           } else if (k.isNotEmpty) {
             customFields.add(VaultCustomField(name: k, value: v, type: (f['type'] as num?)?.toInt() ?? 0));
           }
@@ -1029,6 +1149,7 @@ class VaultNotifier extends Notifier<VaultState> {
           id: '',
           kind: kind,
           name: (raw['name'] ?? 'Imported Item').toString(),
+          folderId: raw['folderId']?.toString(),
           notes: raw['notes']?.toString(),
           favorite: raw['favorite'] == true,
           username: login?['username']?.toString(),
@@ -1041,7 +1162,15 @@ class VaultNotifier extends Notifier<VaultState> {
           cardExpMonth: card?['expMonth']?.toString(),
           cardExpYear: card?['expYear']?.toString(),
           cardCode: card?['code']?.toString(),
+          identityFirstName: identity?['firstName']?.toString(),
+          identityLastName: identity?['lastName']?.toString(),
+          identityEmail: identity?['email']?.toString(),
+          identityPhone: identity?['phone']?.toString(),
+          identityAddress: identity?['address1']?.toString(),
+          identityCountry: identity?['country']?.toString(),
           customFields: customFields,
+          ovIcon: ovIcon,
+          allowSubdomain: allowSubdomain,
         ),
       );
       imported++;
@@ -1049,10 +1178,10 @@ class VaultNotifier extends Notifier<VaultState> {
     return imported;
   }
 
-  ({bool ok, int importedCount, String? error}) importEncryptedBackup(
+  Future<({bool ok, int importedCount, String? error})> importEncryptedBackup(
     String rawJson,
     String backupPassword,
-  ) {
+  ) async {
     if (backupPassword.trim().length < 8) {
       return (
         ok: false,
@@ -1066,20 +1195,50 @@ class VaultNotifier extends Notifier<VaultState> {
         return (ok: false, importedCount: 0, error: 'Invalid backup JSON');
       }
       if (decoded['format'] == 'ovbk-v1' && decoded['envelopeB64'] != null) {
+        final saltB64 = decoded['saltB64']?.toString() ?? '';
+        if (saltB64.isEmpty) {
+          return (
+            ok: false,
+            importedCount: 0,
+            error: 'Legacy OVBK without password salt is unsupported',
+          );
+        }
         final bridge = RustCryptoBridge.instance;
-        final userKey =
-            ref.read(authStateProvider.notifier).userKeyB64 ??
-            bridge.generateUserSymmetricKeyB64();
-        final derived = bridge.call('derive_vault_backup_key', {
-          'userKeyB64': userKey,
-        });
-        final dec = bridge.call('decrypt_backup_payload', {
-          'envelopeB64': decoded['envelopeB64'].toString(),
-          'keyB64': derived['backupKeyB64'].toString(),
-        });
+        final kdf = (decoded['kdf'] as num?)?.toInt() ?? 0;
+        final kdfIterations = (decoded['kdfIterations'] as num?)?.toInt() ?? 200000;
+        final kdfMemory = (decoded['kdfMemory'] as num?)?.toInt();
+        final kdfParallelism = (decoded['kdfParallelism'] as num?)?.toInt();
+        final userId = decoded['userId']?.toString() ?? 'local-user';
+        final keyB64 = await bridge.deriveMasterKeyB64Async(
+          password: backupPassword,
+          email: 'ovbk-v1',
+          kdf: kdf,
+          kdfIterations: kdfIterations,
+          kdfMemory: kdfMemory,
+          kdfParallelism: kdfParallelism,
+          saltB64: saltB64,
+        );
+        late final Map<String, dynamic> dec;
+        try {
+          dec = await bridge.callAsync('decrypt_backup_payload', {
+            'envelopeB64': decoded['envelopeB64'].toString(),
+            'keyB64': keyB64,
+            'userId': userId,
+          });
+        } catch (_) {
+          return (
+            ok: false,
+            importedCount: 0,
+            error: 'Wrong backup password or corrupted OVBK file',
+          );
+        }
         final plainB64 = dec['plaintextB64']?.toString() ?? '';
         if (plainB64.isEmpty) {
-          return (ok: false, importedCount: 0, error: 'Unable to decrypt OVBK');
+          return (
+            ok: false,
+            importedCount: 0,
+            error: 'Wrong backup password or corrupted OVBK file',
+          );
         }
         final innerJson = utf8.decode(base64Decode(plainB64));
         final count = importBitwardenJson(innerJson);
@@ -1101,6 +1260,7 @@ class VaultNotifier extends Notifier<VaultState> {
 
   WatchtowerSummary computeWatchtower() {
     final bridge = RustCryptoBridge.instance;
+    final settings = ref.read(appSettingsProvider);
     final logins = state.activeItems
         .where((i) => i.kind == VaultItemKind.login)
         .toList();
@@ -1121,35 +1281,39 @@ class VaultNotifier extends Notifier<VaultState> {
 
     for (final item in logins) {
       final pw = item.password ?? '';
-      final strength = pw.isNotEmpty
-          ? bridge.call('classify_password_strength', {'password': pw})
-          : const {'score': 0, 'level': 'weak'};
-      final pwScore = (strength['score'] as num?)?.toInt() ?? 0;
-      if (pw.isEmpty || pwScore < 60) {
-        weakCount++;
-        findings.add(
-          WatchtowerFinding(
-            itemId: item.id,
-            itemName: item.name,
-            kind: WatchtowerIssueKind.weakPassword,
-            domain: item.primaryDomain,
-          ),
-        );
+      if (settings.watchtowerWeakAlerts) {
+        final strength = pw.isNotEmpty
+            ? bridge.call('classify_password_strength', {'password': pw})
+            : const {'score': 0, 'level': 'weak'};
+        final pwScore = (strength['score'] as num?)?.toInt() ?? 0;
+        if (pw.isEmpty || pwScore < 60) {
+          weakCount++;
+          findings.add(
+            WatchtowerFinding(
+              itemId: item.id,
+              itemName: item.name,
+              kind: WatchtowerIssueKind.weakPassword,
+              domain: item.primaryDomain,
+            ),
+          );
+        }
       }
-      final group = passwordGroups[pw];
-      if (group != null && group.length > 1) {
-        reusedCount++;
-        findings.add(
-          WatchtowerFinding(
-            itemId: item.id,
-            itemName: item.name,
-            kind: WatchtowerIssueKind.reusedPassword,
-            domain: item.primaryDomain,
-            reusedCount: group.length,
-          ),
-        );
+      if (settings.watchtowerReuseAlerts) {
+        final group = passwordGroups[pw];
+        if (group != null && group.length > 1) {
+          reusedCount++;
+          findings.add(
+            WatchtowerFinding(
+              itemId: item.id,
+              itemName: item.name,
+              kind: WatchtowerIssueKind.reusedPassword,
+              domain: item.primaryDomain,
+              reusedCount: group.length,
+            ),
+          );
+        }
       }
-      if (!item.hasTotp) {
+      if (settings.watchtower2faAlerts && !item.hasTotp) {
         missingTotpCount++;
         findings.add(
           WatchtowerFinding(
@@ -1582,6 +1746,14 @@ final appSettingsProvider =
     NotifierProvider<AppSettingsNotifier, AppSettingsState>(
   AppSettingsNotifier.new,
 );
+
+/// Maps persisted `startTab` keys to GoRouter paths.
+String startTabRoute(String startTab) => switch (startTab) {
+  'vault_plus' || '/vault-plus' => '/vault-plus',
+  'items' || '/items' => '/items',
+  'watchtower' || '/watchtower' => '/watchtower',
+  _ => '/home',
+};
 
 /// Vault+ State — strictly 0% Mobile PIN. Passphrase + Biometric + 15-min cooldown + OVSF v1.
 class VaultPlusState {

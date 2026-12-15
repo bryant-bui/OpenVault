@@ -1302,7 +1302,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             ),
           ),
 
-          if (clipboard.isActive) ...[
+          if (clipboard.isActive &&
+              ref.watch(
+                appSettingsProvider.select((s) => s.clipboardBannerEnabled),
+              )) ...[
             const SizedBox(height: OvSpacing.gutterMd),
             Container(
               padding: const EdgeInsets.symmetric(

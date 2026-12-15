@@ -129,7 +129,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
       }
     }
     if (mounted) {
-      context.go('/home');
+      context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
     }
   }
 
@@ -864,7 +864,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     if (passed && _showBiometricModal) {
       final ok = await ref.read(authStateProvider.notifier).unlockWithBiometrics();
       if (ok && mounted) {
-        context.go('/home');
+        context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
         return;
       }
     }
@@ -883,7 +883,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
         .read(authStateProvider.notifier)
         .unlockWithMasterPassword(_pwCtrl.text);
     if (ok && mounted) {
-      context.go('/home');
+      context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
     }
   }
 
@@ -1372,7 +1372,7 @@ class _ForgotPasswordRecoveryScreenState
     if (!mounted) return;
     setState(() => _submitting = false);
     if (ok) {
-      context.go('/home');
+      context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
     }
   }
 

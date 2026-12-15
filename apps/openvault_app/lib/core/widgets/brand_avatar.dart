@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
 
 class BrandAvatar extends StatelessWidget {
@@ -36,7 +38,15 @@ class BrandAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final bytes = _decodeBase64Icon();
+    var showFavicons = true;
+    try {
+      showFavicons = ProviderScope.containerOf(context)
+          .read(appSettingsProvider)
+          .showFavicons;
+    } catch (_) {
+      // Safe fallback when pumped without ProviderScope in isolated widget tests.
+    }
+    final bytes = showFavicons ? _decodeBase64Icon() : null;
     final radius = BorderRadius.circular(size >= 48 ? OvRadius.md : OvRadius.standard);
     final bgColor = tintColor ?? ov.accentSoft;
 

@@ -28,8 +28,9 @@ import '../widgets/floating_pill_nav_bar.dart';
 import '../widgets/tour_coachmark_overlay.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final initialRoute = startTabRoute(ref.read(appSettingsProvider).startTab);
   return GoRouter(
-    initialLocation: '/home',
+    initialLocation: initialRoute,
     routes: [
       GoRoute(
         path: '/splash',

@@ -39,6 +39,26 @@ abstract final class NativeAndroidBridge {
     } catch (_) {}
   }
 
+  static Future<bool> isAutofillEnabled() async {
+    try {
+      return await _channel.invokeMethod<bool>('isAutofillEnabled') ?? false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> openAutofillSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>('openAutofillSettings') ?? false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> syncAutofillSnapshot({
     required List<Map<String, dynamic>> entries,
     required bool antiPhishingEnabled,

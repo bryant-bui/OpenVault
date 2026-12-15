@@ -1857,7 +1857,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
 
-    // 3. Backup export rejects < 8 char password and creates real backup with valid password
+    // 3. Backup export requires master password re-auth, rejects < 8 char password, and creates real backup
     await pumpViScreen(
       tester,
       const SettingsBackupScreen(),
@@ -1866,6 +1866,18 @@ void main() {
     await tester.tap(find.text('Tạo bản sao lưu mã hóa'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Xác minh Mật khẩu chính'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Correct-Horse-2026');
+    await tester.tap(find.text('Xác nhận'));
+    for (var i = 0; i < 40 && find.text('Xuất OVBK').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 250));
+
+    expect(find.text('Xuất OVBK'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'short');
     await tester.tap(find.text('Xuất OVBK'));
     await tester.pump();
@@ -1877,7 +1889,14 @@ void main() {
 
     await tester.enterText(find.byType(TextField), 'Backup-Pass-2026');
     await tester.tap(find.text('Xuất OVBK'));
-    await tester.pump();
+    for (var i = 0;
+        i < 40 && container.read(appSettingsProvider).localBackups.isEmpty;
+        i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
     await tester.pump(const Duration(milliseconds: 250));
     expect(container.read(appSettingsProvider).localBackups.length, 1);
 
@@ -1909,4 +1928,127 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(container.read(appSettingsProvider).quietHoursEnabled, isFalse);
   });
+
+  test(
+    'Group 8 regression: changeMasterPassword then lock then unlock rejects old and accepts new',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      final signedIn = await auth.signIn(
+        serverUrl: 'local',
+        email: 'kdf.user@openvault.org',
+        masterPassword: 'OldMasterPassword!1',
+      );
+      expect(signedIn, isTrue, reason: container.read(authStateProvider).lastError);
+
+      final wrongCurrent = await auth.changeMasterPassword(
+        currentPassword: 'WrongPassword!1',
+        newPassword: 'NewMasterPassword!2',
+      );
+      expect(wrongCurrent, isFalse);
+
+      final changed = await auth.changeMasterPassword(
+        currentPassword: 'OldMasterPassword!1',
+        newPassword: 'NewMasterPassword!2',
+      );
+      expect(changed, isTrue, reason: container.read(authStateProvider).lastError);
+
+      auth.lockVault();
+      expect(container.read(authStateProvider).isUnlocked, isFalse);
+
+      final unlockOld = await auth.unlockWithMasterPassword('OldMasterPassword!1');
+      expect(unlockOld, isFalse);
+      expect(container.read(authStateProvider).isUnlocked, isFalse);
+
+      final unlockNew = await auth.unlockWithMasterPassword('NewMasterPassword!2');
+      expect(unlockNew, isTrue, reason: container.read(authStateProvider).lastError);
+      expect(container.read(authStateProvider).isUnlocked, isTrue);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Group 8 regression: OVBK backup export/import round-trips all fields and rejects wrong password',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      await auth.signIn(
+        serverUrl: 'local',
+        email: 'backup.user@openvault.org',
+        masterPassword: 'VaultMaster!2026',
+      );
+
+      final vault = container.read(vaultStateProvider.notifier);
+      vault.upsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.login,
+          name: 'GitHub Work',
+          username: 'dev@openvault.org',
+          password: 'SuperSecret!Login#99',
+          totp: 'otpauth://totp/GitHub:dev?secret=JBSWY3DPEHPK3PXP',
+          uris: ['https://github.com/login'],
+          notes: 'Work SSO recovery note',
+          favorite: true,
+          customFields: [
+            VaultCustomField(name: 'org_id', value: 'ov-42', type: 0),
+          ],
+        ),
+      );
+      vault.upsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.paymentCard,
+          name: 'Corporate Visa',
+          cardHolderName: 'Tran Van B',
+          cardNumber: '4111111111119999',
+          cardBrand: 'Visa',
+          cardExpMonth: '12',
+          cardExpYear: '2029',
+          cardCode: '731',
+        ),
+      );
+
+      final rawOvbk = await vault.exportEncryptedBackup('StrongBackup!99');
+      expect(rawOvbk.contains('SuperSecret!Login#99'), isFalse);
+      expect(rawOvbk.contains('4111111111119999'), isFalse);
+
+      vault.clearVault();
+      expect(container.read(vaultStateProvider).activeItems, isEmpty);
+
+      final wrongRes = await vault.importEncryptedBackup(rawOvbk, 'WrongPass!99');
+      expect(wrongRes.ok, isFalse);
+      expect(wrongRes.importedCount, 0);
+      expect(container.read(vaultStateProvider).activeItems, isEmpty);
+
+      final okRes = await vault.importEncryptedBackup(rawOvbk, 'StrongBackup!99');
+      expect(okRes.ok, isTrue, reason: okRes.error);
+      expect(okRes.importedCount, 2);
+
+      final items = container.read(vaultStateProvider).activeItems;
+      final login = items.firstWhere((i) => i.name == 'GitHub Work');
+      expect(login.username, 'dev@openvault.org');
+      expect(login.password, 'SuperSecret!Login#99');
+      expect(login.totp, 'otpauth://totp/GitHub:dev?secret=JBSWY3DPEHPK3PXP');
+      expect(login.uris, ['https://github.com/login']);
+      expect(login.notes, 'Work SSO recovery note');
+      expect(login.favorite, isTrue);
+      expect(login.fieldValue('org_id'), 'ov-42');
+
+      final card = items.firstWhere((i) => i.name == 'Corporate Visa');
+      expect(card.cardHolderName, 'Tran Van B');
+      expect(card.cardNumber, '4111111111119999');
+      expect(card.cardBrand, 'Visa');
+      expect(card.cardExpMonth, '12');
+      expect(card.cardExpYear, '2029');
+      expect(card.cardCode, '731');
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 }

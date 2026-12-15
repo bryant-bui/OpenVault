@@ -298,19 +298,27 @@ class SettingsNavRow extends StatelessWidget {
               ),
               if (badge != null && badge!.isNotEmpty) ...[
                 const SizedBox(width: OvSpacing.gutterSm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterSm,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ov.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                  child: Text(
-                    badge!,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: ov.onSurfaceVariant,
+                Flexible(
+                  flex: 0,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 132),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OvSpacing.gutterSm,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ov.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                      child: Text(
+                        badge!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -503,9 +511,17 @@ class _SettingsExpandablePickerState<T>
                     ),
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
-                  Text(
-                    currentLabel,
-                    style: textTheme.labelMedium?.copyWith(color: ov.primary),
+                  Flexible(
+                    flex: 0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 132),
+                      child: Text(
+                        currentLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelMedium?.copyWith(color: ov.primary),
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 4),
                   Icon(
