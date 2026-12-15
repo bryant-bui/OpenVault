@@ -12,6 +12,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../items/item_shared_widgets.dart';
+import 'vault_plus_sheets.dart';
 
 /// 121 + 142 | Vault+ · Camera RAM Bảo Mật & Xem Trước Ảnh RAM (Light)
 class VaultPlusCameraScreen extends ConsumerStatefulWidget {
@@ -417,66 +418,78 @@ class _VaultPlusMediaPickerScreenState
     bool isVi,
     TextTheme textTheme,
   ) {
+    Widget photoTile(int idx) {
+      final (title, bytes, icon) = _samplePhotos[idx];
+      final selected = _selectedPhotoIndices.contains(idx);
+      return OvLiquidGlassSurface(
+        style: OvGlassStyle.surface,
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        tintColor: selected
+            ? ov.secondaryContainer.withValues(alpha: 0.45)
+            : ov.surfaceContainerLowest.withValues(alpha: 0.90),
+        padding: const EdgeInsets.all(OvSpacing.gutterMd),
+        onTap: () => setState(() {
+          if (selected) {
+            _selectedPhotoIndices.remove(idx);
+          } else {
+            _selectedPhotoIndices.add(idx);
+          }
+        }),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Icon(icon, color: ov.primary, size: 28),
+                if (selected)
+                  Icon(
+                    Symbols.check_circle,
+                    fill: 1.0,
+                    color: ov.primary,
+                  ),
+              ],
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall,
+            ),
+            Text(
+              '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB',
+              style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+
     return Column(
       children: [
         Expanded(
-          child: GridView.builder(
+          child: ListView(
             padding: const EdgeInsets.all(OvSpacing.pageMargin),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: OvSpacing.gutterMd,
-              crossAxisSpacing: OvSpacing.gutterMd,
-              childAspectRatio: 1.15,
-            ),
-            itemCount: _samplePhotos.length,
-            itemBuilder: (context, idx) {
-              final (title, bytes, icon) = _samplePhotos[idx];
-              final selected = _selectedPhotoIndices.contains(idx);
-              return OvLiquidGlassSurface(
-                style: OvGlassStyle.surface,
-                borderRadius: BorderRadius.circular(OvRadius.xl),
-                tintColor: selected
-                    ? ov.secondaryContainer.withValues(alpha: 0.45)
-                    : ov.surfaceContainerLowest.withValues(alpha: 0.90),
-                padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                onTap: () => setState(() {
-                  if (selected) {
-                    _selectedPhotoIndices.remove(idx);
-                  } else {
-                    _selectedPhotoIndices.add(idx);
-                  }
-                }),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Icon(icon, color: ov.primary, size: 28),
-                        if (selected)
-                          Icon(
-                            Symbols.check_circle,
-                            fill: 1.0,
-                            color: ov.primary,
-                          ),
-                      ],
-                    ),
-                    const Spacer(),
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall,
-                    ),
-                    Text(
-                      '${(bytes / 1024 / 1024).toStringAsFixed(2)} MB',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
-                    ),
-                  ],
+            children: [
+              for (int i = 0; i < _samplePhotos.length; i += 2) ...[
+                if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: photoTile(i)),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(
+                        child: i + 1 < _samplePhotos.length
+                            ? photoTile(i + 1)
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
                 ),
-              );
-            },
+              ],
+            ],
           ),
         ),
         Padding(
@@ -551,42 +564,93 @@ class _VaultPlusMediaPickerScreenState
           ),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-          child: Column(
-            children: [
-              for (int i = 0; i < filtered.length; i++) ...[
-                if (i > 0) itemHairlineDivider(ov),
-                ListTile(
-                  leading: Icon(Symbols.picture_as_pdf, color: ov.error),
-                  title: Text(
-                    filtered[i].$1,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Text(
-                    '${(filtered[i].$2 / 1024 / 1024).toStringAsFixed(2)} MB',
-                  ),
-                  trailing: const Icon(Symbols.chevron_right),
-                  onTap: () {
-                    ref.read(vaultPlusStateProvider.notifier).addEncryptedDocument(
-                          title: filtered[i].$1,
-                          mimeType: 'application/pdf',
-                          plainBytes: Uint8List.fromList(
-                            utf8.encode('%PDF-OVSF-${filtered[i].$1}'),
-                          ),
-                        );
-                    if (context.canPop()) {
-                      context.pop();
-                    } else {
-                      context.go('/vault-plus');
-                    }
-                  },
+        if (filtered.isEmpty)
+          OvLiquidGlassSurface(
+            style: OvGlassStyle.surface,
+            borderRadius: BorderRadius.circular(OvRadius.xl),
+            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+            padding: const EdgeInsets.all(OvSpacing.gutterLg),
+            child: Column(
+              children: [
+                Icon(Symbols.search_off, color: ov.onSurfaceVariant, size: 32),
+                const SizedBox(height: OvSpacing.gutterSm),
+                Text(
+                  isVi
+                      ? 'Không tìm thấy tệp PDF phù hợp'
+                      : 'No matching PDF files',
+                  textAlign: TextAlign.center,
+                  style: textTheme.bodyMedium
+                      ?.copyWith(color: ov.onSurfaceVariant),
                 ),
               ],
-            ],
+            ),
+          )
+        else
+          OvLiquidGlassSurface(
+            style: OvGlassStyle.surface,
+            borderRadius: BorderRadius.circular(OvRadius.xl),
+            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+            child: Column(
+              children: [
+                for (int i = 0; i < filtered.length; i++) ...[
+                  if (i > 0) itemHairlineDivider(ov),
+                  ListTile(
+                    leading: Icon(Symbols.picture_as_pdf, color: ov.error),
+                    title: Text(
+                      filtered[i].$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${(filtered[i].$2 / 1024 / 1024).toStringAsFixed(2)} MB',
+                    ),
+                    trailing: const Icon(Symbols.chevron_right),
+                    onTap: () {
+                      ref
+                          .read(vaultPlusStateProvider.notifier)
+                          .addEncryptedDocument(
+                            title: filtered[i].$1,
+                            mimeType: 'application/pdf',
+                            plainBytes: Uint8List.fromList(
+                              utf8.encode('%PDF-OVSF-${filtered[i].$1}'),
+                            ),
+                          );
+                      if (context.canPop()) {
+                        context.pop();
+                      } else {
+                        context.go('/vault-plus');
+                      }
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: OvSpacing.gutterMd),
+        // shortcut: simulated SAF document import until file_picker / SAF channel is wired
+        OutlinedButton.icon(
+          onPressed: () {
+            final stamp = DateTime.now().millisecondsSinceEpoch % 10000;
+            ref.read(vaultPlusStateProvider.notifier).addEncryptedDocument(
+                  title: 'SAF_Document_$stamp.pdf',
+                  mimeType: 'application/pdf',
+                  plainBytes: Uint8List.fromList(
+                    utf8.encode('%PDF-OVSF-SAF-$stamp'),
+                  ),
+                );
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go('/vault-plus');
+            }
+          },
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+            shape: const StadiumBorder(),
+          ),
+          icon: const Icon(Symbols.folder_open),
+          label: Text(
+            isVi ? 'Duyệt tệp hệ thống (SAF)' : 'Browse system files (SAF)',
           ),
         ),
       ],
@@ -739,6 +803,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                             ],
                           ),
                           itemHairlineDivider(ov),
+                          // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             secondary: Icon(Symbols.lock, color: ov.primary),
@@ -755,6 +820,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                                 notifier.updateSettings(lockOnExit: v),
                           ),
                           itemHairlineDivider(ov),
+                          // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             secondary: Icon(
@@ -776,6 +842,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                                 notifier.updateSettings(antiScreenshot: v),
                           ),
                           itemHairlineDivider(ov),
+                          // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
                             secondary: Icon(Symbols.gpp_maybe, color: ov.warning),
@@ -939,11 +1006,41 @@ class _VaultPlusChangePassphraseScreenState
   String? _localError;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(vaultPlusStateProvider.notifier).clearError();
+    });
+  }
+
+  @override
   void dispose() {
     _currentCtrl.dispose();
     _newCtrl.dispose();
     _confirmCtrl.dispose();
     super.dispose();
+  }
+
+  void _submit(bool isVi) {
+    if (_newCtrl.text != _confirmCtrl.text) {
+      setState(
+        () => _localError = isVi
+            ? 'Mật khẩu xác nhận không khớp'
+            : 'Passphrases do not match',
+      );
+      return;
+    }
+    setState(() => _localError = null);
+    final ok = ref
+        .read(vaultPlusStateProvider.notifier)
+        .changePassphrase(_currentCtrl.text, _newCtrl.text);
+    if (ok && mounted) {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/vault-plus');
+      }
+    }
   }
 
   @override
@@ -1039,7 +1136,7 @@ class _VaultPlusChangePassphraseScreenState
                                   isVi ? 'Mật khẩu mới' : 'New passphrase',
                               prefixIcon: const Icon(Symbols.key),
                               suffixText: strengthLevel.isNotEmpty
-                                  ? strengthLevel.toUpperCase()
+                                  ? localizeStrengthLevel(strengthLevel, isVi)
                                   : null,
                             ),
                           ),
@@ -1047,6 +1144,7 @@ class _VaultPlusChangePassphraseScreenState
                           TextField(
                             controller: _confirmCtrl,
                             obscureText: _obscure,
+                            onSubmitted: (_) => _submit(isVi),
                             decoration: InputDecoration(
                               labelText: isVi
                                   ? 'Xác nhận mật khẩu mới'
@@ -1057,37 +1155,15 @@ class _VaultPlusChangePassphraseScreenState
                           if ((_localError ?? safe.lastError) != null) ...[
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              _localError ?? safe.lastError!,
+                              _localError ??
+                                  localizeVaultPlusError(safe.lastError!, isVi),
                               style:
                                   textTheme.bodySmall?.copyWith(color: ov.error),
                             ),
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           FilledButton.icon(
-                            onPressed: () {
-                              if (_newCtrl.text != _confirmCtrl.text) {
-                                setState(
-                                  () => _localError = isVi
-                                      ? 'Mật khẩu xác nhận không khớp'
-                                      : 'Passphrases do not match',
-                                );
-                                return;
-                              }
-                              setState(() => _localError = null);
-                              final ok = ref
-                                  .read(vaultPlusStateProvider.notifier)
-                                  .changePassphrase(
-                                    _currentCtrl.text,
-                                    _newCtrl.text,
-                                  );
-                              if (ok && context.mounted) {
-                                if (context.canPop()) {
-                                  context.pop();
-                                } else {
-                                  context.go('/vault-plus');
-                                }
-                              }
-                            },
+                            onPressed: () => _submit(isVi),
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
@@ -1289,11 +1365,39 @@ class _VaultPlusRecoverScreenState
   String? _localError;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(vaultPlusStateProvider.notifier).clearError();
+    });
+  }
+
+  @override
   void dispose() {
     _keyCtrl.dispose();
     _newCtrl.dispose();
     _confirmCtrl.dispose();
     super.dispose();
+  }
+
+  void _submit(bool isVi) {
+    if (_newCtrl.text != _confirmCtrl.text) {
+      setState(
+        () => _localError = isVi
+            ? 'Mật khẩu xác nhận không khớp'
+            : 'Passphrases do not match',
+      );
+      return;
+    }
+    setState(() => _localError = null);
+    final ok = ref.read(vaultPlusStateProvider.notifier).recoverWithKey(
+          recoveryKey: _keyCtrl.text,
+          newPassphrase: _newCtrl.text,
+          regenerateKey: _regenerate,
+        );
+    if (ok && mounted) {
+      context.go('/vault-plus');
+    }
   }
 
   @override
@@ -1387,6 +1491,7 @@ class _VaultPlusRecoverScreenState
                           TextField(
                             controller: _confirmCtrl,
                             obscureText: _obscure,
+                            onSubmitted: (_) => _submit(isVi),
                             decoration: InputDecoration(
                               labelText: isVi
                                   ? 'Xác nhận mật khẩu mới'
@@ -1410,34 +1515,15 @@ class _VaultPlusRecoverScreenState
                           if ((_localError ?? safe.lastError) != null) ...[
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              _localError ?? safe.lastError!,
+                              _localError ??
+                                  localizeVaultPlusError(safe.lastError!, isVi),
                               style:
                                   textTheme.bodySmall?.copyWith(color: ov.error),
                             ),
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           FilledButton.icon(
-                            onPressed: () {
-                              if (_newCtrl.text != _confirmCtrl.text) {
-                                setState(
-                                  () => _localError = isVi
-                                      ? 'Mật khẩu xác nhận không khớp'
-                                      : 'Passphrases do not match',
-                                );
-                                return;
-                              }
-                              setState(() => _localError = null);
-                              final ok = ref
-                                  .read(vaultPlusStateProvider.notifier)
-                                  .recoverWithKey(
-                                    recoveryKey: _keyCtrl.text,
-                                    newPassphrase: _newCtrl.text,
-                                    regenerateKey: _regenerate,
-                                  );
-                              if (ok && context.mounted) {
-                                context.go('/vault-plus');
-                              }
-                            },
+                            onPressed: () => _submit(isVi),
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
@@ -1465,9 +1551,7 @@ class _VaultPlusRecoverScreenState
 
 /// 143 | Vault+ · Xóa Vĩnh Viễn Vault+ (Light)
 class VaultPlusDeleteScreen extends ConsumerStatefulWidget {
-  const VaultPlusDeleteScreen({super.key, this.fromCooldown = false});
-
-  final bool fromCooldown;
+  const VaultPlusDeleteScreen({super.key});
 
   @override
   ConsumerState<VaultPlusDeleteScreen> createState() =>
@@ -1477,12 +1561,28 @@ class VaultPlusDeleteScreen extends ConsumerStatefulWidget {
 class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
   final _passCtrl = TextEditingController();
   bool _obscure = true;
-  bool _confirmErase = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(vaultPlusStateProvider.notifier).clearError();
+    });
+  }
 
   @override
   void dispose() {
     _passCtrl.dispose();
     super.dispose();
+  }
+
+  void _submitDelete() {
+    final ok = ref
+        .read(vaultPlusStateProvider.notifier)
+        .resetVaultPlus(confirmPassphrase: _passCtrl.text);
+    if (ok && mounted) {
+      context.go('/vault-plus');
+    }
   }
 
   @override
@@ -1576,42 +1676,29 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
-                          if (!widget.fromCooldown)
-                            TextField(
-                              controller: _passCtrl,
-                              obscureText: _obscure,
-                              decoration: InputDecoration(
-                                labelText: isVi
-                                    ? 'Mật khẩu chính Vault+'
-                                    : 'Vault+ master passphrase',
-                                suffixIcon: IconButton(
-                                  onPressed: () =>
-                                      setState(() => _obscure = !_obscure),
-                                  icon: Icon(
-                                    _obscure
-                                        ? Symbols.visibility
-                                        : Symbols.visibility_off,
-                                  ),
+                          TextField(
+                            controller: _passCtrl,
+                            obscureText: _obscure,
+                            onSubmitted: (_) => _submitDelete(),
+                            decoration: InputDecoration(
+                              labelText: isVi
+                                  ? 'Mật khẩu chính Vault+'
+                                  : 'Vault+ master passphrase',
+                              suffixIcon: IconButton(
+                                onPressed: () =>
+                                    setState(() => _obscure = !_obscure),
+                                icon: Icon(
+                                  _obscure
+                                      ? Symbols.visibility
+                                      : Symbols.visibility_off,
                                 ),
                               ),
-                            )
-                          else
-                            CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              value: _confirmErase,
-                              onChanged: (v) =>
-                                  setState(() => _confirmErase = v ?? false),
-                              title: Text(
-                                isVi
-                                    ? 'Tôi hiểu thao tác này sẽ xóa toàn bộ Vault+ để tạo két mới'
-                                    : 'I understand this erases all Vault+ data to start fresh',
-                                style: textTheme.bodySmall,
-                              ),
                             ),
+                          ),
                           if (safe.lastError != null) ...[
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              safe.lastError!,
+                              localizeVaultPlusError(safe.lastError!, isVi),
                               style:
                                   textTheme.bodySmall?.copyWith(color: ov.error),
                             ),
@@ -1633,23 +1720,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                               const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
                                 child: FilledButton.icon(
-                                  onPressed: (widget.fromCooldown && !_confirmErase)
-                                      ? null
-                                      : () {
-                                          final ok = ref
-                                              .read(
-                                                vaultPlusStateProvider.notifier,
-                                              )
-                                              .resetVaultPlus(
-                                                confirmPassphrase:
-                                                    _passCtrl.text,
-                                                forceFromCooldown:
-                                                    widget.fromCooldown,
-                                              );
-                                          if (ok && context.mounted) {
-                                            context.go('/vault-plus');
-                                          }
-                                        },
+                                  onPressed: _submitDelete,
                                   style: FilledButton.styleFrom(
                                     backgroundColor: ov.error,
                                     foregroundColor: ov.onError,

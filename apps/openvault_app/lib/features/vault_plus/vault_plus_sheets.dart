@@ -12,6 +12,36 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../items/item_shared_widgets.dart';
 
+String localizeVaultPlusError(String code, bool isVi) => switch (code) {
+      'passphrase_too_short' => isVi
+          ? 'Mật khẩu phải có ít nhất 8 ký tự'
+          : 'Passphrase must be at least 8 characters',
+      'current_passphrase_mismatch' => isVi
+          ? 'Mật khẩu hiện tại không đúng'
+          : 'Current passphrase does not match',
+      'invalid_recovery_key' => isVi
+          ? 'Khóa khôi phục không hợp lệ'
+          : 'Invalid recovery key',
+      'wrong_passphrase' => isVi
+          ? 'Mật khẩu Vault+ không đúng'
+          : 'Incorrect Vault+ passphrase',
+      'cooldown_active' => isVi
+          ? 'Đang tạm khóa 15 phút sau nhiều lần nhập sai'
+          : 'Cooldown active (15 min lock after repeated failures)',
+      'biometric_failed' => isVi
+          ? 'Xác thực sinh trắc học thất bại hoặc chưa khả dụng'
+          : 'Biometric authentication failed or unavailable',
+      _ => code,
+    };
+
+String localizeStrengthLevel(String level, bool isVi) => switch (level) {
+      'strong' => isVi ? 'Mạnh' : 'Strong',
+      'good' => isVi ? 'Khá' : 'Good',
+      'fair' => isVi ? 'Trung bình' : 'Fair',
+      'weak' => isVi ? 'Yếu' : 'Weak',
+      _ => '',
+    };
+
 /// 138 | Vault+ · Thêm Tài Liệu (Light)
 Future<void> showVaultPlusAddDocumentSheet(
   BuildContext context, {
@@ -460,9 +490,9 @@ Future<void> showVaultPlusDocDetailSheet(
           ),
           itemHairlineDivider(ov),
           row(isVi ? 'Ngày tạo' : 'Created', doc.createdAt),
-          if ((doc.sha256Hex ?? '').isNotEmpty) ...[
+          if ((doc.digestHex ?? '').isNotEmpty) ...[
             itemHairlineDivider(ov),
-            row('Digest', doc.sha256Hex!, mono: true),
+            row('SHA-1', doc.digestHex!, mono: true),
           ],
           if ((doc.noteContent ?? '').isNotEmpty) ...[
             itemHairlineDivider(ov),
@@ -595,7 +625,7 @@ Future<void> showVaultPlusMoveFolderSheet(
     context: context,
     builder: (ctx) {
       final ov = ctx.ov;
-      final safe = ref.watch(vaultPlusStateProvider);
+      final safe = ref.read(vaultPlusStateProvider);
       final textTheme = Theme.of(ctx).textTheme;
       return Column(
         mainAxisSize: MainAxisSize.min,

@@ -18,7 +18,9 @@ import '../tour/tour_specs.dart';
 import 'vault_plus_sheets.dart';
 
 class VaultPlusScreen extends ConsumerStatefulWidget {
-  const VaultPlusScreen({super.key});
+  const VaultPlusScreen({super.key, this.biometricAuthenticator});
+
+  final Future<bool> Function(String reason)? biometricAuthenticator;
 
   @override
   ConsumerState<VaultPlusScreen> createState() => _VaultPlusScreenState();
@@ -29,6 +31,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   final _confirmCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
   final _onboardPageCtrl = PageController();
+  final _activityTick = ValueNotifier<int>(0);
 
   int _onboardPage = 0;
   bool _showSetupForm = false;
@@ -38,74 +41,48 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   bool _showTour = false;
   String? _setupError;
 
-  Timer? _tickTimer;
-  int _autoLockRemainingSec = 180;
-  int _lastConfiguredMinutes = 3;
-  bool _wasUnlocked = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      final safe = ref.read(vaultPlusStateProvider);
-      if (safe.isUnlocked && safe.recoveryConfirmed) {
-        if (!_wasUnlocked || _lastConfiguredMinutes != safe.autoLockMinutes) {
-          _wasUnlocked = true;
-          _lastConfiguredMinutes = safe.autoLockMinutes;
-          _autoLockRemainingSec = safe.autoLockMinutes * 60;
-        } else if (_autoLockRemainingSec > 1) {
-          setState(() => _autoLockRemainingSec--);
-        } else {
-          _wasUnlocked = false;
-          ref.read(vaultPlusStateProvider.notifier).lockSafe();
-        }
-      } else {
-        _wasUnlocked = false;
-        if (safe.isInCooldown) {
-          setState(() {});
-        }
-      }
-    });
-  }
-
   @override
   void dispose() {
-    _tickTimer?.cancel();
     _passCtrl.dispose();
     _confirmCtrl.dispose();
     _searchCtrl.dispose();
     _onboardPageCtrl.dispose();
+    _activityTick.dispose();
     super.dispose();
   }
 
-  void _resetAutoLock(int minutes) {
-    _lastConfiguredMinutes = minutes;
-    _autoLockRemainingSec = minutes * 60;
-  }
-
-  Future<void> _unlockBiometric() async {
+  Future<void> _unlockBiometric(bool isVi) async {
     final reason = AppLocalizations.of(context).fingerprintUnlock;
-    final localAuth = LocalAuthentication();
-    bool ok = true;
+    bool ok = false;
     try {
-      if (await localAuth.isDeviceSupported()) {
-        ok = await localAuth.authenticate(localizedReason: reason);
+      if (widget.biometricAuthenticator != null) {
+        ok = await widget.biometricAuthenticator!(reason);
+      } else {
+        final localAuth = LocalAuthentication();
+        final supported = await localAuth.isDeviceSupported();
+        final canCheck = await localAuth.canCheckBiometrics;
+        if (supported && canCheck) {
+          ok = await localAuth.authenticate(localizedReason: reason);
+        }
       }
     } catch (_) {
-      ok = true;
+      ok = false;
     }
-    if (ok && mounted) {
-      ref.read(vaultPlusStateProvider.notifier).unlockWithBiometrics();
-      _resetAutoLock(ref.read(vaultPlusStateProvider).autoLockMinutes);
+    if (!mounted) return;
+    final unlocked = ref
+        .read(vaultPlusStateProvider.notifier)
+        .unlockWithBiometrics(authenticated: ok);
+    if (!unlocked) {
+      final errCode =
+          ref.read(vaultPlusStateProvider).lastError ?? 'biometric_failed';
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(content: Text(localizeVaultPlusError(errCode, isVi))),
+        );
+    } else {
+      _activityTick.value++;
     }
-  }
-
-  String _formatMmSs(int totalSeconds) {
-    final clamped = totalSeconds < 0 ? 0 : totalSeconds;
-    final m = (clamped ~/ 60).toString();
-    final s = (clamped % 60).toString().padLeft(2, '0');
-    return '$m:$s';
   }
 
   @override
@@ -232,10 +209,11 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     ],
                   ),
                 ),
-                TextButton(
-                  onPressed: () => setState(() => _showSetupForm = true),
-                  child: Text(l10n.tourSkip),
-                ),
+                if (!isLast)
+                  TextButton(
+                    onPressed: () => setState(() => _showSetupForm = true),
+                    child: Text(l10n.tourSkip),
+                  ),
               ],
             ),
             Expanded(
@@ -425,6 +403,29 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     );
   }
 
+  void _submitSetup(bool isVi) {
+    if (_passCtrl.text != _confirmCtrl.text) {
+      setState(
+        () => _setupError = isVi
+            ? 'Mật khẩu xác nhận không khớp'
+            : 'Passphrases do not match',
+      );
+      return;
+    }
+    setState(() => _setupError = null);
+    final ok = ref.read(vaultPlusStateProvider.notifier).setupPassphrase(
+          _passCtrl.text,
+          biometricEnabled: _setupBiometric,
+          requireRecoveryConfirmation: true,
+        );
+    if (ok) {
+      _passCtrl.clear();
+      _confirmCtrl.clear();
+      _recoveryAck = false;
+      _activityTick.value++;
+    }
+  }
+
   /// 139 | Vault+ · Thiết Lập Mật Khẩu Chính (Light)
   Widget _buildSetupPassphraseView(
     OpenVaultThemeTokens ov,
@@ -433,13 +434,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     VaultPlusState safe,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final strengthLevel = _passCtrl.text.isEmpty
+    final rawLevel = _passCtrl.text.isEmpty
         ? ''
         : (RustCryptoBridge.instance
                 .call('classify_password_strength', {'password': _passCtrl.text})[
                     'strength']
                 ?.toString() ??
             '');
+    final strengthText = localizeStrengthLevel(rawLevel, isVi);
 
     return SafeArea(
       bottom: false,
@@ -501,6 +503,23 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   style:
                       textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
                 ),
+                const SizedBox(height: OvSpacing.gutterSm),
+                Wrap(
+                  spacing: OvSpacing.gutterSm,
+                  runSpacing: OvSpacing.gutterXs,
+                  children: [
+                    Chip(
+                      label: Text(
+                        isVi ? 'Tối thiểu 12 ký tự' : '12+ chars recommended',
+                      ),
+                    ),
+                    Chip(
+                      label: Text(
+                        isVi ? 'AES-256-GCM Cục bộ' : 'Local AES-256-GCM',
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: OvSpacing.gutterMd),
                 TextField(
                   controller: _passCtrl,
@@ -509,15 +528,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   decoration: InputDecoration(
                     labelText: l10n.vaultPlusPassphraseLabel,
                     prefixIcon: const Icon(Symbols.key),
-                    suffixText: strengthLevel.isNotEmpty
-                        ? strengthLevel.toUpperCase()
-                        : null,
+                    suffixText: strengthText.isNotEmpty ? strengthText : null,
                   ),
                 ),
                 const SizedBox(height: OvSpacing.gutterMd),
                 TextField(
                   controller: _confirmCtrl,
                   obscureText: _obscure,
+                  onSubmitted: (_) => _submitSetup(isVi),
                   decoration: InputDecoration(
                     labelText: isVi
                         ? 'Xác nhận mật khẩu'
@@ -543,39 +561,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 if ((_setupError ?? safe.lastError) != null) ...[
                   const SizedBox(height: OvSpacing.gutterSm),
                   Text(
-                    _setupError ?? safe.lastError!,
+                    _setupError ??
+                        localizeVaultPlusError(safe.lastError!, isVi),
                     style: textTheme.bodySmall?.copyWith(color: ov.error),
                   ),
                 ],
                 const SizedBox(height: OvSpacing.gutterLg),
                 FilledButton.icon(
-                  onPressed: () {
-                    if (_confirmCtrl.text.isNotEmpty &&
-                        _passCtrl.text != _confirmCtrl.text) {
-                      setState(
-                        () => _setupError = isVi
-                            ? 'Mật khẩu xác nhận không khớp'
-                            : 'Passphrases do not match',
-                      );
-                      return;
-                    }
-                    setState(() => _setupError = null);
-                    final ok = ref
-                        .read(vaultPlusStateProvider.notifier)
-                        .setupPassphrase(
-                          _passCtrl.text,
-                          biometricEnabled: _setupBiometric,
-                          requireRecoveryConfirmation: true,
-                        );
-                    if (ok) {
-                      _passCtrl.clear();
-                      _confirmCtrl.clear();
-                      _recoveryAck = false;
-                      _resetAutoLock(
-                        ref.read(vaultPlusStateProvider).autoLockMinutes,
-                      );
-                    }
-                  },
+                  onPressed: () => _submitSetup(isVi),
                   style: FilledButton.styleFrom(
                     backgroundColor: ov.primaryContainer,
                     foregroundColor: ov.onPrimary,
@@ -623,6 +616,28 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.successSoft,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Text(
+                      isVi ? 'AES-256 · Ngoại tuyến' : 'AES-256 · Offline',
+                      style: OpenVaultTheme.monoStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: ov.success,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: OvSpacing.gutterSm),
                 Row(
                   children: [
                     Icon(Symbols.key, color: ov.primary, size: 28),
@@ -685,6 +700,22 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   label: Text(isVi ? 'Sao chép khóa' : 'Copy key'),
                 ),
                 const SizedBox(height: OvSpacing.gutterSm),
+                Row(
+                  children: [
+                    Icon(Symbols.warning, color: ov.warning, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isVi
+                            ? 'Không chia sẻ khóa này với bất kỳ ai. OpenVault không thể đặt lại khóa giúp bạn.'
+                            : 'Never share this key. OpenVault cannot reset it for you.',
+                        style: textTheme.bodySmall
+                            ?.copyWith(color: ov.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: OvSpacing.gutterSm),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _recoveryAck,
@@ -729,10 +760,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     VaultPlusState safe,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final rem = safe.cooldownUntil == null
-        ? 0
-        : safe.cooldownUntil!.difference(DateTime.now()).inSeconds;
-
     return SafeArea(
       bottom: false,
       child: ListView(
@@ -795,31 +822,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                       textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
                 ),
                 const SizedBox(height: OvSpacing.gutterLg),
-                Container(
-                  padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                  decoration: BoxDecoration(
-                    color: ov.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(OvRadius.lg),
-                  ),
-                  child: Column(
-                    children: [
-                      Text(
-                        isVi
-                            ? 'Thời gian mở khóa tự động còn lại'
-                            : 'Time remaining until auto-unlock',
-                        style: textTheme.labelSmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _formatMmSs(rem),
-                        style: textTheme.displaySmall?.copyWith(
-                          color: ov.error,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
+                _CooldownCountdownCard(
+                  cooldownUntil: safe.cooldownUntil,
+                  isVi: isVi,
                 ),
                 const SizedBox(height: OvSpacing.gutterLg),
                 FilledButton.icon(
@@ -839,8 +844,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 ),
                 const SizedBox(height: OvSpacing.gutterSm),
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      context.push('/vault-plus/delete?fromCooldown=1'),
+                  onPressed: () => context.push('/vault-plus/delete'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: ov.error,
                     minimumSize: const Size.fromHeight(48),
@@ -855,6 +859,16 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         ],
       ),
     );
+  }
+
+  void _submitUnlock() {
+    final ok = ref
+        .read(vaultPlusStateProvider.notifier)
+        .unlockWithPassphrase(_passCtrl.text);
+    if (ok) {
+      _passCtrl.clear();
+      _activityTick.value++;
+    }
   }
 
   /// 132 | Vault+ · Mở Khóa Mật Khẩu & Vân Tay (Light)
@@ -953,6 +967,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 TextField(
                   controller: _passCtrl,
                   obscureText: _obscure,
+                  onSubmitted: (_) => _submitUnlock(),
                   decoration: InputDecoration(
                     labelText: l10n.vaultPlusPassphraseLabel,
                     prefixIcon: const Icon(Symbols.lock),
@@ -967,7 +982,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 if (safe.lastError != null) ...[
                   const SizedBox(height: OvSpacing.gutterSm),
                   Text(
-                    safe.lastError!,
+                    localizeVaultPlusError(safe.lastError!, isVi),
                     style: textTheme.bodySmall?.copyWith(color: ov.error),
                   ),
                 ],
@@ -979,17 +994,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     minimumSize: const Size.fromHeight(50),
                     shape: const StadiumBorder(),
                   ),
-                  onPressed: () {
-                    final ok = ref
-                        .read(vaultPlusStateProvider.notifier)
-                        .unlockWithPassphrase(_passCtrl.text);
-                    if (ok) {
-                      _passCtrl.clear();
-                      _resetAutoLock(
-                        ref.read(vaultPlusStateProvider).autoLockMinutes,
-                      );
-                    }
-                  },
+                  onPressed: _submitUnlock,
                   child: Text(l10n.vaultPlusUnlockButton),
                 ),
                 if (safe.biometricFetchEnabled) ...[
@@ -999,7 +1004,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                       minimumSize: const Size.fromHeight(48),
                       shape: const StadiumBorder(),
                     ),
-                    onPressed: _unlockBiometric,
+                    onPressed: () => _unlockBiometric(isVi),
                     icon: const Icon(Symbols.fingerprint),
                     label: Text(l10n.fingerprintUnlock),
                   ),
@@ -1036,6 +1041,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final query = _searchCtrl.text.trim().toLowerCase();
+    final hasActiveFilter = query.isNotEmpty ||
+        safe.storageFilter != SafeStorageFilter.all ||
+        safe.selectedFolder != null;
     final docs = safe.filteredDocuments
         .where(
           (d) =>
@@ -1050,472 +1058,537 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final mbText = totalBytes >= 1024 * 1024
         ? '${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
         : '${(totalBytes / 1024).clamp(0, 999).toStringAsFixed(0)} KB';
-    final usedRatio = (totalBytes / (2 * 1024 * 1024 * 1024)).clamp(0.02, 1.0);
-    final usedPct = (usedRatio * 100).round();
+    final rawRatio = totalBytes / (2 * 1024 * 1024 * 1024);
+    final usedRatio = totalBytes == 0 ? 0.0 : rawRatio.clamp(0.01, 1.0);
+    final usedLabel = totalBytes == 0
+        ? '0%'
+        : (rawRatio < 0.01 ? '<1%' : '${(rawRatio * 100).round()}%');
 
-    return Stack(
-      children: [
-        SafeArea(
-          bottom: false,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.pageMargin,
-              OvSpacing.gutterMd,
-              OvSpacing.pageMargin,
-              OvSpacing.dockClearance,
+    Widget buildGridCard(SafeDocumentItem doc) {
+      return OvLiquidGlassSurface(
+        style: OvGlassStyle.surface,
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
+        padding: const EdgeInsets.all(OvSpacing.gutterMd),
+        onTap: () => showVaultPlusDocDetailSheet(
+          context,
+          doc: doc,
+          isVi: isVi,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  doc.isPdf
+                      ? Symbols.picture_as_pdf
+                      : doc.isImage
+                          ? Symbols.image
+                          : Symbols.description,
+                  color: ov.primaryContainer,
+                ),
+                if (doc.isFavorite) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    Symbols.star,
+                    size: 16,
+                    fill: 1.0,
+                    color: ov.warning,
+                  ),
+                ],
+                const Spacer(),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => showVaultPlusDocOptionsSheet(
+                    context,
+                    ref: ref,
+                    doc: doc,
+                    isVi: isVi,
+                  ),
+                  icon: Icon(
+                    Symbols.more_horiz,
+                    size: 18,
+                    color: ov.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
-            children: [
-              // Header: Emerald shield + Vault+ + live countdown + Settings + Help + Lock
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: ov.successSoft,
-                      borderRadius: BorderRadius.circular(OvRadius.standard),
-                    ),
-                    child: Icon(
-                      Symbols.shield_lock,
-                      size: 22,
-                      fill: 1.0,
-                      color: ov.success,
-                    ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                l10n.tabVaultPlus,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.headlineMedium,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ov.successSoft,
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.full),
-                              ),
-                              child: Text(
-                                _formatMmSs(_autoLockRemainingSec),
-                                style: OpenVaultTheme.monoStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: ov.success,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          isVi
-                              ? 'Không gian tài liệu bảo mật'
-                              : 'Isolated document space',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall
-                              ?.copyWith(color: ov.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => context.push('/vault-plus/settings'),
-                    icon: const Icon(Symbols.settings),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => setState(() => _showTour = true),
-                    icon: const Icon(Symbols.help_outline),
-                  ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                    onTap: () =>
-                        ref.read(vaultPlusStateProvider.notifier).lockSafe(),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.errorContainer.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Symbols.lock, size: 15, color: ov.error),
-                          const SizedBox(width: 4),
-                          Text(
-                            isVi ? 'Khóa' : 'Lock',
-                            style: textTheme.labelSmall
-                                ?.copyWith(color: ov.error),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
+            const SizedBox(height: OvSpacing.gutterMd),
+            Text(
+              doc.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'OVSF v1 · ${(doc.byteLength / 1024).toStringAsFixed(1)} KB',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _activityTick.value++,
+      child: Stack(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterMd,
+                OvSpacing.pageMargin,
+                OvSpacing.dockClearance,
               ),
-
-              const SizedBox(height: OvSpacing.gutterMd),
-
-              // Search & New Folder row
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _searchCtrl,
-                      onChanged: (_) => setState(() {}),
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Symbols.search),
-                        hintText: isVi
-                            ? 'Tìm tài liệu trong Vault+...'
-                            : 'Search Vault+ documents...',
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  ItemGlassCircleButton(
-                    icon: Symbols.create_new_folder,
-                    onTap: () => showVaultPlusCreateFolderSheet(
-                      context,
-                      ref: ref,
-                      isVi: isVi,
-                    ),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: OvSpacing.gutterMd),
-
-              // Asymmetric 6:6 Bento Overview Strip
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header: Emerald shield + Vault+ + isolated countdown + Settings + Help + Lock
+                Row(
                   children: [
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(OvRadius.xl),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              ov.primary,
-                              ov.primaryContainer,
-                              Color.lerp(ov.primaryContainer, ov.surface, 0.25)!,
-                            ],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: ov.primaryContainer.withValues(alpha: 0.36),
-                              blurRadius: 24,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: ov.onPrimary.withValues(alpha: 0.2),
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.full),
-                                  ),
-                                  child: Text(
-                                    'AES-256',
-                                    style: OpenVaultTheme.monoStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: ov.onPrimary,
-                                    ),
-                                  ),
-                                ),
-                                Icon(
-                                  Symbols.verified_user,
-                                  color: ov.onPrimary,
-                                  size: 20,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: OvSpacing.gutterMd),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  mbText,
-                                  style: textTheme.headlineMedium?.copyWith(
-                                    color: ov.onPrimary,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  isVi
-                                      ? '${safe.documents.length} tệp · ${safe.folders.length} thư mục'
-                                      : '${safe.documents.length} files · ${safe.folders.length} folders',
-                                  style: textTheme.bodySmall
-                                      ?.copyWith(color: ov.onPrimaryContainer),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ClipRRect(
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.full),
-                                    child: LinearProgressIndicator(
-                                      value: usedRatio,
-                                      minHeight: 6,
-                                      backgroundColor:
-                                          ov.onPrimary.withValues(alpha: 0.24),
-                                      color: ov.onPrimary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '$usedPct%',
-                                  style: OpenVaultTheme.monoStyle(
-                                    fontSize: 11,
-                                    color: ov.onPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: ov.successSoft,
+                        borderRadius: BorderRadius.circular(OvRadius.standard),
+                      ),
+                      child: Icon(
+                        Symbols.shield_lock,
+                        size: 22,
+                        fill: 1.0,
+                        color: ov.success,
                       ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(
-                            child: OvLiquidGlassSurface(
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  l10n.tabVaultPlus,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.headlineMedium,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              _AutoLockCountdownPill(
+                                minutes: safe.autoLockMinutes,
+                                activityTick: _activityTick,
+                                onExpired: () {
+                                  if (mounted) {
+                                    ref
+                                        .read(vaultPlusStateProvider.notifier)
+                                        .lockSafe();
+                                  }
+                                },
+                              ),
+                            ],
+                          ),
+                          Text(
+                            isVi
+                                ? 'Không gian tài liệu bảo mật'
+                                : 'Isolated document space',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.bodySmall
+                                ?.copyWith(color: ov.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => context.push('/vault-plus/settings'),
+                      icon: const Icon(Symbols.settings),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _showTour = true),
+                      icon: const Icon(Symbols.help_outline),
+                    ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                      onTap: () =>
+                          ref.read(vaultPlusStateProvider.notifier).lockSafe(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ov.errorContainer.withValues(alpha: 0.72),
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Symbols.lock, size: 15, color: ov.error),
+                            const SizedBox(width: 4),
+                            Text(
+                              isVi ? 'Khóa' : 'Lock',
+                              style: textTheme.labelSmall
+                                  ?.copyWith(color: ov.error),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: OvSpacing.gutterMd),
+
+                // Search & New Folder row
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _searchCtrl,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Symbols.search),
+                          hintText: isVi
+                              ? 'Tìm tài liệu trong Vault+...'
+                              : 'Search Vault+ documents...',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    ItemGlassCircleButton(
+                      icon: Symbols.create_new_folder,
+                      onTap: () => showVaultPlusCreateFolderSheet(
+                        context,
+                        ref: ref,
+                        isVi: isVi,
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: OvSpacing.gutterMd),
+
+                // Asymmetric 6:6 Bento Overview Strip
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(OvRadius.xl),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                ov.primary,
+                                ov.primaryContainer,
+                                Color.lerp(
+                                  ov.primaryContainer,
+                                  ov.surface,
+                                  0.25,
+                                )!,
+                              ],
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color:
+                                    ov.primaryContainer.withValues(alpha: 0.36),
+                                blurRadius: 24,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          ov.onPrimary.withValues(alpha: 0.2),
+                                      borderRadius:
+                                          BorderRadius.circular(OvRadius.full),
+                                    ),
+                                    child: Text(
+                                      'AES-256',
+                                      style: OpenVaultTheme.monoStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: ov.onPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Symbols.verified_user,
+                                    color: ov.onPrimary,
+                                    size: 20,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: OvSpacing.gutterMd),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    mbText,
+                                    style: textTheme.headlineMedium?.copyWith(
+                                      color: ov.onPrimary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  Text(
+                                    isVi
+                                        ? '${safe.documents.length} tệp · ${safe.folders.length} thư mục'
+                                        : '${safe.documents.length} files · ${safe.folders.length} folders',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: ov.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: OvSpacing.gutterSm),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ClipRRect(
+                                      borderRadius:
+                                          BorderRadius.circular(OvRadius.full),
+                                      child: LinearProgressIndicator(
+                                        value: usedRatio,
+                                        minHeight: 6,
+                                        backgroundColor:
+                                            ov.onPrimary.withValues(alpha: 0.24),
+                                        color: ov.onPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    usedLabel,
+                                    style: OpenVaultTheme.monoStyle(
+                                      fontSize: 11,
+                                      color: ov.onPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: OvLiquidGlassSurface(
+                                style: OvGlassStyle.surface,
+                                borderRadius: BorderRadius.circular(OvRadius.xl),
+                                tintColor: ov.surfaceContainerLowest
+                                    .withValues(alpha: 0.92),
+                                padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                                onTap: () {
+                                  final next = safe.selectedFolder == null
+                                      ? safe.folders.firstOrNull
+                                      : null;
+                                  ref
+                                      .read(vaultPlusStateProvider.notifier)
+                                      .setSelectedFolder(next);
+                                },
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Container(
+                                          width: 32,
+                                          height: 32,
+                                          decoration: BoxDecoration(
+                                            color: ov.warningSoft,
+                                            borderRadius: BorderRadius.circular(
+                                              OvRadius.sm,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            Symbols.folder,
+                                            size: 18,
+                                            fill: 1.0,
+                                            color: ov.warning,
+                                          ),
+                                        ),
+                                        Icon(
+                                          Symbols.chevron_right,
+                                          size: 18,
+                                          color: ov.onSurfaceVariant,
+                                        ),
+                                      ],
+                                    ),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          safe.selectedFolder ??
+                                              (isVi
+                                                  ? 'Tất cả thư mục'
+                                                  : 'All folders'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.titleSmall,
+                                        ),
+                                        Text(
+                                          isVi
+                                              ? '${safe.folders.length} thư mục'
+                                              : '${safe.folders.length} folders',
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: ov.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: OvSpacing.gutterSm),
+                            OvLiquidGlassSurface(
                               style: OvGlassStyle.surface,
                               borderRadius: BorderRadius.circular(OvRadius.xl),
                               tintColor: ov.surfaceContainerLowest
                                   .withValues(alpha: 0.92),
                               padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                              onTap: () {
-                                final next = safe.selectedFolder == null
-                                    ? safe.folders.firstOrNull
-                                    : null;
-                                ref
-                                    .read(vaultPlusStateProvider.notifier)
-                                    .setSelectedFolder(next);
-                              },
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                              onTap: () => context.push('/vault-plus/camera'),
+                              child: Row(
                                 children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Container(
-                                        width: 32,
-                                        height: 32,
-                                        decoration: BoxDecoration(
-                                          color: ov.warningSoft,
-                                          borderRadius: BorderRadius.circular(
-                                            OvRadius.sm,
+                                  Container(
+                                    width: 32,
+                                    height: 32,
+                                    decoration: BoxDecoration(
+                                      color: ov.accentSoft,
+                                      borderRadius:
+                                          BorderRadius.circular(OvRadius.sm),
+                                    ),
+                                    child: Icon(
+                                      Symbols.document_scanner,
+                                      size: 18,
+                                      color: ov.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          l10n.vaultPlusCaptureCamera,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.labelLarge
+                                              ?.copyWith(fontSize: 12.5),
+                                        ),
+                                        Text(
+                                          isVi ? 'Không lưu tạm' : 'RAM-only',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            fontSize: 11,
+                                            color: ov.onSurfaceVariant,
                                           ),
                                         ),
-                                        child: Icon(
-                                          Symbols.folder,
-                                          size: 18,
-                                          fill: 1.0,
-                                          color: ov.warning,
-                                        ),
-                                      ),
-                                      Icon(
-                                        Symbols.chevron_right,
-                                        size: 18,
-                                        color: ov.onSurfaceVariant,
-                                      ),
-                                    ],
-                                  ),
-                                  Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        safe.selectedFolder ??
-                                            (isVi
-                                                ? 'Tất cả thư mục'
-                                                : 'All folders'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.titleSmall,
-                                      ),
-                                      Text(
-                                        isVi
-                                            ? '${safe.folders.length} thư mục'
-                                            : '${safe.folders.length} folders',
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: ov.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          OvLiquidGlassSurface(
-                            style: OvGlassStyle.surface,
-                            borderRadius: BorderRadius.circular(OvRadius.xl),
-                            tintColor: ov.surfaceContainerLowest
-                                .withValues(alpha: 0.92),
-                            padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                            onTap: () => context.push('/vault-plus/camera'),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 32,
-                                  height: 32,
-                                  decoration: BoxDecoration(
-                                    color: ov.accentSoft,
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.sm),
-                                  ),
-                                  child: Icon(
-                                    Symbols.document_scanner,
-                                    size: 18,
-                                    color: ov.primary,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        l10n.vaultPlusCaptureCamera,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelLarge
-                                            ?.copyWith(fontSize: 12.5),
-                                      ),
-                                      Text(
-                                        isVi ? 'Không lưu tạm' : 'RAM-only',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          fontSize: 11,
-                                          color: ov.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: OvSpacing.gutterMd),
-
-              // Storage Filter Pills + Folders
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _FilterChipPill(
-                      label: l10n.vaultPlusFilterAll,
-                      selected: safe.storageFilter == SafeStorageFilter.all &&
-                          safe.selectedFolder == null,
-                      onTap: () {
-                        final n = ref.read(vaultPlusStateProvider.notifier);
-                        n.setFilter(SafeStorageFilter.all);
-                        n.setSelectedFolder(null);
-                      },
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    _FilterChipPill(
-                      label: isVi ? 'Yêu thích' : 'Favorites',
-                      selected:
-                          safe.storageFilter == SafeStorageFilter.favorites,
-                      onTap: () => ref
-                          .read(vaultPlusStateProvider.notifier)
-                          .setFilter(SafeStorageFilter.favorites),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    _FilterChipPill(
-                      label: l10n.vaultPlusFilterDocs,
-                      selected:
-                          safe.storageFilter == SafeStorageFilter.documents,
-                      onTap: () => ref
-                          .read(vaultPlusStateProvider.notifier)
-                          .setFilter(SafeStorageFilter.documents),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    _FilterChipPill(
-                      label: l10n.vaultPlusFilterPhotos,
-                      selected: safe.storageFilter == SafeStorageFilter.photos,
-                      onTap: () => ref
-                          .read(vaultPlusStateProvider.notifier)
-                          .setFilter(SafeStorageFilter.photos),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    _FilterChipPill(
-                      label: l10n.vaultPlusFilterNotes,
-                      selected: safe.storageFilter == SafeStorageFilter.notes,
-                      onTap: () => ref
-                          .read(vaultPlusStateProvider.notifier)
-                          .setFilter(SafeStorageFilter.notes),
-                    ),
-                    for (final folder in safe.folders) ...[
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      GestureDetector(
-                        onLongPress: () => showVaultPlusFolderOptionsSheet(
-                          context,
-                          ref: ref,
-                          folderName: folder,
-                          itemCount: safe.documents
-                              .where((d) => d.folderId == folder)
-                              .length,
-                          isVi: isVi,
+                          ],
                         ),
-                        child: _FilterChipPill(
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: OvSpacing.gutterMd),
+
+                // Storage Filter Pills + Folders
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChipPill(
+                        label: l10n.vaultPlusFilterAll,
+                        selected: safe.storageFilter == SafeStorageFilter.all &&
+                            safe.selectedFolder == null,
+                        onTap: () {
+                          final n = ref.read(vaultPlusStateProvider.notifier);
+                          n.setFilter(SafeStorageFilter.all);
+                          n.setSelectedFolder(null);
+                        },
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      _FilterChipPill(
+                        label: isVi ? 'Yêu thích' : 'Favorites',
+                        selected:
+                            safe.storageFilter == SafeStorageFilter.favorites,
+                        onTap: () => ref
+                            .read(vaultPlusStateProvider.notifier)
+                            .setFilter(SafeStorageFilter.favorites),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      _FilterChipPill(
+                        label: l10n.vaultPlusFilterDocs,
+                        selected:
+                            safe.storageFilter == SafeStorageFilter.documents,
+                        onTap: () => ref
+                            .read(vaultPlusStateProvider.notifier)
+                            .setFilter(SafeStorageFilter.documents),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      _FilterChipPill(
+                        label: l10n.vaultPlusFilterPhotos,
+                        selected: safe.storageFilter == SafeStorageFilter.photos,
+                        onTap: () => ref
+                            .read(vaultPlusStateProvider.notifier)
+                            .setFilter(SafeStorageFilter.photos),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      _FilterChipPill(
+                        label: l10n.vaultPlusFilterNotes,
+                        selected: safe.storageFilter == SafeStorageFilter.notes,
+                        onTap: () => ref
+                            .read(vaultPlusStateProvider.notifier)
+                            .setFilter(SafeStorageFilter.notes),
+                      ),
+                      for (final folder in safe.folders) ...[
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        _FilterChipPill(
                           label: folder,
                           selected: safe.selectedFolder == folder,
                           onTap: () => ref
@@ -1524,267 +1597,465 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 safe.selectedFolder == folder ? null : folder,
                               ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
 
-              const SizedBox(height: OvSpacing.gutterMd),
+                const SizedBox(height: OvSpacing.gutterMd),
 
-              // Section Header: Tài liệu & Thư mục + Grid/List + Add
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${isVi ? 'Tài liệu & Thư mục' : 'Documents & Folders'} (${docs.length})',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall,
-                    ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => ref
-                        .read(vaultPlusStateProvider.notifier)
-                        .toggleGridView(),
-                    icon: Icon(
-                      safe.isGridView ? Symbols.view_agenda : Symbols.grid_view,
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    onPressed: () => showVaultPlusAddDocumentSheet(
-                      context,
-                      ref: ref,
-                      isVi: isVi,
-                    ),
-                    icon: const Icon(Symbols.add, size: 18),
-                    label: Text(isVi ? 'Thêm' : 'Add'),
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: OvSpacing.gutterSm),
-
-              if (docs.isEmpty)
-                OvLiquidGlassSurface(
-                  style: OvGlassStyle.surface,
-                  borderRadius: BorderRadius.circular(OvRadius.xl),
-                  tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-                  padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                  child: Column(
-                    children: [
-                      Icon(
-                        query.isNotEmpty
-                            ? Symbols.search_off
-                            : Symbols.shield_lock,
-                        size: 40,
-                        color: ov.onSurfaceVariant,
-                      ),
-                      const SizedBox(height: OvSpacing.gutterSm),
-                      Text(
-                        query.isNotEmpty
-                            ? (isVi
-                                ? 'Không tìm thấy tài liệu phù hợp'
-                                : 'No matching documents')
-                            : (isVi
-                                ? 'Chưa có tài liệu trong Vault+'
-                                : 'No documents in Vault+ yet'),
-                        textAlign: TextAlign.center,
+                // Section Header: Tài liệu & Thư mục + Folder Options + Grid/List + Add
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${isVi ? 'Tài liệu & Thư mục' : 'Documents & Folders'} (${docs.length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: textTheme.titleSmall,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isVi
-                            ? 'Thêm PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo ghi chú nhanh mã hóa.'
-                            : 'Add PDFs, gallery photos, RAM camera scans, or encrypted quick notes.',
-                        textAlign: TextAlign.center,
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: OvSpacing.gutterMd),
-                      FilledButton.icon(
-                        onPressed: () => showVaultPlusAddDocumentSheet(
+                    ),
+                    if (safe.selectedFolder != null)
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => showVaultPlusFolderOptionsSheet(
                           context,
                           ref: ref,
+                          folderName: safe.selectedFolder!,
+                          itemCount: safe.documents
+                              .where((d) => d.folderId == safe.selectedFolder)
+                              .length,
                           isVi: isVi,
                         ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ov.primaryContainer,
-                          foregroundColor: ov.onPrimary,
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: const Icon(Symbols.add),
-                        label: Text(
-                          isVi ? 'Thêm tài liệu' : 'Add document',
-                        ),
+                        icon: const Icon(Symbols.more_horiz),
                       ),
-                    ],
-                  ),
-                )
-              else if (safe.isGridView)
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: docs.length,
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: OvSpacing.gutterMd,
-                    crossAxisSpacing: OvSpacing.gutterMd,
-                    childAspectRatio: 1.04,
-                  ),
-                  itemBuilder: (context, index) {
-                    final doc = docs[index];
-                    return OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor:
-                          ov.surfaceContainerLowest.withValues(alpha: 0.92),
-                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                      onTap: () => showVaultPlusDocDetailSheet(
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => ref
+                          .read(vaultPlusStateProvider.notifier)
+                          .toggleGridView(),
+                      icon: Icon(
+                        safe.isGridView
+                            ? Symbols.view_agenda
+                            : Symbols.grid_view,
+                      ),
+                    ),
+                    FilledButton.tonalIcon(
+                      onPressed: () => showVaultPlusAddDocumentSheet(
                         context,
-                        doc: doc,
+                        ref: ref,
                         isVi: isVi,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                doc.isPdf
-                                    ? Symbols.picture_as_pdf
-                                    : doc.isImage
-                                        ? Symbols.image
-                                        : Symbols.description,
-                                color: ov.primaryContainer,
+                      icon: const Icon(Symbols.add, size: 18),
+                      label: Text(isVi ? 'Thêm' : 'Add'),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: OvSpacing.gutterSm),
+
+                // Visible folder cards with one-tap more_horiz menu
+                if (safe.folders.isNotEmpty &&
+                    safe.selectedFolder == null &&
+                    query.isEmpty) ...[
+                  for (final folder in safe.folders)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
+                      child: OvLiquidGlassSurface(
+                        style: OvGlassStyle.surface,
+                        borderRadius: BorderRadius.circular(OvRadius.xl),
+                        tintColor:
+                            ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterMd,
+                          vertical: OvSpacing.gutterSm,
+                        ),
+                        onTap: () => ref
+                            .read(vaultPlusStateProvider.notifier)
+                            .setSelectedFolder(folder),
+                        child: Row(
+                          children: [
+                            Icon(Symbols.folder, color: ov.warning),
+                            const SizedBox(width: OvSpacing.gutterMd),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    folder,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleSmall,
+                                  ),
+                                  Text(
+                                    '${safe.documents.where((d) => d.folderId == folder).length} ${isVi ? 'tài liệu' : 'items'}',
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: ov.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              if (doc.isFavorite) ...[
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Symbols.star,
-                                  size: 16,
-                                  fill: 1.0,
-                                  color: ov.warning,
-                                ),
-                              ],
-                              const Spacer(),
-                              IconButton(
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () => showVaultPlusDocOptionsSheet(
-                                  context,
-                                  ref: ref,
-                                  doc: doc,
-                                  isVi: isVi,
-                                ),
-                                icon: Icon(
-                                  Symbols.more_horiz,
-                                  size: 18,
-                                  color: ov.onSurfaceVariant,
-                                ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => showVaultPlusFolderOptionsSheet(
+                                context,
+                                ref: ref,
+                                folderName: folder,
+                                itemCount: safe.documents
+                                    .where((d) => d.folderId == folder)
+                                    .length,
+                                isVi: isVi,
+                              ),
+                              icon: Icon(
+                                Symbols.more_horiz,
+                                color: ov.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+
+                if (docs.isEmpty)
+                  OvLiquidGlassSurface(
+                    style: OvGlassStyle.surface,
+                    borderRadius: BorderRadius.circular(OvRadius.xl),
+                    tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                    padding: const EdgeInsets.all(OvSpacing.gutterXl),
+                    child: Column(
+                      children: [
+                        Icon(
+                          hasActiveFilter
+                              ? Symbols.search_off
+                              : Symbols.shield_lock,
+                          size: 40,
+                          color: ov.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: OvSpacing.gutterSm),
+                        Text(
+                          hasActiveFilter
+                              ? (isVi
+                                  ? 'Không tìm thấy tài liệu phù hợp'
+                                  : 'No matching documents')
+                              : (isVi
+                                  ? 'Chưa có tài liệu trong Vault+'
+                                  : 'No documents in Vault+ yet'),
+                          textAlign: TextAlign.center,
+                          style: textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          hasActiveFilter
+                              ? (isVi
+                                  ? 'Thử đổi từ khóa hoặc xóa bộ lọc đang chọn.'
+                                  : 'Try another keyword or clear active filters.')
+                              : (isVi
+                                  ? 'Thêm PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo ghi chú nhanh mã hóa.'
+                                  : 'Add PDFs, gallery photos, RAM camera scans, or encrypted quick notes.'),
+                          textAlign: TextAlign.center,
+                          style: textTheme.bodySmall
+                              ?.copyWith(color: ov.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: OvSpacing.gutterMd),
+                        if (hasActiveFilter)
+                          OutlinedButton(
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              final n =
+                                  ref.read(vaultPlusStateProvider.notifier);
+                              n.setFilter(SafeStorageFilter.all);
+                              n.setSelectedFolder(null);
+                              setState(() {});
+                            },
+                            style: OutlinedButton.styleFrom(
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Text(isVi ? 'Xem tất cả' : 'Show all'),
+                          )
+                        else
+                          FilledButton.icon(
+                            onPressed: () => showVaultPlusAddDocumentSheet(
+                              context,
+                              ref: ref,
+                              isVi: isVi,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: ov.primaryContainer,
+                              foregroundColor: ov.onPrimary,
+                              shape: const StadiumBorder(),
+                            ),
+                            icon: const Icon(Symbols.add),
+                            label: Text(
+                              isVi ? 'Thêm tài liệu' : 'Add document',
+                            ),
+                          ),
+                      ],
+                    ),
+                  )
+                else if (safe.isGridView)
+                  Column(
+                    children: [
+                      for (int i = 0; i < docs.length; i += 2) ...[
+                        if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
+                        IntrinsicHeight(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(child: buildGridCard(docs[i])),
+                              const SizedBox(width: OvSpacing.gutterMd),
+                              Expanded(
+                                child: i + 1 < docs.length
+                                    ? buildGridCard(docs[i + 1])
+                                    : const SizedBox.shrink(),
                               ),
                             ],
                           ),
-                          const Spacer(),
-                          Text(
-                            doc.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'OVSF v1 · ${(doc.byteLength / 1024).toStringAsFixed(1)} KB',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
-                          ),
-                        ],
+                        ),
+                      ],
+                    ],
+                  )
+                else
+                  ...docs.map((doc) {
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
+                      child: OvLiquidGlassSurface(
+                        style: OvGlassStyle.surface,
+                        borderRadius: BorderRadius.circular(OvRadius.xl),
+                        tintColor:
+                            ov.surfaceContainerLowest.withValues(alpha: 0.92),
+                        padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                        onTap: () => showVaultPlusDocDetailSheet(
+                          context,
+                          doc: doc,
+                          isVi: isVi,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              doc.isPdf
+                                  ? Symbols.picture_as_pdf
+                                  : doc.isImage
+                                      ? Symbols.image
+                                      : Symbols.description,
+                              color: ov.primaryContainer,
+                            ),
+                            const SizedBox(width: OvSpacing.gutterMd),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    doc.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleSmall,
+                                  ),
+                                  Text(
+                                    '${doc.createdAt} · OVSF v1',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall
+                                        ?.copyWith(color: ov.onSurfaceVariant),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (doc.isFavorite)
+                              Icon(
+                                Symbols.star,
+                                size: 18,
+                                fill: 1.0,
+                                color: ov.warning,
+                              ),
+                            IconButton(
+                              onPressed: () => showVaultPlusDocOptionsSheet(
+                                context,
+                                ref: ref,
+                                doc: doc,
+                                isVi: isVi,
+                              ),
+                              icon: Icon(
+                                Symbols.more_horiz,
+                                color: ov.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     );
-                  },
-                )
-              else
-                ...docs.map((doc) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
-                    child: OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor:
-                          ov.surfaceContainerLowest.withValues(alpha: 0.92),
-                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                      onTap: () => showVaultPlusDocDetailSheet(
-                        context,
-                        doc: doc,
-                        isVi: isVi,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            doc.isPdf
-                                ? Symbols.picture_as_pdf
-                                : doc.isImage
-                                    ? Symbols.image
-                                    : Symbols.description,
-                            color: ov.primaryContainer,
-                          ),
-                          const SizedBox(width: OvSpacing.gutterMd),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  doc.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleSmall,
-                                ),
-                                Text(
-                                  '${doc.createdAt} · OVSF v1',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodySmall
-                                      ?.copyWith(color: ov.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (doc.isFavorite)
-                            Icon(
-                              Symbols.star,
-                              size: 18,
-                              fill: 1.0,
-                              color: ov.warning,
-                            ),
-                          IconButton(
-                            onPressed: () => showVaultPlusDocOptionsSheet(
-                              context,
-                              ref: ref,
-                              doc: doc,
-                              isVi: isVi,
-                            ),
-                            icon: Icon(
-                              Symbols.more_horiz,
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-            ],
+                  }),
+
+                const SizedBox(height: OvSpacing.gutterLg),
+                Text(
+                  isVi
+                      ? 'Mã hóa cục bộ AES-256-GCM trước khi đồng bộ'
+                      : 'Encrypted locally with AES-256-GCM before sync',
+                  textAlign: TextAlign.center,
+                  style: textTheme.labelSmall
+                      ?.copyWith(color: ov.onSurfaceVariant),
+                ),
+              ],
+            ),
           ),
+          if (_showTour)
+            TourCoachmarkOverlay(
+              steps: OpenVaultTourSpecs.vaultPlusTour(isVi),
+              onComplete: () => setState(() => _showTour = false),
+              onSkip: () => setState(() => _showTour = false),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AutoLockCountdownPill extends StatefulWidget {
+  const _AutoLockCountdownPill({
+    required this.minutes,
+    required this.activityTick,
+    required this.onExpired,
+  });
+
+  final int minutes;
+  final ValueNotifier<int> activityTick;
+  final VoidCallback onExpired;
+
+  @override
+  State<_AutoLockCountdownPill> createState() => _AutoLockCountdownPillState();
+}
+
+class _AutoLockCountdownPillState extends State<_AutoLockCountdownPill> {
+  Timer? _timer;
+  late int _remaining;
+
+  @override
+  void initState() {
+    super.initState();
+    _remaining = widget.minutes * 60;
+    widget.activityTick.addListener(_onActivity);
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_remaining > 1) {
+        setState(() => _remaining--);
+      } else {
+        _timer?.cancel();
+        widget.onExpired();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _AutoLockCountdownPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.minutes != widget.minutes) {
+      setState(() => _remaining = widget.minutes * 60);
+    }
+  }
+
+  void _onActivity() {
+    if (!mounted) return;
+    _remaining = widget.minutes * 60;
+  }
+
+  @override
+  void dispose() {
+    widget.activityTick.removeListener(_onActivity);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final m = (_remaining ~/ 60).toString();
+    final s = (_remaining % 60).toString().padLeft(2, '0');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: ov.successSoft,
+        borderRadius: BorderRadius.circular(OvRadius.full),
+      ),
+      child: Text(
+        '$m:$s',
+        style: OpenVaultTheme.monoStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: ov.success,
         ),
-        if (_showTour)
-          TourCoachmarkOverlay(
-            steps: OpenVaultTourSpecs.vaultPlusTour(isVi),
-            onComplete: () => setState(() => _showTour = false),
-            onSkip: () => setState(() => _showTour = false),
+      ),
+    );
+  }
+}
+
+class _CooldownCountdownCard extends StatefulWidget {
+  const _CooldownCountdownCard({
+    required this.cooldownUntil,
+    required this.isVi,
+  });
+
+  final DateTime? cooldownUntil;
+  final bool isVi;
+
+  @override
+  State<_CooldownCountdownCard> createState() => _CooldownCountdownCardState();
+}
+
+class _CooldownCountdownCardState extends State<_CooldownCountdownCard> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final rem = widget.cooldownUntil == null
+        ? 0
+        : widget.cooldownUntil!
+            .difference(DateTime.now())
+            .inSeconds
+            .clamp(0, 900);
+    final m = (rem ~/ 60).toString();
+    final s = (rem % 60).toString().padLeft(2, '0');
+
+    return Container(
+      padding: const EdgeInsets.all(OvSpacing.gutterMd),
+      decoration: BoxDecoration(
+        color: ov.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(OvRadius.lg),
+      ),
+      child: Column(
+        children: [
+          Text(
+            widget.isVi
+                ? 'Thời gian mở khóa tự động còn lại'
+                : 'Time remaining until auto-unlock',
+            style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
           ),
-      ],
+          const SizedBox(height: 4),
+          Text(
+            '$m:$s',
+            style: textTheme.displaySmall?.copyWith(
+              color: ov.error,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

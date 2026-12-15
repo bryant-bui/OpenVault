@@ -1178,12 +1178,21 @@ class VaultPlusState {
 class VaultPlusNotifier extends Notifier<VaultPlusState> {
   // Strictly in-RAM E2EE safe key. Never persisted to disk in plaintext!
   String? _safeKeyB64;
+  String? _biometricCachedSafeKeyB64;
+  String? _recoveryEncryptedSafeKey;
+  String? _recoverySaltB64;
   String? _passphraseVerifier;
   String? _passphraseSaltB64;
   String? _encryptedSafeKey;
 
   @override
   VaultPlusState build() => const VaultPlusState();
+
+  void clearError() {
+    if (state.lastError != null) {
+      state = state.copyWith(clearError: true);
+    }
+  }
 
   /// Initializes Vault+ using a strong passphrase (>= 8 chars, recommended >= 20) — zero PIN.
   bool setupPassphrase(
@@ -1192,7 +1201,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool requireRecoveryConfirmation = false,
   }) {
     if (passphrase.length < 8) {
-      state = state.copyWith(lastError: 'Passphrase must be at least 8 characters');
+      state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
     }
     final bridge = RustCryptoBridge.instance;
@@ -1207,7 +1216,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       'forNewAccount': true,
     });
     final rec = bridge.call('generate_recovery_key');
+    final formattedKey = rec['formatted']?.toString() ?? '';
+    final recWrapped = bridge.call('protect_safe_key_with_recovery_key', {
+      'safeKeyB64': safeKey,
+      'recoveryKey': formattedKey,
+      'iterations': 100000,
+    });
     _safeKeyB64 = safeKey;
+    _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
+    _recoverySaltB64 = recWrapped['saltB64']?.toString();
+    _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
     _passphraseSaltB64 = protected['saltB64']?.toString();
     _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
     _passphraseVerifier = passphrase;
@@ -1220,7 +1238,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       failedAttempts: 0,
       clearCooldown: true,
       clearError: true,
-      safeRecoveryCode: rec['formatted']?.toString(),
+      safeRecoveryCode: formattedKey,
       documents: const [],
     );
     return true;
@@ -1232,11 +1250,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   bool changePassphrase(String currentPassphrase, String newPassphrase) {
     if (_passphraseVerifier != null && currentPassphrase != _passphraseVerifier) {
-      state = state.copyWith(lastError: 'Current passphrase does not match');
+      state = state.copyWith(lastError: 'current_passphrase_mismatch');
       return false;
     }
     if (newPassphrase.length < 8) {
-      state = state.copyWith(lastError: 'Passphrase must be at least 8 characters');
+      state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
     }
     final bridge = RustCryptoBridge.instance;
@@ -1251,6 +1269,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       'forNewAccount': true,
     });
     _safeKeyB64 = safeKey;
+    if (state.biometricFetchEnabled) {
+      _biometricCachedSafeKeyB64 = safeKey;
+    }
     _passphraseSaltB64 = protected['saltB64']?.toString();
     _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
     _passphraseVerifier = newPassphrase;
@@ -1263,22 +1284,36 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     required String newPassphrase,
     bool regenerateKey = true,
   }) {
-    final trimmedKey = recoveryKey.trim();
-    final expected = state.safeRecoveryCode;
-    final matchesStored =
-        expected != null && expected.isNotEmpty && trimmedKey == expected;
-    final validFormat =
-        trimmedKey.startsWith('OVRK-') && trimmedKey.length >= 16;
-    if (!matchesStored && (expected != null && expected.isNotEmpty || !validFormat)) {
-      state = state.copyWith(lastError: 'Invalid recovery key');
+    if (newPassphrase.length < 8) {
+      state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
     }
-    if (newPassphrase.length < 8) {
-      state = state.copyWith(lastError: 'Passphrase must be at least 8 characters');
+    final trimmedKey = recoveryKey.trim();
+    if (_recoveryEncryptedSafeKey == null ||
+        _recoverySaltB64 == null ||
+        trimmedKey.isEmpty) {
+      state = state.copyWith(lastError: 'invalid_recovery_key');
       return false;
     }
     final bridge = RustCryptoBridge.instance;
-    final safeKey = _safeKeyB64 ?? bridge.generateUserSymmetricKeyB64();
+    late final String safeKey;
+    try {
+      final unwrapped = bridge.call('unprotect_safe_key_with_recovery_key', {
+        'encryptedSafeKey': _recoveryEncryptedSafeKey!,
+        'recoveryKey': trimmedKey,
+        'saltB64': _recoverySaltB64!,
+        'iterations': 100000,
+      });
+      safeKey = unwrapped['safeKeyB64']?.toString() ?? '';
+      if (safeKey.isEmpty) {
+        state = state.copyWith(lastError: 'invalid_recovery_key');
+        return false;
+      }
+    } catch (_) {
+      state = state.copyWith(lastError: 'invalid_recovery_key');
+      return false;
+    }
+
     final protected = bridge.call('protect_safe_key_with_passphrase', {
       'safeKeyB64': safeKey,
       'passphrase': newPassphrase,
@@ -1289,12 +1324,26 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       'forNewAccount': true,
     });
     _safeKeyB64 = safeKey;
+    if (state.biometricFetchEnabled) {
+      _biometricCachedSafeKeyB64 = safeKey;
+    }
     _passphraseSaltB64 = protected['saltB64']?.toString();
     _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
     _passphraseVerifier = newPassphrase;
+
     String? nextKey = state.safeRecoveryCode;
     if (regenerateKey) {
-      nextKey = bridge.call('generate_recovery_key')['formatted']?.toString();
+      final rec = bridge.call('generate_recovery_key');
+      nextKey = rec['formatted']?.toString();
+      if (nextKey != null && nextKey.isNotEmpty) {
+        final recWrapped = bridge.call('protect_safe_key_with_recovery_key', {
+          'safeKeyB64': safeKey,
+          'recoveryKey': nextKey,
+          'iterations': 100000,
+        });
+        _recoverySaltB64 = recWrapped['saltB64']?.toString();
+        _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
+      }
     }
     state = state.copyWith(
       isConfigured: true,
@@ -1309,24 +1358,36 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   void regenerateRecoveryKey() {
-    final rec = RustCryptoBridge.instance.call('generate_recovery_key');
+    final bridge = RustCryptoBridge.instance;
+    final rec = bridge.call('generate_recovery_key');
+    final formatted = rec['formatted']?.toString();
+    if (_safeKeyB64 != null && formatted != null && formatted.isNotEmpty) {
+      final recWrapped = bridge.call('protect_safe_key_with_recovery_key', {
+        'safeKeyB64': _safeKeyB64!,
+        'recoveryKey': formatted,
+        'iterations': 100000,
+      });
+      _recoverySaltB64 = recWrapped['saltB64']?.toString();
+      _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
+    }
     state = state.copyWith(
-      safeRecoveryCode: rec['formatted']?.toString(),
+      safeRecoveryCode: formatted,
       clearError: true,
     );
   }
 
-  bool resetVaultPlus({
-    String? confirmPassphrase,
-    bool forceFromCooldown = false,
-  }) {
-    if (!forceFromCooldown &&
-        _passphraseVerifier != null &&
+  bool resetVaultPlus({required String confirmPassphrase}) {
+    if (!state.isConfigured ||
+        confirmPassphrase.isEmpty ||
+        _passphraseVerifier == null ||
         confirmPassphrase != _passphraseVerifier) {
-      state = state.copyWith(lastError: 'Incorrect Vault+ passphrase');
+      state = state.copyWith(lastError: 'wrong_passphrase');
       return false;
     }
     _safeKeyB64 = null;
+    _biometricCachedSafeKeyB64 = null;
+    _recoveryEncryptedSafeKey = null;
+    _recoverySaltB64 = null;
     _passphraseVerifier = null;
     _passphraseSaltB64 = null;
     _encryptedSafeKey = null;
@@ -1341,6 +1402,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool? lockOnFailedAttempts,
     bool? biometricFetchEnabled,
   }) {
+    if (biometricFetchEnabled == false) {
+      _biometricCachedSafeKeyB64 = null;
+    } else if (biometricFetchEnabled == true && _safeKeyB64 != null) {
+      _biometricCachedSafeKeyB64 = _safeKeyB64;
+    }
     state = state.copyWith(
       autoLockMinutes: autoLockMinutes,
       lockOnExit: lockOnExit,
@@ -1352,7 +1418,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   bool unlockWithPassphrase(String passphrase) {
     if (state.isInCooldown) {
-      state = state.copyWith(lastError: 'Cooldown active (15 min lock after repeated failures)');
+      state = state.copyWith(lastError: 'cooldown_active');
       return false;
     }
     if (_passphraseVerifier != null && passphrase != _passphraseVerifier) {
@@ -1362,7 +1428,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         cooldownUntil: state.lockOnFailedAttempts && attempts >= 5
             ? DateTime.now().add(const Duration(minutes: 15))
             : null,
-        lastError: 'Incorrect Vault+ passphrase',
+        lastError: 'wrong_passphrase',
       );
       return false;
     }
@@ -1380,6 +1446,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     } else {
       _safeKeyB64 = RustCryptoBridge.instance.generateUserSymmetricKeyB64();
     }
+    if (state.biometricFetchEnabled && _safeKeyB64 != null) {
+      _biometricCachedSafeKeyB64 = _safeKeyB64;
+    }
     state = state.copyWith(
       isUnlocked: true,
       failedAttempts: 0,
@@ -1389,10 +1458,18 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return true;
   }
 
-  /// Section 9.5 Fetch-on-Demand Biometric unlock flow.
-  bool unlockWithBiometrics() {
-    if (!state.biometricFetchEnabled || !state.isConfigured) return false;
-    _safeKeyB64 ??= RustCryptoBridge.instance.generateUserSymmetricKeyB64();
+  /// Section 9.5 Fetch-on-Demand Biometric unlock flow (fail-closed).
+  bool unlockWithBiometrics({bool authenticated = false}) {
+    if (!state.isConfigured || !state.biometricFetchEnabled) return false;
+    if (state.isInCooldown) {
+      state = state.copyWith(lastError: 'cooldown_active');
+      return false;
+    }
+    if (!authenticated || _biometricCachedSafeKeyB64 == null) {
+      state = state.copyWith(lastError: 'biometric_failed');
+      return false;
+    }
+    _safeKeyB64 = _biometricCachedSafeKeyB64;
     state = state.copyWith(isUnlocked: true, clearError: true);
     return true;
   }
@@ -1417,7 +1494,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   void setBiometricFetchEnabled(bool enabled) {
-    state = state.copyWith(biometricFetchEnabled: enabled);
+    updateSettings(biometricFetchEnabled: enabled);
   }
 
   /// Encrypts camera/photo/PDF payload in RAM as `OVSF v1` before adding to safe index.
@@ -1451,7 +1528,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       folderId: folderId ?? state.selectedFolder,
       isQuickNote: isQuickNote,
       noteContent: noteContent,
-      sha256Hex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
+      digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
     );
     state = state.copyWith(documents: [doc, ...state.documents]);
   }
@@ -1495,7 +1572,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             (d) => d.id == id
                 ? d.copyWith(
                     noteContent: noteContent,
-                    byteLength: utf8.encode(noteContent).length,
+                    byteLength: d.isQuickNote
+                        ? utf8.encode(noteContent).length
+                        : d.byteLength,
                   )
                 : d,
           )
@@ -1526,6 +1605,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   void renameFolder(String oldName, String newName) {
     final clean = newName.trim();
     if (clean.isEmpty || clean == oldName) return;
+    final duplicate = state.folders.any(
+      (f) => f != oldName && f.toLowerCase() == clean.toLowerCase(),
+    );
+    if (duplicate) return;
     final nextFolders = [
       for (final f in state.folders)
         if (f == oldName) clean else f,

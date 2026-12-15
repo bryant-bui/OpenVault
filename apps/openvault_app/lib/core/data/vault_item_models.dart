@@ -1182,7 +1182,7 @@ class SafeDocumentItem {
     this.isOfflineReady = true,
     this.noteContent,
     this.previewTag,
-    this.sha256Hex,
+    this.digestHex,
   });
 
   final String id;
@@ -1196,7 +1196,7 @@ class SafeDocumentItem {
   final bool isOfflineReady;
   final String? noteContent;
   final String? previewTag;
-  final String? sha256Hex;
+  final String? digestHex;
 
   bool get isImage => mimeType.startsWith('image/');
   bool get isPdf => mimeType == 'application/pdf';
@@ -1222,7 +1222,7 @@ class SafeDocumentItem {
       isOfflineReady: isOfflineReady ?? this.isOfflineReady,
       noteContent: noteContent ?? this.noteContent,
       previewTag: previewTag,
-      sha256Hex: sha256Hex,
+      digestHex: digestHex,
     );
   }
 }

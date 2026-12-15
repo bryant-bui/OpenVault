@@ -1305,7 +1305,7 @@ void main() {
 
     await pumpViScreen(
       tester,
-      const VaultPlusDeleteScreen(fromCooldown: true),
+      const VaultPlusDeleteScreen(),
       container: container,
     );
     expect(find.text('Xóa vĩnh viễn Vault+'), findsOneWidget);
@@ -1323,5 +1323,145 @@ void main() {
     );
     expect(find.text('Tạm khóa 15 phút'), findsOneWidget);
     expect(find.text('Thử quá nhiều lần'), findsOneWidget);
+  });
+
+  test(
+      'Group 7 regression: biometric fails closed & respects cooldown, delete requires passphrase, PDF byteLength & folder rename guarded',
+      () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(vaultPlusStateProvider.notifier);
+
+    expect(notifier.setupPassphrase('VaultPlus-Pass-2026'), isTrue);
+
+    // PDF note update preserves original byteLength
+    notifier.addEncryptedDocument(
+      title: 'Passport.pdf',
+      mimeType: 'application/pdf',
+      plainBytes: Uint8List.fromList(List.filled(2048, 7)),
+    );
+    final pdfId = container.read(vaultPlusStateProvider).documents.single.id;
+    notifier.updateDocumentNote(pdfId, 'Short note');
+    expect(
+      container.read(vaultPlusStateProvider).documents.single.byteLength,
+      2048,
+    );
+
+    // Duplicate folder rename guard (case-insensitive)
+    notifier.renameFolder('Legal & Tax', 'identity scans');
+    expect(
+      container.read(vaultPlusStateProvider).folders,
+      equals(['Legal & Tax', 'Identity Scans']),
+    );
+
+    // Biometric fails closed when unauthenticated
+    notifier.lockSafe();
+    expect(notifier.unlockWithBiometrics(), isFalse);
+    expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
+
+    // Biometric succeeds only when authenticated & not in cooldown
+    expect(notifier.unlockWithBiometrics(authenticated: true), isTrue);
+    expect(container.read(vaultPlusStateProvider).isUnlocked, isTrue);
+
+    // Permanent delete rejects empty/wrong passphrase while unlocked
+    expect(notifier.resetVaultPlus(confirmPassphrase: ''), isFalse);
+    expect(notifier.resetVaultPlus(confirmPassphrase: 'wrong-pass'), isFalse);
+    expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
+
+    // Cooldown blocks biometric even if authenticated == true, and delete still requires passphrase
+    notifier.lockSafe();
+    for (int i = 0; i < 5; i++) {
+      notifier.unlockWithPassphrase('wrong-pass');
+    }
+    expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
+    expect(notifier.unlockWithBiometrics(authenticated: true), isFalse);
+    expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
+    expect(notifier.resetVaultPlus(confirmPassphrase: ''), isFalse);
+    expect(notifier.resetVaultPlus(confirmPassphrase: 'wrong-pass'), isFalse);
+    expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
+
+    // Real passphrase deletes Vault+ cleanly
+    expect(
+      notifier.resetVaultPlus(confirmPassphrase: 'VaultPlus-Pass-2026'),
+      isTrue,
+    );
+    expect(container.read(vaultPlusStateProvider).isConfigured, isFalse);
+  });
+
+  testWidgets(
+      'Group 7 regression: biometric hardware exception stays locked, delete screen requires passphrase in cooldown, and storage grid survives 360x640 1.5x scale',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(vaultPlusStateProvider.notifier);
+    notifier.setupPassphrase('VaultPlus-Pass-2026');
+    notifier.addEncryptedDocument(
+      title: 'Very_Long_Encrypted_Document_Title_2026.pdf',
+      mimeType: 'application/pdf',
+      plainBytes: Uint8List.fromList(List.filled(512, 1)),
+    );
+    notifier.addEncryptedDocument(
+      title: 'Passport_Scan_2026.webp',
+      mimeType: 'image/webp',
+      plainBytes: Uint8List.fromList(List.filled(1024, 2)),
+    );
+
+    // Storage grid with 2 documents at 360x640 1.5x scale -> zero overflow
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: MaterialApp(
+            theme: OpenVaultTheme.light(),
+            locale: const Locale('vi'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: const Scaffold(body: VaultPlusScreen()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('<1%'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Lock and verify biometric exception fails closed
+    notifier.lockSafe();
+    await pumpViScreen(
+      tester,
+      Scaffold(
+        body: VaultPlusScreen(
+          biometricAuthenticator: (_) async => throw Exception('hw fail'),
+        ),
+      ),
+      container: container,
+    );
+    await tester.ensureVisible(find.byIcon(Symbols.fingerprint));
+    await tester.tap(find.byIcon(Symbols.fingerprint));
+    await tester.pump();
+    expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
+
+    // Trigger cooldown and verify VaultPlusDeleteScreen requires real passphrase
+    for (int i = 0; i < 5; i++) {
+      notifier.unlockWithPassphrase('wrong-pass');
+    }
+    expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
+
+    await pumpViScreen(
+      tester,
+      const VaultPlusDeleteScreen(),
+      container: container,
+    );
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(CheckboxListTile), findsNothing);
+    await tester.enterText(find.byType(TextField), 'wrong-pass');
+    await tester.tap(find.text('Xóa vĩnh viễn'));
+    await tester.pump();
+    expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
+    expect(find.text('Mật khẩu Vault+ không đúng'), findsOneWidget);
   });
 }

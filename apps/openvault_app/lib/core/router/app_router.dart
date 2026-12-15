@@ -194,9 +194,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/vault-plus/delete',
-        builder: (context, state) => VaultPlusDeleteScreen(
-          fromCooldown: state.uri.queryParameters['fromCooldown'] == '1',
-        ),
+        builder: (context, state) => const VaultPlusDeleteScreen(),
       ),
       GoRoute(
         path: '/settings',
@@ -239,6 +237,12 @@ class _ShellTabScaffold extends ConsumerWidget {
       backgroundMode: bgMode,
       backgroundEnabled: bgEnabled,
       onSelectTab: (next) {
+        if (tab == MainTab.vaultPlus && next != MainTab.vaultPlus) {
+          final safe = ref.read(vaultPlusStateProvider);
+          if (safe.isUnlocked && safe.lockOnExit) {
+            ref.read(vaultPlusStateProvider.notifier).lockSafe();
+          }
+        }
         switch (next) {
           case MainTab.home:
             context.go('/home');
