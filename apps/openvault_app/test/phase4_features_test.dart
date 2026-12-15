@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,8 @@ import 'package:openvault_app/features/totp/totp_screens.dart';
 import 'package:openvault_app/features/tour/tour_specs.dart';
 import 'package:openvault_app/features/vault/sync_conflict_screen.dart';
 import 'package:openvault_app/features/vault/vault_bento_screen.dart';
+import 'package:openvault_app/features/vault_plus/vault_plus_screen.dart';
+import 'package:openvault_app/features/vault_plus/vault_plus_subscreens.dart';
 import 'package:openvault_app/features/watchtower/watchtower_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
@@ -1167,5 +1170,158 @@ void main() {
     expect(find.text('Khóa 2FA hoặc URI không hợp lệ'), findsOneWidget);
     final attachBtn = tester.widget<FilledButton>(find.byType(FilledButton));
     expect(attachBtn.onPressed, isNull);
+  });
+
+  test('Group 7: VaultPlusNotifier manages folders, favorites, passphrase change, and recovery', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(vaultPlusStateProvider.notifier);
+
+    expect(notifier.setupPassphrase('Correct-Horse-2026'), isTrue);
+    expect(container.read(vaultPlusStateProvider).documents, isEmpty);
+
+    notifier.createFolder('Medical');
+    expect(container.read(vaultPlusStateProvider).folders, contains('Medical'));
+
+    notifier.addEncryptedDocument(
+      title: 'Lab_Report.pdf',
+      mimeType: 'application/pdf',
+      plainBytes: Uint8List.fromList([1, 2, 3, 4]),
+      folderId: 'Medical',
+    );
+    final doc = container.read(vaultPlusStateProvider).documents.single;
+    expect(doc.folderId, 'Medical');
+
+    notifier.toggleFavoriteDocument(doc.id);
+    expect(container.read(vaultPlusStateProvider).documents.single.isFavorite, isTrue);
+
+    notifier.renameFolder('Medical', 'Health');
+    expect(container.read(vaultPlusStateProvider).documents.single.folderId, 'Health');
+
+    notifier.deleteFolder('Health');
+    expect(container.read(vaultPlusStateProvider).documents.single.folderId, isNull);
+
+    expect(notifier.changePassphrase('wrong', 'New-Strong-Pass-2026'), isFalse);
+    expect(notifier.changePassphrase('Correct-Horse-2026', 'New-Strong-Pass-2026'), isTrue);
+
+    final recKey = container.read(vaultPlusStateProvider).safeRecoveryCode!;
+    notifier.lockSafe();
+    expect(
+      notifier.recoverWithKey(
+        recoveryKey: recKey,
+        newPassphrase: 'Recovered-Pass-2026',
+      ),
+      isTrue,
+    );
+    expect(container.read(vaultPlusStateProvider).isUnlocked, isTrue);
+    expect(
+      notifier.resetVaultPlus(confirmPassphrase: 'Recovered-Pass-2026'),
+      isTrue,
+    );
+    expect(container.read(vaultPlusStateProvider).isConfigured, isFalse);
+  });
+
+  testWidgets(
+      'Group 7: VaultPlusScreen walks onboarding -> setup -> recovery key -> storage at 360x640 1.5x scale',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: MaterialApp(
+            theme: OpenVaultTheme.light(),
+            locale: const Locale('vi'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: const Scaffold(body: VaultPlusScreen()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Két sắt Vault+ Tách Biệt'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('Bỏ qua'));
+    await tester.pump();
+    expect(find.text('Khởi tạo SafeKey'), findsOneWidget);
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'Strong-VaultPlus-2026');
+    await tester.enterText(fields.at(1), 'Strong-VaultPlus-2026');
+    await tester.ensureVisible(find.text('Tạo Vault+ & Lấy Khóa Khôi Phục'));
+    await tester.tap(find.text('Tạo Vault+ & Lấy Khóa Khôi Phục'));
+    await tester.pump();
+
+    expect(find.text('Khóa Khôi Phục Khẩn Cấp'), findsOneWidget);
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(CheckboxListTile));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Tiếp tục vào Vault+'));
+    await tester.tap(find.text('Tiếp tục vào Vault+'));
+    await tester.pump();
+
+    expect(find.text('Không gian tài liệu bảo mật'), findsOneWidget);
+    expect(find.text('Chưa có tài liệu trong Vault+'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+      'Group 7: Vault+ Camera RAM, Settings, Change Passphrase, Cooldown, and Delete render cleanly',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container
+        .read(vaultPlusStateProvider.notifier)
+        .setupPassphrase('VaultPlus-Pass-2026');
+
+    await pumpViScreen(tester, const VaultPlusCameraScreen(), container: container);
+    expect(find.text('Không ghi đĩa · Chỉ lưu RAM'), findsOneWidget);
+    await tester.tap(find.text('Chụp vào RAM'));
+    await tester.pump();
+    expect(find.text('Xem trước RAM'), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const VaultPlusSettingsScreen(),
+      container: container,
+    );
+    expect(find.text('Cài đặt Vault+'), findsOneWidget);
+    expect(find.text('Chống chụp màn hình'), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const VaultPlusChangePassphraseScreen(),
+      container: container,
+    );
+    expect(find.text('Đổi mật khẩu Vault+'), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const VaultPlusDeleteScreen(fromCooldown: true),
+      container: container,
+    );
+    expect(find.text('Xóa vĩnh viễn Vault+'), findsOneWidget);
+
+    // Trigger 5 wrong attempts -> 15-min cooldown screen
+    final notifier = container.read(vaultPlusStateProvider.notifier);
+    notifier.lockSafe();
+    for (int i = 0; i < 5; i++) {
+      notifier.unlockWithPassphrase('wrong-pass');
+    }
+    await pumpViScreen(
+      tester,
+      const Scaffold(body: VaultPlusScreen()),
+      container: container,
+    );
+    expect(find.text('Tạm khóa 15 phút'), findsOneWidget);
+    expect(find.text('Thử quá nhiều lần'), findsOneWidget);
   });
 }

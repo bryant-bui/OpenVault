@@ -1163,6 +1163,7 @@ class DeviceSession {
 
 enum SafeStorageFilter {
   all,
+  favorites,
   documents,
   photos,
   notes,
@@ -1178,8 +1179,10 @@ class SafeDocumentItem {
     this.folderId,
     this.isFavorite = false,
     this.isQuickNote = false,
+    this.isOfflineReady = true,
     this.noteContent,
     this.previewTag,
+    this.sha256Hex,
   });
 
   final String id;
@@ -1190,11 +1193,38 @@ class SafeDocumentItem {
   final String? folderId;
   final bool isFavorite;
   final bool isQuickNote;
+  final bool isOfflineReady;
   final String? noteContent;
   final String? previewTag;
+  final String? sha256Hex;
 
   bool get isImage => mimeType.startsWith('image/');
   bool get isPdf => mimeType == 'application/pdf';
+
+  SafeDocumentItem copyWith({
+    String? title,
+    String? folderId,
+    bool clearFolder = false,
+    bool? isFavorite,
+    bool? isOfflineReady,
+    String? noteContent,
+    int? byteLength,
+  }) {
+    return SafeDocumentItem(
+      id: id,
+      title: title ?? this.title,
+      mimeType: mimeType,
+      byteLength: byteLength ?? this.byteLength,
+      createdAt: createdAt,
+      folderId: clearFolder ? null : (folderId ?? this.folderId),
+      isFavorite: isFavorite ?? this.isFavorite,
+      isQuickNote: isQuickNote,
+      isOfflineReady: isOfflineReady ?? this.isOfflineReady,
+      noteContent: noteContent ?? this.noteContent,
+      previewTag: previewTag,
+      sha256Hex: sha256Hex,
+    );
+  }
 }
 
 enum WatchtowerIssueKind {

@@ -91,40 +91,46 @@ class OpenVaultTourSpecs {
 
   static List<TourStepSpec> vaultPlusTour(bool isVi) => [
         TourStepSpec(
-          id: 'vp-safekey',
-          icon: Symbols.shield_lock,
+          id: 'vp-autolock',
+          icon: Symbols.timer,
           alignment: Alignment.topCenter,
-          title: isVi ? 'SafeKey 64-byte Độc Lập' : 'Independent 64-byte SafeKey',
+          title: isVi ? 'Tự khóa & Khóa ngay' : 'Auto-lock & Instant Lock',
           description: isVi
-              ? 'Tài liệu Vault+ dùng khóa mã hóa riêng, tách biệt khỏi khóa đăng nhập thông thường.'
-              : 'Vault+ items use a dedicated SafeKey separate from your main login encryption key.',
+              ? 'Vault+ tự động khóa sau thời gian chờ và có nút Khóa ngay ở góc trên để bảo vệ tức thì.'
+              : 'Vault+ locks automatically after inactivity and offers an instant Lock pill at the top.',
         ),
         TourStepSpec(
           id: 'vp-ram-camera',
           icon: Symbols.photo_camera,
           alignment: Alignment.center,
-          title: isVi ? 'Camera RAM Không Lưu Thư Viện' : 'RAM-Only Private Camera',
+          title: isVi
+              ? 'Camera RAM không lưu tạm'
+              : 'RAM-Only Private Camera',
           description: isVi
-              ? 'Ảnh chụp giấy tờ được mã hóa thẳng thành luồng OVSF v1 và không bao giờ lưu ra bộ nhớ ngoài.'
-              : 'Captured document photos encrypt straight to OVSF v1 without touching system gallery storage.',
+              ? 'Ảnh chụp giấy tờ được mã hóa thẳng thành OVSF v1 trong RAM và không bao giờ lưu ra Thư viện.'
+              : 'Captured document photos encrypt straight to OVSF v1 in RAM without touching system gallery.',
         ),
         TourStepSpec(
-          id: 'vp-biometric-fetch',
-          icon: Symbols.fingerprint,
+          id: 'vp-filter-view',
+          icon: Symbols.grid_view,
           alignment: Alignment.center,
-          title: isVi ? 'Mở Khóa Sinh Trắc Học Tức Thì' : 'Fetch-on-Demand Biometrics',
+          title: isVi
+              ? 'Lọc & Đổi Lưới/Danh sách'
+              : 'Filter & Grid/List Toggle',
           description: isVi
-              ? 'Không sử dụng PIN trên di động — chỉ mở khóa bằng Passphrase mạnh hoặc Vân tay / FaceID.'
-              : 'Zero mobile PIN — unlock strictly via your strong Passphrase or device Biometrics.',
+              ? 'Lọc nhanh theo Yêu thích, Tài liệu, Ảnh, Ghi chú hoặc Thư mục và chuyển đổi Lưới/Danh sách.'
+              : 'Filter by Favorites, Docs, Photos, Notes, or Folders and switch between Grid and List.',
         ),
         TourStepSpec(
-          id: 'vp-folders-notes',
-          icon: Symbols.folder_special,
+          id: 'vp-add-encrypted',
+          icon: Symbols.add_circle,
           alignment: Alignment.bottomCenter,
-          title: isVi ? 'Thư Mục & Ghi Chú Nhanh E2EE' : 'Folders & Quick E2EE Notes',
+          title: isVi
+              ? 'Thêm tài liệu mã hóa'
+              : 'Add Encrypted Documents',
           description: isVi
-              ? 'Phân loại PDF, Ảnh và Ghi chú nhạy cảm gọn gàng với lưới xem trước nhanh.'
-              : 'Organize encrypted PDFs, photos, and private notes in folders with instant filters.',
+              ? 'Nhập PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo Ghi chú nhanh mã hóa AES-256-GCM.'
+              : 'Import PDFs, gallery photos, RAM camera scans, or encrypted quick notes under AES-256-GCM.',
         ),
       ];
 }

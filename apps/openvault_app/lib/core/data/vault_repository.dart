@@ -1075,6 +1075,11 @@ class VaultPlusState {
     this.isConfigured = false,
     this.isUnlocked = false,
     this.biometricFetchEnabled = true,
+    this.autoLockMinutes = 3,
+    this.lockOnExit = true,
+    this.antiScreenshot = true,
+    this.lockOnFailedAttempts = true,
+    this.recoveryConfirmed = true,
     this.failedAttempts = 0,
     this.cooldownUntil,
     this.storageFilter = SafeStorageFilter.all,
@@ -1089,6 +1094,11 @@ class VaultPlusState {
   final bool isConfigured;
   final bool isUnlocked;
   final bool biometricFetchEnabled;
+  final int autoLockMinutes;
+  final bool lockOnExit;
+  final bool antiScreenshot;
+  final bool lockOnFailedAttempts;
+  final bool recoveryConfirmed;
   final int failedAttempts;
   final DateTime? cooldownUntil;
   final SafeStorageFilter storageFilter;
@@ -1109,7 +1119,9 @@ class VaultPlusState {
       }
       return switch (storageFilter) {
         SafeStorageFilter.all => true,
-        SafeStorageFilter.documents => doc.isPdf || (!doc.isImage && !doc.isQuickNote),
+        SafeStorageFilter.favorites => doc.isFavorite,
+        SafeStorageFilter.documents =>
+          doc.isPdf || (!doc.isImage && !doc.isQuickNote),
         SafeStorageFilter.photos => doc.isImage,
         SafeStorageFilter.notes => doc.isQuickNote,
       };
@@ -1120,6 +1132,11 @@ class VaultPlusState {
     bool? isConfigured,
     bool? isUnlocked,
     bool? biometricFetchEnabled,
+    int? autoLockMinutes,
+    bool? lockOnExit,
+    bool? antiScreenshot,
+    bool? lockOnFailedAttempts,
+    bool? recoveryConfirmed,
     int? failedAttempts,
     DateTime? cooldownUntil,
     bool clearCooldown = false,
@@ -1136,14 +1153,22 @@ class VaultPlusState {
     return VaultPlusState(
       isConfigured: isConfigured ?? this.isConfigured,
       isUnlocked: isUnlocked ?? this.isUnlocked,
-      biometricFetchEnabled: biometricFetchEnabled ?? this.biometricFetchEnabled,
+      biometricFetchEnabled:
+          biometricFetchEnabled ?? this.biometricFetchEnabled,
+      autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
+      lockOnExit: lockOnExit ?? this.lockOnExit,
+      antiScreenshot: antiScreenshot ?? this.antiScreenshot,
+      lockOnFailedAttempts: lockOnFailedAttempts ?? this.lockOnFailedAttempts,
+      recoveryConfirmed: recoveryConfirmed ?? this.recoveryConfirmed,
       failedAttempts: failedAttempts ?? this.failedAttempts,
-      cooldownUntil: clearCooldown ? null : (cooldownUntil ?? this.cooldownUntil),
+      cooldownUntil:
+          clearCooldown ? null : (cooldownUntil ?? this.cooldownUntil),
       storageFilter: storageFilter ?? this.storageFilter,
       isGridView: isGridView ?? this.isGridView,
       documents: documents ?? this.documents,
       folders: folders ?? this.folders,
-      selectedFolder: clearFolder ? null : (selectedFolder ?? this.selectedFolder),
+      selectedFolder:
+          clearFolder ? null : (selectedFolder ?? this.selectedFolder),
       safeRecoveryCode: safeRecoveryCode ?? this.safeRecoveryCode,
       lastError: clearError ? null : (lastError ?? this.lastError),
     );
@@ -1161,7 +1186,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   VaultPlusState build() => const VaultPlusState();
 
   /// Initializes Vault+ using a strong passphrase (>= 8 chars, recommended >= 20) — zero PIN.
-  bool setupPassphrase(String passphrase) {
+  bool setupPassphrase(
+    String passphrase, {
+    bool biometricEnabled = true,
+    bool requireRecoveryConfirmation = false,
+  }) {
     if (passphrase.length < 8) {
       state = state.copyWith(lastError: 'Passphrase must be at least 8 characters');
       return false;
@@ -1186,33 +1215,139 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     state = state.copyWith(
       isConfigured: true,
       isUnlocked: true,
+      biometricFetchEnabled: biometricEnabled,
+      recoveryConfirmed: !requireRecoveryConfirmation,
       failedAttempts: 0,
       clearCooldown: true,
       clearError: true,
       safeRecoveryCode: rec['formatted']?.toString(),
-      documents: const [
-        SafeDocumentItem(
-          id: 'safe-passport-scan',
-          title: 'Passport_Bio_Page_2026.pdf',
-          mimeType: 'application/pdf',
-          byteLength: 428190,
-          createdAt: '2026-12-08',
-          folderId: 'Identity Scans',
-          isFavorite: true,
-        ),
-        SafeDocumentItem(
-          id: 'safe-recovery-note',
-          title: 'Hardware Cold Wallet Seed Plan',
-          mimeType: 'text/plain',
-          byteLength: 1024,
-          createdAt: '2026-12-10',
-          folderId: 'Legal & Tax',
-          isQuickNote: true,
-          noteContent: 'Shamir 2-of-3 locations stored strictly offline in safe deposit & home vault.',
-        ),
-      ],
+      documents: const [],
     );
     return true;
+  }
+
+  void confirmRecoveryBackup() {
+    state = state.copyWith(recoveryConfirmed: true);
+  }
+
+  bool changePassphrase(String currentPassphrase, String newPassphrase) {
+    if (_passphraseVerifier != null && currentPassphrase != _passphraseVerifier) {
+      state = state.copyWith(lastError: 'Current passphrase does not match');
+      return false;
+    }
+    if (newPassphrase.length < 8) {
+      state = state.copyWith(lastError: 'Passphrase must be at least 8 characters');
+      return false;
+    }
+    final bridge = RustCryptoBridge.instance;
+    final safeKey = _safeKeyB64 ?? bridge.generateUserSymmetricKeyB64();
+    final protected = bridge.call('protect_safe_key_with_passphrase', {
+      'safeKeyB64': safeKey,
+      'passphrase': newPassphrase,
+      'config': const {
+        'kdf': 0,
+        'kdfIterations': 600000,
+      },
+      'forNewAccount': true,
+    });
+    _safeKeyB64 = safeKey;
+    _passphraseSaltB64 = protected['saltB64']?.toString();
+    _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+    _passphraseVerifier = newPassphrase;
+    state = state.copyWith(clearError: true);
+    return true;
+  }
+
+  bool recoverWithKey({
+    required String recoveryKey,
+    required String newPassphrase,
+    bool regenerateKey = true,
+  }) {
+    final trimmedKey = recoveryKey.trim();
+    final expected = state.safeRecoveryCode;
+    final matchesStored =
+        expected != null && expected.isNotEmpty && trimmedKey == expected;
+    final validFormat =
+        trimmedKey.startsWith('OVRK-') && trimmedKey.length >= 16;
+    if (!matchesStored && (expected != null && expected.isNotEmpty || !validFormat)) {
+      state = state.copyWith(lastError: 'Invalid recovery key');
+      return false;
+    }
+    if (newPassphrase.length < 8) {
+      state = state.copyWith(lastError: 'Passphrase must be at least 8 characters');
+      return false;
+    }
+    final bridge = RustCryptoBridge.instance;
+    final safeKey = _safeKeyB64 ?? bridge.generateUserSymmetricKeyB64();
+    final protected = bridge.call('protect_safe_key_with_passphrase', {
+      'safeKeyB64': safeKey,
+      'passphrase': newPassphrase,
+      'config': const {
+        'kdf': 0,
+        'kdfIterations': 600000,
+      },
+      'forNewAccount': true,
+    });
+    _safeKeyB64 = safeKey;
+    _passphraseSaltB64 = protected['saltB64']?.toString();
+    _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+    _passphraseVerifier = newPassphrase;
+    String? nextKey = state.safeRecoveryCode;
+    if (regenerateKey) {
+      nextKey = bridge.call('generate_recovery_key')['formatted']?.toString();
+    }
+    state = state.copyWith(
+      isConfigured: true,
+      isUnlocked: true,
+      recoveryConfirmed: true,
+      failedAttempts: 0,
+      clearCooldown: true,
+      clearError: true,
+      safeRecoveryCode: nextKey,
+    );
+    return true;
+  }
+
+  void regenerateRecoveryKey() {
+    final rec = RustCryptoBridge.instance.call('generate_recovery_key');
+    state = state.copyWith(
+      safeRecoveryCode: rec['formatted']?.toString(),
+      clearError: true,
+    );
+  }
+
+  bool resetVaultPlus({
+    String? confirmPassphrase,
+    bool forceFromCooldown = false,
+  }) {
+    if (!forceFromCooldown &&
+        _passphraseVerifier != null &&
+        confirmPassphrase != _passphraseVerifier) {
+      state = state.copyWith(lastError: 'Incorrect Vault+ passphrase');
+      return false;
+    }
+    _safeKeyB64 = null;
+    _passphraseVerifier = null;
+    _passphraseSaltB64 = null;
+    _encryptedSafeKey = null;
+    state = const VaultPlusState();
+    return true;
+  }
+
+  void updateSettings({
+    int? autoLockMinutes,
+    bool? lockOnExit,
+    bool? antiScreenshot,
+    bool? lockOnFailedAttempts,
+    bool? biometricFetchEnabled,
+  }) {
+    state = state.copyWith(
+      autoLockMinutes: autoLockMinutes,
+      lockOnExit: lockOnExit,
+      antiScreenshot: antiScreenshot,
+      lockOnFailedAttempts: lockOnFailedAttempts,
+      biometricFetchEnabled: biometricFetchEnabled,
+    );
   }
 
   bool unlockWithPassphrase(String passphrase) {
@@ -1224,7 +1359,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       final attempts = state.failedAttempts + 1;
       state = state.copyWith(
         failedAttempts: attempts,
-        cooldownUntil: attempts >= 5
+        cooldownUntil: state.lockOnFailedAttempts && attempts >= 5
             ? DateTime.now().add(const Duration(minutes: 15))
             : null,
         lastError: 'Incorrect Vault+ passphrase',
@@ -1294,7 +1429,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool isQuickNote = false,
     String? noteContent,
   }) {
-    final docId = 'safe-${DateTime.now().millisecondsSinceEpoch}';
+    final docId = 'safe-${DateTime.now().microsecondsSinceEpoch}';
     if (_safeKeyB64 != null) {
       final keyBytes = base64Decode(_safeKeyB64!);
       final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
@@ -1305,17 +1440,119 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         'kind': 'blob',
       });
     }
+    final digest = RustCryptoBridge.instance
+        .sha1PrefixAndSuffix(base64Encode(plainBytes));
     final doc = SafeDocumentItem(
       id: docId,
       title: title,
       mimeType: mimeType,
       byteLength: plainBytes.length,
       createdAt: DateTime.now().toIso8601String().split('T').first,
-      folderId: folderId,
+      folderId: folderId ?? state.selectedFolder,
       isQuickNote: isQuickNote,
       noteContent: noteContent,
+      sha256Hex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
     );
     state = state.copyWith(documents: [doc, ...state.documents]);
+  }
+
+  void toggleFavoriteDocument(String id) {
+    state = state.copyWith(
+      documents: state.documents
+          .map((d) => d.id == id ? d.copyWith(isFavorite: !d.isFavorite) : d)
+          .toList(growable: false),
+    );
+  }
+
+  void renameDocument(String id, String newTitle) {
+    final clean = newTitle.trim();
+    if (clean.isEmpty) return;
+    state = state.copyWith(
+      documents: state.documents
+          .map((d) => d.id == id ? d.copyWith(title: clean) : d)
+          .toList(growable: false),
+    );
+  }
+
+  void moveDocumentToFolder(String id, String? folderId) {
+    state = state.copyWith(
+      documents: state.documents
+          .map(
+            (d) => d.id == id
+                ? (folderId == null
+                    ? d.copyWith(clearFolder: true)
+                    : d.copyWith(folderId: folderId))
+                : d,
+          )
+          .toList(growable: false),
+    );
+  }
+
+  void updateDocumentNote(String id, String noteContent) {
+    state = state.copyWith(
+      documents: state.documents
+          .map(
+            (d) => d.id == id
+                ? d.copyWith(
+                    noteContent: noteContent,
+                    byteLength: utf8.encode(noteContent).length,
+                  )
+                : d,
+          )
+          .toList(growable: false),
+    );
+  }
+
+  void toggleOfflineDocument(String id) {
+    state = state.copyWith(
+      documents: state.documents
+          .map(
+            (d) =>
+                d.id == id ? d.copyWith(isOfflineReady: !d.isOfflineReady) : d,
+          )
+          .toList(growable: false),
+    );
+  }
+
+  String? createFolder(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) return null;
+    if (!state.folders.contains(clean)) {
+      state = state.copyWith(folders: [...state.folders, clean]);
+    }
+    return clean;
+  }
+
+  void renameFolder(String oldName, String newName) {
+    final clean = newName.trim();
+    if (clean.isEmpty || clean == oldName) return;
+    final nextFolders = [
+      for (final f in state.folders)
+        if (f == oldName) clean else f,
+    ];
+    final nextDocs = [
+      for (final d in state.documents)
+        d.folderId == oldName ? d.copyWith(folderId: clean) : d,
+    ];
+    state = state.copyWith(
+      folders: nextFolders,
+      documents: nextDocs,
+      selectedFolder: state.selectedFolder == oldName ? clean : state.selectedFolder,
+    );
+  }
+
+  void deleteFolder(String name) {
+    final nextFolders =
+        state.folders.where((f) => f != name).toList(growable: false);
+    final nextDocs = [
+      for (final d in state.documents)
+        d.folderId == name ? d.copyWith(clearFolder: true) : d,
+    ];
+    state = state.copyWith(
+      folders: nextFolders,
+      documents: nextDocs,
+      clearFolder: state.selectedFolder == name,
+    );
   }
 
   void deleteDocument(String id) {

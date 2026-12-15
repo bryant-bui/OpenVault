@@ -18,6 +18,7 @@ import '../../features/tour/tour_specs.dart';
 import '../../features/vault/sync_conflict_screen.dart';
 import '../../features/vault/vault_bento_screen.dart';
 import '../../features/vault_plus/vault_plus_screen.dart';
+import '../../features/vault_plus/vault_plus_subscreens.dart';
 import '../../features/watchtower/watchtower_screen.dart';
 import '../data/vault_item_models.dart';
 import '../data/vault_repository.dart';
@@ -164,6 +165,38 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/generator',
         builder: (context, state) => const PasswordGeneratorScreen(),
+      ),
+      GoRoute(
+        path: '/vault-plus/camera',
+        builder: (context, state) => const VaultPlusCameraScreen(),
+      ),
+      GoRoute(
+        path: '/vault-plus/pick/:mode',
+        builder: (context, state) => VaultPlusMediaPickerScreen(
+          mode: state.pathParameters['mode'] ?? 'photo',
+        ),
+      ),
+      GoRoute(
+        path: '/vault-plus/settings',
+        builder: (context, state) => const VaultPlusSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/vault-plus/change-passphrase',
+        builder: (context, state) => const VaultPlusChangePassphraseScreen(),
+      ),
+      GoRoute(
+        path: '/vault-plus/recovery-key',
+        builder: (context, state) => const VaultPlusEmergencyKeyScreen(),
+      ),
+      GoRoute(
+        path: '/vault-plus/recover',
+        builder: (context, state) => const VaultPlusRecoverScreen(),
+      ),
+      GoRoute(
+        path: '/vault-plus/delete',
+        builder: (context, state) => VaultPlusDeleteScreen(
+          fromCooldown: state.uri.queryParameters['fromCooldown'] == '1',
+        ),
       ),
       GoRoute(
         path: '/settings',
