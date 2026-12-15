@@ -60,89 +60,99 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                 constraints: const BoxConstraints(maxWidth: 360),
                 child: MatteContentCard(
                   padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 36,
-                            height: 36,
-                            decoration: BoxDecoration(
-                              color: ov.accentSoft,
-                              borderRadius: BorderRadius.circular(OvRadius.sm),
-                            ),
-                            child: Icon(
-                              step.icon,
-                              size: 20,
-                              color: ov.primaryContainer,
-                            ),
-                          ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(
-                            child: Text(
-                              l10n.tourStepOf(_index + 1, widget.steps.length),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(color: ov.primaryContainer),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: widget.onSkip,
-                            child: Text(l10n.tourSkip),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: OvSpacing.gutterSm),
-                      Text(
-                        step.title,
-                        style: Theme.of(context).textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: OvSpacing.gutterXs),
-                      Text(
-                        step.description,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: ov.onSurfaceVariant,
-                            ),
-                      ),
-                      const SizedBox(height: OvSpacing.gutterLg),
-                      Row(
-                        children: [
-                          for (var i = 0; i < widget.steps.length; i++)
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
                             Container(
-                              width: i == _index ? 18 : 6,
-                              height: 6,
-                              margin: const EdgeInsets.only(right: 4),
+                              width: 36,
+                              height: 36,
                               decoration: BoxDecoration(
-                                color: i == _index
-                                    ? ov.primaryContainer
-                                    : ov.outlineVariant,
+                                color: ov.accentSoft,
                                 borderRadius:
-                                    BorderRadius.circular(OvRadius.full),
+                                    BorderRadius.circular(OvRadius.sm),
+                              ),
+                              child: Icon(
+                                step.icon,
+                                size: 20,
+                                color: ov.primaryContainer,
                               ),
                             ),
-                          const Spacer(),
-                          if (_index > 0)
-                            TextButton(
-                              onPressed: () => setState(() => _index--),
-                              child: Text(l10n.tourBack),
+                            const SizedBox(width: OvSpacing.gutterSm),
+                            Expanded(
+                              child: Text(
+                                l10n.tourStepOf(_index + 1, widget.steps.length),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(color: ov.primaryContainer),
+                              ),
                             ),
-                          const SizedBox(width: OvSpacing.gutterXs),
-                          FilledButton(
-                            onPressed: () {
-                              if (isLast) {
-                                widget.onComplete();
-                              } else {
-                                setState(() => _index++);
-                              }
-                            },
-                            child: Text(isLast ? l10n.tourDone : l10n.tourNext),
-                          ),
-                        ],
-                      ),
-                    ],
+                            TextButton(
+                              onPressed: widget.onSkip,
+                              child: Text(l10n.tourSkip),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: OvSpacing.gutterSm),
+                        Text(
+                          step.title,
+                          style: Theme.of(context).textTheme.headlineMedium,
+                        ),
+                        const SizedBox(height: OvSpacing.gutterXs),
+                        Text(
+                          step.description,
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
+                        ),
+                        const SizedBox(height: OvSpacing.gutterLg),
+                        Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: [
+                            for (var i = 0; i < widget.steps.length; i++)
+                              Container(
+                                width: i == _index ? 18 : 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: i == _index
+                                      ? ov.primaryContainer
+                                      : ov.outlineVariant,
+                                  borderRadius:
+                                      BorderRadius.circular(OvRadius.full),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: OvSpacing.gutterSm),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (_index > 0)
+                              TextButton(
+                                onPressed: () => setState(() => _index--),
+                                child: Text(l10n.tourBack),
+                              ),
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            FilledButton(
+                              onPressed: () {
+                                if (isLast) {
+                                  widget.onComplete();
+                                } else {
+                                  setState(() => _index++);
+                                }
+                              },
+                              child: Text(isLast ? l10n.tourDone : l10n.tourNext),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

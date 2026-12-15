@@ -2,16 +2,18 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/data/vault_item_models.dart';
+import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 
 /// 1:1 Stitch 3D Depth Wallet Stack supporting all 4 Financial categories:
 /// Payment Cards, Bank Accounts, Crypto Wallets, and 3D Membership Cards.
-class FinancialWalletStack extends StatefulWidget {
+class FinancialWalletStack extends ConsumerStatefulWidget {
   const FinancialWalletStack({
     super.key,
     required this.items,
@@ -24,10 +26,11 @@ class FinancialWalletStack extends StatefulWidget {
   final bool expanded;
 
   @override
-  State<FinancialWalletStack> createState() => _FinancialWalletStackState();
+  ConsumerState<FinancialWalletStack> createState() =>
+      _FinancialWalletStackState();
 }
 
-class _FinancialWalletStackState extends State<FinancialWalletStack> {
+class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   int? _activeIndex;
   final Set<String> _flippedIds = <String>{};
   final Set<String> _revealedIds = <String>{};
@@ -67,7 +70,11 @@ class _FinancialWalletStackState extends State<FinancialWalletStack> {
   }
 
   void _copyValue(BuildContext context, String value, String label) {
-    Clipboard.setData(ClipboardData(text: value));
+    if (value.trim().isEmpty) return;
+    ref.read(clipboardCountdownProvider.notifier).copySensitive(
+          label: label,
+          value: value,
+        );
     HapticFeedback.selectionClick();
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
@@ -378,44 +385,89 @@ class _WalletCardFront extends StatelessWidget {
 
     final (subtitle, leftLabel, leftValue, rightLabel, rightValue, copyTarget) =
         switch (item.kind) {
-      VaultItemKind.paymentCard => (
-          '${item.cardBrand ?? "Visa"} · ${item.cardHolderName ?? "NGUYEN ALEX"}',
-          isVi ? 'Số thẻ' : 'Card Number',
-          revealed
-              ? _groupDigits(item.cardNumber ?? '4890221766543380')
-              : _maskMiddle(item.cardNumber ?? '4890221766543380'),
-          isVi ? 'Hết hạn' : 'Expires',
-          '${item.cardExpMonth ?? "12"}/${item.cardExpYear ?? "29"}',
-          item.cardNumber ?? '4890221766543380',
-        ),
-      VaultItemKind.bankAccount => (
-          '${item.fieldValue('account_type') ?? (isVi ? "Thanh toán" : "Checking")} · ${item.fieldValue('branch') ?? "CN Hà Nội"}',
-          isVi ? 'Số tài khoản' : 'Account No.',
-          revealed
-              ? _groupDigits(item.fieldValue('account_number') ?? '190355209014')
-              : _maskMiddle(item.fieldValue('account_number') ?? '190355209014'),
-          'SWIFT',
-          item.fieldValue('swift_bic') ?? 'VTCBVNVX',
-          item.fieldValue('account_number') ?? '190355209014',
-        ),
-      VaultItemKind.cryptoWallet => (
-          item.fieldValue('network') ?? 'Bitcoin · SegWit',
-          isVi ? 'Địa chỉ ví' : 'Wallet Address',
-          _shortAddress(item.fieldValue('address') ?? 'bc1qxy2kgdygjrsqtzq2n0yrf8v2k'),
-          'TOKEN',
-          item.fieldValue('symbol') ?? 'BTC',
-          item.fieldValue('address') ?? 'bc1qxy2kgdygjrsqtzq2n0yrf8v2k',
-        ),
-      _ => (
-          '${item.fieldValue('issuer') ?? "OpenVault"} · ${item.fieldValue('tier') ?? "Gold"}',
-          isVi ? 'Mã hội viên' : 'Member ID',
-          revealed
-              ? _groupDigits(item.fieldValue('member_id') ?? '902488104120')
-              : _maskMiddle(item.fieldValue('member_id') ?? '902488104120'),
-          isVi ? 'Hết hạn' : 'Expires',
-          item.fieldValue('expiry_date') ?? '12/27',
-          item.fieldValue('member_id') ?? '902488104120',
-        ),
+      VaultItemKind.paymentCard => () {
+          final brand = item.cardBrand?.trim() ?? '';
+          final holder = item.cardHolderName?.trim() ?? '';
+          final subParts = [
+            if (brand.isNotEmpty) brand,
+            if (holder.isNotEmpty) holder,
+          ];
+          final num = item.cardNumber?.trim() ?? '';
+          final expM = item.cardExpMonth?.trim() ?? '';
+          final expY = item.cardExpYear?.trim() ?? '';
+          final exp = (expM.isNotEmpty && expY.isNotEmpty) ? '$expM/$expY' : '—';
+          return (
+            subParts.isNotEmpty
+                ? subParts.join(' · ')
+                : (isVi ? 'Thẻ thanh toán' : 'Payment Card'),
+            isVi ? 'Số thẻ' : 'Card Number',
+            num.isEmpty
+                ? '—'
+                : (revealed ? _groupDigits(num) : _maskMiddle(num)),
+            isVi ? 'Hết hạn' : 'Expires',
+            exp,
+            num,
+          );
+        }(),
+      VaultItemKind.bankAccount => () {
+          final type = item.fieldValue('account_type')?.trim() ?? '';
+          final branch = item.fieldValue('branch')?.trim() ?? '';
+          final subParts = [
+            if (type.isNotEmpty) type,
+            if (branch.isNotEmpty) branch,
+          ];
+          final acct = item.fieldValue('account_number')?.trim() ?? '';
+          final swift = item.fieldValue('swift_bic')?.trim() ?? '';
+          return (
+            subParts.isNotEmpty
+                ? subParts.join(' · ')
+                : (isVi ? 'Tài khoản ngân hàng' : 'Bank Account'),
+            isVi ? 'Số tài khoản' : 'Account No.',
+            acct.isEmpty
+                ? '—'
+                : (revealed ? _groupDigits(acct) : _maskMiddle(acct)),
+            'SWIFT',
+            swift.isEmpty ? '—' : swift,
+            acct,
+          );
+        }(),
+      VaultItemKind.cryptoWallet => () {
+          final net = item.fieldValue('network')?.trim() ?? '';
+          final addr = item.fieldValue('address')?.trim() ?? '';
+          final sym = item.fieldValue('symbol')?.trim() ?? '';
+          return (
+            net.isNotEmpty
+                ? net
+                : (isVi ? 'Ví tiền mã hóa' : 'Crypto Wallet'),
+            isVi ? 'Địa chỉ ví' : 'Wallet Address',
+            addr.isEmpty ? '—' : _shortAddress(addr),
+            'TOKEN',
+            sym.isEmpty ? '—' : sym,
+            addr,
+          );
+        }(),
+      _ => () {
+          final issuer = item.fieldValue('issuer')?.trim() ?? '';
+          final tier = item.fieldValue('tier')?.trim() ?? '';
+          final subParts = [
+            if (issuer.isNotEmpty) issuer,
+            if (tier.isNotEmpty) tier,
+          ];
+          final memberId = item.fieldValue('member_id')?.trim() ?? '';
+          final exp = item.fieldValue('expiry_date')?.trim() ?? '';
+          return (
+            subParts.isNotEmpty
+                ? subParts.join(' · ')
+                : (isVi ? 'Thẻ hội viên' : 'Membership Card'),
+            isVi ? 'Mã hội viên' : 'Member ID',
+            memberId.isEmpty
+                ? '—'
+                : (revealed ? _groupDigits(memberId) : _maskMiddle(memberId)),
+            isVi ? 'Hết hạn' : 'Expires',
+            exp.isEmpty ? '—' : exp,
+            memberId,
+          );
+        }(),
     };
 
     return ClipRRect(
@@ -498,7 +550,9 @@ class _WalletCardFront extends StatelessWidget {
                     const SizedBox(width: OvSpacing.gutterSm),
                     InkWell(
                       onTap: isCrypto
-                          ? () => onCopy(copyTarget, item.name)
+                          ? (copyTarget.isEmpty
+                              ? null
+                              : () => onCopy(copyTarget, item.name))
                           : onToggleReveal,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       child: Container(
@@ -627,13 +681,12 @@ class _WalletCardBack extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     final copyText = switch (item.kind) {
-      VaultItemKind.paymentCard => item.cardNumber ?? '4890221766543380',
+      VaultItemKind.paymentCard => item.cardNumber?.trim() ?? '',
       VaultItemKind.bankAccount =>
-        item.fieldValue('account_number') ?? '190355209014',
+        item.fieldValue('account_number')?.trim() ?? '',
       VaultItemKind.cryptoWallet =>
-        item.fieldValue('seed_phrase') ??
-            'cipher vault amber granite horizon pulse cedar drift beacon silver oak dawn',
-      _ => item.fieldValue('member_id') ?? '902488104120',
+        item.fieldValue('seed_phrase')?.trim() ?? '',
+      _ => item.fieldValue('member_id')?.trim() ?? '',
     };
 
     final backSubtitle = switch (item.kind) {
@@ -696,7 +749,9 @@ class _WalletCardBack extends StatelessWidget {
                   style: textTheme.labelSmall?.copyWith(color: ov.onSurface),
                 ),
               ),
-              if (item.kind == VaultItemKind.cryptoWallet) ...[
+              if (item.kind == VaultItemKind.cryptoWallet ||
+                  item.kind == VaultItemKind.paymentCard ||
+                  item.kind == VaultItemKind.bankAccount) ...[
                 _BackActionBtn(
                   icon: revealed ? Symbols.visibility_off : Symbols.visibility,
                   color: ov.onSurfaceVariant,
@@ -704,12 +759,14 @@ class _WalletCardBack extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
               ],
-              _BackActionBtn(
-                icon: Symbols.content_copy,
-                color: ov.primary,
-                onTap: () => onCopy(copyText, item.name),
-              ),
-              const SizedBox(width: 4),
+              if (copyText.isNotEmpty) ...[
+                _BackActionBtn(
+                  icon: Symbols.content_copy,
+                  color: ov.primary,
+                  onTap: () => onCopy(copyText, item.name),
+                ),
+                const SizedBox(width: 4),
+              ],
               _BackActionBtn(
                 icon: Symbols.threesixty,
                 color: ov.onSurfaceVariant,
@@ -755,8 +812,18 @@ class _WalletCardBack extends StatelessWidget {
   Widget _buildBackCenter(BuildContext context, OpenVaultThemeTokens ov) {
     final textTheme = Theme.of(context).textTheme;
     if (item.kind == VaultItemKind.membershipCard) {
-      final memberId = item.fieldValue('member_id') ?? '9024 8810 4120';
-      final qrData = item.fieldValue('barcode_value') ?? memberId;
+      final memberId = item.fieldValue('member_id')?.trim() ?? '';
+      final qrData = (item.fieldValue('barcode_value')?.trim().isNotEmpty == true)
+          ? item.fieldValue('barcode_value')!.trim()
+          : memberId;
+      if (qrData.isEmpty) {
+        return Center(
+          child: Text(
+            isVi ? 'Chưa có mã hội viên' : 'No member ID saved',
+            style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+          ),
+        );
+      }
       return Row(
         children: [
           QrImageView(
@@ -786,7 +853,7 @@ class _WalletCardBack extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  memberId,
+                  memberId.isEmpty ? qrData : memberId,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: OpenVaultTheme.monoStyle(
@@ -802,46 +869,54 @@ class _WalletCardBack extends StatelessWidget {
     }
 
     if (item.kind == VaultItemKind.cryptoWallet) {
-      final seedStr = item.fieldValue('seed_phrase') ??
-          'cipher vault amber granite horizon pulse cedar drift beacon silver oak dawn';
-      final words = seedStr
-          .trim()
-          .split(RegExp(r'\s+'))
-          .where((w) => w.isNotEmpty)
-          .take(12)
-          .toList();
-      while (words.length < 12) {
-        words.add('word${words.length + 1}');
+      final seedStr = item.fieldValue('seed_phrase')?.trim() ?? '';
+      final words = seedStr.isEmpty
+          ? const <String>[]
+          : seedStr
+              .split(RegExp(r'\s+'))
+              .where((w) => w.isNotEmpty)
+              .take(12)
+              .toList();
+      if (words.isEmpty) {
+        return Center(
+          child: Text(
+            isVi ? 'Chưa lưu cụm từ khôi phục' : 'No recovery phrase saved',
+            style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+          ),
+        );
       }
+      final rowCount = (words.length / 3).ceil();
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (var row = 0; row < 4; row++) ...[
+          for (var row = 0; row < rowCount; row++) ...[
             if (row > 0) const SizedBox(height: 3),
             Row(
               children: [
                 for (var col = 0; col < 3; col++) ...[
                   if (col > 0) const SizedBox(width: 4),
                   Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        '${row * 3 + col + 1}. ${revealed ? words[row * 3 + col] : "•••••"}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: OpenVaultTheme.monoStyle(
-                          fontSize: 10,
-                          color: ov.onSurface,
-                        ),
-                      ),
-                    ),
+                    child: (row * 3 + col) >= words.length
+                        ? const SizedBox.shrink()
+                        : Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ov.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              '${row * 3 + col + 1}. ${revealed ? words[row * 3 + col] : "•••••"}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: OpenVaultTheme.monoStyle(
+                                fontSize: 10,
+                                color: ov.onSurface,
+                              ),
+                            ),
+                          ),
                   ),
                 ],
               ],
@@ -855,25 +930,37 @@ class _WalletCardBack extends StatelessWidget {
     final row1Label = isCard
         ? (isVi ? 'Chủ thẻ' : 'Holder')
         : (isVi ? 'Chủ TK' : 'Holder');
-    final row1Value = isCard
-        ? (item.cardHolderName ?? 'NGUYEN ALEX')
-        : (item.fieldValue('holder_name') ?? 'NGUYEN ALEX');
+    final rawHolder = isCard
+        ? item.cardHolderName?.trim()
+        : item.fieldValue('holder_name')?.trim();
+    final row1Value =
+        (rawHolder == null || rawHolder.isEmpty) ? '—' : rawHolder;
     final row2Label = isCard
         ? (isVi ? 'Số thẻ' : 'Number')
         : (isVi ? 'Số TK' : 'Account');
-    final row2Value = isCard
-        ? _groupDigits(item.cardNumber ?? '4890221766543380')
-        : _groupDigits(item.fieldValue('account_number') ?? '190355209014');
+    final rawNum = isCard
+        ? (item.cardNumber?.trim() ?? '')
+        : (item.fieldValue('account_number')?.trim() ?? '');
+    final row2Value = rawNum.isEmpty
+        ? '—'
+        : (revealed ? _groupDigits(rawNum) : _maskMiddle(rawNum));
     final leftBottomLabel = isCard
         ? (isVi ? 'Hết hạn' : 'Exp')
         : (isVi ? 'Chi nhánh' : 'Branch');
+    final rawExpM = item.cardExpMonth?.trim() ?? '';
+    final rawExpY = item.cardExpYear?.trim() ?? '';
+    final rawBranch = item.fieldValue('branch')?.trim() ?? '';
     final leftBottomValue = isCard
-        ? '${item.cardExpMonth ?? "12"}/${item.cardExpYear ?? "29"}'
-        : (item.fieldValue('branch') ?? 'CN Hà Nội');
+        ? ((rawExpM.isNotEmpty && rawExpY.isNotEmpty)
+            ? '$rawExpM/$rawExpY'
+            : '—')
+        : (rawBranch.isEmpty ? '—' : rawBranch);
     final rightBottomLabel = isCard ? 'CVV' : 'SWIFT';
+    final rawCvv = item.cardCode?.trim() ?? '';
+    final rawSwift = item.fieldValue('swift_bic')?.trim() ?? '';
     final rightBottomValue = isCard
-        ? (item.cardCode ?? '195')
-        : (item.fieldValue('swift_bic') ?? 'VTCBVNVX');
+        ? (rawCvv.isEmpty ? '—' : (revealed ? rawCvv : '•••'))
+        : (rawSwift.isEmpty ? '—' : rawSwift);
 
     return Container(
       decoration: BoxDecoration(

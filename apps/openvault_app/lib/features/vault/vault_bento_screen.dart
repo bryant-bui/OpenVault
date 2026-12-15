@@ -28,8 +28,17 @@ List<BoxShadow> _vaultOrbShadow(OpenVaultThemeTokens ov) => [
       ),
     ];
 
-void _copyAndNotify(BuildContext context, String value, String label) {
-  Clipboard.setData(ClipboardData(text: value));
+void _copyAndNotify(
+  BuildContext context,
+  WidgetRef ref,
+  String value,
+  String label,
+) {
+  if (value.trim().isEmpty) return;
+  ref.read(clipboardCountdownProvider.notifier).copySensitive(
+        label: label,
+        value: value,
+      );
   HapticFeedback.selectionClick();
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
@@ -40,6 +49,85 @@ void _copyAndNotify(BuildContext context, String value, String label) {
         duration: const Duration(milliseconds: 1600),
       ),
     );
+}
+
+Future<bool> _confirmPermanentDelete(
+  BuildContext context, {
+  required bool isVi,
+  required String title,
+  required String message,
+  required String confirmLabel,
+}) async {
+  final ov = context.ov;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(isVi ? 'Hủy' : 'Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: ov.error),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(confirmLabel),
+        ),
+      ],
+    ),
+  );
+  return confirmed == true;
+}
+
+class _CreateFolderDialog extends StatefulWidget {
+  const _CreateFolderDialog({
+    required this.title,
+    required this.labelText,
+    required this.cancelText,
+    required this.createText,
+  });
+
+  final String title;
+  final String labelText;
+  final String cancelText;
+  final String createText;
+
+  @override
+  State<_CreateFolderDialog> createState() => _CreateFolderDialogState();
+}
+
+class _CreateFolderDialogState extends State<_CreateFolderDialog> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        decoration: InputDecoration(labelText: widget.labelText),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.cancelText),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+          child: Text(widget.createText),
+        ),
+      ],
+    );
+  }
 }
 
 String _itemCopyPayload(VaultItem item) {
@@ -150,7 +238,7 @@ class _VaultGroupedCard extends StatelessWidget {
   }
 }
 
-class _VaultItemRow extends StatelessWidget {
+class _VaultItemRow extends ConsumerWidget {
   const _VaultItemRow({
     required this.item,
     required this.isVi,
@@ -162,7 +250,7 @@ class _VaultItemRow extends StatelessWidget {
   final bool isHighlighted;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final palette = ovKindPalette(item.kind, ov);
@@ -270,6 +358,7 @@ class _VaultItemRow extends StatelessWidget {
             InkWell(
               onTap: () => _copyAndNotify(
                 context,
+                ref,
                 payload,
                 isVi
                     ? 'Đã sao chép ${item.name}'
@@ -309,96 +398,36 @@ class VaultBentoScreen extends ConsumerStatefulWidget {
 class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
   int _cardIndex = 0;
   int _totpIndex = 0;
-  Timer? _totpTicker;
-  int _remainingSeconds = 30;
-
-  @override
-  void initState() {
-    super.initState();
-    _remainingSeconds = _computeRemaining();
-    _totpTicker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      final next = _computeRemaining();
-      if (next != _remainingSeconds) {
-        setState(() => _remainingSeconds = next);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _totpTicker?.cancel();
-    super.dispose();
-  }
-
-  int _computeRemaining() {
-    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-    return 30 - (nowSec % 30);
-  }
-
-  String _totpCodeFor(VaultItem item) {
-    final secret = item.totp;
-    if (secret == null || secret.trim().isEmpty) return '096 236';
-    try {
-      final res = RustCryptoBridge.instance.generateTotp(
-        secret,
-        DateTime.now().millisecondsSinceEpoch,
-      );
-      final raw = res['code']?.toString() ?? '096236';
-      if (raw.length == 6) {
-        return '${raw.substring(0, 3)} ${raw.substring(3)}';
-      }
-      return raw;
-    } catch (_) {
-      return '096 236';
-    }
-  }
 
   String _cardTail(VaultItem item) {
     final raw = item.cardNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
     if (raw.length >= 4) {
       return '*** ${raw.substring(raw.length - 4)}';
     }
-    return '*** 2271';
+    return '—';
   }
 
   Future<void> _createFolderDialog(bool isVi) async {
     final l10n = AppLocalizations.of(context);
-    final ctrl = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.vaultNewFolder),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: InputDecoration(
-            labelText: isVi ? 'Tên thư mục' : 'Folder name',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.vaultCancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: Text(isVi ? 'Tạo' : 'Create'),
-          ),
-        ],
+      builder: (_) => _CreateFolderDialog(
+        title: l10n.vaultNewFolder,
+        labelText: isVi ? 'Tên thư mục' : 'Folder name',
+        cancelText: l10n.vaultCancel,
+        createText: isVi ? 'Tạo' : 'Create',
       ),
     );
-    ctrl.dispose();
     if (name != null && name.isNotEmpty) {
       ref.read(vaultStateProvider.notifier).createFolder(name);
     }
   }
 
-  String _profileFirstName(String email) {
+  String _profileFirstName(String email, bool isVi) {
     final trimmed = email.trim();
-    if (trimmed.isEmpty) return 'Alex';
+    if (trimmed.isEmpty) return isVi ? 'Tài khoản' : 'Account';
     final local = trimmed.split('@').first.split('.').first.trim();
-    if (local.isEmpty) return 'Alex';
+    if (local.isEmpty) return isVi ? 'Tài khoản' : 'Account';
     return '${local[0].toUpperCase()}${local.substring(1)}';
   }
 
@@ -583,8 +612,8 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
     List<VaultItem> active,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final firstName = _profileFirstName(auth.email);
-    final initial = firstName.isNotEmpty ? firstName[0].toUpperCase() : 'A';
+    final firstName = _profileFirstName(auth.email, isVi);
+    final initial = firstName.isNotEmpty ? firstName[0].toUpperCase() : 'U';
 
     final logins = active.where((i) => i.kind == VaultItemKind.login).toList();
     final passkeyCount = logins.where((i) => i.hasPasskey).length;
@@ -608,8 +637,6 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
 
     final safeCard =
         cards.isNotEmpty ? cards[_cardIndex % cards.length] : null;
-    final safeTotp =
-        totps.isNotEmpty ? totps[_totpIndex % totps.length] : null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -1040,122 +1067,13 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                       ),
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
-                    // Live 2FA TOTP Tile
+                    // Live 2FA TOTP Tile (isolated 1Hz ticker)
                     Expanded(
-                      child: OvLiquidGlassSurface(
-                        style: OvGlassStyle.surface,
-                        borderRadius: BorderRadius.circular(OvRadius.xl),
-                        tintColor:
-                            ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                        onTap: () => context.push('/totp'),
-                        padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.secondaryContainer
-                                          .withValues(alpha: 0.75),
-                                      borderRadius:
-                                          BorderRadius.circular(OvRadius.full),
-                                    ),
-                                    child: Text(
-                                      isVi
-                                          ? '${totps.length} mã'
-                                          : '${totps.length} codes',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        fontSize: 11,
-                                        color: ov.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        value: _remainingSeconds / 30.0,
-                                        strokeWidth: 2.4,
-                                        backgroundColor: ov.surfaceVariant,
-                                        valueColor: AlwaysStoppedAnimation(
-                                          _remainingSeconds <= 5
-                                              ? ov.error
-                                              : ov.primaryContainer,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      '${_remainingSeconds}s',
-                                      style: OpenVaultTheme.monoStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: _remainingSeconds <= 5
-                                            ? ov.error
-                                            : ov.primary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: OvSpacing.gutterXs),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  safeTotp?.name ?? '2FA TOTP',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleMedium
-                                      ?.copyWith(color: ov.onSurface),
-                                ),
-                                Text(
-                                  safeTotp != null
-                                      ? _totpCodeFor(safeTotp)
-                                      : '--- ---',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: OpenVaultTheme.monoStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: ov.primary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: OvSpacing.gutterXs),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                _BentoMiniDots(
-                                  count: math.max(1, math.min(3, totps.length)),
-                                  activeIndex: totps.isEmpty
-                                      ? 0
-                                      : (_totpIndex % totps.length) % 3,
-                                ),
-                                _MiniCycleBtn(
-                                  onTap: totps.length > 1
-                                      ? () => setState(() => _totpIndex++)
-                                      : null,
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                      child: _VaultTotpBentoTile(
+                        totps: totps,
+                        totpIndex: _totpIndex,
+                        isVi: isVi,
+                        onCycle: () => setState(() => _totpIndex++),
                       ),
                     ),
                   ],
@@ -2575,32 +2493,34 @@ class _VaultFolderDetailScreenState
                       ],
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
-                    SizedBox(
-                      height: 36,
-                      child: ListView.separated(
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
-                        itemCount: pills.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(width: OvSpacing.gutterSm),
-                        itemBuilder: (context, i) {
-                          final active = _filter == i;
-                          return ChoiceChip(
-                            selected: active,
-                            showCheckmark: false,
-                            label: Text(pills[i].label),
-                            onSelected: (_) => setState(() => _filter = i),
-                            selectedColor: ov.primaryContainer,
-                            backgroundColor:
-                                ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                            labelStyle: textTheme.labelSmall?.copyWith(
-                              color: active
-                                  ? ov.onPrimary
-                                  : ov.onSurfaceVariant,
-                            ),
-                            side: BorderSide.none,
-                            shape: const StadiumBorder(),
-                          );
-                        },
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < pills.length; i++) ...[
+                              if (i > 0)
+                                const SizedBox(width: OvSpacing.gutterSm),
+                              ChoiceChip(
+                                selected: _filter == i,
+                                showCheckmark: false,
+                                label: Text(pills[i].label),
+                                onSelected: (_) => setState(() => _filter = i),
+                                selectedColor: ov.primaryContainer,
+                                backgroundColor: ov.surfaceContainerLowest
+                                    .withValues(alpha: 0.85),
+                                labelStyle: textTheme.labelSmall?.copyWith(
+                                  color: _filter == i
+                                      ? ov.onPrimary
+                                      : ov.onSurfaceVariant,
+                                ),
+                                side: BorderSide.none,
+                                shape: const StadiumBorder(),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -2859,8 +2779,23 @@ class _VaultCategoryListScreenState
             label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
             match: (_) => true,
           ),
-          (label: isVi ? 'Cá nhân' : 'Personal', match: (_) => true),
-          (label: isVi ? 'Còn hiệu lực' : 'Valid', match: (_) => true),
+          (
+            label: isVi ? 'Còn hiệu lực' : 'Valid',
+            match: (i) {
+              final raw = i.fieldValue('expiry_date')?.trim() ?? '';
+              final parsed = DateTime.tryParse(raw);
+              return parsed != null && !parsed.isBefore(DateTime.now());
+            },
+          ),
+          (
+            label: isVi ? 'Sắp hết hạn' : 'Expiring',
+            match: (i) {
+              final raw = i.fieldValue('expiry_date')?.trim() ?? '';
+              final parsed = DateTime.tryParse(raw);
+              if (parsed == null) return false;
+              return parsed.difference(DateTime.now()).inDays <= 180;
+            },
+          ),
         ],
       VaultItemKind.idCard => [
           (
@@ -2869,7 +2804,15 @@ class _VaultCategoryListScreenState
           ),
           (
             label: isVi ? 'CCCD gắn chip' : 'Chip ID',
-            match: (_) => true,
+            match: (i) {
+              final idType =
+                  (i.fieldValue('id_type') ?? i.name).toLowerCase();
+              final digits = (i.fieldValue('id_number') ?? '')
+                  .replaceAll(RegExp(r'\D'), '');
+              return idType.contains('chip') ||
+                  idType.contains('cccd') ||
+                  digits.length == 12;
+            },
           ),
         ],
       VaultItemKind.driverLicense => [
@@ -2877,14 +2820,28 @@ class _VaultCategoryListScreenState
             label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
             match: (_) => true,
           ),
-          (label: isVi ? 'Hạng B2' : 'Class B2', match: (_) => true),
+          (
+            label: isVi ? 'Hạng B2' : 'Class B2',
+            match: (i) =>
+                '${i.fieldValue('license_class') ?? ''} ${i.name}'
+                    .toLowerCase()
+                    .contains('b2'),
+          ),
         ],
       VaultItemKind.medicalRecord => [
           (
             label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
             match: (_) => true,
           ),
-          (label: isVi ? 'Bảo hiểm' : 'Insurance', match: (_) => true),
+          (
+            label: isVi ? 'Bảo hiểm' : 'Insurance',
+            match: (i) =>
+                (i.fieldValue('insurance_number') ??
+                        i.fieldValue('insurance_provider') ??
+                        '')
+                    .trim()
+                    .isNotEmpty,
+          ),
         ],
       VaultItemKind.secureNote => [
           (
@@ -2908,10 +2865,19 @@ class _VaultCategoryListScreenState
             label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
             match: (_) => true,
           ),
-          (label: isVi ? 'Cá nhân' : 'Personal', match: (_) => true),
+          (
+            label: isVi ? 'Cá nhân' : 'Personal',
+            match: (i) =>
+                !i.name.toLowerCase().contains('công việc') &&
+                !i.name.toLowerCase().contains('work') &&
+                (i.fieldValue('company') ?? '').trim().isEmpty,
+          ),
           (
             label: isVi ? 'Công việc' : 'Work',
-            match: (i) => i.name.toLowerCase().contains('công việc'),
+            match: (i) =>
+                i.name.toLowerCase().contains('công việc') ||
+                i.name.toLowerCase().contains('work') ||
+                (i.fieldValue('company') ?? '').trim().isNotEmpty,
           ),
         ],
       VaultItemKind.softwareLicense => [
@@ -3163,33 +3129,35 @@ class _VaultCategoryListScreenState
                     ),
                     if (filters.isNotEmpty) ...[
                       const SizedBox(height: OvSpacing.gutterMd),
-                      SizedBox(
-                        height: 36,
-                        child: ListView.separated(
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
-                          itemCount: filters.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(width: OvSpacing.gutterSm),
-                          itemBuilder: (context, i) {
-                            final active = safeIdx == i;
-                            return ChoiceChip(
-                              selected: active,
-                              showCheckmark: false,
-                              label: Text(filters[i].label),
-                              onSelected: (_) =>
-                                  setState(() => _filterIndex = i),
-                              selectedColor: ov.primaryContainer,
-                              backgroundColor: ov.surfaceContainerLowest
-                                  .withValues(alpha: 0.85),
-                              labelStyle: textTheme.labelSmall?.copyWith(
-                                color: active
-                                    ? ov.onPrimary
-                                    : ov.onSurfaceVariant,
-                              ),
-                              side: BorderSide.none,
-                              shape: const StadiumBorder(),
-                            );
-                          },
+                          child: Row(
+                            children: [
+                              for (var i = 0; i < filters.length; i++) ...[
+                                if (i > 0)
+                                  const SizedBox(width: OvSpacing.gutterSm),
+                                ChoiceChip(
+                                  selected: safeIdx == i,
+                                  showCheckmark: false,
+                                  label: Text(filters[i].label),
+                                  onSelected: (_) =>
+                                      setState(() => _filterIndex = i),
+                                  selectedColor: ov.primaryContainer,
+                                  backgroundColor: ov.surfaceContainerLowest
+                                      .withValues(alpha: 0.85),
+                                  labelStyle: textTheme.labelSmall?.copyWith(
+                                    color: safeIdx == i
+                                        ? ov.onPrimary
+                                        : ov.onSurfaceVariant,
+                                  ),
+                                  side: BorderSide.none,
+                                  shape: const StadiumBorder(),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -3342,7 +3310,7 @@ class _VaultCategoryListScreenState
   }
 }
 
-class _DocumentCategoryRow extends StatelessWidget {
+class _DocumentCategoryRow extends ConsumerWidget {
   const _DocumentCategoryRow({
     required this.item,
     required this.isVi,
@@ -3354,7 +3322,7 @@ class _DocumentCategoryRow extends StatelessWidget {
   final ({String label, Color bg, Color fg})? badge;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final palette = ovKindPalette(item.kind, ov);
@@ -3435,6 +3403,7 @@ class _DocumentCategoryRow extends StatelessWidget {
             InkWell(
               onTap: () => _copyAndNotify(
                 context,
+                ref,
                 payload,
                 isVi
                     ? 'Đã sao chép ${item.name}'
@@ -3591,7 +3560,20 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                         InkWell(
                           onTap: trashed.isEmpty
                               ? null
-                              : () {
+                              : () async {
+                                  final ok = await _confirmPermanentDelete(
+                                    context,
+                                    isVi: isVi,
+                                    title: isVi
+                                        ? 'Dọn sạch thùng rác?'
+                                        : 'Empty trash?',
+                                    message: isVi
+                                        ? 'Tất cả ${trashed.length} mục trong thùng rác sẽ bị xóa vĩnh viễn và không thể khôi phục.'
+                                        : 'All ${trashed.length} items in Trash will be permanently deleted and cannot be undone.',
+                                    confirmLabel:
+                                        isVi ? 'Xóa tất cả' : 'Empty Trash',
+                                  );
+                                  if (!ok || !context.mounted) return;
                                   ref
                                       .read(vaultStateProvider.notifier)
                                       .emptyTrash();
@@ -3626,32 +3608,34 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                       ],
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
-                    SizedBox(
-                      height: 36,
-                      child: ListView.separated(
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
-                        itemCount: pills.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(width: OvSpacing.gutterSm),
-                        itemBuilder: (context, i) {
-                          final active = _filter == i;
-                          return ChoiceChip(
-                            selected: active,
-                            showCheckmark: false,
-                            label: Text(pills[i]),
-                            onSelected: (_) => setState(() => _filter = i),
-                            selectedColor: ov.primaryContainer,
-                            backgroundColor:
-                                ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                            labelStyle: textTheme.labelSmall?.copyWith(
-                              color: active
-                                  ? ov.onPrimary
-                                  : ov.onSurfaceVariant,
-                            ),
-                            side: BorderSide.none,
-                            shape: const StadiumBorder(),
-                          );
-                        },
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < pills.length; i++) ...[
+                              if (i > 0)
+                                const SizedBox(width: OvSpacing.gutterSm),
+                              ChoiceChip(
+                                selected: _filter == i,
+                                showCheckmark: false,
+                                label: Text(pills[i]),
+                                onSelected: (_) => setState(() => _filter = i),
+                                selectedColor: ov.primaryContainer,
+                                backgroundColor: ov.surfaceContainerLowest
+                                    .withValues(alpha: 0.85),
+                                labelStyle: textTheme.labelSmall?.copyWith(
+                                  color: _filter == i
+                                      ? ov.onPrimary
+                                      : ov.onSurfaceVariant,
+                                ),
+                                side: BorderSide.none,
+                                shape: const StadiumBorder(),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -3840,9 +3824,25 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                   ),
                                   const SizedBox(width: OvSpacing.gutterXs),
                                   InkWell(
-                                    onTap: () => ref
-                                        .read(vaultStateProvider.notifier)
-                                        .purge(item.id),
+                                    onTap: () async {
+                                      final ok = await _confirmPermanentDelete(
+                                        context,
+                                        isVi: isVi,
+                                        title: isVi
+                                            ? 'Xóa vĩnh viễn mục này?'
+                                            : 'Delete item permanently?',
+                                        message: isVi
+                                            ? 'Mục "${item.name}" sẽ bị xóa vĩnh viễn và không thể khôi phục.'
+                                            : '"${item.name}" will be permanently deleted and cannot be recovered.',
+                                        confirmLabel: isVi
+                                            ? 'Xóa vĩnh viễn'
+                                            : 'Delete Forever',
+                                      );
+                                      if (!ok || !context.mounted) return;
+                                      ref
+                                          .read(vaultStateProvider.notifier)
+                                          .purge(item.id);
+                                    },
                                     borderRadius:
                                         BorderRadius.circular(OvRadius.full),
                                     child: Container(
@@ -3907,6 +3907,203 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _VaultTotpBentoTile extends StatefulWidget {
+  const _VaultTotpBentoTile({
+    required this.totps,
+    required this.totpIndex,
+    required this.isVi,
+    required this.onCycle,
+  });
+
+  final List<VaultItem> totps;
+  final int totpIndex;
+  final bool isVi;
+  final VoidCallback onCycle;
+
+  @override
+  State<_VaultTotpBentoTile> createState() => _VaultTotpBentoTileState();
+}
+
+class _VaultTotpBentoTileState extends State<_VaultTotpBentoTile> {
+  Timer? _ticker;
+  int _remainingSeconds = 30;
+
+  @override
+  void initState() {
+    super.initState();
+    _remainingSeconds = _computeRemaining();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant _VaultTotpBentoTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.totps.isEmpty != oldWidget.totps.isEmpty) {
+      _syncTicker();
+    }
+  }
+
+  void _syncTicker() {
+    _ticker?.cancel();
+    _ticker = null;
+    if (widget.totps.isNotEmpty) {
+      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!mounted) return;
+        final next = _computeRemaining();
+        if (next != _remainingSeconds) {
+          setState(() => _remainingSeconds = next);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  int _computeRemaining() {
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    return 30 - (nowSec % 30);
+  }
+
+  String? _totpCodeFor(VaultItem item) {
+    final secret = item.totp;
+    if (secret == null || secret.trim().isEmpty) return null;
+    try {
+      final res = RustCryptoBridge.instance.generateTotp(
+        secret,
+        DateTime.now().millisecondsSinceEpoch,
+      );
+      final raw = res['code']?.toString().trim() ?? '';
+      if (raw.isEmpty) return null;
+      if (raw.length == 6) {
+        return '${raw.substring(0, 3)} ${raw.substring(3)}';
+      }
+      return raw;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final totps = widget.totps;
+    final safeTotp =
+        totps.isEmpty ? null : totps[widget.totpIndex % totps.length];
+    final code = safeTotp == null ? null : _totpCodeFor(safeTotp);
+
+    return OvLiquidGlassSurface(
+      style: OvGlassStyle.surface,
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+      onTap: () => context.push('/totp'),
+      padding: const EdgeInsets.all(OvSpacing.gutterMd),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ov.secondaryContainer.withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                  child: Text(
+                    widget.isVi
+                        ? '${totps.length} mã'
+                        : '${totps.length} codes',
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      color: ov.primary,
+                    ),
+                  ),
+                ),
+              ),
+              if (code != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        value: _remainingSeconds / 30.0,
+                        strokeWidth: 2.4,
+                        backgroundColor: ov.surfaceVariant,
+                        valueColor: AlwaysStoppedAnimation(
+                          _remainingSeconds <= 5
+                              ? ov.error
+                              : ov.primaryContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${_remainingSeconds}s',
+                      style: OpenVaultTheme.monoStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: _remainingSeconds <= 5 ? ov.error : ov.primary,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterXs),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                safeTotp?.name ?? '2FA TOTP',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+              ),
+              Text(
+                code ?? '— —',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: OpenVaultTheme.monoStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: code == null ? ov.onSurfaceVariant : ov.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterXs),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _BentoMiniDots(
+                count: math.max(1, math.min(3, totps.length)),
+                activeIndex:
+                    totps.isEmpty ? 0 : (widget.totpIndex % totps.length) % 3,
+              ),
+              _MiniCycleBtn(
+                onTap: totps.length > 1 ? widget.onCycle : null,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

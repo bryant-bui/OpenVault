@@ -12,6 +12,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
+import '../items/item_shared_widgets.dart';
 
 class VaultSearchScreen extends ConsumerStatefulWidget {
   const VaultSearchScreen({super.key});
@@ -23,7 +24,6 @@ class VaultSearchScreen extends ConsumerStatefulWidget {
 class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
   final _ctrl = TextEditingController();
   String _query = '';
-  bool _clearedDefaultRecents = false;
   String? _copiedKey;
   Timer? _copyTimer;
   Timer? _totpTicker;
@@ -133,16 +133,12 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
     final watchtower = ref.read(vaultStateProvider.notifier).computeWatchtower();
     final q = _query.trim().toLowerCase();
 
-    final recentChips = vault.recentSearches.isNotEmpty
-        ? vault.recentSearches
-        : (_clearedDefaultRecents
-            ? const <String>[]
-            : const ['GitHub', 'Techcombank', 'Cloudflare']);
+    final recentChips = vault.recentSearches;
 
     final matchedVault = q.isEmpty
         ? const <VaultItem>[]
         : _matchVaultItems(vault.activeItems, q, isVi);
-    final matchedSafe = q.isEmpty
+    final matchedSafe = (q.isEmpty || !safe.isUnlocked)
         ? const <SafeDocumentItem>[]
         : safe.documents
             .where(
@@ -170,7 +166,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                   OvSpacing.gutterSm,
                 ),
                 child: Container(
-                  height: 48,
+                  constraints: const BoxConstraints(minHeight: 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: OvSpacing.gutterSm,
                   ),
@@ -192,7 +188,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
-                          onTap: () => context.pop(),
+                          onTap: () => context.canPop()
+                              ? context.pop()
+                              : context.go('/home'),
                           child: SizedBox(
                             width: 36,
                             height: 36,
@@ -359,7 +357,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               InkWell(
                 onTap: () {
                   ref.read(vaultStateProvider.notifier).clearRecentSearches();
-                  setState(() => _clearedDefaultRecents = true);
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -861,26 +858,38 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Symbols.verified_user,
-                          fill: 1.0,
-                          size: 14,
-                          color: ov.success,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          isVi ? 'Mạnh 98%' : '98% Strong',
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelSmall
-                              ?.copyWith(color: ov.success),
-                        ),
-                      ],
-                    ),
+                    if (bestMatch.password != null &&
+                        bestMatch.password!.isNotEmpty) ...[
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Builder(
+                        builder: (context) {
+                          final strength = itemPasswordStrengthMeta(
+                            bestMatch.password!,
+                            ov,
+                            isVi,
+                          );
+                          return Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                strength.icon,
+                                fill: 1.0,
+                                size: 14,
+                                color: strength.color,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                strength.label,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(color: strength.color),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: OvSpacing.gutterMd),

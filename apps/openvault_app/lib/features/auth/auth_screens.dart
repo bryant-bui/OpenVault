@@ -44,9 +44,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
   String? _localError;
 
   late final TextEditingController _serverCtrl;
-  final _emailCtrl = TextEditingController(text: 'alex@openvault.dev');
-  final _usernameCtrl = TextEditingController(text: 'alex.nguyen');
-  final _displayNameCtrl = TextEditingController(text: 'Alex Nguyễn');
+  final _emailCtrl = TextEditingController();
+  final _usernameCtrl = TextEditingController();
+  final _displayNameCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
   final _hintCtrl = TextEditingController();
@@ -55,12 +55,16 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
   void initState() {
     super.initState();
     _isRegister = widget.initialRegister;
-    final storedServer = ref.read(authStateProvider).serverUrl;
+    final auth = ref.read(authStateProvider);
+    final storedServer = auth.serverUrl;
     _serverCtrl = TextEditingController(
       text: storedServer.isNotEmpty
           ? storedServer
           : 'https://vault.openvault.workers.dev',
     );
+    if (auth.email.isNotEmpty) {
+      _emailCtrl.text = auth.email;
+    }
   }
 
   @override
@@ -104,6 +108,8 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
             serverUrl: _serverCtrl.text,
             email: _emailCtrl.text,
             masterPassword: _passwordCtrl.text,
+            displayName: _displayNameCtrl.text.trim(),
+            passwordHint: _hintCtrl.text.trim(),
           )
         : await notifier.signIn(
             serverUrl: _serverCtrl.text,
@@ -739,15 +745,23 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
   }
 }
 
-class _RecoveryKitDialog extends StatelessWidget {
+class _RecoveryKitDialog extends ConsumerStatefulWidget {
   const _RecoveryKitDialog({required this.code});
 
   final String code;
 
   @override
+  ConsumerState<_RecoveryKitDialog> createState() => _RecoveryKitDialogState();
+}
+
+class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
+  bool _copied = false;
+
+  @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
+    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     return AlertDialog(
       title: Text(l10n.authRecoveryKitSavedTitle),
       content: Column(
@@ -764,7 +778,7 @@ class _RecoveryKitDialog extends StatelessWidget {
               borderRadius: BorderRadius.circular(OvRadius.standard),
             ),
             child: SelectableText(
-              code,
+              widget.code,
               style: OpenVaultTheme.monoStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -777,10 +791,19 @@ class _RecoveryKitDialog extends StatelessWidget {
       actions: [
         TextButton.icon(
           onPressed: () {
-            Clipboard.setData(ClipboardData(text: code));
+            ref.read(clipboardCountdownProvider.notifier).copySensitive(
+                  label: isVi ? 'Khóa khôi phục' : 'Recovery Key',
+                  value: widget.code,
+                );
+            setState(() => _copied = true);
           },
-          icon: const Icon(Symbols.content_copy, size: 18),
-          label: Text(l10n.copyCode),
+          icon: Icon(
+            _copied ? Symbols.check : Symbols.content_copy,
+            size: 18,
+          ),
+          label: Text(
+            _copied ? (isVi ? 'Đã sao chép' : 'Copied') : l10n.copyCode,
+          ),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -794,7 +817,9 @@ class _RecoveryKitDialog extends StatelessWidget {
 /// 1:1 Stitch Unlock (`UNLOCK.html` + `UNLOCK_BIOMETRIC.html`).
 /// Strictly Master Password + Biometrics (0% Mobile PIN).
 class UnlockScreen extends ConsumerStatefulWidget {
-  const UnlockScreen({super.key});
+  const UnlockScreen({super.key, this.biometricAuthenticator});
+
+  final Future<bool> Function(String reason)? biometricAuthenticator;
 
   @override
   ConsumerState<UnlockScreen> createState() => _UnlockScreenState();
@@ -804,6 +829,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   final _pwCtrl = TextEditingController();
   bool _obscure = true;
   bool _showBiometricModal = false;
+  String? _biometricError;
 
   @override
   void dispose() {
@@ -812,16 +838,24 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   }
 
   Future<void> _openBiometricAndAuth() async {
-    setState(() => _showBiometricModal = true);
+    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
+    setState(() {
+      _showBiometricModal = true;
+      _biometricError = null;
+    });
     final reason = AppLocalizations.of(context).fingerprintUnlock;
-    final localAuth = LocalAuthentication();
     bool passed = false;
     try {
-      final supported = await localAuth.isDeviceSupported();
-      if (supported) {
-        passed = await localAuth.authenticate(localizedReason: reason);
+      if (widget.biometricAuthenticator != null) {
+        passed = await widget.biometricAuthenticator!(reason);
       } else {
-        passed = true;
+        final localAuth = LocalAuthentication();
+        final supported = await localAuth.isDeviceSupported();
+        if (supported) {
+          passed = await localAuth.authenticate(localizedReason: reason);
+        } else {
+          passed = false;
+        }
       }
     } catch (_) {
       passed = false;
@@ -831,7 +865,16 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
       final ok = await ref.read(authStateProvider.notifier).unlockWithBiometrics();
       if (ok && mounted) {
         context.go('/home');
+        return;
       }
+    }
+    if (!mounted) return;
+    if (_showBiometricModal) {
+      setState(() {
+        _biometricError = isVi
+            ? 'Xác thực sinh trắc học không thành công hoặc thiết bị không hỗ trợ.'
+            : 'Biometric authentication failed or is unavailable on this device.';
+      });
     }
   }
 
@@ -844,9 +887,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
   }
 
-  String _displayName(String email) {
+  String _displayName(String email, bool isVi) {
     final trimmed = email.trim();
-    if (trimmed.isEmpty) return 'Alex Nguyễn';
+    if (trimmed.isEmpty) return isVi ? 'Người dùng' : 'User';
     final local = trimmed.split('@').first.replaceAll('.', ' ').trim();
     if (local.isEmpty) return trimmed;
     return local
@@ -861,7 +904,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
     final textTheme = Theme.of(context).textTheme;
-    final name = _displayName(auth.email);
+    final name = _displayName(auth.email, isVi);
     final initial = name.isNotEmpty ? name[0].toUpperCase() : 'O';
 
     return Scaffold(
@@ -1001,8 +1044,8 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                           padding: const EdgeInsets.symmetric(
                             horizontal: OvSpacing.gutterMd,
                           ),
-                          child: SizedBox(
-                            height: 56,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 56),
                             child: Row(
                               children: [
                                 Icon(
@@ -1024,7 +1067,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                       focusedBorder: InputBorder.none,
                                       contentPadding: EdgeInsets.zero,
                                       hintText: isVi
-                                          ? 'Master password'
+                                          ? 'Mật khẩu chính'
                                           : 'Master password',
                                       hintStyle: textTheme.bodyMedium?.copyWith(
                                         color: ov.onSurfaceVariant,
@@ -1193,6 +1236,15 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                 style: textTheme.bodyMedium
                                     ?.copyWith(color: ov.onSurface),
                               ),
+                              if (_biometricError != null) ...[
+                                const SizedBox(height: OvSpacing.gutterSm),
+                                Text(
+                                  _biometricError!,
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.bodySmall
+                                      ?.copyWith(color: ov.error),
+                                ),
+                              ],
                               const SizedBox(height: OvSpacing.gutterLg),
                               _PrimaryActionButton(
                                 label:
@@ -1229,13 +1281,22 @@ class ForgotPasswordRecoveryScreen extends ConsumerStatefulWidget {
 
 class _ForgotPasswordRecoveryScreenState
     extends ConsumerState<ForgotPasswordRecoveryScreen> {
-  final _emailCtrl = TextEditingController(text: 'alex.nguyen@openvault.vn');
+  final _emailCtrl = TextEditingController();
   final _keyCtrl = TextEditingController();
   final _newPwCtrl = TextEditingController();
   final _confirmPwCtrl = TextEditingController();
   bool _obscure = true;
   bool _submitting = false;
   String? _localError;
+
+  @override
+  void initState() {
+    super.initState();
+    final storedEmail = ref.read(authStateProvider).email;
+    if (storedEmail.isNotEmpty) {
+      _emailCtrl.text = storedEmail;
+    }
+  }
 
   @override
   void dispose() {
@@ -1247,37 +1308,58 @@ class _ForgotPasswordRecoveryScreenState
   }
 
   Future<void> _pasteKey() async {
+    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
     String? pasted;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain)
-          .timeout(const Duration(milliseconds: 100));
+          .timeout(const Duration(milliseconds: 500));
       pasted = data?.text?.trim();
     } catch (_) {
       pasted = null;
     }
     if (!mounted) return;
-    setState(() {
-      _keyCtrl.text = (pasted != null && pasted.isNotEmpty)
-          ? pasted
-          : 'OVRK-8F3A-92C1-4B7E-D109-6A5F-3E88-7C2B';
-    });
+    if (pasted != null && pasted.isNotEmpty) {
+      setState(() {
+        _localError = null;
+        _keyCtrl.text = pasted!;
+      });
+    } else {
+      setState(() {
+        _localError = isVi ? 'Bộ nhớ tạm đang trống.' : 'Clipboard is empty.';
+      });
+    }
   }
 
   Future<void> _submit() async {
     final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
-    setState(() {
-      _localError = null;
-      _submitting = true;
-    });
+    if (_emailCtrl.text.trim().isEmpty || _keyCtrl.text.trim().isEmpty) {
+      setState(() {
+        _localError = isVi
+            ? 'Vui lòng nhập email và Khóa khôi phục.'
+            : 'Please enter your email and Recovery Key.';
+      });
+      return;
+    }
+    if (_newPwCtrl.text.length < 8) {
+      setState(() {
+        _localError = isVi
+            ? 'Mật khẩu mới cần tối thiểu 8 ký tự.'
+            : 'New password must be at least 8 characters.';
+      });
+      return;
+    }
     if (_newPwCtrl.text != _confirmPwCtrl.text) {
       setState(() {
-        _submitting = false;
         _localError = isVi
             ? 'Mật khẩu xác nhận không khớp.'
             : 'Confirmation password does not match.';
       });
       return;
     }
+    setState(() {
+      _localError = null;
+      _submitting = true;
+    });
 
     final ok = await ref
         .read(authStateProvider.notifier)
@@ -1554,6 +1636,7 @@ class _ForgotPasswordRecoveryScreenState
                                 : 'Re-enter new password',
                             height: 48,
                             obscureText: true,
+                            onSubmitted: (_) => _submit(),
                           ),
                         ),
                         const SizedBox(height: OvSpacing.gutterMd),
@@ -1749,8 +1832,8 @@ class _StitchInput extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return SizedBox(
-      height: height,
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: height ?? 0),
       child: TextField(
         controller: controller,
         obscureText: obscureText,
@@ -1823,53 +1906,56 @@ class _PrimaryActionButton extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(borderRadius),
         child: Ink(
-          height: height,
-          padding: height == null
-              ? const EdgeInsets.symmetric(
-                  vertical: OvSpacing.gutterMd,
-                  horizontal: OvSpacing.gutterMd,
-                )
-              : const EdgeInsets.symmetric(horizontal: OvSpacing.gutterMd),
+          padding: const EdgeInsets.symmetric(
+            vertical: OvSpacing.gutterMd,
+            horizontal: OvSpacing.gutterMd,
+          ),
           decoration: BoxDecoration(
             color: ov.primaryContainer,
             borderRadius: BorderRadius.circular(borderRadius),
             boxShadow: _royalOrbShadow(ov),
           ),
-          child: Center(
-            child: busy
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: ov.onPrimary,
-                    ),
-                  )
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (iconBefore != null) ...[
-                        Icon(iconBefore, size: 18, color: ov.onPrimary),
-                        const SizedBox(width: OvSpacing.gutterSm),
-                      ],
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelLarge
-                              ?.copyWith(color: ov.onPrimary),
-                        ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: ((height ?? 48) - OvSpacing.gutterMd * 2)
+                  .clamp(0.0, double.infinity),
+            ),
+            child: Center(
+              child: busy
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: ov.onPrimary,
                       ),
-                      if (iconAfter != null) ...[
-                        const SizedBox(width: OvSpacing.gutterSm),
-                        Icon(iconAfter, size: 18, color: ov.onPrimary),
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (iconBefore != null) ...[
+                          Icon(iconBefore, size: 18, color: ov.onPrimary),
+                          const SizedBox(width: OvSpacing.gutterSm),
+                        ],
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(color: ov.onPrimary),
+                          ),
+                        ),
+                        if (iconAfter != null) ...[
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          Icon(iconAfter, size: 18, color: ov.onPrimary),
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
+            ),
           ),
         ),
       ),

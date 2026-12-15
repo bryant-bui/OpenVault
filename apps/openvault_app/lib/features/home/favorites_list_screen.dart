@@ -127,7 +127,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                           shape: const CircleBorder(),
                           child: InkWell(
                             customBorder: const CircleBorder(),
-                            onTap: () => context.pop(),
+                            onTap: () => context.canPop()
+                                ? context.pop()
+                                : context.go('/home'),
                             child: Container(
                               width: 40,
                               height: 40,
@@ -314,10 +316,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                     const SizedBox(height: OvSpacing.gutterMd),
 
                     // 4 Filter Pills
-                    SizedBox(
-                      height: 36,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
                         children: [
                           for (final entry in [
                             (_FavFilter.all, countAll),

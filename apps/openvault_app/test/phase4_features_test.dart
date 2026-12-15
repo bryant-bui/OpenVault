@@ -1,7 +1,7 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -14,14 +14,17 @@ import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/core/widgets/syntax_password_text.dart';
 import 'package:openvault_app/features/auth/auth_screens.dart';
 import 'package:openvault_app/features/generator/password_generator_screen.dart';
+import 'package:openvault_app/features/home/search_screen.dart';
 import 'package:openvault_app/features/items/item_detail_screen.dart';
 import 'package:openvault_app/features/items/item_editor_screen.dart';
+import 'package:openvault_app/features/items/item_shared_widgets.dart';
 import 'package:openvault_app/features/items/new_item_picker_sheet.dart';
 import 'package:openvault_app/features/onboarding/onboarding_screen.dart';
 import 'package:openvault_app/features/onboarding/splash_screen.dart';
 import 'package:openvault_app/features/settings/settings_screens.dart';
 import 'package:openvault_app/features/totp/totp_screens.dart';
 import 'package:openvault_app/features/tour/tour_specs.dart';
+import 'package:openvault_app/features/vault/financial_wallet_stack.dart';
 import 'package:openvault_app/features/vault/sync_conflict_screen.dart';
 import 'package:openvault_app/features/vault/vault_bento_screen.dart';
 import 'package:openvault_app/features/vault_plus/vault_plus_screen.dart';
@@ -244,8 +247,23 @@ void main() {
     expect(find.text('Vui lòng quét vân tay để tiếp tục'), findsNothing);
   });
 
-  testWidgets('ForgotPasswordRecoveryScreen renders hero and pastes key',
+  testWidgets(
+      'ForgotPasswordRecoveryScreen does not inject fake key on empty clipboard and pastes real clipboard key',
       (tester) async {
+    String? mockClipboardText;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') {
+        if (mockClipboardText == null) return null;
+        return <String, dynamic>{'text': mockClipboardText};
+      }
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
     await pumpViScreen(tester, const ForgotPasswordRecoveryScreen());
     expect(find.text('Quên Mật khẩu chính'), findsOneWidget);
     expect(find.text('KHÔI PHỤC TÀI KHOẢN'), findsOneWidget);
@@ -256,6 +274,16 @@ void main() {
     await tester.pump(const Duration(milliseconds: 120));
     expect(
       find.text('OVRK-8F3A-92C1-4B7E-D109-6A5F-3E88-7C2B'),
+      findsNothing,
+    );
+    expect(find.text('Bộ nhớ tạm đang trống.'), findsOneWidget);
+
+    mockClipboardText = 'OVRK-TEST-1111-2222-3333-4444-5555-6666';
+    await tester.tap(find.text('Dán khóa'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(
+      find.text('OVRK-TEST-1111-2222-3333-4444-5555-6666'),
       findsOneWidget,
     );
   });
@@ -421,6 +449,12 @@ void main() {
                 value: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh8v2k',
               ),
               VaultCustomField(name: 'symbol', value: 'BTC'),
+              VaultCustomField(
+                name: 'seed_phrase',
+                value:
+                    'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima',
+                type: 1,
+              ),
             ],
           ),
         );
@@ -454,6 +488,10 @@ void main() {
                 name: 'passport_number',
                 value: 'C01849203',
                 type: 1,
+              ),
+              VaultCustomField(
+                name: 'expiry_date',
+                value: '2032-12-31',
               ),
             ],
           ),
@@ -1463,5 +1501,192 @@ void main() {
     await tester.pump();
     expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
     expect(find.text('Mật khẩu Vault+ không đúng'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Groups 1-4 regression: search never exposes locked Vault+ content',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final safeNotifier = container.read(vaultPlusStateProvider.notifier);
+
+    expect(safeNotifier.setupPassphrase('VaultPlus-Pass-2026'), isTrue);
+    safeNotifier.addEncryptedDocument(
+      title: 'TopSecret Tax 2026',
+      mimeType: 'text/plain',
+      plainBytes: Uint8List.fromList([1, 2, 3]),
+      noteContent: 'needle-secret-42',
+    );
+    safeNotifier.lockSafe();
+    expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
+
+    await pumpViScreen(tester, const VaultSearchScreen(), container: container);
+    await tester.enterText(find.byType(TextField), 'TopSecret');
+    await tester.pump();
+    expect(find.text('TopSecret Tax 2026'), findsNothing);
+    expect(find.textContaining('VAULT+'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'needle-secret-42');
+    await tester.pump();
+    expect(find.text('TopSecret Tax 2026'), findsNothing);
+
+    // Unlocking Vault+ reveals the match
+    expect(safeNotifier.unlockWithPassphrase('VaultPlus-Pass-2026'), isTrue);
+    await tester.enterText(find.byType(TextField), 'TopSecret');
+    await tester.pump();
+    expect(find.text('TopSecret Tax 2026'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Groups 1-4 regression: Trash permanent delete and Empty Trash require confirmation',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(vaultStateProvider.notifier);
+    notifier.upsertItem(
+      const VaultItem(
+        id: 'trash-reg-1',
+        kind: VaultItemKind.login,
+        name: 'Trashable Account',
+        username: 'user@example.com',
+      ),
+    );
+    notifier.softDelete('trash-reg-1');
+    expect(container.read(vaultStateProvider).trashedItems.length, 1);
+
+    await pumpViScreen(tester, const VaultTrashScreen(), container: container);
+
+    // Per-item delete_forever -> Cancel keeps item
+    await tester.tap(find.byIcon(Symbols.delete_forever));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Xóa vĩnh viễn mục này?'), findsOneWidget);
+    await tester.tap(find.text('Hủy'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(vaultStateProvider).trashedItems.length, 1);
+
+    // Per-item delete_forever -> Confirm purges item
+    await tester.tap(find.byIcon(Symbols.delete_forever));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('Xóa vĩnh viễn'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(vaultStateProvider).trashedItems, isEmpty);
+
+    // Re-add trashed item -> Empty Trash requires confirmation
+    notifier.upsertItem(
+      const VaultItem(
+        id: 'trash-reg-2',
+        kind: VaultItemKind.login,
+        name: 'Trashable Two',
+      ),
+    );
+    notifier.softDelete('trash-reg-2');
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Symbols.delete_sweep));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Dọn sạch thùng rác?'), findsOneWidget);
+    await tester.tap(find.text('Hủy'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(vaultStateProvider).trashedItems.length, 1);
+
+    await tester.tap(find.byIcon(Symbols.delete_sweep));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('Xóa tất cả'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(container.read(vaultStateProvider).trashedItems, isEmpty);
+  });
+
+  testWidgets(
+      'Groups 1-4 regression: Main Vault biometric unlock fails closed',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'ov_biometric_enabled': true});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final authNotifier = container.read(authStateProvider.notifier);
+    await authNotifier.setBiometricEnabled(true);
+    authNotifier.lockVault();
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
+
+    await pumpViScreen(
+      tester,
+      UnlockScreen(biometricAuthenticator: (_) async => false),
+      container: container,
+    );
+    await tester.tap(find.byIcon(Symbols.fingerprint));
+    await tester.pump();
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
+    expect(
+      find.text(
+        'Xác thực sinh trắc học không thành công hoặc thiết bị không hỗ trợ.',
+      ),
+      findsOneWidget,
+    );
+
+    // Default UnlockScreen when local_auth throws/unsupported on test host also fails closed
+    await pumpViScreen(
+      tester,
+      const UnlockScreen(key: ValueKey('default-unlock')),
+      container: container,
+    );
+    await tester.tap(find.byIcon(Symbols.fingerprint).first);
+    await tester.pump();
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
+  });
+
+  testWidgets(
+      'Groups 1-4 regression: empty FinancialWalletStack and itemStatusBadge omit fake demo data and mask CVV',
+      (tester) async {
+    const partialCard = VaultItem(
+      id: 'card-partial',
+      kind: VaultItemKind.paymentCard,
+      name: 'My Empty Card',
+      cardNumber: '4111111111111234',
+      cardCode: '789',
+    );
+    const emptyMedical = VaultItem(
+      id: 'med-empty',
+      kind: VaultItemKind.medicalRecord,
+      name: 'Health Profile',
+    );
+
+    await pumpViScreen(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) {
+            final badge = itemStatusBadge(
+              emptyMedical,
+              context.ov,
+              true,
+              forCategoryList: true,
+            );
+            expect(badge, isNull);
+            return const SingleChildScrollView(
+              child: FinancialWalletStack(
+                items: [partialCard],
+                isVi: true,
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.textContaining('NGUYEN ALEX'), findsNothing);
+    expect(find.textContaining('4890'), findsNothing);
+    expect(find.text('195'), findsNothing);
+
+    // Flip card to back -> CVV must be masked ('•••'), never '789'
+    await tester.tap(find.text('My Empty Card'));
+    await tester.pumpAndSettle();
+    expect(find.text('789'), findsNothing);
+    expect(find.text('•••'), findsOneWidget);
   });
 }

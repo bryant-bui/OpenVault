@@ -250,7 +250,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                     ),
                     children: [
                       Container(
-                        height: 44,
+                        constraints: const BoxConstraints(minHeight: 44),
                         decoration: BoxDecoration(
                           color: ov.surfaceContainerLow.withValues(alpha: 0.80),
                           borderRadius: BorderRadius.circular(OvRadius.md),

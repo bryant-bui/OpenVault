@@ -216,6 +216,26 @@ Widget itemHairlineDivider(OpenVaultThemeTokens ov) => Divider(
   );
 }
 
+DateTime? _tryParseDocDate(String? raw) {
+  final s = raw?.trim() ?? '';
+  if (s.isEmpty) return null;
+  final iso = DateTime.tryParse(s);
+  if (iso != null) return iso;
+  final dmy = RegExp(r'^(\d{1,2})/(\d{1,2})/(\d{4})$').firstMatch(s);
+  if (dmy != null) {
+    return DateTime.tryParse(
+      '${dmy.group(3)}-${dmy.group(2)!.padLeft(2, '0')}-${dmy.group(1)!.padLeft(2, '0')}',
+    );
+  }
+  final my = RegExp(r'^(\d{1,2})/(\d{4})$').firstMatch(s);
+  if (my != null) {
+    return DateTime.tryParse(
+      '${my.group(2)}-${my.group(1)!.padLeft(2, '0')}-28',
+    );
+  }
+  return null;
+}
+
 ({String label, Color bg, Color fg})? itemStatusBadge(
   VaultItem item,
   OpenVaultThemeTokens ov,
@@ -224,62 +244,90 @@ Widget itemHairlineDivider(OpenVaultThemeTokens ov) => Divider(
   bool forCategoryList = false,
 }) {
   if (forCategoryList) {
-    return switch (item.kind) {
-      VaultItemKind.passport || VaultItemKind.driverLicense => (
-          label: isVi ? 'Còn hạn' : 'Valid',
-          bg: ov.surfaceContainerLow,
-          fg: ov.success,
-        ),
-      VaultItemKind.idCard => (
-          label: 'Chip',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        ),
-      VaultItemKind.medicalRecord => (
-          label: item.fieldValue('blood_type') ??
-              (isVi ? 'Nhóm O+' : 'Type O+'),
+    switch (item.kind) {
+      case VaultItemKind.passport:
+      case VaultItemKind.driverLicense:
+        final exp = _tryParseDocDate(item.fieldValue('expiry_date'));
+        if (exp == null) return null;
+        final expired = exp.isBefore(DateTime.now());
+        return (
+          label: expired
+              ? (isVi ? 'Hết hạn' : 'Expired')
+              : (isVi ? 'Còn hạn' : 'Valid'),
+          bg: expired
+              ? ov.errorContainer.withValues(alpha: 0.70)
+              : ov.surfaceContainerLow,
+          fg: expired ? ov.error : ov.success,
+        );
+      case VaultItemKind.idCard:
+        final idType = (item.fieldValue('id_type') ?? item.name).toLowerCase();
+        final digits =
+            (item.fieldValue('id_number') ?? '').replaceAll(RegExp(r'\D'), '');
+        if (idType.contains('chip') ||
+            idType.contains('cccd') ||
+            digits.length == 12) {
+          return (
+            label: 'Chip',
+            bg: ov.secondaryContainer.withValues(alpha: 0.75),
+            fg: ov.primary,
+          );
+        }
+        return null;
+      case VaultItemKind.medicalRecord:
+        final blood = item.fieldValue('blood_type')?.trim();
+        if (blood == null || blood.isEmpty) return null;
+        return (
+          label: blood,
           bg: ov.errorContainer.withValues(alpha: 0.70),
           fg: ov.error,
-        ),
-      VaultItemKind.secureNote when item.favorite => (
+        );
+      case VaultItemKind.secureNote when item.favorite:
+        return (
           label: isVi ? 'Ghim' : 'Pinned',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
-        ),
-      VaultItemKind.identity when index == 0 => (
+        );
+      case VaultItemKind.identity when index == 0:
+        return (
           label: isVi ? 'Mặc định' : 'Default',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
-        ),
-      VaultItemKind.softwareLicense => (
+        );
+      case VaultItemKind.softwareLicense:
+        return (
           label: isVi ? 'Kích hoạt' : 'Active',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
-        ),
-      VaultItemKind.sshKey => (
+        );
+      case VaultItemKind.sshKey:
+        return (
           label: item.fieldValue('key_type') ?? 'Ed25519',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
-        ),
-      VaultItemKind.apiCredential => (
+        );
+      case VaultItemKind.apiCredential:
+        return (
           label: item.fieldValue('environment') ?? 'Live',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
-        ),
-      VaultItemKind.server => (
+        );
+      case VaultItemKind.server:
+        return (
           label: (item.fieldValue('port')?.isNotEmpty ?? false)
               ? 'SSH :${item.fieldValue('port')}'
               : 'Online',
           bg: ov.surfaceContainerLow,
           fg: ov.success,
-        ),
-      VaultItemKind.wifi => (
+        );
+      case VaultItemKind.wifi:
+        return (
           label: item.fieldValue('security_type') ?? 'WPA3',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
-        ),
-      _ => null,
-    };
+        );
+      default:
+        return null;
+    }
   }
 
   return switch (item.kind) {

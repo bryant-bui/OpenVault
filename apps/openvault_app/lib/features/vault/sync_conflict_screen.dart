@@ -286,10 +286,16 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
         _VersionCard(
           icon: Symbols.cloud,
           title: isVi ? 'Bản từ Đám mây' : 'Cloud Version',
-          deviceLabel: 'Chrome Extension · Desktop',
-          timeLabel: conflict.serverRevisionDate.length >= 16
-              ? conflict.serverRevisionDate.substring(11, 16)
-              : (isVi ? 'Đồng bộ gần đây' : 'Recent'),
+          deviceLabel: isVi ? 'Máy chủ đồng bộ' : 'Cloud sync',
+          timeLabel: (() {
+            final parsed = DateTime.tryParse(conflict.serverRevisionDate)?.toLocal();
+            if (parsed == null) {
+              return isVi ? 'Đồng bộ gần đây' : 'Recent';
+            }
+            final hh = parsed.hour.toString().padLeft(2, '0');
+            final mm = parsed.minute.toString().padLeft(2, '0');
+            return '$hh:$mm';
+          })(),
           passwordPreview: _maskPreview(conflict.serverVersion.password),
           notesPreview: conflict.serverVersion.notes?.trim().isNotEmpty == true
               ? conflict.serverVersion.notes!
@@ -315,7 +321,10 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                   ),
               borderRadius: BorderRadius.circular(OvRadius.full),
               child: Ink(
-                height: 48,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterMd,
+                  vertical: OvSpacing.gutterSm,
+                ),
                 decoration: BoxDecoration(
                   color: ov.primaryContainer,
                   borderRadius: BorderRadius.circular(OvRadius.full),
@@ -328,22 +337,25 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                     ),
                   ],
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Symbols.check_circle, size: 20, color: ov.onPrimary),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Flexible(
-                      child: Text(
-                        isVi
-                            ? 'Áp dụng phiên bản đã chọn'
-                            : 'Apply Selected Version',
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelLarge
-                            ?.copyWith(color: ov.onPrimary),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 32),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Symbols.check_circle, size: 20, color: ov.onPrimary),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Flexible(
+                        child: Text(
+                          isVi
+                              ? 'Áp dụng phiên bản đã chọn'
+                              : 'Apply Selected Version',
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelLarge
+                              ?.copyWith(color: ov.onPrimary),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -361,16 +373,22 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                   .read(vaultStateProvider.notifier)
                   .resolveConflictKeepBoth(conflict.itemId),
               borderRadius: BorderRadius.circular(OvRadius.full),
-              child: SizedBox(
-                height: 44,
-                child: Center(
-                  child: Text(
-                    isVi
-                        ? 'Giữ cả hai thành 2 mục riêng'
-                        : 'Keep Both as 2 Separate Items',
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        textTheme.labelLarge?.copyWith(color: ov.onSurface),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterMd,
+                    vertical: OvSpacing.gutterSm,
+                  ),
+                  child: Center(
+                    child: Text(
+                      isVi
+                          ? 'Giữ cả hai thành 2 mục riêng'
+                          : 'Keep Both as 2 Separate Items',
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          textTheme.labelLarge?.copyWith(color: ov.onSurface),
+                    ),
                   ),
                 ),
               ),

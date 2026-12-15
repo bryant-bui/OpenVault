@@ -177,6 +177,8 @@ class AuthNotifier extends Notifier<AuthState> {
     required String serverUrl,
     required String email,
     required String masterPassword,
+    String? displayName,
+    String? passwordHint,
   }) async {
     if (email.trim().isEmpty || masterPassword.length < 8) {
       state = state.copyWith(lastError: 'Invalid email or password (<8 chars)');
@@ -201,8 +203,10 @@ class AuthNotifier extends Notifier<AuthState> {
       _localMasterVerifier = masterHash;
 
       final recRes = bridge.call('generate_recovery_key');
-      final formattedKey = recRes['formatted']?.toString() ??
-          'OVRK-DEMO-1234-ABCD-5678-EFGH-9012';
+      final formattedKey = recRes['formatted']?.toString().trim() ?? '';
+      if (formattedKey.isEmpty) {
+        throw StateError('Failed to generate recovery key');
+      }
 
       // Attempt remote registration if serverUrl is reachable; fall back to local-first session seamlessly.
       if (serverUrl.trim().isNotEmpty && !serverUrl.contains('local')) {
@@ -236,6 +240,12 @@ class AuthNotifier extends Notifier<AuthState> {
       await _savePref((p) async {
         await p.setString('ov_server_url', serverUrl.trim());
         await p.setString('ov_email', email.trim());
+        if (displayName != null && displayName.trim().isNotEmpty) {
+          await p.setString('ov_display_name', displayName.trim());
+        }
+        if (passwordHint != null && passwordHint.trim().isNotEmpty) {
+          await p.setString('ov_password_hint', passwordHint.trim());
+        }
         await p.setBool('ov_authenticated', true);
         await p.setBool('ov_onboarding_done', true);
       });
