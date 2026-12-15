@@ -1,11 +1,15 @@
 import {
   CipherType,
   SecureNoteType,
+  VAULT_ITEM_KIND_META,
+  detectLookalikeDomain,
   estimatePasswordStrength,
+  resolveVaultItemKind,
   type CipherPayload,
   type FolderPayload,
 } from "@openvault/crypto-core";
 import {
+  AlertTriangle,
   BookOpen,
   ChevronDown,
   ChevronRight,
@@ -20,6 +24,7 @@ import {
   LayoutGrid,
   Lock,
   Package,
+  PanelRight,
   Plus,
   RefreshCw,
   Search,
@@ -48,6 +53,11 @@ import type {
   VaultStatusResponse,
 } from "../shared/types.js";
 import { BrandAvatar } from "./components/BrandAvatar.js";
+import {
+  EXT_TOUR_STORAGE_KEY,
+  ExtensionTourOverlay,
+  markExtensionTourSeen,
+} from "./components/ExtensionTourOverlay.js";
 import { OpenVaultLogo } from "./components/OpenVaultLogo.js";
 import { getActiveTab, sendBg } from "./components/bridge.js";
 import { Toast, type ToastMessage } from "./components/Toast.js";
@@ -131,6 +141,13 @@ export function App() {
   const [editingCipher, setEditingCipher] = useState<CipherPayload | null>(null);
   const [narrowWidth, setNarrowWidth] = useState(() => window.innerWidth < 540);
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [tourOpen, setTourOpen] = useState(() => {
+    try {
+      return localStorage.getItem(EXT_TOUR_STORAGE_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
 
   const [currentTabId, setCurrentTabId] = useState<number | null>(null);
   const [currentTabUrl, setCurrentTabUrl] = useState<string>("");
@@ -253,6 +270,24 @@ export function App() {
     () => (currentTabUrl ? findMatchingLogins(ciphers, currentTabUrl) : []),
     [ciphers, currentTabUrl],
   );
+
+  const phishingMatch = useMemo(() => {
+    if (!currentTabUrl.startsWith("http")) return null;
+    try {
+      const host = new URL(currentTabUrl).hostname;
+      const savedDomains: string[] = [];
+      for (const c of ciphers) {
+        if (c.deletedDate || c.type !== CipherType.Login) continue;
+        for (const u of c.login?.uris ?? []) {
+          const d = extractDisplayDomain(u.uri);
+          if (d) savedDomains.push(d);
+        }
+      }
+      return detectLookalikeDomain(host, savedDomains);
+    } catch {
+      return null;
+    }
+  }, [ciphers, currentTabUrl]);
 
   const weakOrReusedIds = useMemo(() => {
     const activeLogins = ciphers.filter((c) => !c.deletedDate && c.type === CipherType.Login);
@@ -493,7 +528,11 @@ export function App() {
             onToast={showToast}
           />
         </div>
-        <Toast toast={toast} onDismiss={() => setToast(null)} />
+        {tourOpen ? (
+        <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />
+      ) : null}
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     );
   }
@@ -513,7 +552,11 @@ export function App() {
           onUnlocked={loadStatus}
           onLoggedOut={loadStatus}
         />
-        <Toast toast={toast} onDismiss={() => setToast(null)} />
+        {tourOpen ? (
+        <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />
+      ) : null}
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     );
   }
@@ -531,11 +574,12 @@ export function App() {
   );
 
   const canAutofillSelected = Boolean(
-    isCurrentSiteMatch ||
-      (currentTabUrl.startsWith("http") &&
-        (selectedCipher?.type === CipherType.Login ||
-          selectedCipher?.type === CipherType.Card ||
-          selectedCipher?.type === CipherType.Identity)),
+    !phishingMatch &&
+      (isCurrentSiteMatch ||
+        (currentTabUrl.startsWith("http") &&
+          (selectedCipher?.type === CipherType.Login ||
+            selectedCipher?.type === CipherType.Card ||
+            selectedCipher?.type === CipherType.Identity))),
   );
 
   const currentFilterLabel = selectedFolderId
@@ -569,13 +613,11 @@ export function App() {
             ? `•••• ${item.card.number.slice(-4)}`
             : item.card?.brand || s.creditCards
           : item.type === CipherType.SecureNote
-            ? item.secureNote?.type === SecureNoteType.Software
-              ? s.categorySoftware
-              : item.secureNote?.type === SecureNoteType.Passport
-                ? s.categoryPassport
-                : item.secureNote?.type === SecureNoteType.IdCard
-                  ? s.categoryIdCard
-                  : s.categoryNotes
+            ? (() => {
+                const resolved = resolveVaultItemKind(item);
+                const meta = VAULT_ITEM_KIND_META[resolved];
+                return s.isVi ? meta.labelVi : meta.labelEn;
+              })()
             : item.identity?.email ||
               item.identity?.phone ||
               [item.identity?.firstName, item.identity?.lastName].filter(Boolean).join(" ") ||
@@ -814,6 +856,23 @@ export function App() {
 
           <button
             type="button"
+            onClick={() => {
+              const sidePanel = (chrome as unknown as {
+                sidePanel?: { open?: (opts: { tabId?: number }) => Promise<void> };
+              }).sidePanel;
+              if (sidePanel?.open && currentTabId != null) {
+                void sidePanel.open({ tabId: currentTabId }).catch(() => undefined);
+              }
+            }}
+            className="ov-icon-btn w-8 h-8 shrink-0"
+            title={s.openSidePanel}
+            aria-label={s.openSidePanel}
+          >
+            <PanelRight size={17} />
+          </button>
+
+          <button
+            type="button"
             data-active={generatorDrawerOpen}
             onClick={() => setGeneratorDrawerOpen((v) => !v)}
             className="ov-icon-btn w-8 h-8 shrink-0"
@@ -838,6 +897,13 @@ export function App() {
       </header>
 
       {/* Main Split Workspace */}
+      {phishingMatch ? (
+        <div className="ov-phishing-banner" role="alert">
+          <AlertTriangle size={16} className="shrink-0" />
+          <span className="truncate">{s.antiPhishingAlert(phishingMatch.savedDomain)}</span>
+        </div>
+      ) : null}
+
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
         {showLeftPane ? (
           <div
@@ -1095,6 +1161,10 @@ export function App() {
                 }}
                 onLock={handleLock}
                 onLogout={handleLogout}
+                onReplayTour={() => {
+                  markExtensionTourSeen(false);
+                  setTourOpen(true);
+                }}
                 onClose={() => setRightMode("detail")}
                 onToast={showToast}
               />
@@ -1175,6 +1245,10 @@ export function App() {
           </div>
         ) : null}
       </div>
+
+      {tourOpen ? (
+        <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />
+      ) : null}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>

@@ -1,15 +1,40 @@
 export type ColorSchemePreference = "system" | "light" | "dark";
 
+export type AccentPresetId =
+  | "royal_blue"
+  | "indigo"
+  | "emerald"
+  | "amber"
+  | "coral"
+  | "graphite";
+
+export interface AccentPresetOption {
+  id: AccentPresetId;
+  labelVi: string;
+  labelEn: string;
+  swatchHex: string;
+}
+
+export const ACCENT_PRESETS: readonly AccentPresetOption[] = [
+  { id: "royal_blue", labelVi: "Blue Royal", labelEn: "Royal Blue", swatchHex: "#2454E8" },
+  { id: "indigo", labelVi: "Indigo", labelEn: "Indigo", swatchHex: "#5B4BE7" },
+  { id: "emerald", labelVi: "Ngọc lục bảo", labelEn: "Emerald", swatchHex: "#0D9488" },
+  { id: "amber", labelVi: "Hổ phách", labelEn: "Amber", swatchHex: "#D97706" },
+  { id: "coral", labelVi: "Hồng san hô", labelEn: "Coral Rose", swatchHex: "#E11D48" },
+  { id: "graphite", labelVi: "Graphite", labelEn: "Graphite", swatchHex: "#334155" },
+] as const;
+
 const STORAGE_KEY = "openvault-color-scheme";
+const ACCENT_STORAGE_KEY = "openvault-accent-preset";
 
 export function readColorSchemePreference(): ColorSchemePreference {
   try {
     const val = localStorage.getItem(STORAGE_KEY);
-    if (val === "light" || val === "dark") return val;
+    if (val === "dark" || val === "system") return val;
   } catch {
     // Storage unavailable
   }
-  return "system";
+  return "light";
 }
 
 export function getResolvedSystemScheme(): "light" | "dark" {
@@ -23,13 +48,30 @@ export function applyColorScheme(pref: ColorSchemePreference): void {
     meta.content = content;
   }
   try {
-    if (pref === "system") {
-      localStorage.removeItem(STORAGE_KEY);
-    } else {
-      localStorage.setItem(STORAGE_KEY, pref);
-    }
+    localStorage.setItem(STORAGE_KEY, pref);
   } catch {
     // Still apply theme even when storage is blocked
+  }
+}
+
+export function readAccentPreset(): AccentPresetId {
+  try {
+    const val = localStorage.getItem(ACCENT_STORAGE_KEY);
+    if (ACCENT_PRESETS.some((p) => p.id === val)) {
+      return val as AccentPresetId;
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return "royal_blue";
+}
+
+export function applyAccentPreset(preset: AccentPresetId): void {
+  document.documentElement.dataset.accent = preset;
+  try {
+    localStorage.setItem(ACCENT_STORAGE_KEY, preset);
+  } catch {
+    // Ignore storage error
   }
 }
 

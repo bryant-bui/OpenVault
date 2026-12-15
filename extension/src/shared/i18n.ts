@@ -197,6 +197,14 @@ export interface ExtStrings {
   vaultPlusLoadErrorTitle: string;
   vaultPlusRetry: string;
   vaultPlusReunlockCta: string;
+  antiPhishingAlert: (savedDomain: string) => string;
+  openSidePanel: string;
+  accentPaletteTitle: string;
+  replayTour: string;
+  tourSkip: string;
+  tourNext: string;
+  tourDone: string;
+  itemTypeSelectLabel: string;
 }
 
 const EN: ExtStrings = {
@@ -396,6 +404,15 @@ const EN: ExtStrings = {
   vaultPlusLoadErrorTitle: "Unable to connect to Vault+",
   vaultPlusRetry: "Retry",
   vaultPlusReunlockCta: "Lock & Unlock with Master Password",
+  antiPhishingAlert: (savedDomain) =>
+    `Lookalike phishing warning: this site imitates "${savedDomain}". Autofill blocked.`,
+  openSidePanel: "Side Panel",
+  accentPaletteTitle: "Accent Color (6 Presets)",
+  replayTour: "Replay 3-Step Guide",
+  tourSkip: "Skip",
+  tourNext: "Next",
+  tourDone: "Done",
+  itemTypeSelectLabel: "Item Kind (16 Types)",
 };
 
 const VI: ExtStrings = {
@@ -595,6 +612,15 @@ const VI: ExtStrings = {
   vaultPlusLoadErrorTitle: "Không thể kết nối Vault+",
   vaultPlusRetry: "Thử lại",
   vaultPlusReunlockCta: "Khóa & Mở bằng Mật khẩu chính",
+  antiPhishingAlert: (savedDomain) =>
+    `Cảnh báo giả mạo (Phishing): trang web này giống "${savedDomain}". Đã chặn tự điền.`,
+  openSidePanel: "Mở Side Panel",
+  accentPaletteTitle: "Màu Chủ Đạo (6 Tùy Chọn)",
+  replayTour: "Xem Lại Hướng Dẫn 3 Bước",
+  tourSkip: "Bỏ qua",
+  tourNext: "Tiếp theo",
+  tourDone: "Hoàn tất",
+  itemTypeSelectLabel: "Phân Loại Mục (16 Loại)",
 };
 
 export function getStrings(language?: AppLanguage): ExtStrings {

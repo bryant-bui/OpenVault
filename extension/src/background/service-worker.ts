@@ -29,6 +29,7 @@ import {
   unprotectSymmetricKey,
   unprotectUserKeyWithPin,
   utf8ToBytes,
+  withUpdatedPasskeyCounter,
   type CipherPayload,
   type Fido2Credential,
   type PinProtectedRecord,
@@ -2293,7 +2294,7 @@ async function handleMessage(
         type: "webauthn.create",
         challenge: request.challengeB64Url,
         origin: request.origin,
-        crossOrigin: false,
+        crossOrigin: Boolean(request.crossOrigin),
       });
 
       const created = await createPasskeyCredential({
@@ -2467,10 +2468,31 @@ async function handleMessage(
         type: "webauthn.get",
         challenge: request.challengeB64Url,
         origin: request.origin,
-        crossOrigin: false,
+        crossOrigin: Boolean(request.crossOrigin),
       });
 
       const signed = await signPasskeyAssertion(credential, utf8ToBytes(clientDataJson));
+      if (cipher?.id && cipher.login) {
+        const updatedCredential = withUpdatedPasskeyCounter(credential, signed.nextCounter);
+        const updatedCipher: CipherPayload = {
+          ...cipher,
+          login: {
+            ...cipher.login,
+            fido2Credentials: (cipher.login.fido2Credentials ?? []).map((f) =>
+              f.credentialId === credential.credentialId ? updatedCredential : f,
+            ),
+          },
+        };
+        try {
+          const encrypted = await encryptCipher(updatedCipher, key);
+          await withValidAccessToken((url, token) =>
+            apiUpdateCipher(url, token, cipher.id!, encrypted),
+          );
+          await syncEncryptedVaultFromServer(true);
+        } catch {
+          // Preserve offline signing if network sync is temporarily unavailable.
+        }
+      }
       const data: SerializedGetResponseData = {
         credentialIdB64Url: credential.credentialId,
         clientDataJsonB64Url: bytesToBase64Url(utf8ToBytes(clientDataJson)),

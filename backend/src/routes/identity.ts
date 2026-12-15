@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import type { AppEnv } from "../env.js";
 import { enforceIpRateLimit } from "../middleware/rate-limit.js";
-import { preloginSchema, registerSchema } from "../schemas/bitwarden.js";
+import {
+  preloginSchema,
+  recoverAccountSchema,
+  recoverChallengeSchema,
+  registerSchema,
+} from "../schemas/bitwarden.js";
 import { getClientIp } from "../security/client-ip.js";
 import {
   clampAccessTtlSeconds,
@@ -520,8 +525,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
 
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at, last_used_at, device_label)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         crypto.randomUUID(),
         user.id,
@@ -532,6 +537,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         Number.isFinite(deviceType) ? deviceType : null,
         expiresAt,
         nowIso,
+        nowIso,
+        (form["deviceName"] ?? null)?.slice(0, MAX_DEVICE_FIELD_CHARS) ?? null,
       ),
       c.env.DB.prepare(
         "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -663,8 +670,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
     }
 
     await c.env.DB.prepare(
-      `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at, last_used_at, device_label)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         crypto.randomUUID(),
@@ -676,6 +683,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         tokenRow.device_type,
         nextExpiresAt,
         nowIso,
+        nowIso,
+        tokenRow.device_name,
       )
       .run();
 
@@ -692,4 +701,195 @@ identityRoutes.post("/identity/connect/token", async (c) => {
   }
 
   return c.json({ error: "unsupported_grant_type" }, 400);
+});
+
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length || a.length === 0) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+identityRoutes.post("/api/accounts/recover/challenge", async (c) => {
+  const parsed = recoverChallengeSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
+  }
+
+  const email = parsed.data.email.toLowerCase();
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("recover_challenge", ip, email);
+  const limit = await checkRateLimit(c.env.DB, rlKey);
+  if (!limit.allowed) {
+    c.header("Retry-After", String(limit.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many recovery attempts. Try again later." },
+      429,
+    );
+  }
+
+  const user = await c.env.DB.prepare("SELECT * FROM users WHERE email = ?")
+    .bind(email)
+    .first<UserRow>();
+  const verifierHash = await sha256Hex(parsed.data.recoveryVerifier);
+
+  if (
+    !user ||
+    !user.recovery_encrypted_key ||
+    !user.recovery_verifier_hash ||
+    !timingSafeEqualHex(verifierHash, user.recovery_verifier_hash)
+  ) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_recovery_credentials", message: "Invalid email or recovery key" },
+      400,
+    );
+  }
+
+  await clearRateLimit(c.env.DB, rlKey);
+
+  return c.json({
+    recoveryEncryptedKey: user.recovery_encrypted_key,
+    recoverySalt: user.recovery_salt ?? null,
+    recoveryKdfIterations: user.recovery_kdf_iterations ?? null,
+    kdf: user.kdf_type,
+    kdfIterations: user.kdf_iterations,
+    kdfMemory: user.kdf_memory,
+    kdfParallelism: user.kdf_parallelism,
+    kdfSalt: user.kdf_salt ?? null,
+  });
+});
+
+identityRoutes.post("/api/accounts/recover", async (c) => {
+  const parsed = recoverAccountSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
+  }
+
+  const data = parsed.data;
+  const email = data.email.toLowerCase();
+  const ip = getClientIp(c.req.raw.headers);
+  const ipHash = (await sha256Hex(ip)).slice(0, 32);
+  const userAgent = (c.req.header("User-Agent") ?? "unknown").slice(0, 200);
+  const rlKey = await makeRateLimitKey("recover_account", ip, email);
+  const limit = await checkRateLimit(c.env.DB, rlKey);
+  if (!limit.allowed) {
+    c.header("Retry-After", String(limit.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many recovery attempts. Try again later." },
+      429,
+    );
+  }
+
+  if (data.kdf !== undefined) {
+    const kdfError = validateNewKdfConfig(
+      data.kdf,
+      data.kdfIterations ?? 0,
+      data.kdfMemory,
+      data.kdfParallelism,
+    );
+    if (kdfError) {
+      return c.json({ error: "validation_error", message: kdfError }, 400);
+    }
+  }
+
+  let nextKdfSalt: string | null = null;
+  if (data.kdfSalt !== undefined && data.kdfSalt !== null) {
+    let decoded: Uint8Array;
+    try {
+      decoded = decodeBase64(data.kdfSalt);
+    } catch {
+      return c.json({ error: "validation_error", message: "Invalid KDF salt encoding" }, 400);
+    }
+    if (decoded.byteLength !== 16 && decoded.byteLength !== 32) {
+      return c.json({ error: "validation_error", message: "KDF salt must be 16 or 32 bytes" }, 400);
+    }
+    nextKdfSalt = data.kdfSalt;
+  }
+
+  const user = await c.env.DB.prepare("SELECT * FROM users WHERE email = ?")
+    .bind(email)
+    .first<UserRow>();
+  const verifierHash = await sha256Hex(data.recoveryVerifier);
+
+  if (
+    !user ||
+    !user.recovery_encrypted_key ||
+    !user.recovery_verifier_hash ||
+    !timingSafeEqualHex(verifierHash, user.recovery_verifier_hash)
+  ) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_recovery_credentials", message: "Invalid email or recovery key" },
+      400,
+    );
+  }
+
+  await clearRateLimit(c.env.DB, rlKey);
+
+  const nextSalt = generateSaltB64();
+  const serverIterations = Math.min(
+    parseIntOr(c.env.SERVER_KDF_ITERATIONS, WORKER_MAX_PBKDF2_ITERATIONS),
+    WORKER_MAX_PBKDF2_ITERATIONS,
+  );
+  const nextServerHash = await hashServerPassword(
+    data.newMasterPasswordHash,
+    nextSalt,
+    c.env.PASSWORD_PEPPER,
+    serverIterations,
+  );
+  const now = new Date().toISOString();
+  const nextSecurityStamp = crypto.randomUUID();
+  const nextRecoveryVerifierHash = data.nextRecoveryVerifier
+    ? await sha256Hex(data.nextRecoveryVerifier)
+    : null;
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE users
+       SET master_password_hash = ?, password_salt = ?, server_kdf_iterations = ?,
+           symmetric_key = ?,
+           master_password_hint = COALESCE(?, master_password_hint),
+           kdf_type = COALESCE(?, kdf_type),
+           kdf_iterations = COALESCE(?, kdf_iterations),
+           kdf_memory = COALESCE(?, kdf_memory),
+           kdf_parallelism = COALESCE(?, kdf_parallelism),
+           kdf_salt = COALESCE(?, kdf_salt),
+           recovery_encrypted_key = COALESCE(?, recovery_encrypted_key),
+           recovery_salt = COALESCE(?, recovery_salt),
+           recovery_kdf_iterations = COALESCE(?, recovery_kdf_iterations),
+           recovery_verifier_hash = COALESCE(?, recovery_verifier_hash),
+           security_stamp = ?, revision_date = ?, updated_at = ?
+       WHERE id = ?`,
+    ).bind(
+      nextServerHash,
+      nextSalt,
+      serverIterations,
+      data.key,
+      data.masterPasswordHint ?? null,
+      data.kdf ?? null,
+      data.kdfIterations ?? null,
+      data.kdf === 1 ? (data.kdfMemory ?? 64) : null,
+      data.kdf === 1 ? (data.kdfParallelism ?? 4) : null,
+      nextKdfSalt,
+      data.nextRecoveryEncryptedKey ?? null,
+      data.nextRecoverySalt ?? null,
+      data.nextRecoveryKdfIterations ?? null,
+      nextRecoveryVerifierHash,
+      nextSecurityStamp,
+      now,
+      now,
+      user.id,
+    ),
+    c.env.DB.prepare(
+      "UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+    ).bind(now, user.id),
+    c.env.DB.prepare(
+      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(crypto.randomUUID(), user.id, "account_recovered_via_key", ipHash, userAgent, now),
+  ]);
+
+  return c.json({ ok: true, revisionDate: now }, 200);
 });

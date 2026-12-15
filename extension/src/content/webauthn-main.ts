@@ -263,6 +263,7 @@ import {
           bytesToBase64Url(toUint8Array(c.id)),
         ),
         discoverable: pk.authenticatorSelection?.residentKey !== "discouraged",
+        crossOrigin: window.top !== window.self,
       },
       options.signal,
     );
@@ -300,6 +301,7 @@ import {
           bytesToBase64Url(toUint8Array(c.id)),
         ),
         mediation: options.mediation,
+        crossOrigin: window.top !== window.self,
       },
       options.signal,
     );

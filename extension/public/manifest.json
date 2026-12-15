@@ -29,7 +29,7 @@
       "js": ["webauthn-main.js"],
       "run_at": "document_start",
       "world": "MAIN",
-      "all_frames": false
+      "all_frames": true
     },
     {
       "matches": ["http://*/*", "https://*/*"],
@@ -38,10 +38,14 @@
       "all_frames": true
     }
   ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "permissions": [
     "storage",
     "alarms",
     "tabs",
+    "sidePanel",
     "clipboardWrite",
     "clipboardRead",
     "contextMenus",

@@ -337,6 +337,7 @@ export type BgRequest =
       userName: string;
       userDisplayName: string;
       discoverable: boolean;
+      crossOrigin?: boolean;
       targetCipherId?: string | null;
     }
   | {
@@ -352,6 +353,7 @@ export type BgRequest =
       challengeB64Url: string;
       cipherId: string;
       credentialId: string;
+      crossOrigin?: boolean;
     }
   | { type: "TOUCH_ACTIVITY" }
   | { type: "SAFE_GET_STATUS"; forceSync?: boolean }

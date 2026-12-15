@@ -30,10 +30,14 @@ import { useEffect, useRef, useState } from "react";
 import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { compressImageFileToBase64, normalizeAvatarDataUrl } from "../../shared/media.js";
 import {
+  ACCENT_PRESETS,
+  applyAccentPreset,
   applyColorScheme,
   getResolvedSystemScheme,
+  readAccentPreset,
   readColorSchemePreference,
   subscribeColorSchemeSync,
+  type AccentPresetId,
   type ColorSchemePreference,
 } from "../../shared/theme.js";
 import type {
@@ -61,6 +65,7 @@ interface SettingsScreenProps {
   onImported: () => Promise<void>;
   onLock: () => Promise<void>;
   onLogout: (allDevices: boolean) => Promise<void>;
+  onReplayTour?: () => void;
   onClose?: () => void;
   onToast: (text: string, tone?: "info" | "success" | "error") => void;
 }
@@ -152,6 +157,7 @@ export function SettingsScreen({
   onImported,
   onLock,
   onLogout,
+  onReplayTour,
   onClose,
   onToast,
 }: SettingsScreenProps) {
@@ -161,6 +167,9 @@ export function SettingsScreen({
   const [tab, setTab] = useState<SettingsTab>("general");
   const [schemePref, setSchemePref] = useState<ColorSchemePreference>(() =>
     readColorSchemePreference(),
+  );
+  const [accentPreset, setAccentPreset] = useState<AccentPresetId>(() =>
+    readAccentPreset(),
   );
   const [systemScheme] = useState<"light" | "dark">(() => getResolvedSystemScheme());
   const [r2Backups, setR2Backups] = useState<R2BackupItem[]>([]);
@@ -750,6 +759,49 @@ export function SettingsScreen({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                <div className="pt-2.5 border-t border-[var(--border)] flex flex-col gap-2">
+                  <div className="text-[12px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {s.accentPaletteTitle}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ACCENT_PRESETS.map((preset) => {
+                      const active = accentPreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => {
+                            applyAccentPreset(preset.id);
+                            setAccentPreset(preset.id);
+                          }}
+                          className={`px-2 py-1.5 rounded-[9px] border text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                            active
+                              ? "bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--accent-border)]"
+                              : "bg-[var(--surface-subtle)] text-[var(--text-secondary)] border-transparent"
+                          }`}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full shrink-0"
+                            style={{ backgroundColor: preset.swatchHex }}
+                          />
+                          <span className="truncate">
+                            {s.isVi ? preset.labelVi : preset.labelEn}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {onReplayTour ? (
+                    <button
+                      type="button"
+                      onClick={onReplayTour}
+                      className="ov-btn-ghost py-1.5 px-3 text-[12.5px] self-start mt-1"
+                    >
+                      {s.replayTour}
+                    </button>
+                  ) : null}
                 </div>
 
                 <div className="pt-2 border-t border-[var(--border)]">

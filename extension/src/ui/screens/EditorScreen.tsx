@@ -2,11 +2,16 @@ import {
   CipherType,
   FieldType,
   SecureNoteType,
+  VAULT_ITEM_KINDS,
+  VAULT_ITEM_KIND_META,
   generatePassword,
+  resolveVaultItemKind,
+  withVaultItemKind,
   type CipherField,
   type CipherPayload,
   type Fido2Credential,
   type FolderPayload,
+  type VaultItemKind,
 } from "@openvault/crypto-core";
 import {
   ArrowLeft,
@@ -321,6 +326,17 @@ export function EditorScreen({
     (initialCipher?.secureNote?.type as SecureNoteType | undefined) ??
       (initialNoteType as SecureNoteType),
   );
+  const [ovKind, setOvKind] = useState<VaultItemKind>(() =>
+    initialCipher
+      ? resolveVaultItemKind(initialCipher)
+      : initialNoteType === SecureNoteType.Software
+        ? "software_license"
+        : initialNoteType === SecureNoteType.Passport
+          ? "passport"
+          : initialNoteType === SecureNoteType.IdCard
+            ? "id_card"
+            : "login",
+  );
   const [name, setName] = useState(
     initialCipher?.name ?? (currentTabUrl ? extractDisplayDomain(currentTabUrl) : ""),
   );
@@ -566,7 +582,7 @@ export function EditorScreen({
             : null,
         fields: builtFields.length > 0 ? builtFields : null,
       };
-      await onSave(payload);
+      await onSave(withVaultItemKind(payload, ovKind));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save item.");
     } finally {
@@ -608,20 +624,49 @@ export function EditorScreen({
         <div className="flex flex-col gap-3.5 pb-6">
           {!isEditing ? (
             <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[12px] font-bold text-[var(--text-secondary)]">
+                  {s.itemTypeSelectLabel}
+                </label>
+                <select
+                  className="ov-select ov-select-compact w-[210px]"
+                  value={ovKind}
+                  onChange={(e) => {
+                    const nextKind = e.target.value as VaultItemKind;
+                    const meta = VAULT_ITEM_KIND_META[nextKind];
+                    setOvKind(nextKind);
+                    setType(meta.baseType);
+                    if (meta.baseType === CipherType.SecureNote) {
+                      setNoteType(meta.secureNoteType ?? SecureNoteType.Generic);
+                    }
+                  }}
+                >
+                  {VAULT_ITEM_KINDS.map((k) => {
+                    const m = VAULT_ITEM_KIND_META[k];
+                    return (
+                      <option key={k} value={k}>
+                        {s.isVi ? m.labelVi : m.labelEn}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
               <div className="grid grid-cols-4 gap-1.5">
                 {[
-                  { id: CipherType.Login, label: s.logins },
-                  { id: CipherType.Card, label: s.isVi ? "Thẻ" : "Card" },
-                  { id: CipherType.Identity, label: s.identities },
-                  { id: CipherType.SecureNote, label: s.secureNotes },
+                  { id: CipherType.Login, label: s.logins, kind: "login" as VaultItemKind },
+                  { id: CipherType.Card, label: s.isVi ? "Thẻ" : "Card", kind: "payment_card" as VaultItemKind },
+                  { id: CipherType.Identity, label: s.identities, kind: "identity" as VaultItemKind },
+                  { id: CipherType.SecureNote, label: s.secureNotes, kind: "secure_note" as VaultItemKind },
                 ].map((opt) => (
                   <button
                     key={opt.id}
                     type="button"
                     onClick={() => {
                       if (opt.id === CipherType.SecureNote) {
+                        setOvKind("secure_note");
                         selectNoteSubType(noteType);
                       } else {
+                        setOvKind(opt.kind);
                         setType(opt.id);
                       }
                     }}

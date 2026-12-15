@@ -81,6 +81,7 @@ export interface SerializedCreateRequest {
   userDisplayName: string;
   excludeCredentialIds: string[];
   discoverable: boolean;
+  crossOrigin?: boolean;
 }
 
 export interface SerializedGetRequest {
@@ -91,6 +92,7 @@ export interface SerializedGetRequest {
   challengeB64Url: string;
   allowCredentialIds: string[];
   mediation?: "conditional" | "optional" | "required" | "silent";
+  crossOrigin?: boolean;
 }
 
 export interface SerializedAbortRequest {

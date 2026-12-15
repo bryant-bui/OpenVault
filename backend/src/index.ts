@@ -2,10 +2,13 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { AppEnv } from "./env.js";
 import { ipRateLimit } from "./middleware/rate-limit.js";
+import { directoryRoutes } from "./routes/directories.js";
 import { pruneExpiredSafeItems, safeRoutes } from "./routes/safe.js";
 import { vaultRoutes } from "./routes/vault.js";
+import { wellKnownRoutes } from "./routes/well-known.js";
 import { validateRequiredSecrets } from "./security/env-validation.js";
 import { runAllUserBackups } from "./services/backup.js";
+import { syncSecurityDirectoriesToR2 } from "./services/directories.js";
 import { identityRoutes } from "./routes/identity.js";
 
 const app = new Hono<{ Bindings: AppEnv }>();
@@ -31,8 +34,10 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "no-referrer");
-  c.header("Cache-Control", "no-store, no-cache, must-revalidate, private");
-  c.header("Pragma", "no-cache");
+  if (!c.res.headers.has("Cache-Control")) {
+    c.header("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    c.header("Pragma", "no-cache");
+  }
   // L-BE-5: this worker serves a JSON API only — no content of its own to
   // render, no frames, no form actions. Permissions-Policy locks down
   // powerful features outright.
@@ -141,9 +146,11 @@ app.get("/health", (c) => {
   return c.json({ status: "ok", service: "openvault-api" });
 });
 
+app.route("/", wellKnownRoutes);
 app.route("/", identityRoutes);
 app.route("/", vaultRoutes);
 app.route("/", safeRoutes);
+app.route("/", directoryRoutes);
 
 app.notFound((c) => {
   return c.json({ error: "not_found", message: "Endpoint not found" }, 404);
@@ -196,8 +203,76 @@ async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
   const prunedAuditCount =
     (prunedAudit as unknown as { meta?: { changes?: number } }).meta?.changes ?? 0;
 
-  // 2. Prune stale pending uploads and expired Vault+ Trash items
+  // 2. Prune expired Main Vault Trash (>30 days) + tombstones, and Vault+ Trash
+  const vaultTrashDays = Math.max(
+    1,
+    parseIntOr(env.VAULT_TRASH_RETENTION_DAYS, 30),
+  );
+  const vaultTrashCutoff = new Date(
+    now.getTime() - vaultTrashDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+
+  const expiredTrashRows = await env.DB.prepare(
+    "SELECT id, user_id FROM ciphers WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+  )
+    .bind(vaultTrashCutoff)
+    .all<{ id: string; user_id: string }>();
+
+  const expiredCiphers = expiredTrashRows.results ?? [];
+  let prunedVaultTrashCount = 0;
+  if (expiredCiphers.length > 0) {
+    const affectedUsers = Array.from(new Set(expiredCiphers.map((r) => r.user_id)));
+    const stmts: D1PreparedStatement[] = [];
+    for (const row of expiredCiphers) {
+      stmts.push(
+        env.DB.prepare("DELETE FROM ciphers WHERE id = ? AND user_id = ?").bind(
+          row.id,
+          row.user_id,
+        ),
+        env.DB.prepare(
+          "INSERT OR REPLACE INTO deleted_entities (user_id, entity_type, entity_id, deleted_at) VALUES (?, 'cipher', ?, ?)",
+        ).bind(row.user_id, row.id, nowIso),
+      );
+    }
+    for (const uid of affectedUsers) {
+      stmts.push(
+        env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
+          nowIso,
+          nowIso,
+          uid,
+        ),
+      );
+    }
+    for (let i = 0; i < stmts.length; i += 100) {
+      await env.DB.batch(stmts.slice(i, i + 100));
+    }
+    prunedVaultTrashCount = expiredCiphers.length;
+  }
+
+  const prunedTombstonesRes = await env.DB.prepare(
+    "DELETE FROM deleted_entities WHERE deleted_at < ?",
+  )
+    .bind(vaultTrashCutoff)
+    .run();
+  const prunedTombstonesCount =
+    (prunedTombstonesRes as unknown as { meta?: { changes?: number } }).meta?.changes ?? 0;
+
   const safePrune = await pruneExpiredSafeItems(env, now);
+
+  // 2b. Refresh 2FA Directory & Passkeys Directory snapshots in R2 (non-fatal on transient upstream error)
+  let directoriesSynced = false;
+  try {
+    await syncSecurityDirectoriesToR2(env);
+    directoriesSynced = true;
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        level: "warn",
+        message: "directory_sync_failed",
+        error: err instanceof Error ? err.message : "unknown_error",
+      }),
+    );
+  }
 
   // 3. Snapshot each user's encrypted D1 vault to Cloudflare R2
   // (per-user — H-BE-2; see services/backup.ts for the honest limitation
@@ -213,8 +288,11 @@ async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
       cipherCount: totalCiphers,
       bytes: totalBytes,
       prunedAuditLogs: prunedAuditCount,
+      prunedVaultTrash: prunedVaultTrashCount,
+      prunedTombstones: prunedTombstonesCount,
       safePrunedPending: safePrune.prunedPending,
       safePrunedTrash: safePrune.prunedTrash,
+      directoriesSynced,
     }),
   );
 }

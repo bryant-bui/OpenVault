@@ -1,0 +1,364 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+
+class ApiException implements Exception {
+  const ApiException({
+    required this.statusCode,
+    required this.message,
+    this.payload,
+  });
+
+  final int statusCode;
+  final String message;
+  final Map<String, dynamic>? payload;
+
+  @override
+  String toString() => 'ApiException($statusCode): $message';
+}
+
+class SyncConflictException extends ApiException {
+  const SyncConflictException({
+    required this.cipherId,
+    required this.serverRevisionDate,
+    required this.serverCipher,
+  }) : super(
+          statusCode: 409,
+          message: 'Sync revision conflict for cipher $cipherId',
+        );
+
+  final String cipherId;
+  final String serverRevisionDate;
+  final Map<String, dynamic> serverCipher;
+}
+
+class PreloginParams {
+  const PreloginParams({
+    required this.kdf,
+    required this.kdfIterations,
+    this.kdfMemory,
+    this.kdfParallelism,
+  });
+
+  /// 0 = PBKDF2-SHA256, 1 = Argon2id.
+  final int kdf;
+  final int kdfIterations;
+  final int? kdfMemory;
+  final int? kdfParallelism;
+}
+
+/// Thin HTTP client speaking OpenVault Backend v2 (Bitwarden-compatible + Vault+ + v2 sync).
+class OpenVaultApiClient {
+  OpenVaultApiClient({
+    required String baseUrl,
+    http.Client? httpClient,
+  })  : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
+        _http = httpClient ?? http.Client();
+
+  String _baseUrl;
+  final http.Client _http;
+  String? _accessToken;
+
+  String get baseUrl => _baseUrl;
+  String? get accessToken => _accessToken;
+
+  void setServerUrl(String baseUrl) {
+    _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+  }
+
+  void setAccessToken(String? token) {
+    _accessToken = token;
+  }
+
+  Map<String, String> _headers({bool auth = true, Map<String, String>? extra}) {
+    final map = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    if (auth && _accessToken != null && _accessToken!.isNotEmpty) {
+      map['Authorization'] = 'Bearer $_accessToken';
+    }
+    if (extra != null) {
+      map.addAll(extra);
+    }
+    return map;
+  }
+
+  Future<Map<String, dynamic>> _requestJson(
+    String method,
+    String path, {
+    Object? body,
+    bool auth = true,
+    Map<String, String>? extraHeaders,
+  }) async {
+    final uri = Uri.parse('$_baseUrl$path');
+    final request = http.Request(method, uri);
+    request.headers.addAll(_headers(auth: auth, extra: extraHeaders));
+    if (body != null) {
+      request.body = body is String ? body : jsonEncode(body);
+    }
+
+    final streamed = await _http.send(request);
+    final response = await http.Response.fromStream(streamed);
+    final decoded = response.body.isNotEmpty ? jsonDecode(response.body) : null;
+    final payload = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+
+    if (response.statusCode == 409) {
+      final serverCipher = payload['serverCipher'];
+      throw SyncConflictException(
+        cipherId: (payload['cipherId'] ?? '').toString(),
+        serverRevisionDate: (payload['serverRevisionDate'] ?? '').toString(),
+        serverCipher: serverCipher is Map<String, dynamic>
+            ? serverCipher
+            : <String, dynamic>{},
+      );
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: (payload['error_description'] ??
+                payload['error'] ??
+                payload['message'] ??
+                'HTTP ${response.statusCode}')
+            .toString(),
+        payload: payload,
+      );
+    }
+    return payload;
+  }
+
+  Future<PreloginParams> prelogin(String email) async {
+    final data = await _requestJson(
+      'POST',
+      '/api/accounts/prelogin',
+      auth: false,
+      body: {'email': email},
+    );
+    return PreloginParams(
+      kdf: (data['kdf'] as num?)?.toInt() ?? 0,
+      kdfIterations: (data['kdfIterations'] as num?)?.toInt() ?? 600000,
+      kdfMemory: (data['kdfMemory'] as num?)?.toInt(),
+      kdfParallelism: (data['kdfParallelism'] as num?)?.toInt(),
+    );
+  }
+
+  Future<Map<String, dynamic>> register({
+    required String email,
+    required String masterPasswordHash,
+    required String protectedUserKey,
+    required int kdf,
+    required int kdfIterations,
+    int? kdfMemory,
+    int? kdfParallelism,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/accounts/register',
+      auth: false,
+      body: {
+        'email': email,
+        'masterPasswordHash': masterPasswordHash,
+        'key': protectedUserKey,
+        'kdf': kdf,
+        'kdfIterations': kdfIterations,
+        'kdfMemory': ?kdfMemory,
+        'kdfParallelism': ?kdfParallelism,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> login({
+    required String email,
+    required String masterPasswordHash,
+    String deviceLabel = 'OpenVault Android',
+  }) async {
+    final uri = Uri.parse('$_baseUrl/identity/connect/token');
+    final response = await _http.post(
+      uri,
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'X-Device-Label': deviceLabel,
+      },
+      body: {
+        'grant_type': 'password',
+        'username': email,
+        'password': masterPasswordHash,
+        'scope': 'api offline_access',
+        'client_id': 'mobile',
+        'deviceName': deviceLabel,
+      },
+    );
+    final payload = response.body.isNotEmpty
+        ? jsonDecode(response.body) as Map<String, dynamic>
+        : <String, dynamic>{};
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: (payload['error_description'] ?? payload['error'] ?? 'Login failed')
+            .toString(),
+        payload: payload,
+      );
+    }
+    _accessToken = payload['access_token']?.toString();
+    return payload;
+  }
+
+  Future<Map<String, dynamic>> syncVault({String? since}) {
+    final query = since != null && since.isNotEmpty
+        ? '?since=${Uri.encodeQueryComponent(since)}'
+        : '';
+    return _requestJson('GET', '/api/sync$query');
+  }
+
+  Future<Map<String, dynamic>> createCipher(Map<String, dynamic> encryptedCipher) {
+    return _requestJson('POST', '/api/ciphers', body: encryptedCipher);
+  }
+
+  Future<Map<String, dynamic>> updateCipher(
+    String id,
+    Map<String, dynamic> encryptedCipher, {
+    String? expectedRevisionDate,
+  }) {
+    final body = Map<String, dynamic>.from(encryptedCipher);
+    if (expectedRevisionDate != null && expectedRevisionDate.isNotEmpty) {
+      body['expectedRevisionDate'] = expectedRevisionDate;
+    }
+    return _requestJson('PUT', '/api/ciphers/$id', body: body);
+  }
+
+  Future<void> softDeleteCipher(String id) async {
+    await _requestJson('PUT', '/api/ciphers/$id/delete');
+  }
+
+  Future<void> restoreCipher(String id) async {
+    await _requestJson('PUT', '/api/ciphers/$id/restore');
+  }
+
+  Future<void> deleteCipherPermanently(String id) async {
+    await _requestJson('DELETE', '/api/ciphers/$id');
+  }
+
+  Future<Map<String, dynamic>> createFolder(String encryptedName) {
+    return _requestJson('POST', '/api/folders', body: {'name': encryptedName});
+  }
+
+  Future<List<Map<String, dynamic>>> listDevices() async {
+    final res = await _requestJson('GET', '/api/accounts/devices');
+    final list = res['devices'] as List<dynamic>? ?? const [];
+    return list.cast<Map<String, dynamic>>();
+  }
+
+  Future<void> revokeDevice(String id) async {
+    await _requestJson('DELETE', '/api/accounts/devices/$id');
+  }
+
+  Future<Map<String, dynamic>> setRecoveryKit({
+    required String recoveryEncryptedKey,
+    required String recoverySalt,
+    required int recoveryKdfIterations,
+    required String recoveryVerifierHash,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/accounts/recovery-kit',
+      body: {
+        'recoveryEncryptedKey': recoveryEncryptedKey,
+        'recoverySalt': recoverySalt,
+        'recoveryKdfIterations': recoveryKdfIterations,
+        'recoveryVerifierHash': recoveryVerifierHash,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchRecoveryChallenge(String email) {
+    return _requestJson(
+      'POST',
+      '/api/accounts/recover/challenge',
+      auth: false,
+      body: {'email': email},
+    );
+  }
+
+  Future<Map<String, dynamic>> submitAccountRecovery({
+    required String email,
+    required String recoveryVerifierHash,
+    required String newMasterPasswordHash,
+    required String newProtectedUserKey,
+    required int kdf,
+    required int kdfIterations,
+    int? kdfMemory,
+    int? kdfParallelism,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/accounts/recover',
+      auth: false,
+      body: {
+        'email': email,
+        'recoveryVerifierHash': recoveryVerifierHash,
+        'newMasterPasswordHash': newMasterPasswordHash,
+        'newKey': newProtectedUserKey,
+        'kdf': kdf,
+        'kdfIterations': kdfIterations,
+        'kdfMemory': ?kdfMemory,
+        'kdfParallelism': ?kdfParallelism,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>?> fetchSecurityIndex({String? etag}) async {
+    final uri = Uri.parse('$_baseUrl/api/directories/security-index');
+    final response = await _http.get(
+      uri,
+      headers: {
+        'Accept': 'application/json',
+        if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
+      },
+    );
+    if (response.statusCode == 304) return null;
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    }
+    return null;
+  }
+
+  Future<String> fetchPwnedRange(String prefix5) async {
+    final uri = Uri.parse('$_baseUrl/api/watchtower/pwned-range/$prefix5');
+    final response = await _http.get(uri, headers: _headers());
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.body;
+    }
+    throw ApiException(
+      statusCode: response.statusCode,
+      message: 'HIBP lookup failed',
+    );
+  }
+
+  Future<Map<String, dynamic>> fetchSafeConfig() => _requestJson('GET', '/api/safe/config');
+
+  Future<Map<String, dynamic>> configureSafe({
+    required String encryptedSafeKey,
+    required String passphraseSalt,
+    required int passphraseKdfIterations,
+    String? recoveryEncryptedSafeKey,
+    String? recoveryVerifierHash,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/safe/config',
+      body: {
+        'encryptedSafeKey': encryptedSafeKey,
+        'passphraseSalt': passphraseSalt,
+        'passphraseKdfIterations': passphraseKdfIterations,
+        'recoveryEncryptedSafeKey': ?recoveryEncryptedSafeKey,
+        'recoveryVerifierHash': ?recoveryVerifierHash,
+      },
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> listSafeItems() async {
+    final res = await _requestJson('GET', '/api/safe/items');
+    final items = res['items'] as List<dynamic>? ?? const [];
+    return items.cast<Map<String, dynamic>>();
+  }
+}

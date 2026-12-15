@@ -66,6 +66,11 @@ export default defineConfig({
       SAFE_MAX_FILE_BYTES: bindings.text("5242880"),
       SAFE_MAX_THUMB_BYTES: bindings.text("131072"),
       SAFE_TRASH_RETENTION_DAYS: bindings.text("30"),
+      VAULT_TRASH_RETENTION_DAYS: bindings.text("30"),
+      ANDROID_APP_PACKAGE: bindings.text("io.openvault.app"),
+      ANDROID_APP_SHA256: bindings.text(""),
+      APPLE_TEAM_ID: bindings.text(""),
+      APPLE_BUNDLE_ID: bindings.text("io.openvault.app"),
       SERVER_KDF_ITERATIONS: bindings.text("100000"),
       // Provision via Cloudflare secrets (never commit plaintext secrets)
       JWT_SIGNING_SECRET: bindings.secret(),

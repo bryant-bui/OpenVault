@@ -1,0 +1,174 @@
+/* GENERATED CODE — DO NOT EDIT BY HAND. */
+/* Run: npm --workspace=@openvault/design-tokens run build */
+
+:root {
+  --ov-royal-blue: #2454E8;
+  --ov-font-display: "Wix Madefor Display", "Instrument Sans", system-ui, sans-serif;
+  --ov-font-sans: "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --ov-font-mono: "Red Hat Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  /* Light Mode Canonical Tokens (Wave 1 Active) */
+  --ov-primary: #003BC3;
+  --ov-on-primary: #FFFFFF;
+  --ov-primary-container: #2454E8;
+  --ov-on-primary-container: #DADFFF;
+  --ov-secondary: #4B5B9A;
+  --ov-on-secondary: #FFFFFF;
+  --ov-secondary-container: #A9B8FE;
+  --ov-on-secondary-container: #374785;
+  --ov-tertiary: #892B00;
+  --ov-on-tertiary: #FFFFFF;
+  --ov-tertiary-container: #B23A00;
+  --ov-on-tertiary-container: #FFD8CB;
+  --ov-success: #0E7032;
+  --ov-success-soft: #E6F5EC;
+  --ov-warning: #AD5F05;
+  --ov-warning-soft: #FEF3E2;
+  --ov-error: #BA1A1A;
+  --ov-on-error: #FFFFFF;
+  --ov-error-container: #FFDAD6;
+  --ov-on-error-container: #93000A;
+  --ov-background: #FBF8FF;
+  --ov-on-background: #191B24;
+  --ov-surface: #FBF8FF;
+  --ov-surface-dim: #D9D9E5;
+  --ov-surface-bright: #FFFFFF;
+  --ov-surface-container-lowest: #FFFFFF;
+  --ov-surface-container-low: #F3F2FF;
+  --ov-surface-container: #EDEDF9;
+  --ov-surface-container-high: #E8E7F3;
+  --ov-surface-container-highest: #E2E1EE;
+  --ov-on-surface: #191B24;
+  --ov-surface-variant: #E0E1F4;
+  --ov-on-surface-variant: #434655;
+  --ov-outline: #717283;
+  --ov-outline-variant: #C4C5D8;
+  --ov-inverse-surface: #2E3039;
+  --ov-inverse-on-surface: #F0F0FC;
+  --ov-inverse-primary: #B7C4FF;
+  --ov-password-digit: #003BC3;
+  --ov-password-symbol: #BA1A1A;
+  --ov-nav-active-fg: #2649B8;
+  --ov-nav-inactive-fg: #6B778C;
+
+  /* Dynamic Accent Defaults (Blue Royal) */
+  --ov-accent: #2454E8;
+  --ov-accent-container: #003BC3;
+  --ov-accent-on-container: #DADFFF;
+  --ov-accent-soft: #EDF1FE;
+
+  /* Spacing, Radius & Motion */
+  --ov-space-gutter-xs: 4px;
+  --ov-space-gutter-sm: 8px;
+  --ov-space-gutter-md: 12px;
+  --ov-space-gutter-lg: 16px;
+  --ov-space-gutter-xl: 24px;
+  --ov-space-section: 32px;
+  --ov-space-page-margin: 20px;
+  --ov-space-dock-clearance: 104px;
+  --ov-space-hero-clearance: 144px;
+  --ov-radius-sm: 8px;
+  --ov-radius-default: 12px;
+  --ov-radius-md: 16px;
+  --ov-radius-lg: 20px;
+  --ov-radius-xl: 24px;
+  --ov-radius-hero-bottom: 32px;
+  --ov-radius-full: 9999px;
+  --ov-dur-state-change: 150ms;
+  --ov-ease-state-change: cubic-bezier(0.2, 0, 0, 1);
+  --ov-dur-surface-enter: 260ms;
+  --ov-ease-surface-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ov-dur-surface-exit: 180ms;
+  --ov-ease-surface-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ov-ext-popup-width: 760px;
+  --ov-ext-popup-height: 580px;
+  --ov-ext-gen-drawer-width: 464px;
+}
+
+:root[data-accent="royal_blue"] {
+  --ov-accent: #2454E8;
+  --ov-accent-container: #003BC3;
+  --ov-accent-on-container: #DADFFF;
+  --ov-accent-soft: #EDF1FE;
+}
+
+:root[data-accent="indigo"] {
+  --ov-accent: #5B4BE7;
+  --ov-accent-container: #4338CA;
+  --ov-accent-on-container: #E0E7FF;
+  --ov-accent-soft: #EEF2FF;
+}
+
+:root[data-accent="emerald"] {
+  --ov-accent: #0D9488;
+  --ov-accent-container: #0F766E;
+  --ov-accent-on-container: #CCFBF1;
+  --ov-accent-soft: #E6FAF7;
+}
+
+:root[data-accent="amber"] {
+  --ov-accent: #D97706;
+  --ov-accent-container: #B45309;
+  --ov-accent-on-container: #FEF3C7;
+  --ov-accent-soft: #FEF6E6;
+}
+
+:root[data-accent="coral"] {
+  --ov-accent: #E11D48;
+  --ov-accent-container: #BE123C;
+  --ov-accent-on-container: #FFE4E6;
+  --ov-accent-soft: #FFF0F2;
+}
+
+:root[data-accent="graphite"] {
+  --ov-accent: #334155;
+  --ov-accent-container: #1E293B;
+  --ov-accent-on-container: #E2E8F0;
+  --ov-accent-soft: #F1F5F9;
+}
+
+/* Dark Mode Placeholder Tokens (Hold until Wave 2 palette approval) */
+:root[data-theme="dark"] {
+  --ov-primary: #B7C4FF;
+  --ov-on-primary: #002584;
+  --ov-primary-container: #2454E8;
+  --ov-on-primary-container: #DADFFF;
+  --ov-secondary: #B7C4FF;
+  --ov-on-secondary: #1B2B68;
+  --ov-secondary-container: #354583;
+  --ov-on-secondary-container: #A6B5FB;
+  --ov-tertiary: #FFB59B;
+  --ov-on-tertiary: #5C1A00;
+  --ov-tertiary-container: #B23A00;
+  --ov-on-tertiary-container: #FFD8CB;
+  --ov-success: #4ADE80;
+  --ov-success-soft: #122E1F;
+  --ov-warning: #FBBF24;
+  --ov-warning-soft: #362510;
+  --ov-error: #FFB4AB;
+  --ov-on-error: #690005;
+  --ov-error-container: #93000A;
+  --ov-on-error-container: #FFDAD6;
+  --ov-background: #11131B;
+  --ov-on-background: #E2E1EE;
+  --ov-surface: #11131B;
+  --ov-surface-dim: #0C0E16;
+  --ov-surface-bright: #373942;
+  --ov-surface-container-lowest: #0C0E16;
+  --ov-surface-container-low: #191B24;
+  --ov-surface-container: #1E1F28;
+  --ov-surface-container-high: #282933;
+  --ov-surface-container-highest: #33343E;
+  --ov-on-surface: #E2E1EE;
+  --ov-surface-variant: #434655;
+  --ov-on-surface-variant: #C4C5D8;
+  --ov-outline: #8E90A1;
+  --ov-outline-variant: #434655;
+  --ov-inverse-surface: #E2E1EE;
+  --ov-inverse-on-surface: #2E3039;
+  --ov-inverse-primary: #1B4EE3;
+  --ov-password-digit: #B7C4FF;
+  --ov-password-symbol: #FFB4AB;
+  --ov-nav-active-fg: #B7C4FF;
+  --ov-nav-inactive-fg: #8E90A1;
+}

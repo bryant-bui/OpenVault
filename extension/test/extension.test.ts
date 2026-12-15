@@ -180,7 +180,7 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
       version: string;
       icons: Record<string, string>;
       action: { default_popup?: string; default_icon?: Record<string, string> };
-      side_panel?: unknown;
+      side_panel?: { default_path?: string };
       background: { service_worker: string };
       permissions: string[];
       content_scripts: Array<{
@@ -196,8 +196,8 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
     expect(manifest.version).toBe(readRepoVersion());
     expect(manifest.background.service_worker).toBe("background.js");
     expect(manifest.action.default_popup).toBe("popup.html");
-    expect(manifest.side_panel).toBeUndefined();
-    expect(manifest.permissions).not.toContain("sidePanel");
+    expect(manifest.side_panel?.default_path).toBe("sidepanel.html");
+    expect(manifest.permissions).toContain("sidePanel");
     expect(manifest.permissions).toContain("tabs");
     expect(manifest.permissions).toContain("offscreen");
     expect(manifest.permissions).toContain("privacy");
@@ -210,7 +210,7 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
     // L-EX-3: clipboardRead lets the offscreen document compare before clearing.
     expect(manifest.permissions).toContain("clipboardRead");
     expect(manifest.content_security_policy.extension_pages).toContain("wasm-unsafe-eval");
-    expect(fs.existsSync(path.join(EXT_ROOT, "sidepanel.html"))).toBe(false);
+    expect(fs.existsSync(path.join(EXT_ROOT, "sidepanel.html"))).toBe(true);
 
     // Verify MAIN-world WebAuthn Passkey interceptor + ISOLATED document_start bridge
     const mainScript = manifest.content_scripts.find(
@@ -218,7 +218,7 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
     );
     expect(mainScript).toBeDefined();
     expect(mainScript?.run_at).toBe("document_start");
-    expect(mainScript?.all_frames).toBe(false);
+    expect(mainScript?.all_frames).toBe(true);
 
     const isolatedScript = manifest.content_scripts.find((cs) =>
       cs.js.includes("content-autofill.js"),

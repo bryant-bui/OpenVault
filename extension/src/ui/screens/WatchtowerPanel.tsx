@@ -1,5 +1,6 @@
 import {
   CipherType,
+  analyzeVaultWatchtower,
   estimatePasswordStrength,
   type CipherPayload,
 } from "@openvault/crypto-core";
@@ -48,11 +49,8 @@ export function WatchtowerPanel({
       if (c.login?.fido2Credentials && c.login.fido2Credentials.length > 0) passkeyCount++;
     }
 
-    let reusedCount = 0;
-    for (const c of activeLogins) {
-      const pw = c.login?.password ?? "";
-      if (pw && (pwCounts.get(pw) ?? 0) > 1) reusedCount++;
-    }
+    const v2Audit = analyzeVaultWatchtower(ciphers);
+    const reusedCount = v2Audit.reusedCount;
 
     const total = activeLogins.length;
     if (total === 0) {

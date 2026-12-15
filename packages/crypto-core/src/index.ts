@@ -12,3 +12,5 @@ export * from "./pin.js";
 export * from "./personal-safe.js";
 export * from "./backup-key.js";
 export * from "./backup-crypto.js";
+export * from "./item-kind.js";
+export * from "./watchtower.js";

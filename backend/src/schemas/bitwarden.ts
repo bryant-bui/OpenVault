@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-/** Strict Bitwarden Encryption Type 2 format: 2.<b64_iv>|<b64_ct>|<b64_mac> */
+/** OpenVault Encryption Type 2 (Bitwarden-compat) or Type 7 (AAD-bound, spec §6.1) */
 export const cipherStringSchema = z
   .string()
   .min(10)
   .max(65_536)
-  .regex(/^2\.[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$/, {
-    message: "Expected Bitwarden Encryption Type 2 CipherString",
+  .regex(/^[27]\.[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$/, {
+    message: "Expected OpenVault Type 2 or Type 7 CipherString",
   });
 
 export const nullableCipherStringSchema = cipherStringSchema.nullable().optional();
@@ -144,6 +144,7 @@ export const cipherInputSchema = z.object({
   identity: cipherIdentitySchema.nullable().optional(),
   fields: z.array(cipherFieldSchema).max(100).nullable().optional(),
   passwordHistory: z.array(passwordHistoryItemSchema).max(20).nullable().optional(),
+  expectedRevisionDate: z.string().max(64).nullable().optional(),
 });
 
 export const folderInputSchema = z.object({
@@ -181,6 +182,52 @@ export const changePasswordSchema = z.object({
     })
     .nullable()
     .optional(),
+});
+
+export const setRecoveryKitSchema = z.object({
+  masterPasswordHash: z.string().min(20).max(512),
+  recoveryEncryptedKey: cipherStringSchema,
+  recoverySalt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 recovery salt")
+    .min(16)
+    .max(64),
+  recoveryKdfIterations: z.number().int().min(100_000).max(2_000_000),
+  recoveryVerifier: z.string().min(32).max(256),
+});
+
+export const recoverChallengeSchema = z.object({
+  email: z.string().trim().email().max(254),
+  recoveryVerifier: z.string().min(32).max(256),
+});
+
+export const recoverAccountSchema = z.object({
+  email: z.string().trim().email().max(254),
+  recoveryVerifier: z.string().min(32).max(256),
+  newMasterPasswordHash: z.string().min(20).max(512),
+  key: cipherStringSchema,
+  masterPasswordHint: z.string().max(120).nullable().optional(),
+  kdf: z.union([z.literal(0), z.literal(1)]).optional(),
+  kdfIterations: z.number().int().min(1).max(2_000_000).optional(),
+  kdfMemory: z.number().int().min(15).max(1024).nullable().optional(),
+  kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
+  kdfSalt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 KDF salt")
+    .refine((s) => s.length === 24 || s.length === 44, {
+      message: "KDF salt must be Base64 of 16 or 32 bytes",
+    })
+    .nullable()
+    .optional(),
+  nextRecoveryEncryptedKey: cipherStringSchema.optional(),
+  nextRecoverySalt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 recovery salt")
+    .min(16)
+    .max(64)
+    .optional(),
+  nextRecoveryKdfIterations: z.number().int().min(100_000).max(2_000_000).optional(),
+  nextRecoveryVerifier: z.string().min(32).max(256).optional(),
 });
 
 export type CipherInput = z.infer<typeof cipherInputSchema>;

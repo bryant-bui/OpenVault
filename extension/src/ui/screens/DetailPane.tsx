@@ -2,7 +2,9 @@ import {
   CipherType,
   FieldType,
   SecureNoteType,
+  VAULT_ITEM_KIND_META,
   estimatePasswordStrength,
+  resolveVaultItemKind,
   type CipherPayload,
   type FolderPayload,
 } from "@openvault/crypto-core";
@@ -328,11 +330,15 @@ export function DetailPane({
                 {cipher.name}
               </h2>
               <div className="flex items-center gap-2 mt-1">
-                {cipher.type === CipherType.SecureNote ? (
-                  <span className="inline-block px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
-                    {getNoteCategoryLabel(cipher.secureNote?.type, s)}
-                  </span>
-                ) : null}
+                {(() => {
+                  const kind = resolveVaultItemKind(cipher);
+                  const meta = VAULT_ITEM_KIND_META[kind];
+                  return (
+                    <span className="inline-block px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
+                      {s.isVi ? meta.labelVi : meta.labelEn}
+                    </span>
+                  );
+                })()}
                 {cipher.deletedDate ? (
                   <span className="inline-block text-[12px] font-semibold text-[var(--danger)]">
                     {s.inTrash}

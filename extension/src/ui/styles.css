@@ -1,8 +1,9 @@
 @import "tailwindcss";
+@import "./tokens.generated.css";
 
-/* --- Dark Mode Toggle (modern-web-guidance: dark-mode-toggle) --- */
+/* --- Wave 1 Light-First Semantic Theme & Dynamic Accent Mapping --- */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 
   &:has(> head > meta[name="color-scheme"][content="dark"]) {
     color-scheme: dark;
@@ -11,43 +12,43 @@
     color-scheme: light;
   }
 
-  /* Synchronized OpenVault Design Tokens (aligned with Android Theme.kt) */
-  --bg: light-dark(#f3f5f8, #121418);
-  --surface: light-dark(#ffffff, #181a1f);
-  --surface-subtle: light-dark(#eef2f7, #20232a);
-  --surface-hover: light-dark(#e6ecf4, #282c35);
-  --border: light-dark(#dfe4ec, #2c303a);
-  --border-strong: light-dark(#cbd3df, #3a3f4c);
+  /* Synchronized OpenVault Design Tokens from packages/design-tokens */
+  --bg: var(--ov-background, #fbf8ff);
+  --surface: var(--ov-surface-container-lowest, #ffffff);
+  --surface-subtle: var(--ov-surface-container-low, #f3f2ff);
+  --surface-hover: var(--ov-surface-container-high, #e8e7f3);
+  --border: var(--ov-outline-variant, #c4c5d8);
+  --border-strong: var(--ov-outline, #717283);
 
-  --text-primary: light-dark(#111827, #f3f4f6);
-  --text-secondary: light-dark(#5f6672, #9ea4ae);
-  --text-muted: light-dark(#8b95a5, #6b7280);
-  --field-label: light-dark(#6958c7, #a9a2f8);
+  --text-primary: var(--ov-on-surface, #191b24);
+  --text-secondary: var(--ov-on-surface-variant, #434655);
+  --text-muted: var(--ov-nav-inactive-fg, #6b778c);
+  --field-label: var(--ov-accent, #2454e8);
 
-  /* Canonical OpenVault Cobalt & Passkey Indigo */
-  --accent: light-dark(#0572ec, #3b8bff);
-  --accent-solid: #0c74f2;
-  --accent-hover: light-dark(#045dc2, #60a8ff);
-  --accent-soft: light-dark(#e0ecff, #1d314b);
-  --accent-border: light-dark(#bddbff, #294c7a);
+  /* Canonical OpenVault Royal Blue & Accent Presets */
+  --accent: var(--ov-accent, #2454e8);
+  --accent-solid: var(--ov-accent, #2454e8);
+  --accent-hover: var(--ov-accent-container, #003bc3);
+  --accent-soft: var(--ov-accent-soft, #edf1fe);
+  --accent-border: var(--ov-on-primary-container, #dadfff);
 
-  --passkey: light-dark(#7253ed, #8b6eff);
-  --passkey-soft: light-dark(#f3efff, #281f47);
+  --passkey: #4f46e5;
+  --passkey-soft: #eef0ff;
 
   /* Semantic Status (Watchtower & Strength Badges) */
-  --success: light-dark(#16a34a, #4ade80);
-  --success-soft: light-dark(#ecfdf3, #122e1f);
-  --warning: light-dark(#d97706, #fbbf24);
-  --warning-soft: light-dark(#fff7ed, #362510);
-  --danger: light-dark(#dc2626, #f87171);
-  --danger-soft: light-dark(#fef2f2, #361a1e);
+  --success: var(--ov-success, #0e7032);
+  --success-soft: var(--ov-success-soft, #e6f5ec);
+  --warning: var(--ov-warning, #ad5f05);
+  --warning-soft: var(--ov-warning-soft, #fef3e2);
+  --danger: var(--ov-error, #ba1a1a);
+  --danger-soft: var(--ov-error-container, #ffdad6);
 
-  /* Synchronized Password Syntax Coloring */
-  --pw-digit: light-dark(#0572ec, #60a5fa);
-  --pw-symbol: light-dark(#e11d48, #fb7185);
+  /* Synchronized Stitch Light Password Syntax Coloring */
+  --pw-digit: var(--ov-password-digit, #003bc3);
+  --pw-symbol: var(--ov-password-symbol, #ba1a1a);
 
-  --scrollbar-thumb: light-dark(#b7c2d0, #475569);
-  --scrollbar-track: light-dark(#f4f6fa, #131822);
+  --scrollbar-thumb: var(--ov-outline-variant, #c4c5d8);
+  --scrollbar-track: var(--ov-surface-container-low, #f3f2ff);
 }
 
 * {
@@ -73,6 +74,47 @@ body[data-surface="popup"] {
   width: 760px;
   height: 580px;
   overflow: hidden;
+}
+
+body[data-surface="sidepanel"] {
+  width: 100%;
+  min-width: 320px;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.ov-phishing-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 28%, transparent);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ov-tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(25, 27, 36, 0.56);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.ov-tour-card {
+  width: min(380px, 100%);
+  background: var(--surface);
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: 0 24px 48px rgba(25, 27, 36, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 #root {
@@ -621,7 +663,7 @@ select.ov-select.ov-select-compact {
 }
 
 .ov-gen-drawer {
-  width: min(358px, 100%);
+  width: min(464px, 100vw);
   height: 100%;
   background: var(--surface);
   border-left: 1px solid var(--border);

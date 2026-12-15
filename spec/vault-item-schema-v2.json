@@ -1,0 +1,1298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schemaVersion": 2,
+  "protocolRef": "spec/crypto-spec.md",
+  "iconLibrary": "material-symbols-outlined",
+  "reservedFields": {
+    "_ov_kind": {
+      "fieldType": 1,
+      "description": "Encrypted E2EE custom field identifying one of the 16 canonical OpenVault item kinds while preserving Bitwarden CipherType compatibility (1, 2, 3, or 4)."
+    },
+    "_ov_icon": {
+      "fieldType": 1,
+      "description": "Encrypted E2EE custom icon WebP data URI or brand icon identifier."
+    },
+    "_ov_allow_subdomain": {
+      "fieldType": 1,
+      "description": "Boolean string ('true'|'false') opting a Login cipher into subdomain autofill matching."
+    },
+    "_ov_card_theme": {
+      "fieldType": 1,
+      "description": "Optional visual theme identifier for payment_card items."
+    },
+    "_ov_card_brand_color": {
+      "fieldType": 1,
+      "description": "Dominant hex color extracted from logo for 3D Depth membership_card rendering."
+    },
+    "_ov_pin": {
+      "fieldType": 1,
+      "description": "Optional encrypted PIN associated with a payment_card."
+    }
+  },
+  "legacyFallback": {
+    "byCipherType": {
+      "1": "login",
+      "3": "payment_card",
+      "4": "identity"
+    },
+    "bySecureNoteType": {
+      "0": "secure_note",
+      "1": "software_license",
+      "2": "passport",
+      "3": "id_card",
+      "default": "secure_note"
+    }
+  },
+  "groups": {
+    "login": {
+      "id": "login",
+      "label": {
+        "vi": "Đăng nhập",
+        "en": "Logins"
+      }
+    },
+    "financial": {
+      "id": "financial",
+      "label": {
+        "vi": "Tài chính",
+        "en": "Financial"
+      }
+    },
+    "personal": {
+      "id": "personal",
+      "label": {
+        "vi": "Giấy tờ & Cá nhân",
+        "en": "Personal & Documents"
+      }
+    },
+    "developer": {
+      "id": "developer",
+      "label": {
+        "vi": "Kỹ thuật & Dev",
+        "en": "Developer & Technical"
+      }
+    }
+  },
+  "kinds": {
+    "login": {
+      "kind": "login",
+      "baseType": 1,
+      "group": "login",
+      "icon": "passkey",
+      "label": {
+        "vi": "Đăng nhập",
+        "en": "Login"
+      },
+      "nativeObject": "login",
+      "fields": []
+    },
+    "payment_card": {
+      "kind": "payment_card",
+      "baseType": 3,
+      "group": "financial",
+      "icon": "credit_card",
+      "label": {
+        "vi": "Thẻ thanh toán",
+        "en": "Payment Card"
+      },
+      "nativeObject": "card",
+      "fields": [
+        {
+          "key": "_ov_card_theme",
+          "fieldType": 1,
+          "label": {
+            "vi": "Giao diện thẻ",
+            "en": "Card Theme"
+          },
+          "monospace": false,
+          "copyable": false,
+          "required": false
+        },
+        {
+          "key": "_ov_pin",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mã PIN thẻ",
+            "en": "Card PIN"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "bank_account": {
+      "kind": "bank_account",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "financial",
+      "icon": "account_balance",
+      "label": {
+        "vi": "Tài khoản ngân hàng",
+        "en": "Bank Account"
+      },
+      "fields": [
+        {
+          "key": "bank_name",
+          "fieldType": 0,
+          "label": {
+            "vi": "Tên ngân hàng",
+            "en": "Bank Name"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "account_number",
+          "fieldType": 1,
+          "label": {
+            "vi": "Số tài khoản",
+            "en": "Account Number"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "account_holder",
+          "fieldType": 0,
+          "label": {
+            "vi": "Tên chủ tài khoản",
+            "en": "Account Holder"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "branch",
+          "fieldType": 0,
+          "label": {
+            "vi": "Chi nhánh",
+            "en": "Branch"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "routing_or_swift",
+          "fieldType": 0,
+          "label": {
+            "vi": "Mã SWIFT / Routing",
+            "en": "SWIFT / Routing Number"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "iban",
+          "fieldType": 0,
+          "label": {
+            "vi": "Số IBAN",
+            "en": "IBAN"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "pin",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mã PIN",
+            "en": "PIN"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "crypto_wallet": {
+      "kind": "crypto_wallet",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "financial",
+      "icon": "account_balance_wallet",
+      "label": {
+        "vi": "Ví tiền điện tử",
+        "en": "Crypto Wallet"
+      },
+      "fields": [
+        {
+          "key": "network",
+          "fieldType": 0,
+          "label": {
+            "vi": "Mạng lưới / Chuỗi",
+            "en": "Network / Chain"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "token_standard",
+          "fieldType": 0,
+          "label": {
+            "vi": "Chuẩn token",
+            "en": "Token Standard"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "wallet_address",
+          "fieldType": 0,
+          "label": {
+            "vi": "Địa chỉ ví",
+            "en": "Wallet Address"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "seed_phrase",
+          "fieldType": 1,
+          "label": {
+            "vi": "Cụm từ khôi phục (Seed Phrase)",
+            "en": "Seed Phrase"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "private_key",
+          "fieldType": 1,
+          "label": {
+            "vi": "Khóa riêng tư (Private Key)",
+            "en": "Private Key"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "passphrase",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mật khẩu bổ sung (Passphrase)",
+            "en": "Passphrase"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "membership_card": {
+      "kind": "membership_card",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "financial",
+      "icon": "loyalty",
+      "supports3dCard": true,
+      "label": {
+        "vi": "Thẻ thành viên",
+        "en": "Membership Card"
+      },
+      "fields": [
+        {
+          "key": "issuer",
+          "fieldType": 0,
+          "label": {
+            "vi": "Đơn vị phát hành",
+            "en": "Issuer"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "member_id",
+          "fieldType": 0,
+          "label": {
+            "vi": "Mã thành viên",
+            "en": "Member ID"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "tier",
+          "fieldType": 0,
+          "label": {
+            "vi": "Hạng thẻ",
+            "en": "Tier"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "holder_name",
+          "fieldType": 0,
+          "label": {
+            "vi": "Tên chủ thẻ",
+            "en": "Cardholder Name"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "expiry_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày hết hạn",
+            "en": "Expiry Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "barcode_value",
+          "fieldType": 0,
+          "label": {
+            "vi": "Giá trị mã vạch / QR",
+            "en": "Barcode / QR Value"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "barcode_format",
+          "fieldType": 0,
+          "label": {
+            "vi": "Định dạng mã",
+            "en": "Barcode Format"
+          },
+          "monospace": false,
+          "copyable": false,
+          "required": false
+        },
+        {
+          "key": "_ov_card_brand_color",
+          "fieldType": 1,
+          "label": {
+            "vi": "Màu thương hiệu thẻ",
+            "en": "Card Brand Color"
+          },
+          "monospace": true,
+          "copyable": false,
+          "required": false
+        }
+      ]
+    },
+    "passport": {
+      "kind": "passport",
+      "baseType": 2,
+      "secureNoteType": 2,
+      "group": "personal",
+      "icon": "menu_book",
+      "label": {
+        "vi": "Hộ chiếu",
+        "en": "Passport"
+      },
+      "fields": [
+        {
+          "key": "passport_number",
+          "fieldType": 1,
+          "label": {
+            "vi": "Số hộ chiếu",
+            "en": "Passport Number"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "full_name",
+          "fieldType": 0,
+          "label": {
+            "vi": "Họ và tên",
+            "en": "Full Name"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "nationality",
+          "fieldType": 0,
+          "label": {
+            "vi": "Quốc tịch",
+            "en": "Nationality"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "date_of_birth",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày sinh",
+            "en": "Date of Birth"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "gender",
+          "fieldType": 0,
+          "label": {
+            "vi": "Giới tính",
+            "en": "Gender"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "place_of_birth",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nơi sinh",
+            "en": "Place of Birth"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "issuing_authority",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nơi cấp",
+            "en": "Issuing Authority"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "issue_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày cấp",
+            "en": "Issue Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "expiry_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày hết hạn",
+            "en": "Expiry Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "mrz",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mã MRZ",
+            "en": "MRZ"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "id_card": {
+      "kind": "id_card",
+      "baseType": 2,
+      "secureNoteType": 3,
+      "group": "personal",
+      "icon": "badge",
+      "label": {
+        "vi": "CCCD / ID Card",
+        "en": "ID Card"
+      },
+      "fields": [
+        {
+          "key": "id_number",
+          "fieldType": 1,
+          "label": {
+            "vi": "Số CCCD / Định danh",
+            "en": "ID Number"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "card_type",
+          "fieldType": 0,
+          "label": {
+            "vi": "Loại thẻ",
+            "en": "Card Type"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "full_name",
+          "fieldType": 0,
+          "label": {
+            "vi": "Họ và tên",
+            "en": "Full Name"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "date_of_birth",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày sinh",
+            "en": "Date of Birth"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "gender",
+          "fieldType": 0,
+          "label": {
+            "vi": "Giới tính",
+            "en": "Gender"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "place_of_origin",
+          "fieldType": 0,
+          "label": {
+            "vi": "Quê quán",
+            "en": "Place of Origin"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "address",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nơi thường trú",
+            "en": "Permanent Address"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "issue_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày cấp",
+            "en": "Issue Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "expiry_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Có giá trị đến",
+            "en": "Expiry Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "issuing_authority",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nơi cấp",
+            "en": "Issuing Authority"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "driver_license": {
+      "kind": "driver_license",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "personal",
+      "icon": "directions_car",
+      "label": {
+        "vi": "Bằng lái xe",
+        "en": "Driver's License"
+      },
+      "fields": [
+        {
+          "key": "license_number",
+          "fieldType": 1,
+          "label": {
+            "vi": "Số giấy phép",
+            "en": "License Number"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "full_name",
+          "fieldType": 0,
+          "label": {
+            "vi": "Họ và tên",
+            "en": "Full Name"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "license_class",
+          "fieldType": 0,
+          "label": {
+            "vi": "Hạng bằng",
+            "en": "License Class"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "date_of_birth",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày sinh",
+            "en": "Date of Birth"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "nationality",
+          "fieldType": 0,
+          "label": {
+            "vi": "Quốc tịch",
+            "en": "Nationality"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "address",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nơi cư trú",
+            "en": "Address"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "issue_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày cấp",
+            "en": "Issue Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "expiry_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày hết hạn",
+            "en": "Expiry Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "issuing_authority",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nơi cấp",
+            "en": "Issuing Authority"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "medical_record": {
+      "kind": "medical_record",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "personal",
+      "icon": "medical_information",
+      "label": {
+        "vi": "Hồ sơ y tế",
+        "en": "Medical Record"
+      },
+      "fields": [
+        {
+          "key": "blood_type",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nhóm máu",
+            "en": "Blood Type"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "height_weight",
+          "fieldType": 0,
+          "label": {
+            "vi": "Chiều cao · Cân nặng",
+            "en": "Height & Weight"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "allergies",
+          "fieldType": 0,
+          "label": {
+            "vi": "Dị ứng",
+            "en": "Allergies"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "medications",
+          "fieldType": 0,
+          "label": {
+            "vi": "Thuốc đang dùng",
+            "en": "Medications"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "insurance_number",
+          "fieldType": 1,
+          "label": {
+            "vi": "Số BHYT",
+            "en": "Insurance Number"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "physician_name",
+          "fieldType": 0,
+          "label": {
+            "vi": "Bác sĩ điều trị",
+            "en": "Physician"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "emergency_contact",
+          "fieldType": 0,
+          "label": {
+            "vi": "Liên hệ khẩn cấp",
+            "en": "Emergency Contact"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "secure_note": {
+      "kind": "secure_note",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "personal",
+      "icon": "description",
+      "label": {
+        "vi": "Ghi chú bảo mật",
+        "en": "Secure Note"
+      },
+      "nativeObject": "notes",
+      "fields": []
+    },
+    "identity": {
+      "kind": "identity",
+      "baseType": 4,
+      "group": "personal",
+      "icon": "person",
+      "label": {
+        "vi": "Danh tính",
+        "en": "Identity"
+      },
+      "nativeObject": "identity",
+      "fields": []
+    },
+    "software_license": {
+      "kind": "software_license",
+      "baseType": 2,
+      "secureNoteType": 1,
+      "group": "developer",
+      "icon": "terminal",
+      "label": {
+        "vi": "Mã phần mềm",
+        "en": "Software License"
+      },
+      "fields": [
+        {
+          "key": "license_key",
+          "fieldType": 1,
+          "label": {
+            "vi": "Khóa bản quyền (License Key)",
+            "en": "License Key"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "version",
+          "fieldType": 0,
+          "label": {
+            "vi": "Phiên bản",
+            "en": "Version"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "registered_email",
+          "fieldType": 0,
+          "label": {
+            "vi": "Email đăng ký",
+            "en": "Registered Email"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "publisher",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nhà phát hành",
+            "en": "Publisher"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "purchase_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày mua",
+            "en": "Purchase Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "renewal_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày gia hạn",
+            "en": "Renewal Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "ssh_key": {
+      "kind": "ssh_key",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "developer",
+      "icon": "key",
+      "label": {
+        "vi": "SSH Key",
+        "en": "SSH Key"
+      },
+      "fields": [
+        {
+          "key": "key_type",
+          "fieldType": 0,
+          "label": {
+            "vi": "Thuật toán",
+            "en": "Key Type"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "comment",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nhãn (Comment)",
+            "en": "Comment"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "public_key",
+          "fieldType": 0,
+          "label": {
+            "vi": "Public Key",
+            "en": "Public Key"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "private_key",
+          "fieldType": 1,
+          "label": {
+            "vi": "Private Key",
+            "en": "Private Key"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "passphrase",
+          "fieldType": 1,
+          "label": {
+            "vi": "Passphrase",
+            "en": "Passphrase"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "fingerprint",
+          "fieldType": 0,
+          "label": {
+            "vi": "Dấu vân tay (Fingerprint)",
+            "en": "Fingerprint"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "api_credential": {
+      "kind": "api_credential",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "developer",
+      "icon": "api",
+      "label": {
+        "vi": "API Credential",
+        "en": "API Credential"
+      },
+      "fields": [
+        {
+          "key": "provider",
+          "fieldType": 0,
+          "label": {
+            "vi": "Nhà cung cấp",
+            "en": "Provider"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "api_key",
+          "fieldType": 1,
+          "label": {
+            "vi": "API Key / Client ID",
+            "en": "API Key / Client ID"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "api_secret",
+          "fieldType": 1,
+          "label": {
+            "vi": "API Secret / Token",
+            "en": "API Secret / Token"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "base_url",
+          "fieldType": 0,
+          "label": {
+            "vi": "Endpoint / Base URL",
+            "en": "Endpoint / Base URL"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "scopes",
+          "fieldType": 0,
+          "label": {
+            "vi": "Phạm vi quyền (Scopes)",
+            "en": "Scopes"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "environment",
+          "fieldType": 0,
+          "label": {
+            "vi": "Môi trường",
+            "en": "Environment"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "expiry_date",
+          "fieldType": 0,
+          "label": {
+            "vi": "Ngày hết hạn",
+            "en": "Expiry Date"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "server": {
+      "kind": "server",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "developer",
+      "icon": "dns",
+      "label": {
+        "vi": "Máy chủ (Server)",
+        "en": "Server"
+      },
+      "fields": [
+        {
+          "key": "hostname",
+          "fieldType": 0,
+          "label": {
+            "vi": "Hostname / Địa chỉ IP",
+            "en": "Hostname / IP Address"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "port",
+          "fieldType": 0,
+          "label": {
+            "vi": "Cổng (Port)",
+            "en": "Port"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "username",
+          "fieldType": 0,
+          "label": {
+            "vi": "Tên đăng nhập",
+            "en": "Username"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "password",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mật khẩu",
+            "en": "Password"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "ssh_key_ref",
+          "fieldType": 0,
+          "label": {
+            "vi": "SSH Key liên kết",
+            "en": "Linked SSH Key"
+          },
+          "monospace": true,
+          "copyable": false,
+          "required": false
+        },
+        {
+          "key": "os",
+          "fieldType": 0,
+          "label": {
+            "vi": "Hệ điều hành",
+            "en": "Operating System"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "region",
+          "fieldType": 0,
+          "label": {
+            "vi": "Khu vực",
+            "en": "Region"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        }
+      ]
+    },
+    "wifi": {
+      "kind": "wifi",
+      "baseType": 2,
+      "secureNoteType": 0,
+      "group": "developer",
+      "icon": "wifi",
+      "supportsWifiQr": true,
+      "label": {
+        "vi": "Mạng Wi-Fi",
+        "en": "Wi-Fi Network"
+      },
+      "fields": [
+        {
+          "key": "ssid",
+          "fieldType": 0,
+          "label": {
+            "vi": "Tên mạng (SSID)",
+            "en": "Network Name (SSID)"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": true
+        },
+        {
+          "key": "password",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mật khẩu Wi-Fi",
+            "en": "Wi-Fi Password"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "security_type",
+          "fieldType": 0,
+          "label": {
+            "vi": "Chuẩn bảo mật",
+            "en": "Security Type"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "router_ip",
+          "fieldType": 0,
+          "label": {
+            "vi": "IP Router",
+            "en": "Router IP"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "frequency_band",
+          "fieldType": 0,
+          "label": {
+            "vi": "Băng tần",
+            "en": "Frequency Band"
+          },
+          "monospace": false,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "router_admin_password",
+          "fieldType": 1,
+          "label": {
+            "vi": "Mật khẩu Admin Router",
+            "en": "Router Admin Password"
+          },
+          "monospace": true,
+          "copyable": true,
+          "required": false
+        },
+        {
+          "key": "hidden_ssid",
+          "fieldType": 2,
+          "label": {
+            "vi": "Mạng ẩn (Hidden SSID)",
+            "en": "Hidden Network"
+          },
+          "monospace": false,
+          "copyable": false,
+          "required": false
+        }
+      ]
+    }
+  }
+}

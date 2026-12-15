@@ -11,8 +11,6 @@
   },
   "dependencies": {
     "@fontsource/instrument-sans": "^5.3.1",
-    "@fontsource/inter": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/red-hat-mono": "^5.3.1",
     "@fontsource/wix-madefor-display": "^5.3.1",
     "@openvault/crypto-core": "0.0.1",

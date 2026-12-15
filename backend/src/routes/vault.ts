@@ -7,6 +7,7 @@ import {
   cipherInputSchema,
   folderInputSchema,
   importVaultSchema,
+  setRecoveryKitSchema,
   type CipherInput,
 } from "../schemas/bitwarden.js";
 import { backupDownloadSchema } from "../schemas/safe.js";
@@ -162,6 +163,62 @@ vaultRoutes.get("/api/accounts/profile", (c) => {
 
 vaultRoutes.get("/api/sync", async (c) => {
   const user = c.get("user");
+  const sinceRaw = c.req.query("since")?.trim();
+
+  if (sinceRaw) {
+    if (!Number.isFinite(Date.parse(sinceRaw))) {
+      return c.json(
+        { error: "validation_error", message: "Invalid 'since' ISO timestamp" },
+        400,
+      );
+    }
+
+    const [foldersRes, ciphersRes, deletedRes] = await Promise.all([
+      c.env.DB.prepare(
+        "SELECT * FROM folders WHERE user_id = ? AND revision_date > ? ORDER BY created_at ASC",
+      )
+        .bind(user.id, sinceRaw)
+        .all<FolderRow>(),
+      c.env.DB.prepare(
+        "SELECT * FROM ciphers WHERE user_id = ? AND revision_date > ? ORDER BY created_at ASC",
+      )
+        .bind(user.id, sinceRaw)
+        .all<CipherRow>(),
+      c.env.DB.prepare(
+        "SELECT entity_type, entity_id FROM deleted_entities WHERE user_id = ? AND deleted_at > ?",
+      )
+        .bind(user.id, sinceRaw)
+        .all<{ entity_type: string; entity_id: string }>(),
+    ]);
+
+    const tombstones = deletedRes.results ?? [];
+    const hardDeletedCipherIds = tombstones
+      .filter((t) => t.entity_type === "cipher")
+      .map((t) => t.entity_id);
+    const hardDeletedFolderIds = tombstones
+      .filter((t) => t.entity_type === "folder")
+      .map((t) => t.entity_id);
+
+    return c.json({
+      object: "sync",
+      delta: true,
+      since: sinceRaw,
+      serverRevisionDate: user.revision_date,
+      profile: serializeProfile(user),
+      folders: (foldersRes.results ?? []).map(serializeFolder),
+      collections: [],
+      ciphers: (ciphersRes.results ?? []).map(serializeCipher),
+      policies: [],
+      domains: {
+        object: "domains",
+        equivalentDomains: null,
+        globalEquivalentDomains: [],
+      },
+      sends: [],
+      hardDeletedCipherIds,
+      hardDeletedFolderIds,
+    });
+  }
 
   const [foldersRes, ciphersRes] = await Promise.all([
     c.env.DB.prepare("SELECT * FROM folders WHERE user_id = ? ORDER BY created_at ASC")
@@ -174,6 +231,8 @@ vaultRoutes.get("/api/sync", async (c) => {
 
   return c.json({
     object: "sync",
+    delta: false,
+    serverRevisionDate: user.revision_date,
     profile: serializeProfile(user),
     folders: (foldersRes.results ?? []).map(serializeFolder),
     collections: [],
@@ -185,7 +244,150 @@ vaultRoutes.get("/api/sync", async (c) => {
       globalEquivalentDomains: [],
     },
     sends: [],
+    hardDeletedCipherIds: [],
+    hardDeletedFolderIds: [],
   });
+});
+
+vaultRoutes.get("/api/accounts/devices", async (c) => {
+  const user = c.get("user");
+  const nowIso = new Date().toISOString();
+  const res = await c.env.DB.prepare(
+    `SELECT family_id, device_id, device_name, device_label, device_type, created_at, last_used_at, expires_at
+     FROM refresh_tokens
+     WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+     ORDER BY COALESCE(last_used_at, created_at) DESC`,
+  )
+    .bind(user.id, nowIso)
+    .all<{
+      family_id: string;
+      device_id: string | null;
+      device_name: string | null;
+      device_label: string | null;
+      device_type: number | null;
+      created_at: string;
+      last_used_at: string | null;
+      expires_at: string;
+    }>();
+
+  return c.json({
+    object: "list",
+    data: (res.results ?? []).map((r) => ({
+      sessionId: r.family_id,
+      deviceId: r.device_id,
+      deviceName: r.device_name,
+      deviceLabel: r.device_label ?? r.device_name,
+      deviceType: r.device_type,
+      createdAt: r.created_at,
+      lastUsedAt: r.last_used_at ?? r.created_at,
+      expiresAt: r.expires_at,
+    })),
+  });
+});
+
+vaultRoutes.delete("/api/accounts/devices/:sessionId", async (c) => {
+  const user = c.get("user");
+  const sessionId = c.req.param("sessionId");
+  const nowIso = new Date().toISOString();
+
+  const revoked = await c.env.DB.prepare(
+    "UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND family_id = ? AND revoked_at IS NULL",
+  )
+    .bind(nowIso, user.id, sessionId)
+    .run();
+
+  if (d1Changes(revoked) === 0) {
+    return c.json({ error: "not_found", message: "Active device session not found" }, 404);
+  }
+
+  await c.env.DB.prepare(
+    "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+  )
+    .bind(
+      crypto.randomUUID(),
+      user.id,
+      "device_session_revoked",
+      null,
+      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+      nowIso,
+    )
+    .run();
+
+  return c.json({ ok: true, revokedSessionId: sessionId });
+});
+
+vaultRoutes.get("/api/accounts/recovery-kit", (c) => {
+  const user = c.get("user");
+  return c.json({
+    configured: Boolean(user.recovery_encrypted_key && user.recovery_verifier_hash),
+    recoverySalt: user.recovery_salt ?? null,
+    recoveryKdfIterations: user.recovery_kdf_iterations ?? null,
+  });
+});
+
+vaultRoutes.post("/api/accounts/recovery-kit", async (c) => {
+  const user = c.get("user");
+  const rl = await enforceUserRateLimit(
+    c,
+    "setup_recovery_kit",
+    user.id,
+    CHANGE_PASSWORD_MAX_PER_HOUR,
+    CHANGE_PASSWORD_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many recovery kit updates. Try again later." },
+      429,
+    );
+  }
+
+  const parsed = setRecoveryKitSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
+  }
+
+  const valid = await verifyServerPassword(
+    parsed.data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    return c.json({ error: "invalid_password", message: "Master password is incorrect" }, 400);
+  }
+
+  const verifierHash = await sha256Hex(parsed.data.recoveryVerifier);
+  const now = new Date().toISOString();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE users
+       SET recovery_encrypted_key = ?, recovery_salt = ?, recovery_kdf_iterations = ?,
+           recovery_verifier_hash = ?, updated_at = ?
+       WHERE id = ?`,
+    ).bind(
+      parsed.data.recoveryEncryptedKey,
+      parsed.data.recoverySalt,
+      parsed.data.recoveryKdfIterations,
+      verifierHash,
+      now,
+      user.id,
+    ),
+    c.env.DB.prepare(
+      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      user.id,
+      "recovery_kit_updated",
+      null,
+      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+      now,
+    ),
+  ]);
+
+  return c.json({ ok: true, configured: true });
 });
 
 vaultRoutes.post("/api/accounts/password", async (c) => {
@@ -438,6 +640,9 @@ vaultRoutes.delete("/api/folders/:id", async (c) => {
       user.id,
     ),
     c.env.DB.prepare("DELETE FROM folders WHERE id = ? AND user_id = ?").bind(folderId, user.id),
+    c.env.DB.prepare(
+      "INSERT OR REPLACE INTO deleted_entities (user_id, entity_type, entity_id, deleted_at) VALUES (?, 'folder', ?, ?)",
+    ).bind(user.id, folderId, now),
     c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
       now,
       now,
@@ -582,27 +787,79 @@ vaultRoutes.put("/api/ciphers/:id", async (c) => {
   const now = new Date().toISOString();
   const dataJson = extractCipherDataJson(input);
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
+  if (input.expectedRevisionDate) {
+    if (existing.revision_date !== input.expectedRevisionDate) {
+      return c.json(
+        {
+          error: "sync_conflict",
+          message: "Cipher was modified on another device",
+          serverRevisionDate: existing.revision_date,
+          serverCipher: serializeCipher(existing),
+        },
+        409,
+      );
+    }
+
+    const updated = await c.env.DB.prepare(
       `UPDATE ciphers
        SET folder_id = ?, type = ?, data_json = ?, favorite = ?, reprompt = ?, revision_date = ?
-       WHERE id = ? AND user_id = ?`,
-    ).bind(
-      input.folderId ?? null,
-      input.type,
-      dataJson,
-      input.favorite ? 1 : 0,
-      input.reprompt ?? 0,
-      now,
-      cipherId,
-      user.id,
-    ),
-    c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
-      now,
-      now,
-      user.id,
-    ),
-  ]);
+       WHERE id = ? AND user_id = ? AND revision_date = ?`,
+    )
+      .bind(
+        input.folderId ?? null,
+        input.type,
+        dataJson,
+        input.favorite ? 1 : 0,
+        input.reprompt ?? 0,
+        now,
+        cipherId,
+        user.id,
+        input.expectedRevisionDate,
+      )
+      .run();
+
+    if (d1Changes(updated) === 0) {
+      const latest = await c.env.DB.prepare("SELECT * FROM ciphers WHERE id = ? AND user_id = ?")
+        .bind(cipherId, user.id)
+        .first<CipherRow>();
+      if (!latest) return c.json({ error: "not_found" }, 404);
+      return c.json(
+        {
+          error: "sync_conflict",
+          message: "Cipher was modified on another device",
+          serverRevisionDate: latest.revision_date,
+          serverCipher: serializeCipher(latest),
+        },
+        409,
+      );
+    }
+
+    await c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?")
+      .bind(now, now, user.id)
+      .run();
+  } else {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE ciphers
+         SET folder_id = ?, type = ?, data_json = ?, favorite = ?, reprompt = ?, revision_date = ?
+         WHERE id = ? AND user_id = ?`,
+      ).bind(
+        input.folderId ?? null,
+        input.type,
+        dataJson,
+        input.favorite ? 1 : 0,
+        input.reprompt ?? 0,
+        now,
+        cipherId,
+        user.id,
+      ),
+      c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
+        now,
+        now,
+        user.id,
+      ),
+    ]);
+  }
 
   return c.json(
     serializeCipher({
@@ -677,6 +934,9 @@ vaultRoutes.delete("/api/ciphers/:id", async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare("DELETE FROM ciphers WHERE id = ? AND user_id = ?").bind(cipherId, user.id),
+    c.env.DB.prepare(
+      "INSERT OR REPLACE INTO deleted_entities (user_id, entity_type, entity_id, deleted_at) VALUES (?, 'cipher', ?, ?)",
+    ).bind(user.id, cipherId, now),
     c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
       now,
       now,

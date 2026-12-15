@@ -63,7 +63,10 @@ export function getVisibleCustomFields(fields?: CipherField[] | null): CipherFie
     (f) =>
       f.name !== OV_CUSTOM_ICON_FIELD &&
       f.name !== ACCOUNT_AVATAR_FIELD_NAME &&
-      f.name !== "_ov_allow_subdomain",
+      f.name !== "_ov_allow_subdomain" &&
+      f.name !== "_ov_kind" &&
+      f.name !== "_ov_card_theme" &&
+      f.name !== "_ov_card_brand_color",
   );
 }
 
