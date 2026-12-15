@@ -15,6 +15,7 @@ class TotpCountdownRing extends StatefulWidget {
     this.periodSeconds = 30,
     this.remainingSeconds,
     this.compact = false,
+    this.showCopyIcon = true,
     this.onRefresh,
     this.onCopied,
   });
@@ -23,6 +24,7 @@ class TotpCountdownRing extends StatefulWidget {
   final int periodSeconds;
   final int? remainingSeconds;
   final bool compact;
+  final bool showCopyIcon;
   final VoidCallback? onRefresh;
   final VoidCallback? onCopied;
 
@@ -118,15 +120,21 @@ class _TotpCountdownRingState extends State<TotpCountdownRing> {
               ),
             ),
             const SizedBox(width: OvSpacing.gutterMd),
-            Text(
-              _formatGroupedCode(widget.code),
-              style: OpenVaultTheme.monoStyle(
-                fontSize: widget.compact ? 16 : 22,
-                fontWeight: FontWeight.w600,
-                color: isUrgent ? ov.error : ov.onSurface,
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _formatGroupedCode(widget.code),
+                  style: OpenVaultTheme.monoStyle(
+                    fontSize: widget.compact ? 16 : 22,
+                    fontWeight: FontWeight.w600,
+                    color: isUrgent ? ov.error : ov.onSurface,
+                  ),
+                ),
               ),
             ),
-            if (!widget.compact) ...[
+            if (!widget.compact && widget.showCopyIcon) ...[
               const SizedBox(width: OvSpacing.gutterSm),
               Tooltip(
                 message: l10n.copyCode,

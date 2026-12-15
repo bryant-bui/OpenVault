@@ -15,18 +15,30 @@ import '../../core/widgets/totp_countdown_ring.dart';
 import '../../l10n/app_localizations.dart';
 import '../items/item_shared_widgets.dart';
 
-String _totpCodeFor(String secret) {
-  if (secret.trim().isEmpty) return '000000';
+String _normalizeTotpInput(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  return trimmed.toLowerCase().startsWith('otpauth://')
+      ? trimmed
+      : 'otpauth://totp/Account?secret=${Uri.encodeComponent(trimmed)}';
+}
+
+String? _tryTotpCodeFor(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return null;
   try {
     final res = RustCryptoBridge.instance.generateTotp(
-      secret,
+      trimmed,
       DateTime.now().millisecondsSinceEpoch,
     );
-    return (res['code'] ?? '000000').toString();
+    final code = res['code']?.toString() ?? '';
+    return code.isEmpty ? null : code;
   } catch (_) {
-    return '000000';
+    return null;
   }
 }
+
+String _totpCodeFor(String secret) => _tryTotpCodeFor(secret) ?? '000000';
 
 void _copyTotpCode(
   BuildContext context,
@@ -397,6 +409,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
               Expanded(
                 child: TotpCountdownRing(
                   code: code,
+                  showCopyIcon: false,
                   onRefresh: () => setState(() {}),
                   onCopied: () => _copyTotpCode(
                     context,
@@ -407,6 +420,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                   ),
                 ),
               ),
+              const SizedBox(width: OvSpacing.gutterSm),
               FilledButton.tonalIcon(
                 onPressed: () => _copyTotpCode(
                   context,
@@ -496,7 +510,9 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
 
 /// 017 | Quét Mã QR 2FA (Light)
 class QrTotpScanScreen extends ConsumerStatefulWidget {
-  const QrTotpScanScreen({super.key});
+  const QrTotpScanScreen({super.key, this.targetItemId});
+
+  final String? targetItemId;
 
   @override
   ConsumerState<QrTotpScanScreen> createState() => _QrTotpScanScreenState();
@@ -505,6 +521,7 @@ class QrTotpScanScreen extends ConsumerStatefulWidget {
 class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _scanCtrl;
+  // shortcut: simulated camera reticle & flash toggle until CameraX/mobile_scanner is wired
   bool _flashOn = false;
 
   @override
@@ -522,13 +539,28 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
     super.dispose();
   }
 
-  void _proceedWithSecret(String raw) {
-    final trimmed = raw.trim();
-    if (trimmed.isEmpty) return;
-    final uri = trimmed.toLowerCase().startsWith('otpauth://')
-        ? trimmed
-        : 'otpauth://totp/Account?secret=${Uri.encodeComponent(trimmed)}';
-    context.push('/totp/link?uri=${Uri.encodeQueryComponent(uri)}');
+  void _proceedWithSecret(String raw, bool isVi) {
+    final uri = _normalizeTotpInput(raw);
+    if (uri.isEmpty) return;
+    if (_tryTotpCodeFor(uri) == null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              isVi
+                  ? 'Khóa 2FA hoặc URI không hợp lệ'
+                  : 'Invalid 2FA secret or otpauth:// URI',
+            ),
+          ),
+        );
+      return;
+    }
+    final itemParam = widget.targetItemId != null &&
+            widget.targetItemId!.isNotEmpty
+        ? '&itemId=${Uri.encodeQueryComponent(widget.targetItemId!)}'
+        : '';
+    context.push('/totp/link?uri=${Uri.encodeQueryComponent(uri)}$itemParam');
   }
 
   Future<void> _openManualEntrySheet(bool isVi) async {
@@ -537,7 +569,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
       builder: (ctx) => _ManualSecretSheet(isVi: isVi),
     );
     if (submitted != null && submitted.trim().isNotEmpty && mounted) {
-      _proceedWithSecret(submitted);
+      _proceedWithSecret(submitted, isVi);
     }
   }
 
@@ -557,7 +589,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
       );
       return;
     }
-    _proceedWithSecret(text);
+    _proceedWithSecret(text, isVi);
   }
 
   @override
@@ -606,86 +638,96 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                 ),
               ),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(OvSpacing.pageMargin),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      OvLiquidGlassSurface(
-                        style: OvGlassStyle.surface,
-                        borderRadius: BorderRadius.circular(OvRadius.xl),
-                        tintColor: ov.inverseSurface.withValues(alpha: 0.92),
-                        padding: const EdgeInsets.all(OvSpacing.gutterXl),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final minH = (constraints.maxHeight - OvSpacing.pageMargin * 2)
+                        .clamp(0.0, double.infinity);
+                    return SingleChildScrollView(
+                      padding: const EdgeInsets.all(OvSpacing.pageMargin),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(minHeight: minH),
                         child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            SizedBox(
-                              width: 220,
-                              height: 220,
-                              child: AnimatedBuilder(
-                                animation: _scanCtrl,
-                                builder: (context, _) {
-                                  return CustomPaint(
-                                    painter: _QrReticlePainter(
-                                      cornerColor: ov.primaryContainer,
-                                      scanProgress: _scanCtrl.value,
+                            OvLiquidGlassSurface(
+                              style: OvGlassStyle.surface,
+                              borderRadius: BorderRadius.circular(OvRadius.xl),
+                              tintColor:
+                                  ov.inverseSurface.withValues(alpha: 0.92),
+                              padding: const EdgeInsets.all(OvSpacing.gutterXl),
+                              child: Column(
+                                children: [
+                                  SizedBox(
+                                    width: 220,
+                                    height: 220,
+                                    child: AnimatedBuilder(
+                                      animation: _scanCtrl,
+                                      builder: (context, _) {
+                                        return CustomPaint(
+                                          painter: _QrReticlePainter(
+                                            cornerColor: ov.primaryContainer,
+                                            scanProgress: _scanCtrl.value,
+                                          ),
+                                          child: Center(
+                                            child: Icon(
+                                              Symbols.qr_code_2,
+                                              size: 84,
+                                              color: ov.surfaceContainerLowest
+                                                  .withValues(alpha: 0.25),
+                                            ),
+                                          ),
+                                        );
+                                      },
                                     ),
-                                    child: Center(
-                                      child: Icon(
-                                        Symbols.qr_code_2,
-                                        size: 84,
-                                        color: ov.surfaceContainerLowest
-                                            .withValues(alpha: 0.25),
-                                      ),
+                                  ),
+                                  const SizedBox(height: OvSpacing.gutterLg),
+                                  Text(
+                                    isVi
+                                        ? 'Căn chỉnh mã QR 2FA vào trong khung'
+                                        : 'Align the 2FA QR code inside the frame',
+                                    textAlign: TextAlign.center,
+                                    style: textTheme.bodyMedium?.copyWith(
+                                      color: ov.surfaceContainerLowest,
                                     ),
-                                  );
-                                },
+                                  ),
+                                ],
                               ),
                             ),
                             const SizedBox(height: OvSpacing.gutterLg),
-                            Text(
-                              isVi
-                                  ? 'Căn chỉnh mã QR 2FA vào trong khung'
-                                  : 'Align the 2FA QR code inside the frame',
-                              textAlign: TextAlign.center,
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: ov.surfaceContainerLowest,
+                            FilledButton.icon(
+                              onPressed: () => _pasteFromClipboard(isVi),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: ov.primaryContainer,
+                                foregroundColor: ov.onPrimary,
+                                minimumSize: const Size.fromHeight(48),
+                                shape: const StadiumBorder(),
+                              ),
+                              icon: const Icon(Symbols.content_paste),
+                              label: Text(
+                                isVi
+                                    ? 'Dán URI / Khóa từ Clipboard'
+                                    : 'Paste URI / Key from Clipboard',
+                              ),
+                            ),
+                            const SizedBox(height: OvSpacing.gutterSm),
+                            OutlinedButton.icon(
+                              onPressed: () => _openManualEntrySheet(isVi),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(48),
+                                shape: const StadiumBorder(),
+                              ),
+                              icon: const Icon(Symbols.keyboard),
+                              label: Text(
+                                isVi
+                                    ? 'Nhập khóa bí mật thủ công'
+                                    : 'Enter secret key manually',
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: OvSpacing.gutterLg),
-                      FilledButton.icon(
-                        onPressed: () => _pasteFromClipboard(isVi),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ov.primaryContainer,
-                          foregroundColor: ov.onPrimary,
-                          minimumSize: const Size.fromHeight(48),
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: const Icon(Symbols.content_paste),
-                        label: Text(
-                          isVi
-                              ? 'Dán URI / Khóa từ Clipboard'
-                              : 'Paste URI / Key from Clipboard',
-                        ),
-                      ),
-                      const SizedBox(height: OvSpacing.gutterSm),
-                      OutlinedButton.icon(
-                        onPressed: () => _openManualEntrySheet(isVi),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
-                          shape: const StadiumBorder(),
-                        ),
-                        icon: const Icon(Symbols.keyboard),
-                        label: Text(
-                          isVi
-                              ? 'Nhập khóa bí mật thủ công'
-                              : 'Enter secret key manually',
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ),
             ],
@@ -832,9 +874,10 @@ class _ManualSecretSheetState extends State<_ManualSecretSheet> {
 
 /// 055 | Liên Kết Mã 2FA Sau Khi Quét (Light)
 class QrTotpLinkScreen extends ConsumerStatefulWidget {
-  const QrTotpLinkScreen({super.key, this.initialUri});
+  const QrTotpLinkScreen({super.key, this.initialUri, this.targetItemId});
 
   final String? initialUri;
+  final String? targetItemId;
 
   @override
   ConsumerState<QrTotpLinkScreen> createState() => _QrTotpLinkScreenState();
@@ -849,6 +892,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
   void initState() {
     super.initState();
     _uriCtrl = TextEditingController(text: widget.initialUri ?? '');
+    _selectedLoginId = widget.targetItemId;
   }
 
   @override
@@ -935,7 +979,11 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
         autoMatched ??
         logins.firstOrNull;
     final useNewMode = _createNew || effectiveTarget == null;
-    final previewCode = _totpCodeFor(_uriCtrl.text);
+    final normalizedUri = _normalizeTotpInput(_uriCtrl.text);
+    final validCode = _tryTotpCodeFor(normalizedUri);
+    final previewCode = validCode ?? '000000';
+    final hasInvalidInput =
+        _uriCtrl.text.trim().isNotEmpty && validCode == null;
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -1099,6 +1147,11 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                             decoration: InputDecoration(
                               labelText: l10n.totpManualUri,
                               prefixIcon: const Icon(Symbols.link),
+                              errorText: hasInvalidInput
+                                  ? (isVi
+                                      ? 'Khóa 2FA hoặc URI không hợp lệ'
+                                      : 'Invalid 2FA secret or otpauth:// URI')
+                                  : null,
                             ),
                           ),
                         ],
@@ -1251,7 +1304,9 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
-                            onPressed: () => context.push('/totp/scan'),
+                            onPressed: () => context.canPop()
+                                ? context.pop()
+                                : context.pushReplacement('/totp/scan'),
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: const StadiumBorder(),
@@ -1263,7 +1318,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                         const SizedBox(width: OvSpacing.gutterSm),
                         Expanded(
                           child: FilledButton.icon(
-                            onPressed: _uriCtrl.text.trim().isEmpty
+                            onPressed: validCode == null
                                 ? null
                                 : () {
                                     if (!useNewMode) {
@@ -1271,7 +1326,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                           .read(vaultStateProvider.notifier)
                                           .linkTotpToItem(
                                             itemId: effectiveTarget.id,
-                                            otpauthUri: _uriCtrl.text.trim(),
+                                            otpauthUri: normalizedUri,
                                           );
                                       context.go(
                                         '/items/detail/${effectiveTarget.id}',
@@ -1290,7 +1345,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                               username: meta.account.isNotEmpty
                                                   ? meta.account
                                                   : null,
-                                              totp: _uriCtrl.text.trim(),
+                                              totp: normalizedUri,
                                             ),
                                           );
                                       context.go('/items/detail/${saved.id}');

@@ -157,20 +157,23 @@ Future<T?> showItemGlassSheet<T>({
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
-        ),
-        child: Container(
-          margin: const EdgeInsets.all(OvSpacing.gutterMd),
-          child: OvLiquidGlassSurface(
-            style: OvGlassStyle.sheet,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-            child: SingleChildScrollView(child: builder(ctx)),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+      child: SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+          ),
+          child: Container(
+            margin: const EdgeInsets.all(OvSpacing.gutterMd),
+            child: OvLiquidGlassSurface(
+              style: OvGlassStyle.sheet,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
+              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+              child: SingleChildScrollView(child: builder(ctx)),
+            ),
           ),
         ),
       ),

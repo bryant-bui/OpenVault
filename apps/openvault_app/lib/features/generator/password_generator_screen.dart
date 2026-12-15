@@ -16,6 +16,18 @@ import '../items/item_shared_widgets.dart';
 
 enum _GeneratorMode { passphrase, random, memorable, pin }
 
+enum _SymbolPreset {
+  full('!@#\$%&*?', 'Đầy đủ !@#\$%&*?', 'Full !@#\$%&*?'),
+  urlSafe('-_.~', 'An toàn URL', 'URL-safe -_.~'),
+  basic('!@#\$', 'Cơ bản !@#', 'Basic !@#\$');
+
+  const _SymbolPreset(this.pool, this.labelVi, this.labelEn);
+  final String pool;
+  final String labelVi;
+  final String labelEn;
+  String label(bool isVi) => isVi ? labelVi : labelEn;
+}
+
 /// 054 | Tạo Mật Khẩu Opt A — Bảng Điều Khiển Bento (Light)
 class PasswordGeneratorScreen extends ConsumerStatefulWidget {
   const PasswordGeneratorScreen({super.key});
@@ -46,6 +58,7 @@ class _PasswordGeneratorScreenState
   bool _avoidAmbiguous = true;
   bool _startWithLetter = false;
   bool _noAdjacentDuplicates = false;
+  _SymbolPreset _symbolPreset = _SymbolPreset.full;
 
   String _output = '';
   int _score = 100;
@@ -56,43 +69,93 @@ class _PasswordGeneratorScreenState
     _generate();
   }
 
+  String _letterPool() {
+    final buf = StringBuffer();
+    if (_upper) {
+      buf.write(_avoidAmbiguous
+          ? 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+          : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    }
+    if (_lower) {
+      buf.write(_avoidAmbiguous
+          ? 'abcdefghijkmnpqrstuvwxyz'
+          : 'abcdefghijklmnopqrstuvwxyz');
+    }
+    return buf.toString();
+  }
+
+  String _allowedPool() {
+    final buf = StringBuffer(_letterPool());
+    if (_digits) {
+      buf.write(_avoidAmbiguous ? '23456789' : '0123456789');
+    }
+    if (_symbols) {
+      buf.write(_symbolPreset.pool);
+    }
+    return buf.toString();
+  }
+
+  void _toggleCharset(bool current, VoidCallback flip) {
+    final activeCount =
+        [_upper, _lower, _digits, _symbols].where((v) => v).length;
+    if (current && activeCount <= 1) return;
+    setState(flip);
+    _generate();
+  }
+
   void _generate() {
     final bridge = RustCryptoBridge.instance;
     late String generated;
     switch (_mode) {
       case _GeneratorMode.passphrase:
-        var raw = bridge.generateEffPassphrase(
+        generated = bridge.generateEffPassphrase(
           wordCount: _words,
+          separator: _separator,
           capitalize: _capitalize,
           includeNumber: _includeNumber,
         );
-        if (_separator != '-') {
-          raw = raw.replaceAll('-', _separator);
-        }
-        generated = raw;
       case _GeneratorMode.random:
-        var raw = bridge.generateRandomPassword(
+        final raw = bridge.generateRandomPassword(
           length: _length,
           upper: _upper,
           lower: _lower,
           digits: _digits,
           symbols: _symbols,
+          avoidAmbiguous: _avoidAmbiguous,
         );
-        if (_avoidAmbiguous) {
-          raw = raw.replaceAll(RegExp(r'[0O1lI]'), 'k');
-        }
-        if (_startWithLetter && raw.isNotEmpty && !RegExp(r'[A-Za-z]').hasMatch(raw[0])) {
-          raw = 'K${raw.substring(1)}';
-        }
-        if (_noAdjacentDuplicates && raw.length > 1) {
-          final buf = StringBuffer(raw[0]);
-          for (int i = 1; i < raw.length; i++) {
-            final ch = raw[i];
-            buf.write(ch == raw[i - 1] ? (ch == 'x' ? 'y' : 'x') : ch);
+        final chars = raw.split('');
+        if (_symbols && _symbolPreset != _SymbolPreset.full) {
+          final allowedSym = _symbolPreset.pool;
+          for (int i = 0; i < chars.length; i++) {
+            if (!RegExp(r'[A-Za-z0-9]').hasMatch(chars[i]) &&
+                !allowedSym.contains(chars[i])) {
+              chars[i] = allowedSym[_rng.nextInt(allowedSym.length)];
+            }
           }
-          raw = buf.toString();
         }
-        generated = raw;
+        final letters = _letterPool();
+        if (_startWithLetter &&
+            letters.isNotEmpty &&
+            chars.isNotEmpty &&
+            !RegExp(r'[A-Za-z]').hasMatch(chars[0])) {
+          chars[0] = letters[_rng.nextInt(letters.length)];
+        }
+        if (_noAdjacentDuplicates && chars.length > 1) {
+          final pool = _allowedPool();
+          for (int i = 1; i < chars.length; i++) {
+            if (chars[i] == chars[i - 1] && pool.length > 1) {
+              final nextChar = i + 1 < chars.length ? chars[i + 1] : null;
+              final candidates = [
+                for (int k = 0; k < pool.length; k++)
+                  if (pool[k] != chars[i - 1] && pool[k] != nextChar) pool[k],
+              ];
+              if (candidates.isNotEmpty) {
+                chars[i] = candidates[_rng.nextInt(candidates.length)];
+              }
+            }
+          }
+        }
+        generated = chars.join();
       case _GeneratorMode.memorable:
         const syllables = [
           'ba', 'ke', 'lo', 'mi', 'na', 'po', 'ra', 'su', 'ti', 'va', 'xo', 'ze',
@@ -110,17 +173,29 @@ class _PasswordGeneratorScreenState
     final strength = bridge.call('classify_password_strength', {
       'password': generated,
     });
+    final strengthLevel = strength['strength']?.toString() ?? 'strong';
+    final computedScore = switch (strengthLevel) {
+      'strong' => 100,
+      'good' => 78,
+      'fair' => 56,
+      _ => 25,
+    };
     setState(() {
       _output = generated;
-      _score = (strength['score'] as num?)?.toInt() ?? 85;
+      _score = computedScore;
     });
   }
 
   int _estimatedBits() => switch (_mode) {
-        _GeneratorMode.passphrase => (_words * 12.9).round(),
-        _GeneratorMode.random => (_length * 6.5).round(),
-        _GeneratorMode.memorable => (_length * 4.2).round(),
-        _GeneratorMode.pin => (_pinLength * 3.32).round(),
+        _GeneratorMode.passphrase =>
+          (_words * 12.92 + (_includeNumber ? 6.5 : 0)).round(),
+        _GeneratorMode.random =>
+          (_length * (log(_allowedPool().length.clamp(2, 128)) / ln2)).round(),
+        _GeneratorMode.memorable =>
+          (((_length / 2).round().clamp(3, 12)) * (log(12) / ln2) +
+                  (log(90) / ln2))
+              .round(),
+        _GeneratorMode.pin => (_pinLength * (log(10) / ln2)).round(),
       };
 
   void _copyAndNotify(bool isVi, AppLocalizations l10n) {
@@ -157,8 +232,14 @@ class _PasswordGeneratorScreenState
     final l10n = AppLocalizations.of(context);
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
-    final strengthMeta = itemPasswordStrengthMeta(_output, ov, isVi);
+    final strengthMeta = _score >= 80
+        ? (color: ov.success, label: isVi ? 'Xuất sắc' : 'Strong')
+        : (_score >= 55
+            ? (color: ov.warning, label: isVi ? 'Trung bình' : 'Fair')
+            : (color: ov.error, label: isVi ? 'Yếu' : 'Weak'));
     final bits = _estimatedBits();
+    final charCount =
+        _mode == _GeneratorMode.memorable ? _output.length : _length;
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -260,8 +341,8 @@ class _PasswordGeneratorScreenState
                                             ? '$_pinLength số'
                                             : '$_pinLength digits')
                                         : (isVi
-                                            ? '$_length ký tự'
-                                            : '$_length chars')),
+                                            ? '$charCount ký tự'
+                                            : '$charCount chars')),
                                 style: textTheme.labelSmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
@@ -312,10 +393,9 @@ class _PasswordGeneratorScreenState
                     const SizedBox(height: OvSpacing.gutterMd),
 
                     // 4-Mode Pill Strip
-                    SizedBox(
-                      height: 40,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
                         children: [
                           _ModeChip(
                             label: l10n.generatorPassphraseTab,
@@ -616,10 +696,8 @@ class _PasswordGeneratorScreenState
                         title: isVi ? 'Chữ hoa' : 'Uppercase',
                         subtitle: 'A–Z',
                         active: _upper,
-                        onTap: () {
-                          setState(() => _upper = !_upper);
-                          _generate();
-                        },
+                        onTap: () =>
+                            _toggleCharset(_upper, () => _upper = !_upper),
                       ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
@@ -629,10 +707,8 @@ class _PasswordGeneratorScreenState
                         title: isVi ? 'Chữ thường' : 'Lowercase',
                         subtitle: 'a–z',
                         active: _lower,
-                        onTap: () {
-                          setState(() => _lower = !_lower);
-                          _generate();
-                        },
+                        onTap: () =>
+                            _toggleCharset(_lower, () => _lower = !_lower),
                       ),
                     ),
                   ],
@@ -649,10 +725,8 @@ class _PasswordGeneratorScreenState
                         title: isVi ? 'Chữ số' : 'Digits',
                         subtitle: '0–9',
                         active: _digits,
-                        onTap: () {
-                          setState(() => _digits = !_digits);
-                          _generate();
-                        },
+                        onTap: () =>
+                            _toggleCharset(_digits, () => _digits = !_digits),
                       ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
@@ -660,12 +734,10 @@ class _PasswordGeneratorScreenState
                       child: _CharToggleTile(
                         badge: '#@',
                         title: isVi ? 'Ký tự' : 'Symbols',
-                        subtitle: '!@#\$',
+                        subtitle: _symbolPreset.pool,
                         active: _symbols,
-                        onTap: () {
-                          setState(() => _symbols = !_symbols);
-                          _generate();
-                        },
+                        onTap: () =>
+                            _toggleCharset(_symbols, () => _symbols = !_symbols),
                       ),
                     ),
                   ],
@@ -673,6 +745,41 @@ class _PasswordGeneratorScreenState
               ),
             ],
           ),
+
+          if (_symbols) ...[
+            const SizedBox(height: OvSpacing.gutterMd),
+            OvLiquidGlassSurface(
+              style: OvGlassStyle.surface,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isVi ? 'Nhóm ký tự đặc biệt' : 'Symbol character set',
+                    style: textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  Wrap(
+                    spacing: OvSpacing.gutterSm,
+                    runSpacing: OvSpacing.gutterSm,
+                    children: [
+                      for (final preset in _SymbolPreset.values)
+                        _ModeChip(
+                          label: preset.label(isVi),
+                          selected: _symbolPreset == preset,
+                          onTap: () {
+                            setState(() => _symbolPreset = preset);
+                            _generate();
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: OvSpacing.gutterMd),
           OvLiquidGlassSurface(
@@ -702,11 +809,13 @@ class _PasswordGeneratorScreenState
                   title: Text(
                     isVi ? 'Bắt đầu bằng chữ cái' : 'Start with letter',
                   ),
-                  value: _startWithLetter,
-                  onChanged: (v) {
-                    setState(() => _startWithLetter = v);
-                    _generate();
-                  },
+                  value: _startWithLetter && (_upper || _lower),
+                  onChanged: (_upper || _lower)
+                      ? (v) {
+                          setState(() => _startWithLetter = v);
+                          _generate();
+                        }
+                      : null,
                 ),
                 itemHairlineDivider(ov),
                 SwitchListTile(

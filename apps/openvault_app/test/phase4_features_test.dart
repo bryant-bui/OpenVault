@@ -10,6 +10,7 @@ import 'package:openvault_app/core/crypto/rust_crypto_bridge.dart';
 import 'package:openvault_app/core/data/vault_item_models.dart';
 import 'package:openvault_app/core/data/vault_repository.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
+import 'package:openvault_app/core/widgets/syntax_password_text.dart';
 import 'package:openvault_app/features/auth/auth_screens.dart';
 import 'package:openvault_app/features/generator/password_generator_screen.dart';
 import 'package:openvault_app/features/items/item_detail_screen.dart';
@@ -1031,5 +1032,140 @@ void main() {
     await tester.pump();
     expect(find.text('Độ dài mã PIN'), findsOneWidget);
     expect(find.text('PIN 6 số'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Group 6 regression: Watchtower Rescan preserves vault items and counts unique affected logins',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(vaultStateProvider.notifier);
+    notifier.upsertItem(
+      VaultItem(
+        id: 'wt-safe-1',
+        kind: VaultItemKind.login,
+        name: 'Safe Account',
+        username: 'safe@example.com',
+        password: RustCryptoBridge.instance.generateRandomPassword(length: 20),
+        totp: 'otpauth://totp/Safe:safe@example.com?secret=JBSWY3DPEHPK3PXP',
+      ),
+    );
+    notifier.upsertItem(
+      const VaultItem(
+        id: 'wt-weak-2',
+        kind: VaultItemKind.login,
+        name: 'Weak No2FA',
+        username: 'weak@example.com',
+        password: '123',
+      ),
+    );
+
+    final summary = notifier.computeWatchtower();
+    final affected = summary.findings.map((f) => f.itemId).toSet().length;
+    final expectedSafe = (summary.totalLogins - affected).clamp(0, summary.totalLogins);
+    expect(summary.totalLogins, 2);
+    expect(summary.findings.length, greaterThan(affected));
+
+    await pumpViScreen(tester, const WatchtowerScreen(), container: container);
+    expect(find.text('$expectedSafe an toàn · $affected cần sửa'), findsOneWidget);
+
+    await tester.tap(find.text('Quét lại'));
+    await tester.pump();
+    expect(container.read(vaultStateProvider).activeItems.length, 2);
+    expect(find.text('$expectedSafe an toàn · $affected cần sửa'), findsOneWidget);
+    expect(find.text('Weak No2FA'), findsWidgets);
+  });
+
+  testWidgets(
+      'Group 6 regression: PasswordGenerator guards last charset, removes bias, and survives 1.5x scaling',
+      (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(360, 640),
+            textScaler: TextScaler.linear(1.5),
+          ),
+          child: MaterialApp(
+            theme: OpenVaultTheme.light(),
+            locale: const Locale('vi'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: const PasswordGeneratorScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+
+    await tester.tap(find.text('Mật khẩu ngẫu nhiên'));
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Chữ hoa'));
+    await tester.tap(find.text('Chữ hoa'));
+    await tester.pump();
+    await tester.tap(find.text('Chữ thường'));
+    await tester.pump();
+    await tester.tap(find.text('Ký tự'));
+    await tester.pump();
+    // Attempt to turn off the last remaining charset (Digits) -> must be ignored.
+    await tester.tap(find.text('Chữ số'));
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Không lặp ký tự liền kề'));
+    await tester.tap(find.text('Không lặp ký tự liền kề'));
+    await tester.pump();
+
+    await tester.drag(find.byType(ListView), const Offset(0, 800));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final pwWidget = tester.widget<SyntaxColoredPasswordText>(
+      find.byType(SyntaxColoredPasswordText).first,
+    );
+    expect(pwWidget.password, matches(RegExp(r'^[2-9]{20}$')));
+  });
+
+  testWidgets(
+      'Group 6 regression: 2FA screens survive 360x640 at 1.5x scale and reject invalid secrets',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
+    Widget wrapScaled(Widget child) => UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.5),
+            ),
+            child: MaterialApp(
+              theme: OpenVaultTheme.light(),
+              locale: const Locale('vi'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: child,
+            ),
+          ),
+        );
+
+    await tester.pumpWidget(wrapScaled(const TotpHubScreen()));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(wrapScaled(const QrTotpScanScreen()));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    await pumpViScreen(
+      tester,
+      const QrTotpLinkScreen(initialUri: '!!!invalid!!!'),
+      container: container,
+    );
+    expect(find.text('Khóa 2FA hoặc URI không hợp lệ'), findsOneWidget);
+    final attachBtn = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(attachBtn.onPressed, isNull);
   });
 }

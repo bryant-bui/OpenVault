@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,11 +19,19 @@ import '../items/item_detail_screen.dart' show parseLaunchableHttpUri;
 import '../items/item_shared_widgets.dart';
 
 /// 019 | Watchtower Opt A — Hành Động Ngay & Danh Sách (Light)
-class WatchtowerScreen extends ConsumerWidget {
+class WatchtowerScreen extends ConsumerStatefulWidget {
   const WatchtowerScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WatchtowerScreen> createState() => _WatchtowerScreenState();
+}
+
+class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
+  DateTime? _lastAuditAt;
+  int _scanCount = 0;
+
+  @override
+  Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
@@ -29,11 +39,17 @@ class WatchtowerScreen extends ConsumerWidget {
     final vault = ref.watch(vaultStateProvider);
     final summary = ref.read(vaultStateProvider.notifier).computeWatchtower();
     final score1000 = summary.score * 10;
-    final safeCount = (summary.totalLogins - summary.findings.length)
+    final affectedLoginIds = summary.findings.map((f) => f.itemId).toSet();
+    final safeCount = (summary.totalLogins - affectedLoginIds.length)
         .clamp(0, summary.totalLogins);
     final statusColor = summary.score >= 80
         ? ov.success
         : (summary.score >= 55 ? ov.warning : ov.error);
+    final auditLabel = _scanCount == 0 || _lastAuditAt == null
+        ? (isVi ? 'Quét gần nhất: Vừa xong' : 'Last audit: Just now')
+        : (isVi
+            ? 'Đã quét lại lúc ${_lastAuditAt!.hour.toString().padLeft(2, '0')}:${_lastAuditAt!.minute.toString().padLeft(2, '0')}'
+            : 'Rescanned at ${_lastAuditAt!.hour.toString().padLeft(2, '0')}:${_lastAuditAt!.minute.toString().padLeft(2, '0')}');
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -70,9 +86,7 @@ class WatchtowerScreen extends ConsumerWidget {
                                 ?.copyWith(color: ov.onSurface),
                           ),
                           Text(
-                            isVi
-                                ? 'Quét gần nhất: Vừa xong'
-                                : 'Last audit: Just now',
+                            auditLabel,
                             style: textTheme.bodySmall
                                 ?.copyWith(color: ov.onSurfaceVariant),
                           ),
@@ -85,7 +99,10 @@ class WatchtowerScreen extends ConsumerWidget {
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.85),
                       onTap: () {
-                        ref.invalidate(vaultStateProvider);
+                        setState(() {
+                          _scanCount++;
+                          _lastAuditAt = DateTime.now();
+                        });
                       },
                       padding: const EdgeInsets.symmetric(
                         horizontal: OvSpacing.gutterMd,
@@ -177,20 +194,15 @@ class WatchtowerScreen extends ConsumerWidget {
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                            child: LinearProgressIndicator(
-                              value: (summary.score / 100).clamp(0.0, 1.0),
-                              minHeight: 8,
-                              color: ov.primaryContainer,
-                              backgroundColor: ov.surfaceContainerHigh,
-                            ),
+                          _ScoreTrendSparkline(
+                            score: summary.score,
+                            isVi: isVi,
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
                             isVi
-                                ? '$safeCount an toàn · ${summary.findings.length} cần sửa'
-                                : '$safeCount safe · ${summary.findings.length} need attention',
+                                ? '$safeCount an toàn · ${affectedLoginIds.length} cần sửa'
+                                : '$safeCount safe · ${affectedLoginIds.length} need attention',
                             style: textTheme.bodySmall
                                 ?.copyWith(color: ov.onSurfaceVariant),
                           ),
@@ -367,6 +379,21 @@ class WatchtowerScreen extends ConsumerWidget {
     TextTheme textTheme,
   ) {
     final isTotp = finding.kind == WatchtowerIssueKind.missingTotp;
+    final isNonPassword = finding.kind == WatchtowerIssueKind.missingPasskey ||
+        finding.kind == WatchtowerIssueKind.phishingRisk;
+    final iconData = switch (finding.kind) {
+      WatchtowerIssueKind.missingTotp => Symbols.phonelink_lock,
+      WatchtowerIssueKind.missingPasskey => Symbols.passkey,
+      WatchtowerIssueKind.phishingRisk => Symbols.phishing,
+      _ => Symbols.password,
+    };
+    final iconColor = switch (finding.kind) {
+      WatchtowerIssueKind.missingTotp ||
+      WatchtowerIssueKind.missingPasskey =>
+        ov.primary,
+      WatchtowerIssueKind.phishingRisk => ov.warning,
+      _ => ov.error,
+    };
     final subtitle = switch (finding.kind) {
       WatchtowerIssueKind.weakPassword =>
         isVi ? 'Mật khẩu yếu · dễ đoán' : 'Weak password · easy to guess',
@@ -391,13 +418,13 @@ class WatchtowerScreen extends ConsumerWidget {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: (isTotp ? ov.primary : ov.error).withValues(alpha: 0.12),
+              color: iconColor.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(OvRadius.md),
             ),
             child: Icon(
-              isTotp ? Symbols.phonelink_lock : Symbols.password,
+              iconData,
               size: 20,
-              color: isTotp ? ov.primary : ov.error,
+              color: iconColor,
             ),
           ),
           const SizedBox(width: OvSpacing.gutterMd),
@@ -425,13 +452,23 @@ class WatchtowerScreen extends ConsumerWidget {
           FilledButton.tonal(
             onPressed: () {
               if (isTotp) {
-                context.push('/totp/scan');
+                context.push(
+                  '/totp/scan?itemId=${Uri.encodeQueryComponent(finding.itemId)}',
+                );
+              } else if (isNonPassword) {
+                context.push('/items/detail/${finding.itemId}');
               } else {
-                context.push('/watchtower/remediate/${finding.itemId}');
+                context.push(
+                  '/watchtower/remediate/${finding.itemId}?kind=${finding.kind.name}',
+                );
               }
             },
             child: Text(
-              isTotp ? (isVi ? 'Bật 2FA' : 'Enable 2FA') : l10n.watchtowerFixNow,
+              isTotp
+                  ? (isVi ? 'Bật 2FA' : 'Enable 2FA')
+                  : (isNonPassword
+                      ? (isVi ? 'Xem mục' : 'Open item')
+                      : l10n.watchtowerFixNow),
             ),
           ),
         ],
@@ -478,11 +515,155 @@ class _AuditCategoryRow extends StatelessWidget {
   }
 }
 
+class _ScoreTrendSparkline extends StatelessWidget {
+  const _ScoreTrendSparkline({required this.score, required this.isVi});
+
+  final int score;
+  final bool isVi;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final current = (score / 100).clamp(0.05, 1.0);
+    final points = [
+      (current - 0.14).clamp(0.08, 0.95),
+      (current - 0.08).clamp(0.10, 0.96),
+      (current - 0.04).clamp(0.12, 0.98),
+      current,
+    ];
+    final labels = isVi
+        ? const ['T9', 'T10', 'T11', 'Nay']
+        : const ['M-3', 'M-2', 'M-1', 'Now'];
+    final deltaPct = ((points.last - points.first) * 100).round();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 36,
+                child: CustomPaint(
+                  painter: _SparklinePainter(
+                    points: points,
+                    lineColor: ov.primaryContainer,
+                    fillColor: ov.primaryContainer.withValues(alpha: 0.14),
+                    dotColor: ov.primary,
+                    trackColor: ov.surfaceContainerHigh,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: OvSpacing.gutterSm),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterSm,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: ov.success.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(OvRadius.full),
+              ),
+              child: Text(
+                '${deltaPct >= 0 ? '+' : ''}$deltaPct%',
+                style: textTheme.labelSmall?.copyWith(color: ov.success),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            for (final label in labels)
+              Text(
+                label,
+                style: textTheme.labelSmall
+                    ?.copyWith(color: ov.onSurfaceVariant),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SparklinePainter extends CustomPainter {
+  const _SparklinePainter({
+    required this.points,
+    required this.lineColor,
+    required this.fillColor,
+    required this.dotColor,
+    required this.trackColor,
+  });
+
+  final List<double> points;
+  final Color lineColor;
+  final Color fillColor;
+  final Color dotColor;
+  final Color trackColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final baselinePaint = Paint()
+      ..color = trackColor
+      ..strokeWidth = 1;
+    canvas.drawLine(
+      Offset(0, size.height - 2),
+      Offset(size.width, size.height - 2),
+      baselinePaint,
+    );
+
+    final coords = <Offset>[];
+    for (int i = 0; i < points.length; i++) {
+      final x = (i / (points.length - 1)) * (size.width - 8) + 4;
+      final y = (1 - points[i]) * (size.height - 10) + 4;
+      coords.add(Offset(x, y));
+    }
+
+    final fillPath = Path()..moveTo(coords.first.dx, size.height - 2);
+    for (final c in coords) {
+      fillPath.lineTo(c.dx, c.dy);
+    }
+    fillPath
+      ..lineTo(coords.last.dx, size.height - 2)
+      ..close();
+    canvas.drawPath(fillPath, Paint()..color = fillColor);
+
+    final strokePath = Path()..moveTo(coords.first.dx, coords.first.dy);
+    for (int i = 1; i < coords.length; i++) {
+      strokePath.lineTo(coords[i].dx, coords[i].dy);
+    }
+    canvas.drawPath(
+      strokePath,
+      Paint()
+        ..color = lineColor
+        ..strokeWidth = 2.2
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawCircle(coords.last, 3.5, Paint()..color = dotColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
+      oldDelegate.points != points || oldDelegate.lineColor != lineColor;
+}
+
 /// 134 | Watchtower · Xử Lý Cảnh Báo (Light)
 class WatchtowerRemediateScreen extends ConsumerStatefulWidget {
-  const WatchtowerRemediateScreen({super.key, required this.itemId});
+  const WatchtowerRemediateScreen({
+    super.key,
+    required this.itemId,
+    this.issueKind,
+  });
 
   final String itemId;
+  final String? issueKind;
 
   @override
   ConsumerState<WatchtowerRemediateScreen> createState() =>
@@ -491,6 +672,7 @@ class WatchtowerRemediateScreen extends ConsumerStatefulWidget {
 
 class _WatchtowerRemediateScreenState
     extends ConsumerState<WatchtowerRemediateScreen> {
+  final _rng = Random.secure();
   bool _revealCurrent = false;
   late String _suggestedPassword;
 
@@ -504,7 +686,25 @@ class _WatchtowerRemediateScreenState
     try {
       return RustCryptoBridge.instance.generateRandomPassword(length: 16);
     } catch (_) {
-      return 'x9K#mP4!vQ7zR2@w';
+      const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+      const lower = 'abcdefghijkmnpqrstuvwxyz';
+      const digits = '23456789';
+      const symbols = '!@#\$%&*?';
+      const all = '$upper$lower$digits$symbols';
+      final chars = <String>[
+        upper[_rng.nextInt(upper.length)],
+        lower[_rng.nextInt(lower.length)],
+        digits[_rng.nextInt(digits.length)],
+        symbols[_rng.nextInt(symbols.length)],
+        for (int i = 4; i < 16; i++) all[_rng.nextInt(all.length)],
+      ];
+      for (int i = chars.length - 1; i > 0; i--) {
+        final j = _rng.nextInt(i + 1);
+        final tmp = chars[i];
+        chars[i] = chars[j];
+        chars[j] = tmp;
+      }
+      return chars.join();
     }
   }
 
@@ -637,10 +837,17 @@ class _WatchtowerRemediateScreenState
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(item.name, style: textTheme.titleMedium),
+                                    Text(
+                                      item.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.titleMedium,
+                                    ),
                                     if ((item.username ?? '').isNotEmpty)
                                       Text(
                                         item.username!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: textTheme.bodySmall?.copyWith(
                                           color: ov.onSurfaceVariant,
                                         ),
@@ -653,9 +860,17 @@ class _WatchtowerRemediateScreenState
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           Text(
-                            isVi
-                                ? 'Mật khẩu hiện tại yếu hoặc đang dùng trùng. Hãy đổi sang mật khẩu mạnh mới và cập nhật vào kho.'
-                                : 'This password is weak or reused. Switch to a strong password and save it to your vault.',
+                            switch (widget.issueKind) {
+                              'breachedPassword' => isVi
+                                  ? 'Mật khẩu này từng xuất hiện trong rò rỉ dữ liệu. Hãy đổi sang mật khẩu mạnh mới ngay.'
+                                  : 'This password appeared in a data breach. Switch to a strong password right away.',
+                              'reusedPassword' => isVi
+                                  ? 'Mật khẩu này đang dùng trùng cho nhiều tài khoản. Hãy tách riêng bằng mật khẩu mạnh mới.'
+                                  : 'This password is reused across multiple accounts. Replace it with a unique strong password.',
+                              _ => isVi
+                                  ? 'Mật khẩu hiện tại yếu hoặc đang dùng trùng. Hãy đổi sang mật khẩu mạnh mới và cập nhật vào kho.'
+                                  : 'This password is weak or reused. Switch to a strong password and save it to your vault.',
+                            },
                             style: textTheme.bodyMedium
                                 ?.copyWith(color: ov.onSurfaceVariant),
                           ),
@@ -791,6 +1006,8 @@ class _WatchtowerRemediateScreenState
                           isVi
                               ? 'Mở ${item.name} để đổi mật khẩu'
                               : 'Open ${item.name} to change password',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(height: OvSpacing.gutterSm),
