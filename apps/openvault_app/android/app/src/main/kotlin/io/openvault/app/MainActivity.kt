@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
@@ -69,8 +70,24 @@ class MainActivity : FlutterActivity() {
                     val intent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
                         data = Uri.parse("package:$packageName")
                     }
-                    runCatching { startActivity(intent) }
-                    result.success(true)
+                    val ok = runCatching { startActivity(intent) }.isSuccess
+                    result.success(ok)
+                }
+
+                "openCredentialProviderSettings" -> {
+                    val credIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        Intent("android.settings.CREDENTIAL_PROVIDER").apply {
+                            data = Uri.parse("package:$packageName")
+                        }
+                    } else {
+                        null
+                    }
+                    val fallbackIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                        data = Uri.parse("package:$packageName")
+                    }
+                    val ok = (credIntent != null && runCatching { startActivity(credIntent) }.isSuccess) ||
+                        runCatching { startActivity(fallbackIntent) }.isSuccess
+                    result.success(ok)
                 }
 
                 "syncAutofillSnapshot" -> {

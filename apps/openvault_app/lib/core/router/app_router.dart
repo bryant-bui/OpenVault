@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/auth/auth_screens.dart';
+import '../../features/autofill/autofill_passkey_screens.dart';
 import '../../features/generator/password_generator_screen.dart';
 import '../../features/home/favorites_list_screen.dart';
 import '../../features/home/home_bento_screen.dart';
@@ -205,6 +206,37 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/settings/:section',
         builder: (context, state) => SettingsDetailScreen(
           sectionName: state.pathParameters['section'] ?? 'general',
+        ),
+      ),
+      GoRoute(
+        path: '/autofill/picker',
+        builder: (context, state) => AutofillPickerScreen(
+          targetDomain: state.uri.queryParameters['domain'],
+          targetPackage: state.uri.queryParameters['package'],
+        ),
+      ),
+      GoRoute(
+        path: '/autofill/unlock',
+        builder: (context, state) => AutofillQuickUnlockScreen(
+          targetDomain: state.uri.queryParameters['domain'],
+        ),
+      ),
+      GoRoute(
+        path: '/autofill/save',
+        builder: (context, state) => AutofillSavePasswordScreen(
+          initialDomain: state.uri.queryParameters['domain'],
+          initialUsername: state.uri.queryParameters['username'],
+        ),
+      ),
+      GoRoute(
+        path: '/autofill/passkey',
+        builder: (context, state) => const PasskeyProviderEntryScreen(),
+      ),
+      GoRoute(
+        path: '/autofill/phishing',
+        builder: (context, state) => AntiPhishingWarningScreen(
+          suspiciousDomain: state.uri.queryParameters['suspicious'],
+          savedDomain: state.uri.queryParameters['saved'],
         ),
       ),
     ],

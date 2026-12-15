@@ -59,6 +59,39 @@ abstract final class NativeAndroidBridge {
     }
   }
 
+  static Future<bool> openCredentialProviderSettings() async {
+    try {
+      return await _channel.invokeMethod<bool>(
+            'openCredentialProviderSettings',
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<Map<String, String>?> consumePendingAutofillSave() async {
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'consumePendingAutofillSave',
+      );
+      if (raw == null || raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      return {
+        'domain': decoded['domain']?.toString() ?? '',
+        'username': decoded['username']?.toString() ?? '',
+        'password': decoded['password']?.toString() ?? '',
+      };
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> syncAutofillSnapshot({
     required List<Map<String, dynamic>> entries,
     required bool antiPhishingEnabled,

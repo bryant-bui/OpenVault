@@ -13,6 +13,7 @@ import 'package:openvault_app/core/data/vault_repository.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/core/widgets/syntax_password_text.dart';
 import 'package:openvault_app/features/auth/auth_screens.dart';
+import 'package:openvault_app/features/autofill/autofill_passkey_screens.dart';
 import 'package:openvault_app/features/generator/password_generator_screen.dart';
 import 'package:openvault_app/features/home/search_screen.dart';
 import 'package:openvault_app/features/items/item_detail_screen.dart';
@@ -2051,4 +2052,198 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+
+  testWidgets(
+      'Group 9: all 5 Autofill & Passkey screens survive 360x640 1.5x scale with zero fake data',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final screens = <Widget>[
+      const AutofillPickerScreen(),
+      const AutofillQuickUnlockScreen(),
+      const AutofillSavePasswordScreen(),
+      const PasskeyProviderEntryScreen(),
+      const AntiPhishingWarningScreen(),
+    ];
+
+    for (final screen in screens) {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 640),
+              textScaler: TextScaler.linear(1.5),
+            ),
+            child: MaterialApp(
+              theme: OpenVaultTheme.light(),
+              locale: const Locale('vi'),
+              supportedLocales: AppLocalizations.supportedLocales,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              home: screen,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('alex.nguyen@openvault.vn'), findsNothing);
+      expect(find.textContaining('githuh-login.com'), findsNothing);
+      expect(find.textContaining('Fg9#kL2!vQ8mZp'), findsNothing);
+      expect(find.textContaining('492 815'), findsNothing);
+    }
+  });
+
+  testWidgets(
+      'Group 9 regression: AutofillQuickUnlock fails closed on biometric failure and unlocks with real master password',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final auth = container.read(authStateProvider.notifier);
+    final signedIn = await tester.runAsync(
+      () => auth.signIn(
+        serverUrl: 'local',
+        email: 'autofill.user@openvault.org',
+        masterPassword: 'AutofillMaster!2026',
+      ),
+    );
+    expect(signedIn, isTrue);
+    await auth.setBiometricEnabled(true);
+    auth.lockVault();
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
+
+    var unlockedCallbackCount = 0;
+    await pumpViScreen(
+      tester,
+      AutofillQuickUnlockScreen(
+        targetDomain: 'example.com',
+        biometricAuthenticator: (_) async => false,
+        onUnlocked: () => unlockedCallbackCount++,
+      ),
+      container: container,
+    );
+
+    // Biometric fails closed and stays locked
+    await tester.tap(find.byIcon(Symbols.fingerprint));
+    await tester.pump();
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
+    expect(unlockedCallbackCount, 0);
+    expect(find.text('Xác thực sinh trắc học không thành công.'), findsOneWidget);
+
+    // Master password fallback: wrong password stays locked, right password unlocks
+    await tester.ensureVisible(find.text('Dùng Mật khẩu chính'));
+    await tester.tap(find.text('Dùng Mật khẩu chính'));
+    await tester.pump();
+    await tester.ensureVisible(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'WrongMaster!1');
+    await tester.ensureVisible(find.text('Mở khóa & Điền ngay'));
+    await tester.tap(find.text('Mở khóa & Điền ngay'));
+    for (var i = 0;
+        i < 150 && find.text('Incorrect master password').evaluate().isEmpty;
+        i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
+    expect(unlockedCallbackCount, 0);
+
+    await tester.enterText(find.byType(TextField), 'AutofillMaster!2026');
+    await tester.ensureVisible(find.text('Mở khóa & Điền ngay'));
+    await tester.tap(find.text('Mở khóa & Điền ngay'));
+    for (var i = 0;
+        i < 150 && !container.read(authStateProvider).isUnlocked;
+        i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    expect(container.read(authStateProvider).isUnlocked, isTrue);
+    expect(unlockedCallbackCount, 1);
+  },
+      timeout: const Timeout(Duration(minutes: 2)));
+
+  testWidgets(
+      'Group 9 regression: AutofillSavePassword saves real login item and Never Save adds domain; PasskeyProviderEntry never fakes native success',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const nativeChannel = MethodChannel('io.openvault.app/native');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(nativeChannel, (call) async {
+      if (call.method == 'openCredentialProviderSettings') return false;
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeChannel, null);
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    VaultItem? savedItem;
+    await pumpViScreen(
+      tester,
+      AutofillSavePasswordScreen(
+        initialDomain: 'app.example.org',
+        initialUsername: 'dev@example.org',
+        initialPassword: 'SaveMe!9988',
+        onSaved: (item) => savedItem = item,
+      ),
+      container: container,
+    );
+
+    await tester.ensureVisible(find.text('Lưu vào OpenVault'));
+    await tester.tap(find.text('Lưu vào OpenVault'));
+    await tester.pumpAndSettle();
+    expect(savedItem, isNotNull);
+    expect(
+      container.read(vaultStateProvider).activeItems.any(
+            (i) =>
+                i.name == 'app.example.org' &&
+                i.username == 'dev@example.org' &&
+                i.password == 'SaveMe!9988',
+          ),
+      isTrue,
+    );
+
+    // Never Save adds domain to neverSaveDomains
+    await pumpViScreen(
+      tester,
+      const AutofillSavePasswordScreen(
+        key: ValueKey('save-skip'),
+        initialDomain: 'skip.example.org',
+        initialUsername: 'u@skip.org',
+        initialPassword: 'pw',
+      ),
+      container: container,
+    );
+    await tester.ensureVisible(find.text('Không bao giờ lưu'));
+    await tester.tap(find.text('Không bao giờ lưu'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(vaultStateProvider).neverSaveDomains,
+      contains('skip.example.org'),
+    );
+
+    // PasskeyProviderEntry opens System Setup and does NOT fake native Credential Manager success
+    await pumpViScreen(
+      tester,
+      const PasskeyProviderEntryScreen(),
+      container: container,
+    );
+    await tester.tap(find.text('Cài đặt hệ thống'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Mở Cài đặt Credential Manager'));
+    await tester.tap(find.text('Mở Cài đặt Credential Manager'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Không thể mở Trình quản lý thông tin xác thực hệ thống'),
+      findsOneWidget,
+    );
+  });
 }

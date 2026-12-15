@@ -1688,7 +1688,7 @@ class _SettingsAutofillScreenState
               subtitle: isVi
                   ? 'Android 14+ Credential Manager · $passkeyCount passkey đã lưu'
                   : 'Android 14+ Credential Manager · $passkeyCount saved passkeys',
-              showChevron: false,
+              onTap: () => context.push('/autofill/passkey'),
             ),
             SettingsSwitchRow(
               icon: Symbols.phishing,
