@@ -690,4 +690,87 @@ void main() {
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('Email phụ'), findsOneWidget);
   });
+
+  testWidgets(
+      'Review fixes 1-7: Detail uses Password label + single 2FA copy, Editor splits Card expiry and scrolls barcode sheet',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'fix-login-1',
+            kind: VaultItemKind.login,
+            name: 'GitHub Review',
+            username: 'dev@example.com',
+            password: 'K9#mP2!vL4@n',
+            totp: 'JBSWY3DPEHPK3PXP',
+          ),
+        );
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(itemId: 'fix-login-1'),
+      container: container,
+    );
+    expect(find.text('Mật khẩu'), findsOneWidget);
+    expect(find.text('Mật khẩu chính'), findsNothing);
+    // 1 copy icon on Username + 1 on Password + 1 inside TotpCountdownRing = 3 total (not 4).
+    expect(find.byIcon(Symbols.content_copy), findsNWidgets(3));
+
+    await pumpViScreen(
+      tester,
+      const ItemEditorScreen(
+        key: ValueKey('editor-card'),
+        initialKind: VaultItemKind.paymentCard,
+      ),
+      container: container,
+    );
+    expect(find.text('Tháng'), findsOneWidget);
+    expect(find.text('Năm'), findsOneWidget);
+    expect(find.text('Mã CVV'), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const ItemEditorScreen(
+        key: ValueKey('editor-membership'),
+        initialKind: VaultItemKind.membershipCard,
+      ),
+      container: container,
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Code 128'));
+    await tester.pump();
+    await tester.tap(find.text('Code 128'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Định dạng mã'), findsWidgets);
+    expect(find.text('Aztec'), findsOneWidget);
+  });
+
+  test('Privacy & auth: demo items have zero personal info and signIn starts with empty vault',
+      () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final vault = container.read(vaultStateProvider.notifier);
+    vault.clearVault();
+    vault.seedDefaultDemoIfEmpty();
+    final seededText = container
+        .read(vaultStateProvider)
+        .items
+        .map((i) => '${i.name} ${i.username} ${i.totp} ${i.cardHolderName} ${i.fieldValue('holder_name')}')
+        .join(' ')
+        .toLowerCase();
+    expect(seededText.contains('hoangphi'), isFalse);
+    expect(seededText.contains('hoang phi'), isFalse);
+
+    final ok = await container.read(authStateProvider.notifier).signIn(
+          serverUrl: 'https://local.openvault.test',
+          email: 'realuser@example.com',
+          masterPassword: 'Correct-Horse-Battery-Staple',
+        );
+    expect(ok, isTrue);
+    expect(container.read(vaultStateProvider).activeItems, isEmpty);
+  });
 }

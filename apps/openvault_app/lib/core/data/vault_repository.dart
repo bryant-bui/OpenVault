@@ -239,7 +239,7 @@ class AuthNotifier extends Notifier<AuthState> {
         await p.setBool('ov_authenticated', true);
         await p.setBool('ov_onboarding_done', true);
       });
-      ref.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+      ref.read(vaultStateProvider.notifier).clearDemoItemsIfPresent();
       return true;
     } catch (e) {
       state = state.copyWith(isBusy: false, lastError: e.toString());
@@ -295,7 +295,7 @@ class AuthNotifier extends Notifier<AuthState> {
         await p.setBool('ov_authenticated', true);
         await p.setBool('ov_onboarding_done', true);
       });
-      ref.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+      ref.read(vaultStateProvider.notifier).clearDemoItemsIfPresent();
       return true;
     } catch (e) {
       state = state.copyWith(isBusy: false, lastError: e.toString());
@@ -371,6 +371,7 @@ class AuthNotifier extends Notifier<AuthState> {
   void lockVault() {
     _userKeyB64 = null;
     ref.read(vaultPlusStateProvider.notifier).lockSafe();
+    ref.read(vaultStateProvider.notifier).clearVault();
     state = state.copyWith(isUnlocked: false);
   }
 
@@ -379,6 +380,7 @@ class AuthNotifier extends Notifier<AuthState> {
     _localMasterVerifier = null;
     api.setAccessToken(null);
     ref.read(vaultPlusStateProvider.notifier).lockSafe();
+    ref.read(vaultStateProvider.notifier).clearVault();
     state = state.copyWith(
       isAuthenticated: false,
       isUnlocked: false,
@@ -484,6 +486,7 @@ class VaultState {
 
 class VaultNotifier extends Notifier<VaultState> {
   final _rng = Random.secure();
+  bool _isDemoSeeded = true;
 
   static const List<VaultFolder> _defaultFolders = [
     VaultFolder(id: 'fld-work', name: 'Công Việc'),
@@ -498,15 +501,15 @@ class VaultNotifier extends Notifier<VaultState> {
       name: 'GitHub',
       folderId: 'fld-work',
       favorite: true,
-      username: 'hoangphi@openvault.io',
+      username: 'demo@example.com',
       password: 'G9!xP#2vL8@kR4wQ',
-      totp: 'otpauth://totp/GitHub:hoangphi?secret=JBSWY3DPEHPK3PXP&issuer=GitHub',
+      totp: 'otpauth://totp/GitHub:demo@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub',
       uris: ['https://github.com/login'],
       passkeys: [
         VaultPasskeySummary(
           credentialId: 'pk-github-01',
           rpId: 'github.com',
-          userName: 'hoangphi',
+          userName: 'demo-user',
         ),
       ],
       revisionDate: '2026-12-10T10:00:00Z',
@@ -517,9 +520,9 @@ class VaultNotifier extends Notifier<VaultState> {
       name: 'Google Workspace',
       folderId: 'fld-work',
       favorite: true,
-      username: 'hoangphi@gmail.com',
+      username: 'demo@example.com',
       password: 'password123',
-      totp: 'otpauth://totp/Google:hoangphi?secret=HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ&issuer=Google',
+      totp: 'otpauth://totp/Google:demo@example.com?secret=HXDMVJECJJWSRB3HWIZR4IFUGFTMXBOZ&issuer=Google',
       uris: ['https://accounts.google.com'],
       revisionDate: '2026-12-09T09:00:00Z',
     ),
@@ -544,7 +547,7 @@ class VaultNotifier extends Notifier<VaultState> {
         VaultCustomField(name: 'issuer', value: 'Vietnam Airlines'),
         VaultCustomField(name: 'member_id', value: '9042-8810-4421'),
         VaultCustomField(name: 'tier', value: 'Platinum'),
-        VaultCustomField(name: 'holder_name', value: 'HOANG PHI'),
+        VaultCustomField(name: 'holder_name', value: 'DEMO USER'),
         VaultCustomField(name: 'expiry_date', value: '12/2028'),
         VaultCustomField(name: 'barcode_value', value: 'VN-904288104421'),
         VaultCustomField(name: 'barcode_format', value: 'QR'),
@@ -557,7 +560,7 @@ class VaultNotifier extends Notifier<VaultState> {
       kind: VaultItemKind.paymentCard,
       name: 'Techcombank Visa Signature',
       folderId: 'fld-finance',
-      cardHolderName: 'HOANG PHI',
+      cardHolderName: 'DEMO USER',
       cardNumber: '4221560098127742',
       cardBrand: 'Visa',
       cardExpMonth: '08',
@@ -620,11 +623,19 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   void clearVault() {
+    _isDemoSeeded = false;
+    state = state.copyWith(items: const [], folders: const []);
+  }
+
+  void clearDemoItemsIfPresent() {
+    if (!_isDemoSeeded) return;
+    _isDemoSeeded = false;
     state = state.copyWith(items: const [], folders: const []);
   }
 
   void seedDefaultDemoIfEmpty() {
     if (state.items.isNotEmpty) return;
+    _isDemoSeeded = true;
     state = state.copyWith(
       folders: _defaultFolders,
       items: _defaultItems,
@@ -675,6 +686,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   VaultItem upsertItem(VaultItem draft) {
+    _isDemoSeeded = false;
     final now = DateTime.now().toUtc().toIso8601String();
     final isNew = draft.id.isEmpty;
     final id = isNew ? _newId() : draft.id;
@@ -855,6 +867,7 @@ class VaultNotifier extends Notifier<VaultState> {
 
   /// Imports Bitwarden JSON export (or OpenVault v2 items) into active vault.
   int importBitwardenJson(String rawJson) {
+    _isDemoSeeded = false;
     final decoded = jsonDecode(rawJson);
     if (decoded is! Map<String, dynamic>) return 0;
     final ciphers = decoded['items'] as List<dynamic>? ?? const [];

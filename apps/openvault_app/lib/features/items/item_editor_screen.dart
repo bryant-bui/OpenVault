@@ -71,7 +71,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   late TextEditingController _uriCtrl;
   late TextEditingController _cardHolderCtrl;
   late TextEditingController _cardNumberCtrl;
-  late TextEditingController _cardExpCtrl;
+  late TextEditingController _cardExpMonthCtrl;
+  late TextEditingController _cardExpYearCtrl;
   late TextEditingController _cardCvvCtrl;
   late TextEditingController _idFirstCtrl;
   late TextEditingController _idLastCtrl;
@@ -112,11 +113,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     _uriCtrl = TextEditingController(text: existing?.uris.firstOrNull ?? '');
     _cardHolderCtrl = TextEditingController(text: existing?.cardHolderName ?? '');
     _cardNumberCtrl = TextEditingController(text: existing?.cardNumber ?? '');
-    _cardExpCtrl = TextEditingController(
-      text: existing?.cardExpMonth != null
-          ? '${existing!.cardExpMonth}/${existing.cardExpYear ?? ''}'
-          : '',
-    );
+    _cardExpMonthCtrl = TextEditingController(text: existing?.cardExpMonth ?? '');
+    _cardExpYearCtrl = TextEditingController(text: existing?.cardExpYear ?? '');
     _cardCvvCtrl = TextEditingController(text: existing?.cardCode ?? '');
     _idFirstCtrl = TextEditingController(text: existing?.identityFirstName ?? '');
     _idLastCtrl = TextEditingController(text: existing?.identityLastName ?? '');
@@ -165,7 +163,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     _uriCtrl.dispose();
     _cardHolderCtrl.dispose();
     _cardNumberCtrl.dispose();
-    _cardExpCtrl.dispose();
+    _cardExpMonthCtrl.dispose();
+    _cardExpYearCtrl.dispose();
     _cardCvvCtrl.dispose();
     _idFirstCtrl.dispose();
     _idLastCtrl.dispose();
@@ -272,13 +271,10 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       }
     }
 
-    final expParts = _cardExpCtrl.text.split('/');
-    final expMonth = expParts.isNotEmpty && expParts[0].trim().isNotEmpty
-        ? expParts[0].trim()
-        : null;
-    final expYear = expParts.length > 1 && expParts[1].trim().isNotEmpty
-        ? expParts[1].trim()
-        : null;
+    final expMonthText = _cardExpMonthCtrl.text.trim();
+    final expYearText = _cardExpYearCtrl.text.trim();
+    final expMonth = expMonthText.isNotEmpty ? expMonthText : null;
+    final expYear = expYearText.isNotEmpty ? expYearText : null;
     final detectedBrand = _kind == VaultItemKind.paymentCard
         ? (_detectCardBrand(_cardNumberCtrl.text) ?? _cardBrand)
         : _cardBrand;
@@ -299,7 +295,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             password: _passwordCtrl.text.isEmpty ? null : _passwordCtrl.text,
             totp: _totpCtrl.text.trim().isEmpty ? null : _totpCtrl.text.trim(),
             uris: _uriCtrl.text.trim().isEmpty
-                ? (_existing?.uris ?? const [])
+                ? (_existing != null && _existing!.uris.length > 1
+                    ? _existing!.uris.skip(1).toList()
+                    : const [])
                 : [
                     _uriCtrl.text.trim(),
                     if ((_existing?.uris.length ?? 0) > 1)
@@ -354,41 +352,52 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final textTheme = Theme.of(context).textTheme;
     final picked = await showModalBottomSheet<String?>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        margin: const EdgeInsets.all(OvSpacing.gutterMd),
-        child: OvLiquidGlassSurface(
-          style: OvGlassStyle.sheet,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                isVi ? 'Chọn thư mục' : 'Select Folder',
-                style: textTheme.titleLarge,
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              ListTile(
-                leading: Icon(Symbols.folder_off, color: ov.onSurfaceVariant),
-                title: Text(isVi ? 'Chưa phân loại' : 'Unfiled'),
-                trailing: _folderId == null
-                    ? Icon(Symbols.check, color: ov.primary)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop('__unfiled__'),
-              ),
-              for (final f in folders)
-                ListTile(
-                  leading: Icon(Symbols.folder, color: ov.primary),
-                  title: Text(f.name),
-                  trailing: _folderId == f.id
-                      ? Icon(Symbols.check, color: ov.primary)
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(f.id),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+          ),
+          child: Container(
+            margin: const EdgeInsets.all(OvSpacing.gutterMd),
+            child: OvLiquidGlassSurface(
+              style: OvGlassStyle.sheet,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
+              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isVi ? 'Chọn thư mục' : 'Select Folder',
+                      style: textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: OvSpacing.gutterSm),
+                    ListTile(
+                      leading: Icon(Symbols.folder_off, color: ov.onSurfaceVariant),
+                      title: Text(isVi ? 'Chưa phân loại' : 'Unfiled'),
+                      trailing: _folderId == null
+                          ? Icon(Symbols.check, color: ov.primary)
+                          : null,
+                      onTap: () => Navigator.of(ctx).pop('__unfiled__'),
+                    ),
+                    for (final f in folders)
+                      ListTile(
+                        leading: Icon(Symbols.folder, color: ov.primary),
+                        title: Text(f.name),
+                        trailing: _folderId == f.id
+                            ? Icon(Symbols.check, color: ov.primary)
+                            : null,
+                        onTap: () => Navigator.of(ctx).pop(f.id),
+                      ),
+                  ],
                 ),
-            ],
+              ),
+            ),
           ),
         ),
       ),
@@ -510,48 +519,57 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final presets = _presetsForKind();
     final picked = await showModalBottomSheet<_FieldPreset>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        margin: const EdgeInsets.all(OvSpacing.gutterMd),
-        child: OvLiquidGlassSurface(
-          style: OvGlassStyle.sheet,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+          ),
+          child: Container(
+            margin: const EdgeInsets.all(OvSpacing.gutterMd),
+            child: OvLiquidGlassSurface(
+              style: OvGlassStyle.sheet,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
+              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Expanded(
-                      child: Text(
-                        isVi ? 'Chọn loại thông tin' : 'Choose field type',
-                        style: textTheme.titleLarge,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            isVi ? 'Chọn loại thông tin' : 'Choose field type',
+                            style: textTheme.titleLarge,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          icon: const Icon(Symbols.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: OvSpacing.gutterXs),
+                    for (final preset in presets)
+                      ListTile(
+                        leading: Icon(preset.icon, color: ov.primary),
+                        title: Text(isVi ? preset.labelVi : preset.labelEn),
+                        trailing: preset.isSecret
+                            ? Icon(
+                                Symbols.lock,
+                                size: 16,
+                                color: ov.onSurfaceVariant,
+                              )
+                            : null,
+                        onTap: () => Navigator.of(ctx).pop(preset),
                       ),
-                    ),
-                    IconButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      icon: const Icon(Symbols.close),
-                    ),
                   ],
                 ),
-                const SizedBox(height: OvSpacing.gutterXs),
-                for (final preset in presets)
-                  ListTile(
-                    leading: Icon(preset.icon, color: ov.primary),
-                    title: Text(isVi ? preset.labelVi : preset.labelEn),
-                    trailing: preset.isSecret
-                        ? Icon(
-                            Symbols.lock,
-                            size: 16,
-                            color: ov.onSurfaceVariant,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(ctx).pop(preset),
-                  ),
-              ],
+              ),
             ),
           ),
         ),
@@ -586,38 +604,49 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final current = ctrl.text.isEmpty ? 'Code 128' : ctrl.text;
     final picked = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
-        margin: const EdgeInsets.all(OvSpacing.gutterMd),
-        child: OvLiquidGlassSurface(
-          style: OvGlassStyle.sheet,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                isVi ? 'Định dạng mã' : 'Barcode Format',
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              for (final fmt in formats)
-                ListTile(
-                  leading: Icon(
-                    fmt == 'QR Code' || fmt == 'Aztec'
-                        ? Symbols.qr_code_2
-                        : Symbols.barcode,
-                    color: ov.primary,
-                  ),
-                  title: Text(fmt),
-                  trailing: current == fmt
-                      ? Icon(Symbols.check, color: ov.primary)
-                      : null,
-                  onTap: () => Navigator.of(ctx).pop(fmt),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+          ),
+          child: Container(
+            margin: const EdgeInsets.all(OvSpacing.gutterMd),
+            child: OvLiquidGlassSurface(
+              style: OvGlassStyle.sheet,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
+              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isVi ? 'Định dạng mã' : 'Barcode Format',
+                      style: Theme.of(ctx).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: OvSpacing.gutterSm),
+                    for (final fmt in formats)
+                      ListTile(
+                        leading: Icon(
+                          fmt == 'QR Code' || fmt == 'Aztec'
+                              ? Symbols.qr_code_2
+                              : Symbols.barcode,
+                          color: ov.primary,
+                        ),
+                        title: Text(fmt),
+                        trailing: current == fmt
+                            ? Icon(Symbols.check, color: ov.primary)
+                            : null,
+                        onTap: () => Navigator.of(ctx).pop(fmt),
+                      ),
+                  ],
                 ),
-            ],
+              ),
+            ),
           ),
         ),
       ),
@@ -739,11 +768,13 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
 
               Expanded(
                 child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(
                     OvSpacing.pageMargin,
                     0,
                     OvSpacing.pageMargin,
-                    OvSpacing.gutterXl,
+                    48,
                   ),
                   children: [
                     // Account & Interactive Folder Picker Strip
@@ -885,6 +916,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                             ),
                             child: TextField(
                               controller: _nameCtrl,
+                              textInputAction: TextInputAction.next,
                               style: textTheme.titleMedium,
                               decoration: InputDecoration(
                                 border: InputBorder.none,
@@ -1009,11 +1041,12 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 child: TextField(
                   controller: _passwordCtrl,
                   obscureText: !_revealedKeys.contains('password'),
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() {}),
                   style: OpenVaultTheme.monoStyle(fontSize: 14),
                   decoration: InputDecoration(
                     border: InputBorder.none,
-                    labelText: l10n.masterPassword,
+                    labelText: isVi ? 'Mật khẩu' : 'Password',
                   ),
                 ),
               ),
@@ -1047,6 +1080,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               Expanded(
                 child: TextField(
                   controller: _totpCtrl,
+                  textInputAction: TextInputAction.next,
                   style: OpenVaultTheme.monoStyle(fontSize: 13.5),
                   decoration: InputDecoration(
                     border: InputBorder.none,
@@ -1100,6 +1134,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 child: TextField(
                   controller: _cardNumberCtrl,
                   keyboardType: TextInputType.number,
+                  textInputAction: TextInputAction.next,
                   onChanged: (_) => setState(() {}),
                   style: OpenVaultTheme.monoStyle(fontSize: 14),
                   decoration: InputDecoration(
@@ -1132,8 +1167,22 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             children: [
               Expanded(
                 child: _FormInputRow(
-                  controller: _cardExpCtrl,
-                  label: isVi ? 'Tháng / Năm (MM/YYYY)' : 'MM/YYYY',
+                  controller: _cardExpMonthCtrl,
+                  label: isVi ? 'Tháng' : 'Month',
+                  keyboardType: TextInputType.number,
+                  monospace: true,
+                ),
+              ),
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: ov.outlineVariant.withValues(alpha: 0.40),
+              ),
+              Expanded(
+                child: _FormInputRow(
+                  controller: _cardExpYearCtrl,
+                  label: isVi ? 'Năm' : 'Year',
+                  keyboardType: TextInputType.number,
                   monospace: true,
                 ),
               ),
@@ -1272,6 +1321,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                     controller: ctrl,
                     obscureText: isSecret && !revealed,
                     maxLines: isMultiline ? 3 : 1,
+                    textInputAction: isMultiline
+                        ? TextInputAction.newline
+                        : TextInputAction.next,
                     style: spec.monospace
                         ? OpenVaultTheme.monoStyle(fontSize: 13.5)
                         : null,
@@ -1316,6 +1368,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               children: [
                 TextField(
                   controller: entry.labelCtrl,
+                  textInputAction: TextInputAction.next,
                   style: Theme.of(context)
                       .textTheme
                       .labelMedium
@@ -1329,6 +1382,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 TextField(
                   controller: entry.valueCtrl,
                   obscureText: entry.isSecret && !entry.revealed,
+                  textInputAction: TextInputAction.next,
                   style: entry.isSecret
                       ? OpenVaultTheme.monoStyle(fontSize: 13.5)
                       : null,
@@ -1353,6 +1407,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             onPressed: () {
               setState(() {
                 _extraFields.removeWhere((e) => e.id == entry.id);
+              });
+              WidgetsBinding.instance.addPostFrameCallback((_) {
                 entry.dispose();
               });
             },
@@ -1389,6 +1445,7 @@ class _FormInputRow extends StatelessWidget {
       child: TextField(
         controller: controller,
         keyboardType: keyboardType,
+        textInputAction: TextInputAction.next,
         style: monospace ? OpenVaultTheme.monoStyle(fontSize: 13.5) : null,
         decoration: InputDecoration(
           border: InputBorder.none,

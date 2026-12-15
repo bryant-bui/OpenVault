@@ -76,7 +76,7 @@ class SettingsHubScreen extends ConsumerWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          auth.email.isNotEmpty ? auth.email : 'hoangphi@openvault.io',
+                          auth.email.isNotEmpty ? auth.email : 'user@example.com',
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         Text(

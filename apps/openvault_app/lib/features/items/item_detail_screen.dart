@@ -610,7 +610,11 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             ref
                                 .read(vaultStateProvider.notifier)
                                 .softDelete(item.id);
-                            context.pop();
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/items');
+                            }
                           },
                           icon: Icon(Symbols.delete, size: 18, color: ov.error),
                           label: Text(
@@ -671,7 +675,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        l10n.masterPassword,
+                        isVi ? 'Mật khẩu' : 'Password',
                         style: textTheme.labelSmall
                             ?.copyWith(color: ov.onSurfaceVariant),
                       ),
@@ -747,20 +751,10 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                         ?.copyWith(color: ov.onSurfaceVariant),
                   ),
                   const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TotpCountdownRing(
-                          code: _totpCodeFor(item),
-                          onCopied: () =>
-                              _copy('2FA', _totpCodeFor(item)),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => _copy('2FA', _totpCodeFor(item)),
-                        icon: Icon(Symbols.content_copy, color: ov.primary),
-                      ),
-                    ],
+                  TotpCountdownRing(
+                    code: _totpCodeFor(item),
+                    onRefresh: () => setState(() {}),
+                    onCopied: () => _copy('2FA', _totpCodeFor(item)),
                   ),
                 ],
               ),
@@ -838,42 +832,24 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
               onCopy: () => _copy(isVi ? 'Số thẻ' : 'Card Number', num),
             ),
           ],
-          if (exp.isNotEmpty || (item.cardCode ?? '').isNotEmpty) ...[
+          if (exp.isNotEmpty) ...[
             _detailDivider(ov),
-            IntrinsicHeight(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _DetailFieldRow(
-                      label: isVi ? 'Hết hạn' : 'Expiry',
-                      value: exp,
-                      monospace: true,
-                      onCopy: exp.isNotEmpty ? () => _copy(isVi ? 'Hết hạn' : 'Expiry', exp) : null,
-                    ),
-                  ),
-                  VerticalDivider(
-                    width: 1,
-                    thickness: 1,
-                    color: ov.outlineVariant.withValues(alpha: 0.40),
-                  ),
-                  Expanded(
-                    child: _DetailFieldRow(
-                      label: isVi ? 'Mã CVV' : 'CVV',
-                      value: _revealedKeys.contains('cvv')
-                          ? (item.cardCode ?? '')
-                          : '•••',
-                      monospace: true,
-                      revealed: _revealedKeys.contains('cvv'),
-                      onReveal: (item.cardCode ?? '').isNotEmpty
-                          ? () => _toggleReveal('cvv')
-                          : null,
-                      onCopy: (item.cardCode ?? '').isNotEmpty
-                          ? () => _copy('CVV', item.cardCode!)
-                          : null,
-                    ),
-                  ),
-                ],
-              ),
+            _DetailFieldRow(
+              label: isVi ? 'Hết hạn' : 'Expiry',
+              value: exp,
+              monospace: true,
+              onCopy: () => _copy(isVi ? 'Hết hạn' : 'Expiry', exp),
+            ),
+          ],
+          if ((item.cardCode ?? '').isNotEmpty) ...[
+            _detailDivider(ov),
+            _DetailFieldRow(
+              label: isVi ? 'Mã CVV' : 'CVV',
+              value: _revealedKeys.contains('cvv') ? item.cardCode! : '•••',
+              monospace: true,
+              revealed: _revealedKeys.contains('cvv'),
+              onReveal: () => _toggleReveal('cvv'),
+              onCopy: () => _copy('CVV', item.cardCode!),
             ),
           ],
           if (pin.isNotEmpty) ...[
@@ -1067,9 +1043,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
       final isPair = next != null &&
           ((curr.key == 'date_of_birth' && next.key == 'gender') ||
               (curr.key == 'issue_date' && next.key == 'expiry_date') ||
-              (curr.key == 'purchase_date' && next.key == 'renewal_date') ||
-              (curr.key == 'hostname' && next.key == 'port') ||
-              (curr.key == 'router_ip' && next.key == 'security_type'));
+              (curr.key == 'purchase_date' && next.key == 'renewal_date'));
 
       rows.add(_detailDivider(ov));
       if (isPair) {
@@ -1663,17 +1637,20 @@ class _BarcodeVisualStrip extends StatelessWidget {
     }
     return SizedBox(
       height: 54,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          for (int i = 0; i < units.length && i < 48; i++)
-            Container(
-              width: units[i].toDouble() * 1.4,
-              height: 50,
-              margin: EdgeInsets.only(right: (i % 3 == 0) ? 2.5 : 1.5),
-              color: color,
-            ),
-        ],
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (int i = 0; i < units.length && i < 48; i++)
+              Container(
+                width: units[i].toDouble() * 1.4,
+                height: 50,
+                margin: EdgeInsets.only(right: (i % 3 == 0) ? 2.5 : 1.5),
+                color: color,
+              ),
+          ],
+        ),
       ),
     );
   }
