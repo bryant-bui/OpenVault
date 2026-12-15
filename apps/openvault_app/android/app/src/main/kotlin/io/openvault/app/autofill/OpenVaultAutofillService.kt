@@ -66,7 +66,7 @@ class OpenVaultAutofillService : AutofillService() {
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val antiPhishing = prefs.getBoolean("anti_phishing_enabled", true)
-        val snapshotJson = prefs.getString("autofill_snapshot", "[]") ?: "[]"
+        val snapshotJson = ramAutofillSnapshotJson
         val entries = runCatching { JSONArray(snapshotJson) }.getOrElse { JSONArray() }
         val savedDomains = mutableListOf<String>()
         for (idx in 0 until entries.length()) {
@@ -169,12 +169,11 @@ class OpenVaultAutofillService : AutofillService() {
         }?.currentValue
 
         if (!passwordVal.isNullOrEmpty()) {
-            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val pending = JSONObject()
                 .put("domain", webDomain ?: structure.activityComponent?.packageName.orEmpty())
                 .put("username", usernameVal ?: "")
                 .put("password", passwordVal)
-            prefs.edit().putString("pending_autofill_save", pending.toString()).apply()
+            ramPendingAutofillSaveJson = pending.toString()
         }
         callback.onSuccess()
     }
@@ -270,5 +269,12 @@ class OpenVaultAutofillService : AutofillService() {
 
     companion object {
         const val PREFS_NAME = "openvault_native_prefs"
+
+        // Strictly in-RAM autofill snapshots; never persisted as plaintext to SharedPreferences.
+        @Volatile
+        var ramAutofillSnapshotJson: String = "[]"
+
+        @Volatile
+        var ramPendingAutofillSaveJson: String? = null
     }
 }

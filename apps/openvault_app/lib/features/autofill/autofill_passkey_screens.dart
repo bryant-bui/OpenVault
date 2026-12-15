@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,160 @@ import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+
+/// Normalizes a raw URL or host string to lowercase host without scheme, path, port, or `www.`.
+String normalizeAutofillHost(String raw) {
+  var value = raw.trim().toLowerCase();
+  if (value.isEmpty || value.startsWith('androidapp://')) return '';
+  value = value
+      .replaceFirst(RegExp(r'^https?://'), '')
+      .split('/')
+      .first
+      .split(':')
+      .first
+      .replaceFirst(RegExp(r'^www\.'), '');
+  return value;
+}
+
+int _levenshtein(String a, String b) {
+  if (a == b) return 0;
+  if (a.isEmpty) return b.length;
+  if (b.isEmpty) return a.length;
+  var prev = List<int>.generate(b.length + 1, (i) => i);
+  var cur = List<int>.filled(b.length + 1, 0);
+  for (var i = 1; i <= a.length; i++) {
+    cur[0] = i;
+    for (var j = 1; j <= b.length; j++) {
+      final cost = a.codeUnitAt(i - 1) == b.codeUnitAt(j - 1) ? 0 : 1;
+      cur[j] = math.min(
+        math.min(cur[j - 1] + 1, prev[j] + 1),
+        prev[j - 1] + cost,
+      );
+    }
+    final tmp = prev;
+    prev = cur;
+    cur = tmp;
+  }
+  return prev[b.length];
+}
+
+/// Detects lookalike/phishing domains against saved vault domains (mirrors `SmartAutofillClassifier`).
+String? detectLookalikeDomain(
+  String currentDomain,
+  Iterable<String> savedDomains,
+) {
+  final current = normalizeAutofillHost(currentDomain);
+  if (current.isEmpty) return null;
+
+  final normalizedSaved = savedDomains
+      .map(normalizeAutofillHost)
+      .where((d) => d.isNotEmpty)
+      .toSet()
+      .toList(growable: false);
+  if (normalizedSaved.any((s) => current == s || current.endsWith('.$s'))) {
+    return null;
+  }
+
+  if (current.startsWith('xn--')) {
+    return normalizedSaved.isNotEmpty ? normalizedSaved.first : 'punycode-domain';
+  }
+
+  for (final saved in normalizedSaved) {
+    if (current.startsWith('$saved.')) {
+      return saved;
+    }
+    final savedBrand = saved.split('.').first;
+    final parts = current.split('.');
+    final curRegistrable = parts.length >= 2
+        ? parts.sublist(parts.length - 2).join('.')
+        : current;
+    if (savedBrand.length >= 4 && curRegistrable != saved) {
+      if (current.startsWith('$savedBrand.') ||
+          current.contains('-$savedBrand.')) {
+        return saved;
+      }
+    }
+    if ((current.length - saved.length).abs() <= 1 &&
+        _levenshtein(current, saved) == 1) {
+      return saved;
+    }
+  }
+  return null;
+}
+
+/// Strict zero-leak credential matching for Android Autofill.
+/// Empty target fails closed; package matches exact `androidapp://<pkg>`;
+/// domain matches normalized host or subdomain only when `item.allowSubdomain == true`.
+List<VaultItem> matchAutofillLogins({
+  required List<VaultItem> activeItems,
+  String? targetDomain,
+  String? targetPackage,
+}) {
+  final domain = normalizeAutofillHost(targetDomain ?? '');
+  final pkg = targetPackage?.trim().toLowerCase() ?? '';
+  if (domain.isEmpty && pkg.isEmpty) {
+    return const [];
+  }
+
+  final logins = activeItems.where((i) => i.kind == VaultItemKind.login);
+  return logins.where((item) {
+    for (final rawUri in item.uris) {
+      final trimmedUri = rawUri.trim().toLowerCase();
+      if (pkg.isNotEmpty && trimmedUri == 'androidapp://$pkg') {
+        return true;
+      }
+      if (domain.isNotEmpty) {
+        final host = normalizeAutofillHost(rawUri);
+        if (host.isEmpty) continue;
+        if (host == domain) {
+          return true;
+        }
+        if (item.allowSubdomain && domain.endsWith('.$host')) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }).toList(growable: false);
+}
+
+VaultItem? findExistingLoginForSave({
+  required List<VaultItem> activeItems,
+  required String domain,
+  required String username,
+}) {
+  final normDomain = normalizeAutofillHost(domain);
+  final normUser = username.trim().toLowerCase();
+  if (normDomain.isEmpty) return null;
+  for (final item in activeItems) {
+    if (item.kind != VaultItemKind.login) continue;
+    final itemUser = (item.username ?? '').trim().toLowerCase();
+    if (itemUser != normUser) continue;
+    final matchesDomain = item.uris.any(
+      (u) => normalizeAutofillHost(u) == normDomain,
+    );
+    if (matchesDomain) return item;
+  }
+  return null;
+}
+
+void _syncNativeSafetyState(VaultState vault) {
+  NativeAndroidBridge.syncAutofillSnapshot(
+    entries: vault.activeItems
+        .where((i) => i.kind == VaultItemKind.login)
+        .map(
+          (i) => {
+            'title': i.name,
+            'domain': i.primaryDomain ?? '',
+            'username': i.username ?? '',
+            'password': i.password ?? '',
+          },
+        )
+        .toList(growable: false),
+    antiPhishingEnabled: vault.antiPhishingEnabled,
+    neverSaveDomains: vault.neverSaveDomains,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Screen 1 — Android · Tự Động Điền Trên Ứng Dụng (Autofill Picker)
@@ -27,42 +183,31 @@ class AutofillPickerScreen extends ConsumerWidget {
   final String? targetPackage;
   final ValueChanged<VaultItem>? onSelectItem;
 
-  List<VaultItem> _matchingLogins(List<VaultItem> activeItems) {
-    final logins = activeItems.where((i) => i.kind == VaultItemKind.login);
-    final domain = targetDomain?.trim().toLowerCase() ?? '';
-    final pkg = targetPackage?.trim().toLowerCase() ?? '';
-    if (domain.isEmpty && pkg.isEmpty) {
-      return logins.toList(growable: false);
-    }
-    return logins.where((item) {
-      for (final rawUri in item.uris) {
-        final parsed = Uri.tryParse(
-          rawUri.contains('://') ? rawUri : 'https://$rawUri',
-        );
-        final host =
-            parsed?.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '') ??
-            rawUri.toLowerCase();
-        if (domain.isNotEmpty &&
-            (host == domain ||
-                domain.endsWith('.$host') ||
-                host.endsWith('.$domain'))) {
-          return true;
-        }
-        if (pkg.isNotEmpty && rawUri.toLowerCase().contains(pkg)) {
-          return true;
-        }
-      }
-      return false;
-    }).toList(growable: false);
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final auth = ref.watch(authStateProvider);
     final vault = ref.watch(vaultStateProvider);
-    final matches = _matchingLogins(vault.activeItems);
+    final normDomain = normalizeAutofillHost(targetDomain ?? '');
+    final spoofedFrom = (auth.isUnlocked &&
+            vault.antiPhishingEnabled &&
+            normDomain.isNotEmpty)
+        ? detectLookalikeDomain(
+            normDomain,
+            vault.activeItems
+                .where((i) => i.kind == VaultItemKind.login)
+                .expand((i) => i.uris),
+          )
+        : null;
+    final matches = (!auth.isUnlocked || spoofedFrom != null)
+        ? const <VaultItem>[]
+        : matchAutofillLogins(
+            activeItems: vault.activeItems,
+            targetDomain: targetDomain,
+            targetPackage: targetPackage,
+          );
     final targetLabel = (targetDomain?.trim().isNotEmpty ?? false)
         ? targetDomain!.trim()
         : (targetPackage?.trim() ?? '');
@@ -116,7 +261,7 @@ class AutofillPickerScreen extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(OvRadius.full),
                         ),
                         child: Text(
-                          isVi ? 'Android Autofill' : 'Android Autofill',
+                          isVi ? 'Tự động điền Android' : 'Android Autofill',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.labelSmall?.copyWith(
@@ -182,7 +327,90 @@ class AutofillPickerScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
-                  if (matches.isEmpty)
+                  if (!auth.isUnlocked)
+                    Container(
+                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                      decoration: BoxDecoration(
+                        color: ov.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(OvRadius.md),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Symbols.lock,
+                            size: 28,
+                            color: ov.primary,
+                          ),
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          Text(
+                            isVi
+                                ? 'Kho đang khóa — hãy mở khóa để xem gợi ý tự động điền.'
+                                : 'Vault is locked — unlock to view autofill suggestions.',
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: OvSpacing.gutterMd),
+                          FilledButton.icon(
+                            onPressed: () {
+                              final q = normDomain.isNotEmpty
+                                  ? '?domain=${Uri.encodeQueryComponent(normDomain)}'
+                                  : '';
+                              context.push('/autofill/unlock$q');
+                            },
+                            icon: const Icon(Symbols.fingerprint, size: 18),
+                            label: Text(
+                              isVi
+                                  ? 'Mở khóa để tự động điền'
+                                  : 'Unlock to Autofill',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (spoofedFrom != null)
+                    Container(
+                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                      decoration: BoxDecoration(
+                        color: ov.errorContainer.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(OvRadius.md),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Symbols.gpp_maybe,
+                            size: 28,
+                            color: ov.error,
+                          ),
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          Text(
+                            isVi
+                                ? 'Tên miền lạ ($normDomain) gần giống $spoofedFrom — đã chặn gợi ý tự động điền.'
+                                : 'Suspicious domain ($normDomain) looks like $spoofedFrom — autofill suggestions blocked.',
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.error,
+                            ),
+                          ),
+                          const SizedBox(height: OvSpacing.gutterMd),
+                          FilledButton.icon(
+                            onPressed: () => context.push(
+                              '/autofill/phishing?suspicious=${Uri.encodeQueryComponent(normDomain)}&saved=${Uri.encodeQueryComponent(spoofedFrom)}',
+                            ),
+                            icon: const Icon(Symbols.shield, size: 18),
+                            label: Text(
+                              isVi ? 'Xem cảnh báo bảo mật' : 'View Warning',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (matches.isEmpty)
                     Container(
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       decoration: BoxDecoration(
@@ -331,20 +559,23 @@ class _AutofillMatchTile extends StatelessWidget {
               ),
               if (item.hasTotp || item.hasPasskey) ...[
                 const SizedBox(width: OvSpacing.gutterSm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterSm,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ov.secondaryContainer.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                  child: Text(
-                    item.hasPasskey ? 'Passkey' : '2FA',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                Flexible(
+                  flex: 0,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterSm,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.secondaryContainer.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Text(
+                      item.hasPasskey ? 'Passkey' : '2FA',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                    ),
                   ),
                 ),
               ],
@@ -833,37 +1064,31 @@ class _AutofillSavePasswordScreenState
       return;
     }
 
-    final cleanHost = domain
-        .replaceFirst(RegExp(r'^https?://', caseSensitive: false), '')
-        .split('/')
-        .first;
-    final item = VaultItem(
-      id: '',
-      kind: VaultItemKind.login,
-      name: cleanHost.isNotEmpty ? cleanHost : domain,
-      folderId: _selectedFolderId,
-      username: username.isNotEmpty ? username : null,
-      password: password,
-      uris: [domain.contains('://') ? domain : 'https://$cleanHost'],
+    final cleanHost = normalizeAutofillHost(domain);
+    final displayHost = cleanHost.isNotEmpty ? cleanHost : domain;
+    final vaultState = ref.read(vaultStateProvider);
+    final existing = findExistingLoginForSave(
+      activeItems: vaultState.activeItems,
+      domain: domain,
+      username: username,
     );
+    final item = existing != null
+        ? existing.copyWith(
+            folderId: _selectedFolderId ?? existing.folderId,
+            password: password,
+          )
+        : VaultItem(
+            id: '',
+            kind: VaultItemKind.login,
+            name: displayHost,
+            folderId: _selectedFolderId,
+            username: username.isNotEmpty ? username : null,
+            password: password,
+            uris: [domain.contains('://') ? domain : 'https://$displayHost'],
+          );
     ref.read(vaultStateProvider.notifier).upsertItem(item);
 
-    final vault = ref.read(vaultStateProvider);
-    NativeAndroidBridge.syncAutofillSnapshot(
-      entries: vault.activeItems
-          .where((i) => i.kind == VaultItemKind.login)
-          .map(
-            (i) => {
-              'title': i.name,
-              'domain': i.primaryDomain ?? '',
-              'username': i.username ?? '',
-              'password': i.password ?? '',
-            },
-          )
-          .toList(growable: false),
-      antiPhishingEnabled: vault.antiPhishingEnabled,
-      neverSaveDomains: vault.neverSaveDomains,
-    );
+    _syncNativeSafetyState(ref.read(vaultStateProvider));
 
     if (!mounted) return;
     if (widget.onSaved != null) {
@@ -877,6 +1102,7 @@ class _AutofillSavePasswordScreenState
     final domain = _domainCtrl.text.trim();
     if (domain.isNotEmpty) {
       ref.read(vaultStateProvider.notifier).addNeverSaveDomain(domain);
+      _syncNativeSafetyState(ref.read(vaultStateProvider));
     }
     Navigator.of(context).maybePop(false);
   }
@@ -886,7 +1112,14 @@ class _AutofillSavePasswordScreenState
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
-    final folders = ref.watch(vaultStateProvider).folders;
+    final vault = ref.watch(vaultStateProvider);
+    final folders = vault.folders;
+    final isDuplicate = findExistingLoginForSave(
+          activeItems: vault.activeItems,
+          domain: _domainCtrl.text,
+          username: _userCtrl.text,
+        ) !=
+        null;
 
     return Scaffold(
       backgroundColor: ov.background,
@@ -950,6 +1183,30 @@ class _AutofillSavePasswordScreenState
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Flexible(
+                        flex: 0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterSm,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: ov.accentSoft,
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                          ),
+                          child: Text(
+                            isDuplicate
+                                ? (isVi ? 'Cập nhật' : 'Update')
+                                : (isVi ? 'Mục mới' : 'New item'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ov.primary,
+                            ),
+                          ),
                         ),
                       ),
                       IconButton(
@@ -1036,35 +1293,52 @@ class _AutofillSavePasswordScreenState
                     onPressed: _saveToVault,
                     icon: const Icon(Symbols.check_circle, size: 18),
                     label: Text(
-                      isVi ? 'Lưu vào OpenVault' : 'Save to OpenVault',
+                      isDuplicate
+                          ? (isVi
+                              ? 'Cập nhật trong OpenVault'
+                              : 'Update in OpenVault')
+                          : (isVi ? 'Lưu vào OpenVault' : 'Save to OpenVault'),
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () =>
-                              Navigator.of(context).maybePop(false),
-                          child: Text(
-                            isVi ? 'Không phải lúc này' : 'Not now',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final scale = MediaQuery.textScalerOf(context).scale(1);
+                      final stacked = constraints.maxWidth < 300 || scale > 1.3;
+                      final notNowBtn = OutlinedButton(
+                        onPressed: () => Navigator.of(context).maybePop(false),
+                        child: Text(
+                          isVi ? 'Không phải lúc này' : 'Not now',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Expanded(
-                        child: TextButton(
-                          onPressed: _neverSave,
-                          child: Text(
-                            isVi ? 'Không bao giờ lưu' : 'Never save',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                      );
+                      final neverBtn = TextButton(
+                        onPressed: _neverSave,
+                        child: Text(
+                          isVi ? 'Không bao giờ lưu' : 'Never save',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                    ],
+                      );
+                      if (stacked) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            notNowBtn,
+                            const SizedBox(height: OvSpacing.gutterXs),
+                            neverBtn,
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: notNowBtn),
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          Expanded(child: neverBtn),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -1112,11 +1386,16 @@ class _PasskeyProviderEntryScreenState
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
-    final passkeyItems = ref
-        .watch(vaultStateProvider)
-        .activeItems
-        .where((i) => i.hasPasskey)
-        .toList(growable: false);
+    final isUnlocked = ref.watch(
+      authStateProvider.select((a) => a.isUnlocked),
+    );
+    final passkeyItems = isUnlocked
+        ? ref
+            .watch(vaultStateProvider)
+            .activeItems
+            .where((i) => i.hasPasskey)
+            .toList(growable: false)
+        : const <VaultItem>[];
 
     return Scaffold(
       backgroundColor: ov.background,
@@ -1202,7 +1481,44 @@ class _PasskeyProviderEntryScreenState
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
                   if (_tabIndex == 0) ...[
-                    if (passkeyItems.isEmpty)
+                    if (!isUnlocked)
+                      Container(
+                        padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                        decoration: BoxDecoration(
+                          color: ov.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(OvRadius.md),
+                        ),
+                        child: Column(
+                          children: [
+                            Icon(
+                              Symbols.lock,
+                              size: 28,
+                              color: ov.primary,
+                            ),
+                            const SizedBox(height: OvSpacing.gutterSm),
+                            Text(
+                              isVi
+                                  ? 'Kho đang khóa — mở khóa để xem Passkey đã lưu.'
+                                  : 'Vault is locked — unlock to view saved passkeys.',
+                              textAlign: TextAlign.center,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: OvSpacing.gutterMd),
+                            FilledButton.icon(
+                              onPressed: () => context.push('/autofill/unlock'),
+                              icon: const Icon(Symbols.fingerprint, size: 18),
+                              label: Text(
+                                isVi ? 'Mở khóa để xem Passkey' : 'Unlock Vault',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (passkeyItems.isEmpty)
                       Container(
                         padding: const EdgeInsets.all(OvSpacing.gutterLg),
                         decoration: BoxDecoration(
@@ -1526,8 +1842,14 @@ class _AntiPhishingWarningScreenState
                   const SizedBox(height: OvSpacing.gutterLg),
                   FilledButton.icon(
                     onPressed: () {
+                      if (suspicious.isNotEmpty) {
+                        ref
+                            .read(vaultStateProvider.notifier)
+                            .addNeverSaveDomain(suspicious);
+                        _syncNativeSafetyState(ref.read(vaultStateProvider));
+                      }
                       setState(() => _blocked = true);
-                      Navigator.of(context).maybePop();
+                      Navigator.of(context).maybePop(true);
                     },
                     icon: const Icon(Symbols.shield, size: 18),
                     label: Text(

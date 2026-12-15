@@ -2246,4 +2246,224 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test(
+    'Group 9 security: matchAutofillLogins enforces exact package, normalized domain, allowSubdomain, and empty target fails closed',
+    () {
+      const items = [
+        VaultItem(
+          id: '1',
+          kind: VaultItemKind.login,
+          name: 'Strict Host',
+          username: 'a@example.com',
+          uris: ['https://login.example.com:8443/auth'],
+          allowSubdomain: false,
+        ),
+        VaultItem(
+          id: '2',
+          kind: VaultItemKind.login,
+          name: 'Subdomain Host',
+          username: 'b@corp.org',
+          uris: ['https://www.corp.org/login'],
+          allowSubdomain: true,
+        ),
+        VaultItem(
+          id: '3',
+          kind: VaultItemKind.login,
+          name: 'Android App',
+          username: 'c@app',
+          uris: ['androidapp://com.bank.app'],
+        ),
+      ];
+
+      // Empty target fails closed
+      expect(matchAutofillLogins(activeItems: items), isEmpty);
+      expect(
+        matchAutofillLogins(activeItems: items, targetDomain: '', targetPackage: ''),
+        isEmpty,
+      );
+
+      // Normalized domain (www. + port stripped) matches exact host
+      final strict = matchAutofillLogins(
+        activeItems: items,
+        targetDomain: 'https://www.login.example.com:443/path',
+      );
+      expect(strict.map((i) => i.id), ['1']);
+
+      // Subdomain is rejected when allowSubdomain == false, and parent domain never matches child
+      expect(
+        matchAutofillLogins(activeItems: items, targetDomain: 'sub.login.example.com'),
+        isEmpty,
+      );
+      expect(
+        matchAutofillLogins(activeItems: items, targetDomain: 'example.com'),
+        isEmpty,
+      );
+
+      // Subdomain is allowed when allowSubdomain == true
+      final sub = matchAutofillLogins(
+        activeItems: items,
+        targetDomain: 'sso.corp.org',
+      );
+      expect(sub.map((i) => i.id), ['2']);
+
+      // Package match is exact (rejects lookalike prefix/suffix packages)
+      expect(
+        matchAutofillLogins(activeItems: items, targetPackage: 'com.bank.app'),
+        hasLength(1),
+      );
+      expect(
+        matchAutofillLogins(activeItems: items, targetPackage: 'com.bank.app.evil'),
+        isEmpty,
+      );
+      expect(
+        matchAutofillLogins(activeItems: items, targetPackage: 'com.bank'),
+        isEmpty,
+      );
+    },
+  );
+
+  testWidgets(
+    'Group 9 security: AutofillPicker and PasskeyProvider require unlocked vault, and AutofillPicker blocks lookalike phishing domains',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final vault = container.read(vaultStateProvider.notifier);
+      vault.upsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.login,
+          name: 'Real Portal',
+          username: 'u@portal.org',
+          password: 'pw',
+          uris: ['https://portal.org/login'],
+          passkeys: [
+            VaultPasskeySummary(
+              rpId: 'portal.org',
+              userName: 'u@portal.org',
+              credentialId: 'cred-1',
+            ),
+          ],
+        ),
+      );
+
+      // Locked vault: picker and passkey screens must hide vault items
+      expect(container.read(authStateProvider).isUnlocked, isFalse);
+      await pumpViScreen(
+        tester,
+        const AutofillPickerScreen(targetDomain: 'portal.org'),
+        container: container,
+      );
+      expect(find.text('Real Portal'), findsNothing);
+      expect(find.textContaining('Kho đang khóa'), findsOneWidget);
+
+      await pumpViScreen(
+        tester,
+        const PasskeyProviderEntryScreen(),
+        container: container,
+      );
+      expect(find.text('Real Portal'), findsNothing);
+      expect(find.textContaining('Kho đang khóa'), findsOneWidget);
+
+      // Unlock vault, then test lookalike phishing block on AutofillPicker
+      final auth = container.read(authStateProvider.notifier);
+      await tester.runAsync(() => auth.unlockWithBiometrics());
+      // unlockWithBiometrics requires biometricEnabled=true
+      await auth.setBiometricEnabled(true);
+      await tester.runAsync(() => auth.unlockWithBiometrics());
+      expect(container.read(authStateProvider).isUnlocked, isTrue);
+
+      await pumpViScreen(
+        tester,
+        const AutofillPickerScreen(
+          key: ValueKey('picker-phish'),
+          targetDomain: 'portel.org',
+        ),
+        container: container,
+      );
+      expect(find.text('Real Portal'), findsNothing);
+      expect(find.textContaining('Tên miền lạ'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Group 9 security: AutofillSavePassword dedupes by domain+username and persists never-save to native bridge',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final nativeCalls = <MethodCall>[];
+      const nativeChannel = MethodChannel('io.openvault.app/native');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeChannel, (call) async {
+        nativeCalls.add(call);
+        return true;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(nativeChannel, null);
+      });
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      // Seed existing login
+      container.read(vaultStateProvider.notifier).upsertItem(
+        const VaultItem(
+          id: 'existing-1',
+          kind: VaultItemKind.login,
+          name: 'app.example.org',
+          username: 'dev@example.org',
+          password: 'OldPassword!1',
+          uris: ['https://app.example.org'],
+        ),
+      );
+
+      // Saving same domain + username updates in place (no duplicate)
+      await pumpViScreen(
+        tester,
+        const AutofillSavePasswordScreen(
+          key: ValueKey('save-dedupe'),
+          initialDomain: 'https://www.app.example.org/login',
+          initialUsername: 'DEV@example.org',
+          initialPassword: 'NewPassword!2',
+        ),
+        container: container,
+      );
+      expect(find.text('Cập nhật'), findsOneWidget);
+      await tester.ensureVisible(find.text('Cập nhật trong OpenVault'));
+      await tester.tap(find.text('Cập nhật trong OpenVault'));
+      await tester.pumpAndSettle();
+
+      final items = container.read(vaultStateProvider).activeItems;
+      expect(items, hasLength(1));
+      expect(items.first.id, 'existing-1');
+      expect(items.first.password, 'NewPassword!2');
+
+      // Never save persists neverSaveDomains via syncAutofillSnapshot
+      nativeCalls.clear();
+      await pumpViScreen(
+        tester,
+        const AutofillSavePasswordScreen(
+          key: ValueKey('save-never'),
+          initialDomain: 'never.example.org',
+          initialUsername: 'u@never.org',
+          initialPassword: 'pw',
+        ),
+        container: container,
+      );
+      await tester.ensureVisible(find.text('Không bao giờ lưu'));
+      await tester.tap(find.text('Không bao giờ lưu'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(vaultStateProvider).neverSaveDomains,
+        contains('never.example.org'),
+      );
+      final syncCall = nativeCalls.lastWhere(
+        (c) => c.method == 'syncAutofillSnapshot',
+      );
+      final args = Map<Object?, Object?>.from(syncCall.arguments as Map);
+      expect(args['neverSaveDomains'], contains('never.example.org'));
+    },
+  );
 }

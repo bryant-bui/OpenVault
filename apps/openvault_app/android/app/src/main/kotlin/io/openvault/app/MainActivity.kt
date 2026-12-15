@@ -94,9 +94,11 @@ class MainActivity : FlutterActivity() {
                     val entriesJson = call.argument<String>("entriesJson") ?: "[]"
                     val antiPhishing = call.argument<Boolean>("antiPhishingEnabled") ?: true
                     val neverSave = call.argument<List<String>>("neverSaveDomains") ?: emptyList()
+                    OpenVaultAutofillService.ramAutofillSnapshotJson = entriesJson
                     getSharedPreferences(OpenVaultAutofillService.PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
-                        .putString("autofill_snapshot", entriesJson)
+                        .remove("autofill_snapshot")
+                        .remove("pending_autofill_save")
                         .putBoolean("anti_phishing_enabled", antiPhishing)
                         .putStringSet("never_save_domains", neverSave.toSet())
                         .apply()
@@ -104,11 +106,12 @@ class MainActivity : FlutterActivity() {
                 }
 
                 "consumePendingAutofillSave" -> {
-                    val prefs = getSharedPreferences(OpenVaultAutofillService.PREFS_NAME, Context.MODE_PRIVATE)
-                    val pending = prefs.getString("pending_autofill_save", null)
-                    if (pending != null) {
-                        prefs.edit().remove("pending_autofill_save").apply()
-                    }
+                    val pending = OpenVaultAutofillService.ramPendingAutofillSaveJson
+                    OpenVaultAutofillService.ramPendingAutofillSaveJson = null
+                    getSharedPreferences(OpenVaultAutofillService.PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .remove("pending_autofill_save")
+                        .apply()
                     result.success(pending)
                 }
 
