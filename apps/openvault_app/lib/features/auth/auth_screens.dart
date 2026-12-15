@@ -1106,9 +1106,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                             Expanded(
                               child: _PrimaryActionButton(
                                 label: isVi ? 'Đăng nhập' : 'Unlock',
+                                busy: auth.isBusy,
                                 height: 48,
                                 borderRadius: OvRadius.md,
-                                onTap: _unlockPassword,
+                                onTap: auth.isBusy ? null : _unlockPassword,
                               ),
                             ),
                             if (auth.biometricEnabled) ...[

@@ -1021,7 +1021,8 @@ class _VaultPlusChangePassphraseScreenState
     super.dispose();
   }
 
-  void _submit(bool isVi) {
+  Future<void> _submit(bool isVi) async {
+    if (ref.read(vaultPlusStateProvider).isBusy) return;
     if (_newCtrl.text != _confirmCtrl.text) {
       setState(
         () => _localError = isVi
@@ -1031,7 +1032,7 @@ class _VaultPlusChangePassphraseScreenState
       return;
     }
     setState(() => _localError = null);
-    final ok = ref
+    final ok = await ref
         .read(vaultPlusStateProvider.notifier)
         .changePassphrase(_currentCtrl.text, _newCtrl.text);
     if (ok && mounted) {
@@ -1163,14 +1164,23 @@ class _VaultPlusChangePassphraseScreenState
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           FilledButton.icon(
-                            onPressed: () => _submit(isVi),
+                            onPressed: safe.isBusy ? null : () => _submit(isVi),
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
                               minimumSize: const Size.fromHeight(48),
                               shape: const StadiumBorder(),
                             ),
-                            icon: const Icon(Symbols.arrow_forward),
+                            icon: safe.isBusy
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: ov.onPrimary,
+                                    ),
+                                  )
+                                : const Icon(Symbols.arrow_forward),
                             label: Text(
                               isVi ? 'Cập nhật mật khẩu' : 'Update passphrase',
                             ),
@@ -1305,10 +1315,20 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                               const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  onPressed: () => ref
-                                      .read(vaultPlusStateProvider.notifier)
-                                      .regenerateRecoveryKey(),
-                                  icon: const Icon(Symbols.refresh),
+                                  onPressed: safe.isBusy
+                                      ? null
+                                      : () => ref
+                                          .read(vaultPlusStateProvider.notifier)
+                                          .regenerateRecoveryKey(),
+                                  icon: safe.isBusy
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Symbols.refresh),
                                   label: Text(
                                     isVi ? 'Tạo lại khóa' : 'Regenerate',
                                   ),
@@ -1380,7 +1400,8 @@ class _VaultPlusRecoverScreenState
     super.dispose();
   }
 
-  void _submit(bool isVi) {
+  Future<void> _submit(bool isVi) async {
+    if (ref.read(vaultPlusStateProvider).isBusy) return;
     if (_newCtrl.text != _confirmCtrl.text) {
       setState(
         () => _localError = isVi
@@ -1390,7 +1411,7 @@ class _VaultPlusRecoverScreenState
       return;
     }
     setState(() => _localError = null);
-    final ok = ref.read(vaultPlusStateProvider.notifier).recoverWithKey(
+    final ok = await ref.read(vaultPlusStateProvider.notifier).recoverWithKey(
           recoveryKey: _keyCtrl.text,
           newPassphrase: _newCtrl.text,
           regenerateKey: _regenerate,
@@ -1523,14 +1544,23 @@ class _VaultPlusRecoverScreenState
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           FilledButton.icon(
-                            onPressed: () => _submit(isVi),
+                            onPressed: safe.isBusy ? null : () => _submit(isVi),
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
                               minimumSize: const Size.fromHeight(48),
                               shape: const StadiumBorder(),
                             ),
-                            icon: const Icon(Symbols.arrow_forward),
+                            icon: safe.isBusy
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: ov.onPrimary,
+                                    ),
+                                  )
+                                : const Icon(Symbols.arrow_forward),
                             label: Text(
                               isVi ? 'Khôi phục Vault+' : 'Recover Vault+',
                             ),

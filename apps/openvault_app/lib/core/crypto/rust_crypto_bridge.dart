@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
@@ -24,8 +25,10 @@ class RustCryptoException implements Exception {
 }
 
 class RustCryptoBridge {
-  RustCryptoBridge._internal(DynamicLibrary lib)
-      : _call = lib
+  RustCryptoBridge._internal(
+    DynamicLibrary lib, {
+    this._explicitLibraryPath,
+  }) : _call = lib
             .lookup<NativeFunction<_OvCoreCallNative>>('ov_core_call')
             .asFunction(),
         _free = lib
@@ -34,7 +37,10 @@ class RustCryptoBridge {
 
   factory RustCryptoBridge({String? explicitLibraryPath}) {
     if (explicitLibraryPath != null && explicitLibraryPath.isNotEmpty) {
-      return RustCryptoBridge._internal(DynamicLibrary.open(explicitLibraryPath));
+      return RustCryptoBridge._internal(
+        DynamicLibrary.open(explicitLibraryPath),
+        explicitLibraryPath: explicitLibraryPath,
+      );
     }
     return RustCryptoBridge._internal(_openDefaultLibrary());
   }
@@ -43,6 +49,7 @@ class RustCryptoBridge {
   static RustCryptoBridge get instance => _shared ??= RustCryptoBridge();
   static set instance(RustCryptoBridge bridge) => _shared = bridge;
 
+  final String? _explicitLibraryPath;
   final _OvCoreCallDart _call;
   final _OvCoreFreeDart _free;
 
@@ -90,6 +97,55 @@ class RustCryptoBridge {
         _free(resPtr);
       }
     }
+  }
+
+  /// Executes a Rust FFI op on a background [Isolate] so heavy KDFs
+  /// (PBKDF2 / Argon2id) never block the UI thread or trigger Android ANR.
+  Future<Map<String, dynamic>> callAsync(
+    String op, [
+    Map<String, dynamic>? payload,
+  ]) {
+    final libPath = _explicitLibraryPath;
+    return Isolate.run(() {
+      final bridge = RustCryptoBridge(explicitLibraryPath: libPath);
+      return bridge.call(op, payload);
+    });
+  }
+
+  Future<String> deriveMasterKeyB64Async({
+    required String password,
+    required String email,
+    required int kdf,
+    required int kdfIterations,
+    int? kdfMemory,
+    int? kdfParallelism,
+    String? saltB64,
+  }) async {
+    final data = await callAsync('derive_master_key', {
+      'password': password,
+      'email': email,
+      'config': {
+        'kdf': kdf,
+        'kdfIterations': kdfIterations,
+        'kdfMemory': kdfMemory,
+        'kdfParallelism': kdfParallelism,
+      },
+      'saltB64': ?saltB64,
+    });
+    return data['masterKeyB64'] as String;
+  }
+
+  Future<String> deriveMasterPasswordHashAsync({
+    required String masterKeyB64,
+    required String password,
+    int iterations = 1,
+  }) async {
+    final data = await callAsync('derive_master_password_hash', {
+      'masterKeyB64': masterKeyB64,
+      'password': password,
+      'iterations': iterations,
+    });
+    return data['hash'] as String;
   }
 
   String generateUserSymmetricKeyB64() {

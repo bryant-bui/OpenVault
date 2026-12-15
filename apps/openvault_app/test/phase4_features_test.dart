@@ -96,20 +96,20 @@ void main() {
     expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
   });
 
-  test('VaultPlusNotifier enforces >=8 char passphrase and 0% mobile PIN', () {
+  test('VaultPlusNotifier enforces >=8 char passphrase and 0% mobile PIN', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
 
     final safe = container.read(vaultPlusStateProvider.notifier);
-    expect(safe.setupPassphrase('1234'), isFalse);
-    expect(safe.setupPassphrase('Correct-Horse-Battery-Staple-2026'), isTrue);
+    expect(await safe.setupPassphrase('1234'), isFalse);
+    expect(await safe.setupPassphrase('Correct-Horse-Battery-Staple-2026'), isTrue);
     expect(container.read(vaultPlusStateProvider).isUnlocked, isTrue);
 
     safe.lockSafe();
     expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
 
     for (var i = 0; i < 5; i++) {
-      expect(safe.unlockWithPassphrase('wrong'), isFalse);
+      expect(await safe.unlockWithPassphrase('wrong'), isFalse);
     }
     expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
   });
@@ -1210,12 +1210,12 @@ void main() {
     expect(attachBtn.onPressed, isNull);
   });
 
-  test('Group 7: VaultPlusNotifier manages folders, favorites, passphrase change, and recovery', () {
+  test('Group 7: VaultPlusNotifier manages folders, favorites, passphrase change, and recovery', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(vaultPlusStateProvider.notifier);
 
-    expect(notifier.setupPassphrase('Correct-Horse-2026'), isTrue);
+    expect(await notifier.setupPassphrase('Correct-Horse-2026'), isTrue);
     expect(container.read(vaultPlusStateProvider).documents, isEmpty);
 
     notifier.createFolder('Medical');
@@ -1239,13 +1239,13 @@ void main() {
     notifier.deleteFolder('Health');
     expect(container.read(vaultPlusStateProvider).documents.single.folderId, isNull);
 
-    expect(notifier.changePassphrase('wrong', 'New-Strong-Pass-2026'), isFalse);
-    expect(notifier.changePassphrase('Correct-Horse-2026', 'New-Strong-Pass-2026'), isTrue);
+    expect(await notifier.changePassphrase('wrong', 'New-Strong-Pass-2026'), isFalse);
+    expect(await notifier.changePassphrase('Correct-Horse-2026', 'New-Strong-Pass-2026'), isTrue);
 
     final recKey = container.read(vaultPlusStateProvider).safeRecoveryCode!;
     notifier.lockSafe();
     expect(
-      notifier.recoverWithKey(
+      await notifier.recoverWithKey(
         recoveryKey: recKey,
         newPassphrase: 'Recovered-Pass-2026',
       ),
@@ -1257,7 +1257,7 @@ void main() {
       isTrue,
     );
     expect(container.read(vaultPlusStateProvider).isConfigured, isFalse);
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets(
       'Group 7: VaultPlusScreen walks onboarding -> setup -> recovery key -> storage at 360x640 1.5x scale',
@@ -1294,9 +1294,18 @@ void main() {
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), 'Strong-VaultPlus-2026');
     await tester.enterText(fields.at(1), 'Strong-VaultPlus-2026');
-    await tester.ensureVisible(find.text('Tạo Vault+ & Lấy Khóa Khôi Phục'));
+    await tester.drag(find.byType(ListView), const Offset(0, -250));
+    await tester.pump();
     await tester.tap(find.text('Tạo Vault+ & Lấy Khóa Khôi Phục'));
     await tester.pump();
+    for (var i = 0;
+        i < 400 && container.read(vaultPlusStateProvider).isBusy;
+        i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
 
     expect(find.text('Khóa Khôi Phục Khẩn Cấp'), findsOneWidget);
     await tester.ensureVisible(find.byType(CheckboxListTile));
@@ -1307,6 +1316,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('Không gian tài liệu bảo mật'), findsOneWidget);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -250));
+    await tester.pump();
     expect(find.text('Chưa có tài liệu trong Vault+'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1316,9 +1327,11 @@ void main() {
       (tester) async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    container
-        .read(vaultPlusStateProvider.notifier)
-        .setupPassphrase('VaultPlus-Pass-2026');
+    await tester.runAsync(() async {
+      await container
+          .read(vaultPlusStateProvider.notifier)
+          .setupPassphrase('VaultPlus-Pass-2026');
+    });
 
     await pumpViScreen(tester, const VaultPlusCameraScreen(), container: container);
     expect(find.text('Không ghi đĩa · Chỉ lưu RAM'), findsOneWidget);
@@ -1352,7 +1365,7 @@ void main() {
     final notifier = container.read(vaultPlusStateProvider.notifier);
     notifier.lockSafe();
     for (int i = 0; i < 5; i++) {
-      notifier.unlockWithPassphrase('wrong-pass');
+      await notifier.unlockWithPassphrase('wrong-pass');
     }
     await pumpViScreen(
       tester,
@@ -1365,12 +1378,12 @@ void main() {
 
   test(
       'Group 7 regression: biometric fails closed & respects cooldown, delete requires passphrase, PDF byteLength & folder rename guarded',
-      () {
+      () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(vaultPlusStateProvider.notifier);
 
-    expect(notifier.setupPassphrase('VaultPlus-Pass-2026'), isTrue);
+    expect(await notifier.setupPassphrase('VaultPlus-Pass-2026'), isTrue);
 
     // PDF note update preserves original byteLength
     notifier.addEncryptedDocument(
@@ -1409,7 +1422,7 @@ void main() {
     // Cooldown blocks biometric even if authenticated == true, and delete still requires passphrase
     notifier.lockSafe();
     for (int i = 0; i < 5; i++) {
-      notifier.unlockWithPassphrase('wrong-pass');
+      await notifier.unlockWithPassphrase('wrong-pass');
     }
     expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
     expect(notifier.unlockWithBiometrics(authenticated: true), isFalse);
@@ -1424,7 +1437,7 @@ void main() {
       isTrue,
     );
     expect(container.read(vaultPlusStateProvider).isConfigured, isFalse);
-  });
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
   testWidgets(
       'Group 7 regression: biometric hardware exception stays locked, delete screen requires passphrase in cooldown, and storage grid survives 360x640 1.5x scale',
@@ -1432,7 +1445,7 @@ void main() {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final notifier = container.read(vaultPlusStateProvider.notifier);
-    notifier.setupPassphrase('VaultPlus-Pass-2026');
+    await tester.runAsync(() => notifier.setupPassphrase('VaultPlus-Pass-2026'));
     notifier.addEncryptedDocument(
       title: 'Very_Long_Encrypted_Document_Title_2026.pdf',
       mimeType: 'application/pdf',
@@ -1485,7 +1498,7 @@ void main() {
 
     // Trigger cooldown and verify VaultPlusDeleteScreen requires real passphrase
     for (int i = 0; i < 5; i++) {
-      notifier.unlockWithPassphrase('wrong-pass');
+      await notifier.unlockWithPassphrase('wrong-pass');
     }
     expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
 
@@ -1510,7 +1523,12 @@ void main() {
     addTearDown(container.dispose);
     final safeNotifier = container.read(vaultPlusStateProvider.notifier);
 
-    expect(safeNotifier.setupPassphrase('VaultPlus-Pass-2026'), isTrue);
+    expect(
+      await tester.runAsync(
+        () => safeNotifier.setupPassphrase('VaultPlus-Pass-2026'),
+      ),
+      isTrue,
+    );
     safeNotifier.addEncryptedDocument(
       title: 'TopSecret Tax 2026',
       mimeType: 'text/plain',
@@ -1531,7 +1549,12 @@ void main() {
     expect(find.text('TopSecret Tax 2026'), findsNothing);
 
     // Unlocking Vault+ reveals the match
-    expect(safeNotifier.unlockWithPassphrase('VaultPlus-Pass-2026'), isTrue);
+    expect(
+      await tester.runAsync(
+        () => safeNotifier.unlockWithPassphrase('VaultPlus-Pass-2026'),
+      ),
+      isTrue,
+    );
     await tester.enterText(find.byType(TextField), 'TopSecret');
     await tester.pump();
     expect(find.text('TopSecret Tax 2026'), findsOneWidget);
@@ -1688,5 +1711,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('789'), findsNothing);
     expect(find.text('•••'), findsOneWidget);
+  });
+
+  test(
+      'Vault+ ANR regression: setupPassphrase yields off UI thread with isBusy=true before completing on background Isolate',
+      () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final notifier = container.read(vaultPlusStateProvider.notifier);
+
+    final pending = notifier.setupPassphrase(
+      'Strong-VaultPlus-2026',
+      requireRecoveryConfirmation: true,
+    );
+    expect(container.read(vaultPlusStateProvider).isBusy, isTrue);
+
+    final ok = await pending;
+    final state = container.read(vaultPlusStateProvider);
+    expect(ok, isTrue);
+    expect(state.isBusy, isFalse);
+    expect(state.isConfigured, isTrue);
+    expect(state.recoveryConfirmed, isFalse);
+    expect(state.safeRecoveryCode, startsWith('OVRK-'));
   });
 }

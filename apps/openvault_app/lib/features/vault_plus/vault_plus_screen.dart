@@ -403,7 +403,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     );
   }
 
-  void _submitSetup(bool isVi) {
+  Future<void> _submitSetup(bool isVi) async {
+    if (ref.read(vaultPlusStateProvider).isBusy) return;
     if (_passCtrl.text != _confirmCtrl.text) {
       setState(
         () => _setupError = isVi
@@ -413,11 +414,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
       return;
     }
     setState(() => _setupError = null);
-    final ok = ref.read(vaultPlusStateProvider.notifier).setupPassphrase(
+    final ok = await ref.read(vaultPlusStateProvider.notifier).setupPassphrase(
           _passCtrl.text,
           biometricEnabled: _setupBiometric,
           requireRecoveryConfirmation: true,
         );
+    if (!mounted) return;
     if (ok) {
       _passCtrl.clear();
       _confirmCtrl.clear();
@@ -568,14 +570,23 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 ],
                 const SizedBox(height: OvSpacing.gutterLg),
                 FilledButton.icon(
-                  onPressed: () => _submitSetup(isVi),
+                  onPressed: safe.isBusy ? null : () => _submitSetup(isVi),
                   style: FilledButton.styleFrom(
                     backgroundColor: ov.primaryContainer,
                     foregroundColor: ov.onPrimary,
                     minimumSize: const Size.fromHeight(50),
                     shape: const StadiumBorder(),
                   ),
-                  icon: const Icon(Symbols.arrow_forward),
+                  icon: safe.isBusy
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: ov.onPrimary,
+                          ),
+                        )
+                      : const Icon(Symbols.arrow_forward),
                   label: Text(
                     isVi
                         ? 'Tạo Vault+ & Lấy Khóa Khôi Phục'
@@ -861,10 +872,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     );
   }
 
-  void _submitUnlock() {
-    final ok = ref
+  Future<void> _submitUnlock() async {
+    if (ref.read(vaultPlusStateProvider).isBusy) return;
+    final ok = await ref
         .read(vaultPlusStateProvider.notifier)
         .unlockWithPassphrase(_passCtrl.text);
+    if (!mounted) return;
     if (ok) {
       _passCtrl.clear();
       _activityTick.value++;
@@ -994,8 +1007,17 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     minimumSize: const Size.fromHeight(50),
                     shape: const StadiumBorder(),
                   ),
-                  onPressed: _submitUnlock,
-                  child: Text(l10n.vaultPlusUnlockButton),
+                  onPressed: safe.isBusy ? null : _submitUnlock,
+                  child: safe.isBusy
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: ov.onPrimary,
+                          ),
+                        )
+                      : Text(l10n.vaultPlusUnlockButton),
                 ),
                 if (safe.biometricFetchEnabled) ...[
                   const SizedBox(height: OvSpacing.gutterSm),

@@ -188,7 +188,7 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       _userKeyB64 = bridge.generateUserSymmetricKeyB64();
-      final masterKeyB64 = bridge.deriveMasterKeyB64(
+      final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
         password: masterPassword,
         email: email.trim().toLowerCase(),
         kdf: 1,
@@ -196,7 +196,7 @@ class AuthNotifier extends Notifier<AuthState> {
         kdfMemory: 65536,
         kdfParallelism: 4,
       );
-      final masterHash = bridge.deriveMasterPasswordHash(
+      final masterHash = await bridge.deriveMasterPasswordHashAsync(
         masterKeyB64: masterKeyB64,
         password: masterPassword,
       );
@@ -270,13 +270,13 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
-      final masterKeyB64 = bridge.deriveMasterKeyB64(
+      final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
         password: masterPassword,
         email: email.trim().toLowerCase(),
         kdf: 0,
         kdfIterations: 600000,
       );
-      final hash = bridge.deriveMasterPasswordHash(
+      final hash = await bridge.deriveMasterPasswordHashAsync(
         masterKeyB64: masterKeyB64,
         password: masterPassword,
       );
@@ -314,27 +314,36 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   Future<bool> unlockWithMasterPassword(String masterPassword) async {
-    if (masterPassword.isEmpty) return false;
-    final bridge = RustCryptoBridge.instance;
-    if (_localMasterVerifier != null && state.email.isNotEmpty) {
-      final masterKeyB64 = bridge.deriveMasterKeyB64(
-        password: masterPassword,
-        email: state.email.toLowerCase(),
-        kdf: 0,
-        kdfIterations: 600000,
-      );
-      final candidate = bridge.deriveMasterPasswordHash(
-        masterKeyB64: masterKeyB64,
-        password: masterPassword,
-      );
-      if (candidate != _localMasterVerifier) {
-        state = state.copyWith(lastError: 'Incorrect master password');
-        return false;
+    if (masterPassword.isEmpty || state.isBusy) return false;
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final bridge = RustCryptoBridge.instance;
+      if (_localMasterVerifier != null && state.email.isNotEmpty) {
+        final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
+          password: masterPassword,
+          email: state.email.toLowerCase(),
+          kdf: 0,
+          kdfIterations: 600000,
+        );
+        final candidate = await bridge.deriveMasterPasswordHashAsync(
+          masterKeyB64: masterKeyB64,
+          password: masterPassword,
+        );
+        if (candidate != _localMasterVerifier) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'Incorrect master password',
+          );
+          return false;
+        }
       }
+      _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
+      state = state.copyWith(isUnlocked: true, isBusy: false, clearError: true);
+      return true;
+    } catch (e) {
+      state = state.copyWith(isBusy: false, lastError: e.toString());
+      return false;
     }
-    _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
-    state = state.copyWith(isUnlocked: true, clearError: true);
-    return true;
   }
 
   Future<bool> unlockWithBiometrics() async {
@@ -350,32 +359,40 @@ class AuthNotifier extends Notifier<AuthState> {
     required String recoveryKey,
     required String newMasterPassword,
   }) async {
+    if (state.isBusy) return false;
     if (!recoveryKey.trim().toUpperCase().startsWith('OVRK-') ||
         newMasterPassword.length < 8) {
       state = state.copyWith(lastError: 'Invalid OVRK key or weak password');
       return false;
     }
-    final bridge = RustCryptoBridge.instance;
-    final newMasterKey = bridge.deriveMasterKeyB64(
-      password: newMasterPassword,
-      email: email.trim().toLowerCase(),
-      kdf: 1,
-      kdfIterations: 3,
-      kdfMemory: 65536,
-      kdfParallelism: 4,
-    );
-    _localMasterVerifier = bridge.deriveMasterPasswordHash(
-      masterKeyB64: newMasterKey,
-      password: newMasterPassword,
-    );
-    _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
-    state = state.copyWith(
-      email: email.trim(),
-      isAuthenticated: true,
-      isUnlocked: true,
-      clearError: true,
-    );
-    return true;
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final bridge = RustCryptoBridge.instance;
+      final newMasterKey = await bridge.deriveMasterKeyB64Async(
+        password: newMasterPassword,
+        email: email.trim().toLowerCase(),
+        kdf: 1,
+        kdfIterations: 3,
+        kdfMemory: 65536,
+        kdfParallelism: 4,
+      );
+      _localMasterVerifier = await bridge.deriveMasterPasswordHashAsync(
+        masterKeyB64: newMasterKey,
+        password: newMasterPassword,
+      );
+      _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
+      state = state.copyWith(
+        email: email.trim(),
+        isAuthenticated: true,
+        isUnlocked: true,
+        isBusy: false,
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(isBusy: false, lastError: e.toString());
+      return false;
+    }
   }
 
   void lockVault() {
@@ -1099,6 +1116,7 @@ class VaultPlusState {
     this.selectedFolder,
     this.safeRecoveryCode,
     this.lastError,
+    this.isBusy = false,
   });
 
   final bool isConfigured;
@@ -1118,6 +1136,7 @@ class VaultPlusState {
   final String? selectedFolder;
   final String? safeRecoveryCode;
   final String? lastError;
+  final bool isBusy;
 
   bool get isInCooldown =>
       cooldownUntil != null && DateTime.now().isBefore(cooldownUntil!);
@@ -1159,6 +1178,7 @@ class VaultPlusState {
     String? safeRecoveryCode,
     String? lastError,
     bool clearError = false,
+    bool? isBusy,
   }) {
     return VaultPlusState(
       isConfigured: isConfigured ?? this.isConfigured,
@@ -1181,6 +1201,7 @@ class VaultPlusState {
           clearFolder ? null : (selectedFolder ?? this.selectedFolder),
       safeRecoveryCode: safeRecoveryCode ?? this.safeRecoveryCode,
       lastError: clearError ? null : (lastError ?? this.lastError),
+      isBusy: isBusy ?? this.isBusy,
     );
   }
 }
@@ -1205,60 +1226,77 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   /// Initializes Vault+ using a strong passphrase (>= 8 chars, recommended >= 20) — zero PIN.
-  bool setupPassphrase(
+  /// Runs heavy PBKDF2 key wrapping on a background Isolate to avoid Android ANR.
+  Future<bool> setupPassphrase(
     String passphrase, {
     bool biometricEnabled = true,
     bool requireRecoveryConfirmation = false,
-  }) {
+  }) async {
+    if (state.isBusy) return false;
     if (passphrase.length < 8) {
       state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
     }
-    final bridge = RustCryptoBridge.instance;
-    final safeKey = bridge.generateUserSymmetricKeyB64();
-    final protected = bridge.call('protect_safe_key_with_passphrase', {
-      'safeKeyB64': safeKey,
-      'passphrase': passphrase,
-      'config': const {
-        'kdf': 0,
-        'kdfIterations': 600000,
-      },
-      'forNewAccount': true,
-    });
-    final rec = bridge.call('generate_recovery_key');
-    final formattedKey = rec['formatted']?.toString() ?? '';
-    final recWrapped = bridge.call('protect_safe_key_with_recovery_key', {
-      'safeKeyB64': safeKey,
-      'recoveryKey': formattedKey,
-      'iterations': 100000,
-    });
-    _safeKeyB64 = safeKey;
-    _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
-    _recoverySaltB64 = recWrapped['saltB64']?.toString();
-    _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
-    _passphraseSaltB64 = protected['saltB64']?.toString();
-    _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
-    _passphraseVerifier = passphrase;
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final bridge = RustCryptoBridge.instance;
+      final safeKey = bridge.generateUserSymmetricKeyB64();
+      final protected = await bridge.callAsync('protect_safe_key_with_passphrase', {
+        'safeKeyB64': safeKey,
+        'passphrase': passphrase,
+        'config': const {
+          'kdf': 0,
+          'kdfIterations': 600000,
+        },
+        'forNewAccount': true,
+      });
+      if (!ref.mounted) return false;
+      final rec = bridge.call('generate_recovery_key');
+      final formattedKey = rec['formatted']?.toString() ?? '';
+      final recWrapped = await bridge.callAsync('protect_safe_key_with_recovery_key', {
+        'safeKeyB64': safeKey,
+        'recoveryKey': formattedKey,
+        'iterations': 100000,
+      });
+      if (!ref.mounted) return false;
+      _safeKeyB64 = safeKey;
+      _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
+      _recoverySaltB64 = recWrapped['saltB64']?.toString();
+      _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
+      _passphraseSaltB64 = protected['saltB64']?.toString();
+      _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+      _passphraseVerifier = passphrase;
 
-    state = state.copyWith(
-      isConfigured: true,
-      isUnlocked: true,
-      biometricFetchEnabled: biometricEnabled,
-      recoveryConfirmed: !requireRecoveryConfirmation,
-      failedAttempts: 0,
-      clearCooldown: true,
-      clearError: true,
-      safeRecoveryCode: formattedKey,
-      documents: const [],
-    );
-    return true;
+      state = state.copyWith(
+        isConfigured: true,
+        isUnlocked: true,
+        biometricFetchEnabled: biometricEnabled,
+        recoveryConfirmed: !requireRecoveryConfirmation,
+        failedAttempts: 0,
+        clearCooldown: true,
+        clearError: true,
+        safeRecoveryCode: formattedKey,
+        documents: const [],
+        isBusy: false,
+      );
+      return true;
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(isBusy: false, lastError: e.toString());
+      }
+      return false;
+    }
   }
 
   void confirmRecoveryBackup() {
     state = state.copyWith(recoveryConfirmed: true);
   }
 
-  bool changePassphrase(String currentPassphrase, String newPassphrase) {
+  Future<bool> changePassphrase(
+    String currentPassphrase,
+    String newPassphrase,
+  ) async {
+    if (state.isBusy) return false;
     if (_passphraseVerifier != null && currentPassphrase != _passphraseVerifier) {
       state = state.copyWith(lastError: 'current_passphrase_mismatch');
       return false;
@@ -1267,33 +1305,43 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
     }
-    final bridge = RustCryptoBridge.instance;
-    final safeKey = _safeKeyB64 ?? bridge.generateUserSymmetricKeyB64();
-    final protected = bridge.call('protect_safe_key_with_passphrase', {
-      'safeKeyB64': safeKey,
-      'passphrase': newPassphrase,
-      'config': const {
-        'kdf': 0,
-        'kdfIterations': 600000,
-      },
-      'forNewAccount': true,
-    });
-    _safeKeyB64 = safeKey;
-    if (state.biometricFetchEnabled) {
-      _biometricCachedSafeKeyB64 = safeKey;
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final bridge = RustCryptoBridge.instance;
+      final safeKey = _safeKeyB64 ?? bridge.generateUserSymmetricKeyB64();
+      final protected = await bridge.callAsync('protect_safe_key_with_passphrase', {
+        'safeKeyB64': safeKey,
+        'passphrase': newPassphrase,
+        'config': const {
+          'kdf': 0,
+          'kdfIterations': 600000,
+        },
+        'forNewAccount': true,
+      });
+      if (!ref.mounted) return false;
+      _safeKeyB64 = safeKey;
+      if (state.biometricFetchEnabled) {
+        _biometricCachedSafeKeyB64 = safeKey;
+      }
+      _passphraseSaltB64 = protected['saltB64']?.toString();
+      _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+      _passphraseVerifier = newPassphrase;
+      state = state.copyWith(isBusy: false, clearError: true);
+      return true;
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(isBusy: false, lastError: e.toString());
+      }
+      return false;
     }
-    _passphraseSaltB64 = protected['saltB64']?.toString();
-    _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
-    _passphraseVerifier = newPassphrase;
-    state = state.copyWith(clearError: true);
-    return true;
   }
 
-  bool recoverWithKey({
+  Future<bool> recoverWithKey({
     required String recoveryKey,
     required String newPassphrase,
     bool regenerateKey = true,
-  }) {
+  }) async {
+    if (state.isBusy) return false;
     if (newPassphrase.length < 8) {
       state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
@@ -1305,85 +1353,109 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'invalid_recovery_key');
       return false;
     }
-    final bridge = RustCryptoBridge.instance;
-    late final String safeKey;
+    state = state.copyWith(isBusy: true, clearError: true);
     try {
-      final unwrapped = bridge.call('unprotect_safe_key_with_recovery_key', {
-        'encryptedSafeKey': _recoveryEncryptedSafeKey!,
-        'recoveryKey': trimmedKey,
-        'saltB64': _recoverySaltB64!,
-        'iterations': 100000,
-      });
-      safeKey = unwrapped['safeKeyB64']?.toString() ?? '';
-      if (safeKey.isEmpty) {
-        state = state.copyWith(lastError: 'invalid_recovery_key');
-        return false;
-      }
-    } catch (_) {
-      state = state.copyWith(lastError: 'invalid_recovery_key');
-      return false;
-    }
-
-    final protected = bridge.call('protect_safe_key_with_passphrase', {
-      'safeKeyB64': safeKey,
-      'passphrase': newPassphrase,
-      'config': const {
-        'kdf': 0,
-        'kdfIterations': 600000,
-      },
-      'forNewAccount': true,
-    });
-    _safeKeyB64 = safeKey;
-    if (state.biometricFetchEnabled) {
-      _biometricCachedSafeKeyB64 = safeKey;
-    }
-    _passphraseSaltB64 = protected['saltB64']?.toString();
-    _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
-    _passphraseVerifier = newPassphrase;
-
-    String? nextKey = state.safeRecoveryCode;
-    if (regenerateKey) {
-      final rec = bridge.call('generate_recovery_key');
-      nextKey = rec['formatted']?.toString();
-      if (nextKey != null && nextKey.isNotEmpty) {
-        final recWrapped = bridge.call('protect_safe_key_with_recovery_key', {
-          'safeKeyB64': safeKey,
-          'recoveryKey': nextKey,
+      final bridge = RustCryptoBridge.instance;
+      late final String safeKey;
+      try {
+        final unwrapped = await bridge.callAsync('unprotect_safe_key_with_recovery_key', {
+          'encryptedSafeKey': _recoveryEncryptedSafeKey!,
+          'recoveryKey': trimmedKey,
+          'saltB64': _recoverySaltB64!,
           'iterations': 100000,
         });
+        if (!ref.mounted) return false;
+        safeKey = unwrapped['safeKeyB64']?.toString() ?? '';
+        if (safeKey.isEmpty) {
+          state = state.copyWith(isBusy: false, lastError: 'invalid_recovery_key');
+          return false;
+        }
+      } catch (_) {
+        if (ref.mounted) {
+          state = state.copyWith(isBusy: false, lastError: 'invalid_recovery_key');
+        }
+        return false;
+      }
+
+      final protected = await bridge.callAsync('protect_safe_key_with_passphrase', {
+        'safeKeyB64': safeKey,
+        'passphrase': newPassphrase,
+        'config': const {
+          'kdf': 0,
+          'kdfIterations': 600000,
+        },
+        'forNewAccount': true,
+      });
+      if (!ref.mounted) return false;
+      _safeKeyB64 = safeKey;
+      if (state.biometricFetchEnabled) {
+        _biometricCachedSafeKeyB64 = safeKey;
+      }
+      _passphraseSaltB64 = protected['saltB64']?.toString();
+      _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+      _passphraseVerifier = newPassphrase;
+
+      String? nextKey = state.safeRecoveryCode;
+      if (regenerateKey) {
+        final rec = bridge.call('generate_recovery_key');
+        nextKey = rec['formatted']?.toString();
+        if (nextKey != null && nextKey.isNotEmpty) {
+          final recWrapped = await bridge.callAsync('protect_safe_key_with_recovery_key', {
+            'safeKeyB64': safeKey,
+            'recoveryKey': nextKey,
+            'iterations': 100000,
+          });
+          if (!ref.mounted) return false;
+          _recoverySaltB64 = recWrapped['saltB64']?.toString();
+          _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
+        }
+      }
+      state = state.copyWith(
+        isConfigured: true,
+        isUnlocked: true,
+        recoveryConfirmed: true,
+        failedAttempts: 0,
+        clearCooldown: true,
+        clearError: true,
+        safeRecoveryCode: nextKey,
+        isBusy: false,
+      );
+      return true;
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(isBusy: false, lastError: e.toString());
+      }
+      return false;
+    }
+  }
+
+  Future<void> regenerateRecoveryKey() async {
+    if (state.isBusy) return;
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      final bridge = RustCryptoBridge.instance;
+      final rec = bridge.call('generate_recovery_key');
+      final formatted = rec['formatted']?.toString();
+      if (_safeKeyB64 != null && formatted != null && formatted.isNotEmpty) {
+        final recWrapped = await bridge.callAsync('protect_safe_key_with_recovery_key', {
+          'safeKeyB64': _safeKeyB64!,
+          'recoveryKey': formatted,
+          'iterations': 100000,
+        });
+        if (!ref.mounted) return;
         _recoverySaltB64 = recWrapped['saltB64']?.toString();
         _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
       }
+      state = state.copyWith(
+        safeRecoveryCode: formatted,
+        isBusy: false,
+        clearError: true,
+      );
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(isBusy: false, lastError: e.toString());
+      }
     }
-    state = state.copyWith(
-      isConfigured: true,
-      isUnlocked: true,
-      recoveryConfirmed: true,
-      failedAttempts: 0,
-      clearCooldown: true,
-      clearError: true,
-      safeRecoveryCode: nextKey,
-    );
-    return true;
-  }
-
-  void regenerateRecoveryKey() {
-    final bridge = RustCryptoBridge.instance;
-    final rec = bridge.call('generate_recovery_key');
-    final formatted = rec['formatted']?.toString();
-    if (_safeKeyB64 != null && formatted != null && formatted.isNotEmpty) {
-      final recWrapped = bridge.call('protect_safe_key_with_recovery_key', {
-        'safeKeyB64': _safeKeyB64!,
-        'recoveryKey': formatted,
-        'iterations': 100000,
-      });
-      _recoverySaltB64 = recWrapped['saltB64']?.toString();
-      _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
-    }
-    state = state.copyWith(
-      safeRecoveryCode: formatted,
-      clearError: true,
-    );
   }
 
   bool resetVaultPlus({required String confirmPassphrase}) {
@@ -1426,7 +1498,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     );
   }
 
-  bool unlockWithPassphrase(String passphrase) {
+  Future<bool> unlockWithPassphrase(String passphrase) async {
+    if (state.isBusy) return false;
     if (state.isInCooldown) {
       state = state.copyWith(lastError: 'cooldown_active');
       return false;
@@ -1442,30 +1515,41 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       return false;
     }
-    if (_encryptedSafeKey != null && _passphraseSaltB64 != null) {
-      final res = RustCryptoBridge.instance.call('unprotect_safe_key_with_passphrase', {
-        'encryptedSafeKey': _encryptedSafeKey!,
-        'passphrase': passphrase,
-        'saltB64': _passphraseSaltB64!,
-        'config': const {
-          'kdf': 0,
-          'kdfIterations': 600000,
-        },
-      });
-      _safeKeyB64 = res['safeKeyB64']?.toString();
-    } else {
-      _safeKeyB64 = RustCryptoBridge.instance.generateUserSymmetricKeyB64();
+    state = state.copyWith(isBusy: true, clearError: true);
+    try {
+      if (_encryptedSafeKey != null && _passphraseSaltB64 != null) {
+        final res = await RustCryptoBridge.instance
+            .callAsync('unprotect_safe_key_with_passphrase', {
+          'encryptedSafeKey': _encryptedSafeKey!,
+          'passphrase': passphrase,
+          'saltB64': _passphraseSaltB64!,
+          'config': const {
+            'kdf': 0,
+            'kdfIterations': 600000,
+          },
+        });
+        if (!ref.mounted) return false;
+        _safeKeyB64 = res['safeKeyB64']?.toString();
+      } else {
+        _safeKeyB64 = RustCryptoBridge.instance.generateUserSymmetricKeyB64();
+      }
+      if (state.biometricFetchEnabled && _safeKeyB64 != null) {
+        _biometricCachedSafeKeyB64 = _safeKeyB64;
+      }
+      state = state.copyWith(
+        isUnlocked: true,
+        failedAttempts: 0,
+        clearCooldown: true,
+        clearError: true,
+        isBusy: false,
+      );
+      return true;
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(isBusy: false, lastError: e.toString());
+      }
+      return false;
     }
-    if (state.biometricFetchEnabled && _safeKeyB64 != null) {
-      _biometricCachedSafeKeyB64 = _safeKeyB64;
-    }
-    state = state.copyWith(
-      isUnlocked: true,
-      failedAttempts: 0,
-      clearCooldown: true,
-      clearError: true,
-    );
-    return true;
   }
 
   /// Section 9.5 Fetch-on-Demand Biometric unlock flow (fail-closed).
