@@ -42,6 +42,20 @@ void _copyAndNotify(BuildContext context, String value, String label) {
 }
 
 String _itemCopyPayload(VaultItem item) {
+  if (item.kind == VaultItemKind.server) {
+    final host = item.fieldValue('hostname') ?? '';
+    final user = item.fieldValue('username') ?? '';
+    final port = item.fieldValue('port') ?? '';
+    if (host.isNotEmpty && user.isNotEmpty) {
+      return port.isNotEmpty && port != '22'
+          ? 'ssh $user@$host -p $port'
+          : 'ssh $user@$host';
+    }
+    if (host.isNotEmpty) return host;
+  }
+  if (item.kind == VaultItemKind.wifi) {
+    return item.fieldValue('password') ?? item.fieldValue('ssid') ?? item.name;
+  }
   return item.password ??
       item.fieldValue('api_key') ??
       item.fieldValue('private_key') ??
@@ -2766,6 +2780,21 @@ class _VaultCategoryListScreenState
         VaultItemKind.identity => isVi
             ? 'Hồ sơ tự động điền địa chỉ & liên hệ'
             : 'Address & contact autofill profiles',
+        VaultItemKind.softwareLicense => isVi
+            ? 'License key bản quyền & gói đăng ký'
+            : 'Software license keys & subscriptions',
+        VaultItemKind.sshKey => isVi
+            ? 'Khóa công khai, khóa bí mật & fingerprint'
+            : 'Public keys, private keys & fingerprints',
+        VaultItemKind.apiCredential => isVi
+            ? 'Secret token, webhook secret & OAuth key'
+            : 'Secret tokens, webhook secrets & OAuth keys',
+        VaultItemKind.server => isVi
+            ? 'IP, cổng SSH, tài khoản root & cơ sở dữ liệu'
+            : 'IPs, SSH ports, root credentials & databases',
+        VaultItemKind.wifi => isVi
+            ? 'Tên mạng SSID, mật khẩu & mã QR chia sẻ'
+            : 'SSIDs, passwords & QR sharing',
         _ => widget.kind.group.label(isVi),
       };
 
@@ -2779,6 +2808,16 @@ class _VaultCategoryListScreenState
         VaultItemKind.secureNote => isVi ? 'Tất cả ghi chú' : 'All Notes',
         VaultItemKind.identity =>
           isVi ? 'Hồ sơ tự động điền' : 'Autofill Profiles',
+        VaultItemKind.softwareLicense =>
+          isVi ? 'Bản quyền đang dùng' : 'Active Licenses',
+        VaultItemKind.sshKey =>
+          isVi ? 'Khóa xác thực' : 'Authentication Keys',
+        VaultItemKind.apiCredential =>
+          isVi ? 'Token & API Key' : 'Tokens & API Keys',
+        VaultItemKind.server =>
+          isVi ? 'Hạ tầng máy chủ' : 'Server Infrastructure',
+        VaultItemKind.wifi =>
+          isVi ? 'Điểm phát đã lưu' : 'Saved Networks',
         _ => widget.kind.label(isVi),
       };
 
@@ -2883,6 +2922,120 @@ class _VaultCategoryListScreenState
             match: (i) => i.name.toLowerCase().contains('công việc'),
           ),
         ],
+      VaultItemKind.softwareLicense => [
+          (
+            label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
+            match: (_) => true,
+          ),
+          (
+            label: isVi ? 'Lập trình' : 'Developer',
+            match: (i) {
+              final pub = (i.fieldValue('publisher') ?? '').toLowerCase();
+              final n = i.name.toLowerCase();
+              return pub.contains('jetbrains') ||
+                  n.contains('jetbrains') ||
+                  n.contains('raycast') ||
+                  n.contains('ide');
+            },
+          ),
+          (
+            label: isVi ? 'Tiện ích & Thiết kế' : 'Utilities & Design',
+            match: (i) {
+              final pub = (i.fieldValue('publisher') ?? '').toLowerCase();
+              final n = i.name.toLowerCase();
+              return !(pub.contains('jetbrains') ||
+                  n.contains('jetbrains') ||
+                  n.contains('raycast') ||
+                  n.contains('ide'));
+            },
+          ),
+        ],
+      VaultItemKind.sshKey => [
+          (
+            label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
+            match: (_) => true,
+          ),
+          (
+            label: 'Ed25519',
+            match: (i) => (i.fieldValue('key_type') ?? 'Ed25519')
+                .toLowerCase()
+                .contains('ed25519'),
+          ),
+          (
+            label: 'RSA 4096',
+            match: (i) => (i.fieldValue('key_type') ?? '')
+                .toLowerCase()
+                .contains('rsa'),
+          ),
+        ],
+      VaultItemKind.apiCredential => [
+          (
+            label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
+            match: (_) => true,
+          ),
+          (
+            label: 'Production',
+            match: (i) {
+              final env = (i.fieldValue('environment') ?? '').toLowerCase();
+              return env.isEmpty ||
+                  env.contains('prod') ||
+                  env.contains('live');
+            },
+          ),
+          (
+            label: isVi ? 'Hạ tầng & Git' : 'Infra & Git',
+            match: (i) {
+              final p =
+                  '${i.fieldValue('provider') ?? ''} ${i.name}'.toLowerCase();
+              return p.contains('git') ||
+                  p.contains('cloud') ||
+                  p.contains('infra');
+            },
+          ),
+        ],
+      VaultItemKind.server => [
+          (
+            label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
+            match: (_) => true,
+          ),
+          (
+            label: 'Production',
+            match: (i) =>
+                (i.fieldValue('environment') ?? 'Production')
+                    .toLowerCase()
+                    .contains('prod') ||
+                i.name.toLowerCase().contains('prod'),
+          ),
+        ],
+      VaultItemKind.wifi => [
+          (
+            label: isVi ? 'Tất cả (${items.length})' : 'All (${items.length})',
+            match: (_) => true,
+          ),
+          (
+            label: isVi ? 'Văn phòng' : 'Office',
+            match: (i) {
+              final s =
+                  '${i.fieldValue('ssid') ?? ''} ${i.name} ${i.notes ?? ''}'
+                      .toLowerCase();
+              return s.contains('studio') ||
+                  s.contains('office') ||
+                  s.contains('văn phòng') ||
+                  s.contains('guest');
+            },
+          ),
+          (
+            label: isVi ? 'Nhà riêng' : 'Home',
+            match: (i) {
+              final s =
+                  '${i.fieldValue('ssid') ?? ''} ${i.name} ${i.notes ?? ''}'
+                      .toLowerCase();
+              return s.contains('home') ||
+                  s.contains('nhà') ||
+                  s.contains('mesh');
+            },
+          ),
+        ],
       _ => const [],
     };
   }
@@ -2917,6 +3070,33 @@ class _VaultCategoryListScreenState
         ),
       VaultItemKind.identity when index == 0 => (
           label: isVi ? 'Mặc định' : 'Default',
+          bg: ov.secondaryContainer.withValues(alpha: 0.75),
+          fg: ov.primary,
+        ),
+      VaultItemKind.softwareLicense => (
+          label: isVi ? 'Kích hoạt' : 'Active',
+          bg: ov.secondaryContainer.withValues(alpha: 0.75),
+          fg: ov.primary,
+        ),
+      VaultItemKind.sshKey => (
+          label: item.fieldValue('key_type') ?? 'Ed25519',
+          bg: ov.secondaryContainer.withValues(alpha: 0.75),
+          fg: ov.primary,
+        ),
+      VaultItemKind.apiCredential => (
+          label: item.fieldValue('environment') ?? 'Live',
+          bg: ov.secondaryContainer.withValues(alpha: 0.75),
+          fg: ov.primary,
+        ),
+      VaultItemKind.server => (
+          label: (item.fieldValue('port')?.isNotEmpty ?? false)
+              ? 'SSH :${item.fieldValue('port')}'
+              : 'Online',
+          bg: ov.surfaceContainerLow,
+          fg: ov.success,
+        ),
+      VaultItemKind.wifi => (
+          label: item.fieldValue('security_type') ?? 'WPA3',
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
         ),

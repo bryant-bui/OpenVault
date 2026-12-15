@@ -12,6 +12,8 @@ import 'package:openvault_app/core/data/vault_repository.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/features/auth/auth_screens.dart';
 import 'package:openvault_app/features/generator/password_generator_screen.dart';
+import 'package:openvault_app/features/items/item_detail_screen.dart';
+import 'package:openvault_app/features/items/item_editor_screen.dart';
 import 'package:openvault_app/features/items/new_item_picker_sheet.dart';
 import 'package:openvault_app/features/onboarding/onboarding_screen.dart';
 import 'package:openvault_app/features/onboarding/splash_screen.dart';
@@ -461,5 +463,231 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets(
+      'Group 5: Technical/Dev category lists render Stitch subtitles, filters, and zero Pro',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'lic-jb-1',
+            kind: VaultItemKind.softwareLicense,
+            name: 'JetBrains All Products',
+            customFields: [
+              VaultCustomField(name: 'publisher', value: 'JetBrains'),
+              VaultCustomField(
+                name: 'license_key',
+                value: 'JB-8492-X91K',
+                type: 1,
+              ),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'ssh-prod-1',
+            kind: VaultItemKind.sshKey,
+            name: 'id_ed25519_prod',
+            customFields: [
+              VaultCustomField(name: 'key_type', value: 'Ed25519'),
+              VaultCustomField(
+                name: 'public_key',
+                value: 'ssh-ed25519 AAAAC3Nza',
+              ),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'wifi-studio-1',
+            kind: VaultItemKind.wifi,
+            name: 'OpenVault_Studio_5G',
+            customFields: [
+              VaultCustomField(name: 'ssid', value: 'OpenVault_Studio_5G'),
+              VaultCustomField(name: 'security_type', value: 'WPA3'),
+            ],
+          ),
+        );
+
+    await pumpViScreen(
+      tester,
+      const VaultCategoryListScreen(kind: VaultItemKind.softwareLicense),
+      container: container,
+    );
+    expect(find.text('Bản quyền đang dùng'), findsOneWidget);
+    expect(find.text('JetBrains All Products'), findsOneWidget);
+    expect(find.text('Kích hoạt'), findsOneWidget);
+    expect(find.text('Pro'), findsNothing);
+
+    await pumpViScreen(
+      tester,
+      const VaultCategoryListScreen(kind: VaultItemKind.sshKey),
+      container: container,
+    );
+    expect(find.text('Khóa xác thực'), findsOneWidget);
+    expect(find.text('id_ed25519_prod'), findsOneWidget);
+    expect(find.text('Ed25519'), findsWidgets);
+
+    await pumpViScreen(
+      tester,
+      const VaultCategoryListScreen(kind: VaultItemKind.wifi),
+      container: container,
+    );
+    expect(find.text('Điểm phát đã lưu'), findsOneWidget);
+    expect(find.text('OpenVault_Studio_5G'), findsWidgets);
+    expect(find.text('WPA3'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Group 5: ItemDetailScreen renders Login recovery codes & CryptoWallet 12-word BIP-39 phrase',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'login-gh-detail',
+            kind: VaultItemKind.login,
+            name: 'GitHub',
+            username: 'alex@openvault.dev',
+            password: 'K9#mP2!vL4@n',
+            totp: 'JBSWY3DPEHPK3PXP',
+            uris: ['https://github.com/login'],
+            customFields: [
+              VaultCustomField(
+                name: 'recovery_codes',
+                value: '8492-a1f4\n3910-c8e2\n7741-9b0d\n5028-4d7a',
+                type: 1,
+              ),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'crypto-detail-1',
+            kind: VaultItemKind.cryptoWallet,
+            name: 'MetaMask',
+            customFields: [
+              VaultCustomField(name: 'network', value: 'Ethereum · Mainnet'),
+              VaultCustomField(name: 'token_standard', value: 'ERC-20'),
+              VaultCustomField(name: 'wallet_address', value: '0x71C94E2B'),
+              VaultCustomField(
+                name: 'seed_phrase',
+                value:
+                    'alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima',
+                type: 1,
+              ),
+            ],
+          ),
+        );
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(itemId: 'login-gh-detail'),
+      container: container,
+    );
+    expect(find.text('Chi Tiết'), findsOneWidget);
+    expect(find.text('GitHub'), findsOneWidget);
+    expect(find.text('alex@openvault.dev'), findsWidgets);
+    expect(find.text('Mã khôi phục'), findsOneWidget);
+    expect(find.text('8492-a1f4'), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(itemId: 'crypto-detail-1'),
+      container: container,
+    );
+    expect(find.text('MetaMask'), findsOneWidget);
+    expect(find.text('12 từ bí mật (BIP-39)'), findsOneWidget);
+    expect(find.text('alpha'), findsNothing);
+
+    await tester.ensureVisible(find.byIcon(Symbols.visibility).first);
+    await tester.tap(find.byIcon(Symbols.visibility).first);
+    await tester.pump();
+    expect(find.text('alpha'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Group 5: ItemDetailScreen renders Server SSH command and Wi-Fi QR share card',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'srv-detail-1',
+            kind: VaultItemKind.server,
+            name: 'SG-Prod-Node-01',
+            customFields: [
+              VaultCustomField(name: 'hostname', value: '103.82.24.190'),
+              VaultCustomField(name: 'port', value: '2222'),
+              VaultCustomField(name: 'username', value: 'deploy-admin'),
+            ],
+          ),
+        );
+    container.read(vaultStateProvider.notifier).upsertItem(
+          const VaultItem(
+            id: 'wifi-detail-1',
+            kind: VaultItemKind.wifi,
+            name: 'OpenVault_Home_5G',
+            customFields: [
+              VaultCustomField(name: 'ssid', value: 'OpenVault_Home_5G'),
+              VaultCustomField(name: 'password', value: 'SuperSecretWifi', type: 1),
+              VaultCustomField(name: 'security_type', value: 'WPA3'),
+            ],
+          ),
+        );
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(itemId: 'srv-detail-1'),
+      container: container,
+    );
+    expect(find.text('Lệnh kết nối nhanh'), findsOneWidget);
+    expect(find.text('ssh deploy-admin@103.82.24.190 -p 2222'), findsOneWidget);
+
+    await pumpViScreen(
+      tester,
+      const ItemDetailScreen(itemId: 'wifi-detail-1'),
+      container: container,
+    );
+    expect(find.text('OpenVault_Home_5G'), findsWidgets);
+    expect(find.text('Mã QR chia sẻ Wi-Fi'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Group 5: ItemEditorScreen opens folder picker & add-field type sheet cleanly',
+      (tester) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
+
+    await pumpViScreen(
+      tester,
+      const ItemEditorScreen(initialKind: VaultItemKind.login),
+      container: container,
+    );
+    expect(find.text('Thêm Đăng nhập'), findsOneWidget);
+    expect(find.text('Chưa phân loại'), findsOneWidget);
+
+    await tester.tap(find.text('Chưa phân loại'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Chọn thư mục'), findsOneWidget);
+    await tester.tap(find.text('Chọn thư mục'));
+    Navigator.of(tester.element(find.text('Chọn thư mục'))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+
+    await tester.ensureVisible(find.text('Thêm trường mới'));
+    await tester.tap(find.text('Thêm trường mới'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Chọn loại thông tin'), findsOneWidget);
+
+    await tester.tap(find.text('Email phụ'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('Email phụ'), findsOneWidget);
   });
 }
