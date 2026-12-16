@@ -294,6 +294,28 @@ class AuthNotifier extends Notifier<AuthState> {
           email: email.trim(),
           masterPasswordHash: masterHash,
         );
+        final recSaltBytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+        final recoverySalt = base64Encode(recSaltBytes);
+        final recKeyB64 = await bridge.deriveMasterKeyB64Async(
+          password: formattedKey,
+          email: 'ov-recovery-kit',
+          kdf: 0,
+          kdfIterations: 200000,
+          saltB64: recoverySalt,
+        );
+        final recStretched = bridge.stretchMasterKeyB64(recKeyB64);
+        final recoveryEncryptedKey = bridge.encryptString(userKey, recStretched);
+        final recoveryVerifier = await bridge.deriveMasterPasswordHashAsync(
+          masterKeyB64: recKeyB64,
+          password: formattedKey,
+        );
+        await api.setRecoveryKit(
+          masterPasswordHash: masterHash,
+          recoveryEncryptedKey: recoveryEncryptedKey,
+          recoverySalt: recoverySalt,
+          recoveryKdfIterations: 200000,
+          recoveryVerifier: recoveryVerifier,
+        );
       }
 
       _userKeyB64 = userKey;
@@ -588,18 +610,25 @@ class AuthNotifier extends Notifier<AuthState> {
       );
       return false;
     }
+    final remote = isRemoteServerUrl(state.serverUrl);
+    if (remote && !isRemoteAuthenticated) {
+      state = state.copyWith(lastError: 'Session expired — sign in again');
+      return false;
+    }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
       final emailNorm = state.email.trim().toLowerCase();
+      String? curHash;
       if (_localMasterVerifier != null) {
-        final curHash = await _deriveVerifierAsync(
+        curHash = await _deriveVerifierAsync(
           password: currentPassword,
           email: emailNorm,
           kdf: _localKdf,
           kdfIterations: _localKdfIterations,
           kdfMemory: _localKdfMemory,
           kdfParallelism: _localKdfParallelism,
+          saltB64: _localKdfSalt,
         );
         if (!ref.mounted) return false;
         if (curHash != _localMasterVerifier) {
@@ -610,20 +639,55 @@ class AuthNotifier extends Notifier<AuthState> {
           return false;
         }
       }
-      _localMasterVerifier = await _deriveVerifierAsync(
+
+      String? nextKdfSalt;
+      if (remote) {
+        nextKdfSalt = base64Encode(
+          List<int>.generate(16, (_) => Random.secure().nextInt(256)),
+        );
+      }
+      final newMasterKeyB64 = await bridge.deriveMasterKeyB64Async(
         password: newPassword,
         email: emailNorm,
         kdf: 1,
         kdfIterations: 3,
         kdfMemory: 64,
         kdfParallelism: 4,
+        saltB64: nextKdfSalt,
       );
+      final newHash = await bridge.deriveMasterPasswordHashAsync(
+        masterKeyB64: newMasterKeyB64,
+        password: newPassword,
+      );
+      if (!ref.mounted) return false;
+      final activeUserKey = _userKeyB64 ?? bridge.generateUserSymmetricKeyB64();
+      String? newProtectedKey;
+      if (remote) {
+        final stretched = bridge.stretchMasterKeyB64(newMasterKeyB64);
+        newProtectedKey = bridge.encryptString(activeUserKey, stretched);
+        await api.changeMasterPassword(
+          masterPasswordHash: curHash!,
+          newMasterPasswordHash: newHash,
+          protectedUserKey: newProtectedKey,
+          kdfSalt: nextKdfSalt,
+        );
+        await api.login(
+          email: state.email.trim(),
+          masterPasswordHash: newHash,
+        );
+        if (!ref.mounted) return false;
+      }
+
+      _userKeyB64 = activeUserKey;
+      if (newProtectedKey != null) {
+        _protectedUserKey = newProtectedKey;
+      }
+      _localMasterVerifier = newHash;
+      _localKdfSalt = nextKdfSalt;
       _localKdf = 1;
       _localKdfIterations = 3;
       _localKdfMemory = 64;
       _localKdfParallelism = 4;
-      if (!ref.mounted) return false;
-      _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
       state = state.copyWith(isBusy: false, clearError: true);
       return true;
     } catch (e) {
@@ -1646,6 +1710,150 @@ class VaultNotifier extends Notifier<VaultState> {
     return saved != null;
   }
 
+  Future<bool> refreshDevices() async {
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) return true;
+    try {
+      final rows = await auth.api.listDevices();
+      final mapped = rows
+          .map(
+            (r) => DeviceSession(
+              id: (r['sessionId'] ?? r['id'] ?? '').toString(),
+              deviceLabel: (r['deviceLabel'] ?? r['deviceName'] ?? 'Device')
+                  .toString(),
+              createdAt: (r['createdAt'] ?? '').toString(),
+              lastUsedAt: (r['lastUsedAt'] ?? r['createdAt'] ?? '').toString(),
+              isCurrent: false,
+            ),
+          )
+          .where((d) => d.id.isNotEmpty)
+          .toList(growable: false);
+      state = state.copyWith(devices: mapped);
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Device sync error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> syncRevokeDevice(String deviceId) async {
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      revokeDevice(deviceId);
+      return true;
+    }
+    try {
+      await auth.api.revokeDevice(deviceId);
+      revokeDevice(deviceId);
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Device revoke error: $e');
+      return false;
+    }
+  }
+
+  final Set<String> _breachedItemIds = <String>{};
+  final Set<String> _passkeySupportedDomains = <String>{};
+  final Set<String> _totpSupportedDomains = <String>{};
+  String? _securityIndexEtag;
+
+  Set<String> get passkeySupportedDomains =>
+      Set<String>.unmodifiable(_passkeySupportedDomains);
+  Set<String> get totpSupportedDomains =>
+      Set<String>.unmodifiable(_totpSupportedDomains);
+
+  /// Runs zero-knowledge Watchtower scan against `/api/directories/security-index`
+  /// and `/api/watchtower/pwned-range/:prefix5` (k-anonymity: only 5-char SHA-1 prefix leaves device).
+  Future<({bool ok, int breachedCount, int indexDomains, String? error})>
+      scanWatchtowerRemote() async {
+    if (_failIfRemoteSessionExpired()) {
+      return (
+        ok: false,
+        breachedCount: _breachedItemIds.length,
+        indexDomains: _passkeySupportedDomains.length + _totpSupportedDomains.length,
+        error: state.syncStatus,
+      );
+    }
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      return (
+        ok: true,
+        breachedCount: 0,
+        indexDomains: 0,
+        error: null,
+      );
+    }
+    try {
+      final indexRes = await auth.api.fetchSecurityIndex(etag: _securityIndexEtag);
+      if (!indexRes.notModified && indexRes.data != null) {
+        _securityIndexEtag = indexRes.etag;
+        final passkeys = indexRes.data!['passkeys'] as Map<String, dynamic>?;
+        final tfa = indexRes.data!['tfa'] as Map<String, dynamic>?;
+        final pkDomains = (passkeys?['domains'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString().toLowerCase());
+        final tfaDomains = (tfa?['domains'] as List<dynamic>? ?? const [])
+            .map((e) => e.toString().toLowerCase());
+        _passkeySupportedDomains
+          ..clear()
+          ..addAll(pkDomains);
+        _totpSupportedDomains
+          ..clear()
+          ..addAll(tfaDomains);
+      }
+
+      final bridge = RustCryptoBridge.instance;
+      final logins = state.activeItems
+          .where((i) => i.kind == VaultItemKind.login && (i.password ?? '').isNotEmpty)
+          .toList(growable: false);
+      final prefixCache = <String, Set<String>>{};
+      final breachedIds = <String>{};
+
+      for (final item in logins) {
+        final pw = item.password!;
+        final split = bridge.sha1PrefixAndSuffix(pw);
+        final prefix5 = split.prefix5.toUpperCase();
+        final suffix35 = split.suffix35.toUpperCase();
+
+        var pwnedSuffixes = prefixCache[prefix5];
+        if (pwnedSuffixes == null) {
+          final body = await auth.api.fetchPwnedRange(prefix5);
+          pwnedSuffixes = <String>{};
+          for (final line in body.split('\n')) {
+            final parts = line.trim().split(':');
+            if (parts.length >= 2 && (int.tryParse(parts[1]) ?? 0) > 0) {
+              pwnedSuffixes.add(parts[0].trim().toUpperCase());
+            }
+          }
+          prefixCache[prefix5] = pwnedSuffixes;
+        }
+        if (pwnedSuffixes.contains(suffix35)) {
+          breachedIds.add(item.id);
+        }
+      }
+
+      _breachedItemIds
+        ..clear()
+        ..addAll(breachedIds);
+      return (
+        ok: true,
+        breachedCount: breachedIds.length,
+        indexDomains:
+            _passkeySupportedDomains.length + _totpSupportedDomains.length,
+        error: null,
+      );
+    } catch (e) {
+      return (
+        ok: false,
+        breachedCount: _breachedItemIds.length,
+        indexDomains:
+            _passkeySupportedDomains.length + _totpSupportedDomains.length,
+        error: e.toString(),
+      );
+    }
+  }
+
   WatchtowerSummary computeWatchtower() {
     final bridge = RustCryptoBridge.instance;
     final settings = ref.read(appSettingsProvider);
@@ -1664,11 +1872,23 @@ class VaultNotifier extends Notifier<VaultState> {
 
     int weakCount = 0;
     int reusedCount = 0;
+    int breachedCount = 0;
     int missingTotpCount = 0;
     int missingPasskeyCount = 0;
 
     for (final item in logins) {
       final pw = item.password ?? '';
+      if (_breachedItemIds.contains(item.id)) {
+        breachedCount++;
+        findings.add(
+          WatchtowerFinding(
+            itemId: item.id,
+            itemName: item.name,
+            kind: WatchtowerIssueKind.breachedPassword,
+            domain: item.primaryDomain,
+          ),
+        );
+      }
       if (settings.watchtowerWeakAlerts) {
         final strength = pw.isNotEmpty
             ? bridge.call('classify_password_strength', {'password': pw})
@@ -1717,14 +1937,17 @@ class VaultNotifier extends Notifier<VaultState> {
       }
     }
 
-    final penalty = weakCount * 14 + reusedCount * 12 + missingTotpCount * 5;
+    final penalty = breachedCount * 20 +
+        weakCount * 14 +
+        reusedCount * 12 +
+        missingTotpCount * 5;
     final score = (100 - penalty).clamp(18, 100);
     return WatchtowerSummary(
       score: score,
       totalLogins: logins.length,
       weakCount: weakCount,
       reusedCount: reusedCount,
-      breachedCount: 0,
+      breachedCount: breachedCount,
       missingTotpCount: missingTotpCount,
       missingPasskeyCount: missingPasskeyCount,
       findings: findings,
@@ -2316,12 +2539,32 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         'iterations': 100000,
       });
       if (!ref.mounted) return false;
+      final recSaltB64 = recWrapped['saltB64']?.toString() ?? '';
+      final recEncSafeKey = recWrapped['encryptedSafeKey']?.toString() ?? '';
+      final passSaltB64 = protected['saltB64']?.toString() ?? '';
+      final passEncSafeKey = protected['encryptedSafeKey']?.toString() ?? '';
+
+      final auth = ref.read(authStateProvider.notifier);
+      if (auth.isRemoteAuthenticated) {
+        await auth.api.setupSafe(
+          kdfType: 0,
+          kdfIterations: 600000,
+          passcodeSalt: passSaltB64,
+          passcodeEncryptedSafeKey: passEncSafeKey,
+          recoverySalt: recSaltB64,
+          recoveryKdfIterations: 100000,
+          recoveryEncryptedSafeKey: recEncSafeKey,
+          autoLockMinutes: state.autoLockMinutes,
+        );
+        if (!ref.mounted) return false;
+      }
+
       _safeKeyB64 = safeKey;
       _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
-      _recoverySaltB64 = recWrapped['saltB64']?.toString();
-      _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
-      _passphraseSaltB64 = protected['saltB64']?.toString();
-      _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+      _recoverySaltB64 = recSaltB64;
+      _recoveryEncryptedSafeKey = recEncSafeKey;
+      _passphraseSaltB64 = passSaltB64;
+      _encryptedSafeKey = passEncSafeKey;
       _passphraseVerifier = passphrase;
 
       state = state.copyWith(
@@ -2682,6 +2925,173 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
     );
     state = state.copyWith(documents: [doc, ...state.documents]);
+  }
+
+  /// Fetches Vault+ config and encrypted item list from `/api/openvault/safe/*`.
+  Future<bool> syncSafeFromServer() async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) return true;
+    try {
+      final cfg = await auth.api.fetchSafeConfig();
+      final configured = cfg['configured'] == true;
+      if (!configured) {
+        state = state.copyWith(isConfigured: false, documents: const []);
+        return true;
+      }
+      _passphraseSaltB64 = cfg['passcodeSalt']?.toString();
+      _encryptedSafeKey = cfg['passcodeEncryptedSafeKey']?.toString();
+      _recoverySaltB64 = cfg['recoverySalt']?.toString();
+      _recoveryEncryptedSafeKey = cfg['recoveryEncryptedSafeKey']?.toString();
+      final itemsRaw = await auth.api.listSafeItems();
+      final docs = <SafeDocumentItem>[];
+      final safeKey = _safeKeyB64;
+      for (final row in itemsRaw) {
+        final id = row['id']?.toString() ?? '';
+        String title = 'Encrypted File';
+        String mimeType = 'application/octet-stream';
+        var byteLength = (row['blobBytes'] as num?)?.toInt() ?? 0;
+        String? folderId;
+        var isQuickNote = false;
+        String? noteContent;
+        if (safeKey != null && row['encryptedMetadata'] != null) {
+          try {
+            final metaJson = RustCryptoBridge.instance.decryptStringAuto(
+              row['encryptedMetadata'].toString(),
+              safeKey,
+            );
+            final meta = jsonDecode(metaJson) as Map<String, dynamic>;
+            title = meta['title']?.toString() ?? title;
+            mimeType = meta['mimeType']?.toString() ?? mimeType;
+            byteLength = (meta['byteLength'] as num?)?.toInt() ?? byteLength;
+            folderId = meta['folderId']?.toString();
+            isQuickNote = meta['isQuickNote'] == true;
+            noteContent = meta['noteContent']?.toString();
+          } catch (_) {}
+        }
+        docs.add(
+          SafeDocumentItem(
+            id: id,
+            title: title,
+            mimeType: mimeType,
+            byteLength: byteLength,
+            createdAt: (row['createdAt'] ?? '').toString().split('T').first,
+            folderId: folderId,
+            isFavorite: row['favorite'] == true,
+            isQuickNote: isQuickNote,
+            noteContent: noteContent,
+          ),
+        );
+      }
+      state = state.copyWith(isConfigured: true, documents: docs);
+      return true;
+    } catch (e) {
+      state = state.copyWith(lastError: e.toString());
+      return false;
+    }
+  }
+
+  /// Encrypts metadata + binary payload as OVSF v1 and uploads to `/api/openvault/safe/items/:id/blob`.
+  Future<SafeDocumentItem?> uploadEncryptedDocumentRemote({
+    required String title,
+    required String mimeType,
+    required Uint8List plainBytes,
+    String category = 'other',
+    String? folderId,
+    bool isQuickNote = false,
+    String? noteContent,
+  }) async {
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return null;
+    }
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      addEncryptedDocument(
+        title: title,
+        mimeType: mimeType,
+        plainBytes: plainBytes,
+        folderId: folderId,
+        isQuickNote: isQuickNote,
+        noteContent: noteContent,
+      );
+      return state.documents.first;
+    }
+    try {
+      final metaJson = jsonEncode({
+        'title': title,
+        'mimeType': mimeType,
+        'byteLength': plainBytes.length,
+        'folderId': ?folderId,
+        'isQuickNote': isQuickNote,
+        'noteContent': ?noteContent,
+      });
+      final encMeta = RustCryptoBridge.instance.encryptString(metaJson, safeKey);
+      final created = await auth.api.createSafeItem(
+        category: category,
+        encryptedMetadata: encMeta,
+      );
+      final docId = created['id']?.toString() ?? '';
+      if (docId.isEmpty) {
+        throw StateError('Server did not return Safe item id');
+      }
+      final keyBytes = base64Decode(safeKey);
+      final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
+      final encBlob = await RustCryptoBridge.instance
+          .callAsync('encrypt_safe_file_binary', {
+        'plaintextB64': base64Encode(plainBytes),
+        'fileKeyB64': fileKeyB64,
+        'itemId': docId,
+        'kind': 'blob',
+      });
+      final ovsfBytes = base64Decode(encBlob['envelopeB64'].toString());
+      await auth.api.uploadSafeItemBlob(docId, ovsfBytes);
+      final digest = RustCryptoBridge.instance
+          .sha1PrefixAndSuffix(base64Encode(plainBytes));
+      final doc = SafeDocumentItem(
+        id: docId,
+        title: title,
+        mimeType: mimeType,
+        byteLength: plainBytes.length,
+        createdAt: DateTime.now().toIso8601String().split('T').first,
+        folderId: folderId ?? state.selectedFolder,
+        isQuickNote: isQuickNote,
+        noteContent: noteContent,
+        digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
+      );
+      state = state.copyWith(documents: [doc, ...state.documents]);
+      return doc;
+    } catch (e) {
+      state = state.copyWith(lastError: e.toString());
+      return null;
+    }
+  }
+
+  /// Downloads OVSF v1 blob from `/api/openvault/safe/items/:id/blob` and decrypts strictly in RAM.
+  Future<Uint8List?> downloadEncryptedDocumentRemote(String docId) async {
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return null;
+    }
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) return null;
+    try {
+      final ovsfBytes = await auth.api.downloadSafeItemBlob(docId);
+      final keyBytes = base64Decode(safeKey);
+      final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
+      final dec = await RustCryptoBridge.instance
+          .callAsync('decrypt_safe_file_binary', {
+        'envelopeB64': base64Encode(ovsfBytes),
+        'fileKeyB64': fileKeyB64,
+        'itemId': docId,
+        'kind': 'blob',
+      });
+      return base64Decode(dec['plaintextB64'].toString());
+    } catch (e) {
+      state = state.copyWith(lastError: e.toString());
+      return null;
+    }
   }
 
   void toggleFavoriteDocument(String id) {

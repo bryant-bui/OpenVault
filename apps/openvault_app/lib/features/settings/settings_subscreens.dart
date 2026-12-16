@@ -833,10 +833,19 @@ class _DevicesSheet extends ConsumerWidget {
                                 message: dev.deviceLabel,
                                 confirmLabel: isVi ? 'Thu hồi' : 'Revoke',
                               );
-                              if (!ok) return;
-                              ref
+                              if (!ok || !context.mounted) return;
+                              final revoked = await ref
                                   .read(vaultStateProvider.notifier)
-                                  .revokeDevice(dev.id);
+                                  .syncRevokeDevice(dev.id);
+                              if (!revoked && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      ref.read(vaultStateProvider).syncStatus,
+                                    ),
+                                  ),
+                                );
+                              }
                             },
                             child: Text(isVi ? 'Thu hồi' : 'Revoke'),
                           ),

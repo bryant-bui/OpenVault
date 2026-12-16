@@ -31,16 +31,36 @@ String _resolveRustDllPath() {
 
 class _FakeBackendState {
   bool signupDisabled = false;
+  bool failRecoveryKit = false;
   bool offline = false;
   bool returnNonJson502 = false;
   Duration? artificialDelay;
   Map<String, dynamic>? user;
+  Map<String, dynamic>? recoveryKit;
   String? activeToken;
   String? activeRefreshToken;
   String? lastLogoutRefreshToken;
+  final List<Map<String, dynamic>> devices = [
+    {
+      'sessionId': 'sess-1',
+      'deviceLabel': 'Test Pixel',
+      'createdAt': '2026-12-15T08:00:00Z',
+      'lastUsedAt': '2026-12-15T10:00:00Z',
+    },
+    {
+      'sessionId': 'sess-2',
+      'deviceLabel': 'Chrome Test',
+      'createdAt': '2026-12-14T08:00:00Z',
+      'lastUsedAt': '2026-12-15T09:00:00Z',
+    },
+  ];
   final List<Map<String, dynamic>> folders = [];
   final List<Map<String, dynamic>> ciphers = [];
   final List<String> deletedCipherIds = [];
+  Map<String, dynamic>? safeConfig;
+  final List<Map<String, dynamic>> safeItems = [];
+  final Map<String, Uint8List> safeBlobs = {};
+  final Set<String> pwnedPrefixesRequested = {};
   int _seq = 1;
 
   MockClient buildClient() {
@@ -273,6 +293,137 @@ class _FakeBackendState {
         ciphers.removeWhere((c) => c['id'] == id);
         deletedCipherIds.add(id);
         return http.Response(jsonEncode({'ok': true}), 200);
+      }
+
+      if (request.method == 'POST' && path == '/api/accounts/recovery-kit') {
+        if (failRecoveryKit) {
+          return http.Response(
+            jsonEncode({'error': 'server_error', 'message': 'Recovery kit failed'}),
+            500,
+          );
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['masterPasswordHash'], user!['masterPasswordHash']);
+        expect(_cipherStringRe.hasMatch(body['recoveryEncryptedKey'].toString()), isTrue);
+        expect(body['recoverySalt'].toString().length, greaterThanOrEqualTo(16));
+        expect(body['recoveryVerifier'].toString().length, greaterThanOrEqualTo(32));
+        recoveryKit = body;
+        return http.Response(jsonEncode({'ok': true, 'configured': true}), 200);
+      }
+
+      if (request.method == 'POST' && path == '/api/accounts/password') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        if (body['masterPasswordHash'] != user!['masterPasswordHash']) {
+          return http.Response(
+            jsonEncode({'error': 'invalid_password', 'message': 'Current master password is incorrect'}),
+            400,
+          );
+        }
+        expect(_cipherStringRe.hasMatch(body['key'].toString()), isTrue);
+        user!['masterPasswordHash'] = body['newMasterPasswordHash'];
+        user!['key'] = body['key'];
+        if (body['kdfSalt'] != null) {
+          user!['kdfSalt'] = body['kdfSalt'];
+        }
+        user!['kdf'] = 1;
+        user!['kdfIterations'] = 3;
+        user!['kdfMemory'] = 64;
+        user!['kdfParallelism'] = 4;
+        activeToken = null; // Rotated security_stamp invalidates old JWT
+        return http.Response(jsonEncode({'ok': true}), 200);
+      }
+
+      if (request.method == 'GET' && path == '/api/accounts/devices') {
+        return http.Response(jsonEncode({'object': 'list', 'data': devices}), 200);
+      }
+
+      if (request.method == 'DELETE' && path.startsWith('/api/accounts/devices/')) {
+        final sessionId = path.split('/').last;
+        devices.removeWhere((d) => d['sessionId'] == sessionId);
+        return http.Response(jsonEncode({'ok': true}), 200);
+      }
+
+      if (request.method == 'GET' && path == '/api/directories/security-index') {
+        const etag = '"sec-idx-v1"';
+        if (request.headers['If-None-Match'] == etag) {
+          return http.Response('', 304, headers: {'etag': etag});
+        }
+        return http.Response(
+          jsonEncode({
+            'passkeys': {
+              'domains': ['github.com', 'google.com'],
+            },
+            'tfa': {
+              'domains': ['github.com'],
+            },
+          }),
+          200,
+          headers: {'etag': etag},
+        );
+      }
+
+      if (request.method == 'GET' && path.startsWith('/api/watchtower/pwned-range/')) {
+        final prefix5 = path.split('/').last.toUpperCase();
+        pwnedPrefixesRequested.add(prefix5);
+        // SHA-1("password") = 5BAA61E4C9B93F3F0682250B6CF8331B7EE68FD8
+        if (prefix5 == '5BAA6') {
+          return http.Response('1E4C9B93F3F0682250B6CF8331B7EE68FD8:99999\r\n', 200);
+        }
+        return http.Response('00000000000000000000000000000000000:0\r\n', 200);
+      }
+
+      if (request.method == 'GET' && path == '/api/openvault/safe/config') {
+        if (safeConfig == null) {
+          return http.Response(jsonEncode({'configured': false}), 200);
+        }
+        return http.Response(
+          jsonEncode({'configured': true, ...safeConfig!}),
+          200,
+        );
+      }
+
+      if (request.method == 'POST' && path == '/api/openvault/safe/setup') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(_cipherStringRe.hasMatch(body['passcodeEncryptedSafeKey'].toString()), isTrue);
+        expect(_cipherStringRe.hasMatch(body['recoveryEncryptedSafeKey'].toString()), isTrue);
+        safeConfig = body;
+        return http.Response(jsonEncode({'ok': true, 'configured': true}), 200);
+      }
+
+      if (request.method == 'GET' && path == '/api/openvault/safe/items') {
+        return http.Response(jsonEncode({'items': safeItems}), 200);
+      }
+
+      if (request.method == 'POST' && path == '/api/openvault/safe/items') {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(_cipherStringRe.hasMatch(body['encryptedMetadata'].toString()), isTrue);
+        final item = {
+          'id': 'safe-id-${_seq++}',
+          'category': body['category'],
+          'encryptedMetadata': body['encryptedMetadata'],
+          'favorite': body['favorite'] == true,
+          'blobBytes': 0,
+          'createdAt': '2026-12-16T00:00:00Z',
+        };
+        safeItems.add(item);
+        return http.Response(jsonEncode(item), 200);
+      }
+
+      if (request.method == 'PUT' && path.endsWith('/blob') && path.startsWith('/api/openvault/safe/items/')) {
+        final id = path.split('/')[5];
+        safeBlobs[id] = Uint8List.fromList(request.bodyBytes);
+        final idx = safeItems.indexWhere((i) => i['id'] == id);
+        if (idx >= 0) {
+          safeItems[idx]['blobBytes'] = request.bodyBytes.length;
+        }
+        return http.Response(jsonEncode({'ok': true, 'blobBytes': request.bodyBytes.length}), 200);
+      }
+
+      if (request.method == 'GET' && path.endsWith('/blob') && path.startsWith('/api/openvault/safe/items/')) {
+        final id = path.split('/')[5];
+        final bytes = safeBlobs[id];
+        if (bytes == null) return http.Response('{}', 404);
+        return http.Response.bytes(bytes, 200);
       }
 
       return http.Response(jsonEncode({'error': 'not_found'}), 404);
@@ -698,5 +849,191 @@ void main() {
         throwsA(isA<TimeoutException>()),
       );
     },
+  );
+
+  test(
+    'Remaining backend 1 & 2: Recovery Kit uploaded on register (fails honestly on 500) + remote changeMasterPassword rotates KDF salt and JWT',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState()..failRecoveryKit = true;
+      final container = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+
+      // Recovery kit upload failure fails registration honestly
+      final regFail = await auth.registerAccount(
+        serverUrl: 'http://127.0.0.1:8787',
+        email: 'rk@example.org',
+        masterPassword: 'OldMaster!Password1',
+      );
+      expect(regFail, isFalse);
+      expect(container.read(authStateProvider).isAuthenticated, isFalse);
+      expect(container.read(authStateProvider).lastError, contains('500'));
+
+      // Succeeds when recovery-kit endpoint succeeds
+      backend.failRecoveryKit = false;
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'rk@example.org',
+          masterPassword: 'OldMaster!Password1',
+        ),
+        isTrue,
+      );
+      expect(backend.recoveryKit, isNotNull);
+
+      // Remote changeMasterPassword fails with wrong current password, succeeds with right one
+      expect(
+        await auth.changeMasterPassword(
+          currentPassword: 'WrongCurrent!1',
+          newPassword: 'NewMaster!Password2',
+        ),
+        isFalse,
+      );
+      final oldToken = auth.api.accessToken;
+      expect(
+        await auth.changeMasterPassword(
+          currentPassword: 'OldMaster!Password1',
+          newPassword: 'NewMaster!Password2',
+        ),
+        isTrue,
+        reason: container.read(authStateProvider).lastError,
+      );
+      expect(auth.api.accessToken, isNot(oldToken));
+
+      // Lock + unlock with new password works; old password rejected
+      auth.lockVault();
+      expect(await auth.unlockWithMasterPassword('OldMaster!Password1'), isFalse);
+      expect(await auth.unlockWithMasterPassword('NewMaster!Password2'), isTrue);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Remaining backend 3 & 4: device list/revoke + Watchtower HIBP k-anonymity proxy & security-index ETag',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState();
+      final container = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      final vault = container.read(vaultStateProvider.notifier);
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'wt@example.org',
+          masterPassword: 'WatchtowerMaster!1',
+        ),
+        isTrue,
+      );
+
+      // Devices list & revoke
+      expect(await vault.refreshDevices(), isTrue);
+      expect(container.read(vaultStateProvider).devices, hasLength(2));
+      expect(await vault.syncRevokeDevice('sess-2'), isTrue);
+      expect(container.read(vaultStateProvider).devices, hasLength(1));
+
+      // Seed breached login ("password") and strong login
+      await vault.syncUpsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.login,
+          name: 'Breached Login',
+          username: 'u@example.org',
+          password: 'password',
+          uris: ['https://github.com'],
+        ),
+      );
+
+      // Watchtower remote scan uses 5-char SHA-1 prefix 5BAA6 + fetches security-index
+      final scan1 = await vault.scanWatchtowerRemote();
+      expect(scan1.ok, isTrue, reason: scan1.error);
+      expect(scan1.breachedCount, 1);
+      expect(scan1.indexDomains, 3);
+      expect(backend.pwnedPrefixesRequested, {'5BAA6'});
+
+      final summary = vault.computeWatchtower();
+      expect(summary.breachedCount, 1);
+      expect(
+        summary.findings.any((f) => f.kind == WatchtowerIssueKind.breachedPassword),
+        isTrue,
+      );
+
+      // Second scan hits ETag 304 and reports offline error honestly when server drops
+      final scan2 = await vault.scanWatchtowerRemote();
+      expect(scan2.ok, isTrue);
+
+      backend.offline = true;
+      final scanOffline = await vault.scanWatchtowerRemote();
+      expect(scanOffline.ok, isFalse);
+      expect(scanOffline.error, isNotEmpty);
+      expect(await vault.refreshDevices(), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Remaining backend 5: Vault+ setup, OVSF R2 upload, sync, and download round-trip with zero plaintext leak',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState();
+      final container = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      final vp = container.read(vaultPlusStateProvider.notifier);
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'safe@example.org',
+          masterPassword: 'SafeMasterPassword!1',
+        ),
+        isTrue,
+      );
+
+      expect(await vp.setupPassphrase('VaultPlus!Passphrase99'), isTrue);
+      expect(backend.safeConfig, isNotNull);
+
+      final plainBytes = Uint8List.fromList(utf8.encode('SECRET-PASSPORT-SCAN-BYTES'));
+      final uploaded = await vp.uploadEncryptedDocumentRemote(
+        title: 'Passport Scan',
+        mimeType: 'application/pdf',
+        plainBytes: plainBytes,
+        category: 'passport',
+      );
+      expect(uploaded, isNotNull, reason: container.read(vaultPlusStateProvider).lastError);
+      expect(backend.safeItems, hasLength(1));
+      expect(
+        jsonEncode(backend.safeItems).contains('Passport Scan'),
+        isFalse,
+      );
+      final rawBlob = backend.safeBlobs[uploaded!.id]!;
+      expect(utf8.decode(rawBlob, allowMalformed: true).contains('SECRET-PASSPORT-SCAN-BYTES'), isFalse);
+
+      expect(await vp.syncSafeFromServer(), isTrue);
+      expect(container.read(vaultPlusStateProvider).documents.first.title, 'Passport Scan');
+
+      final downloaded = await vp.downloadEncryptedDocumentRemote(uploaded.id);
+      expect(downloaded, equals(plainBytes));
+
+      // Offline upload fails honestly
+      backend.offline = true;
+      final offlineUp = await vp.uploadEncryptedDocumentRemote(
+        title: 'Offline Fail',
+        mimeType: 'text/plain',
+        plainBytes: plainBytes,
+      );
+      expect(offlineUp, isNull);
+      expect(container.read(vaultPlusStateProvider).lastError, isNotEmpty);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 }

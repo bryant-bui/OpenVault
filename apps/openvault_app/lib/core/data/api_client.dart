@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -349,19 +350,42 @@ class OpenVaultApiClient {
   }
 
   Future<Map<String, dynamic>> setRecoveryKit({
+    required String masterPasswordHash,
     required String recoveryEncryptedKey,
     required String recoverySalt,
     required int recoveryKdfIterations,
-    required String recoveryVerifierHash,
+    required String recoveryVerifier,
   }) {
     return _requestJson(
       'POST',
       '/api/accounts/recovery-kit',
       body: {
+        'masterPasswordHash': masterPasswordHash,
         'recoveryEncryptedKey': recoveryEncryptedKey,
         'recoverySalt': recoverySalt,
         'recoveryKdfIterations': recoveryKdfIterations,
-        'recoveryVerifierHash': recoveryVerifierHash,
+        'recoveryVerifier': recoveryVerifier,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> changeMasterPassword({
+    required String masterPasswordHash,
+    required String newMasterPasswordHash,
+    required String protectedUserKey,
+    String? kdfSalt,
+    String? masterPasswordHint,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/accounts/password',
+      body: {
+        'masterPasswordHash': masterPasswordHash,
+        'newMasterPasswordHash': newMasterPasswordHash,
+        'key': protectedUserKey,
+        'kdfSalt': ?kdfSalt,
+        if (masterPasswordHint != null && masterPasswordHint.isNotEmpty)
+          'masterPasswordHint': masterPasswordHint,
       },
     );
   }
@@ -402,25 +426,38 @@ class OpenVaultApiClient {
     );
   }
 
-  Future<Map<String, dynamic>?> fetchSecurityIndex({String? etag}) async {
+  Future<({Map<String, dynamic>? data, String? etag, bool notModified})>
+      fetchSecurityIndex({String? etag}) async {
     final uri = Uri.parse('$_baseUrl/api/directories/security-index');
-    final response = await _http.get(
-      uri,
-      headers: {
-        'Accept': 'application/json',
-        if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
-      },
-    );
-    if (response.statusCode == 304) return null;
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return jsonDecode(response.body) as Map<String, dynamic>;
+    final response = await _http
+        .get(
+          uri,
+          headers: _headers(
+            extra: {
+              if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
+            },
+          ),
+        )
+        .timeout(timeout);
+    if (response.statusCode == 304) {
+      return (data: null, etag: etag, notModified: true);
     }
-    return null;
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return (
+        data: _safeDecodeJson(response.body),
+        etag: response.headers['etag'] ?? response.headers['ETag'],
+        notModified: false,
+      );
+    }
+    throw ApiException(
+      statusCode: response.statusCode,
+      message: 'Security index fetch failed (HTTP ${response.statusCode})',
+    );
   }
 
   Future<String> fetchPwnedRange(String prefix5) async {
     final uri = Uri.parse('$_baseUrl/api/watchtower/pwned-range/$prefix5');
-    final response = await _http.get(uri, headers: _headers());
+    final response = await _http.get(uri, headers: _headers()).timeout(timeout);
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response.body;
     }
@@ -430,31 +467,111 @@ class OpenVaultApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> fetchSafeConfig() => _requestJson('GET', '/api/safe/config');
+  Future<Map<String, dynamic>> fetchSafeConfig() =>
+      _requestJson('GET', '/api/openvault/safe/config');
 
-  Future<Map<String, dynamic>> configureSafe({
-    required String encryptedSafeKey,
-    required String passphraseSalt,
-    required int passphraseKdfIterations,
-    String? recoveryEncryptedSafeKey,
-    String? recoveryVerifierHash,
+  Future<Map<String, dynamic>> setupSafe({
+    required int kdfType,
+    required int kdfIterations,
+    int? kdfMemory,
+    int? kdfParallelism,
+    required String passcodeSalt,
+    required String passcodeEncryptedSafeKey,
+    String? pinVerifierHash,
+    required String recoverySalt,
+    required int recoveryKdfIterations,
+    required String recoveryEncryptedSafeKey,
+    int autoLockMinutes = 3,
   }) {
     return _requestJson(
       'POST',
-      '/api/safe/config',
+      '/api/openvault/safe/setup',
       body: {
-        'encryptedSafeKey': encryptedSafeKey,
-        'passphraseSalt': passphraseSalt,
-        'passphraseKdfIterations': passphraseKdfIterations,
-        'recoveryEncryptedSafeKey': ?recoveryEncryptedSafeKey,
-        'recoveryVerifierHash': ?recoveryVerifierHash,
+        'kdfType': kdfType,
+        'kdfIterations': kdfIterations,
+        'kdfMemory': ?kdfMemory,
+        'kdfParallelism': ?kdfParallelism,
+        'passcodeSalt': passcodeSalt,
+        'passcodeEncryptedSafeKey': passcodeEncryptedSafeKey,
+        'pinVerifierHash': ?pinVerifierHash,
+        'recoverySalt': recoverySalt,
+        'recoveryKdfIterations': recoveryKdfIterations,
+        'recoveryEncryptedSafeKey': recoveryEncryptedSafeKey,
+        'autoLockMinutes': autoLockMinutes,
       },
     );
   }
 
   Future<List<Map<String, dynamic>>> listSafeItems() async {
-    final res = await _requestJson('GET', '/api/safe/items');
+    final res = await _requestJson('GET', '/api/openvault/safe/items');
     final items = res['items'] as List<dynamic>? ?? const [];
     return items.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createSafeItem({
+    required String category,
+    required String encryptedMetadata,
+    bool favorite = false,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/openvault/safe/items',
+      body: {
+        'category': category,
+        'encryptedMetadata': encryptedMetadata,
+        'favorite': favorite,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> uploadSafeItemBlob(
+    String id,
+    Uint8List ovsfBytes,
+  ) async {
+    final uri = Uri.parse('$_baseUrl/api/openvault/safe/items/$id/blob');
+    final request = http.Request('PUT', uri);
+    request.headers.addAll({
+      'Content-Type': 'application/octet-stream',
+      'Accept': 'application/json',
+      if (_accessToken != null && _accessToken!.isNotEmpty)
+        'Authorization': 'Bearer $_accessToken',
+    });
+    request.bodyBytes = ovsfBytes;
+    final streamed = await _http.send(request).timeout(timeout);
+    final response = await http.Response.fromStream(streamed).timeout(timeout);
+    final payload = _safeDecodeJson(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: (payload['message'] ?? payload['error'] ?? 'Safe upload failed')
+            .toString(),
+        payload: payload,
+      );
+    }
+    return payload;
+  }
+
+  Future<Uint8List> downloadSafeItemBlob(String id) async {
+    final uri = Uri.parse('$_baseUrl/api/openvault/safe/items/$id/blob');
+    final response = await _http
+        .get(
+          uri,
+          headers: {
+            if (_accessToken != null && _accessToken!.isNotEmpty)
+              'Authorization': 'Bearer $_accessToken',
+          },
+        )
+        .timeout(timeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: 'Safe download failed (HTTP ${response.statusCode})',
+      );
+    }
+    return response.bodyBytes;
+  }
+
+  Future<void> deleteSafeItemPermanently(String id) async {
+    await _requestJson('DELETE', '/api/openvault/safe/items/$id');
   }
 }

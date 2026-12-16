@@ -98,7 +98,22 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                      onTap: () {
+                      onTap: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final res = await ref
+                            .read(vaultStateProvider.notifier)
+                            .scanWatchtowerRemote();
+                        if (!mounted) return;
+                        if (!res.ok) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                res.error ?? 'Watchtower remote scan failed',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         setState(() {
                           _scanCount++;
                           _lastAuditAt = DateTime.now();
