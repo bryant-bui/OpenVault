@@ -44,6 +44,10 @@ Map<String, dynamic> encryptVaultItem(VaultItem item, String userKeyB64) {
   ];
 
   final cipherType = item.kind.baseCipherType;
+  final existingFido2 = item.rawEncryptedJson?['login'] is Map
+      ? (item.rawEncryptedJson!['login'] as Map)['fido2Credentials']
+      : null;
+  final existingHistory = item.rawEncryptedJson?['passwordHistory'];
   Map<String, dynamic>? login;
   if (cipherType == 1) {
     login = {
@@ -59,6 +63,7 @@ Map<String, dynamic> encryptVaultItem(VaultItem item, String userKeyB64) {
             },
           )
           .toList(growable: false),
+      'fido2Credentials': ?existingFido2,
     };
   }
 
@@ -103,6 +108,7 @@ Map<String, dynamic> encryptVaultItem(VaultItem item, String userKeyB64) {
     'card': ?card,
     'identity': ?identity,
     'fields': fields,
+    'passwordHistory': ?existingHistory,
   };
 }
 
@@ -162,6 +168,25 @@ VaultItem decryptVaultItem(Map<String, dynamic> cipherJson, String userKeyB64) {
     }
   }
 
+  final passkeys = <VaultPasskeySummary>[];
+  final fidoRaw = login?['fido2Credentials'] as List<dynamic>? ?? const [];
+  for (final rawCred in fidoRaw) {
+    if (rawCred is! Map<String, dynamic>) continue;
+    final rpId = _decOpt(rawCred['rpId'], userKeyB64, bridge) ?? '';
+    final userName = _decOpt(rawCred['userName'], userKeyB64, bridge) ?? '';
+    final credId = _decOpt(rawCred['credentialId'], userKeyB64, bridge) ?? '';
+    if (rpId.isNotEmpty || credId.isNotEmpty) {
+      passkeys.add(
+        VaultPasskeySummary(
+          rpId: rpId,
+          userName: userName,
+          credentialId: credId,
+          creationDate: rawCred['creationDate']?.toString(),
+        ),
+      );
+    }
+  }
+
   return VaultItem(
     id: cipherJson['id']?.toString() ?? '',
     kind: kind,
@@ -173,6 +198,7 @@ VaultItem decryptVaultItem(Map<String, dynamic> cipherJson, String userKeyB64) {
     password: _decOpt(login?['password'], userKeyB64, bridge),
     totp: _decOpt(login?['totp'], userKeyB64, bridge),
     uris: uris,
+    passkeys: passkeys,
     cardHolderName: _decOpt(card?['cardholderName'], userKeyB64, bridge),
     cardNumber: _decOpt(card?['number'], userKeyB64, bridge),
     cardBrand: _decOpt(card?['brand'], userKeyB64, bridge),

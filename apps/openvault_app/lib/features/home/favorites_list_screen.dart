@@ -629,8 +629,19 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: () =>
-                    ref.read(vaultStateProvider.notifier).toggleFavorite(item.id),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final ok = await ref
+                      .read(vaultStateProvider.notifier)
+                      .syncToggleFavorite(item.id);
+                  if (!ok) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(ref.read(vaultStateProvider).syncStatus),
+                      ),
+                    );
+                  }
+                },
                 child: SizedBox(
                   width: 36,
                   height: 36,

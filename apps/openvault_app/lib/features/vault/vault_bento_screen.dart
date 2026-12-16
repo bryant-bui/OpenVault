@@ -419,7 +419,13 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
       ),
     );
     if (name != null && name.isNotEmpty) {
-      await ref.read(vaultStateProvider.notifier).syncCreateFolder(name);
+      final created =
+          await ref.read(vaultStateProvider.notifier).syncCreateFolder(name);
+      if (created == null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
+        );
+      }
     }
   }
 
@@ -3801,9 +3807,23 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                   ),
                                   const SizedBox(width: OvSpacing.gutterXs),
                                   InkWell(
-                                    onTap: () => ref
-                                        .read(vaultStateProvider.notifier)
-                                        .syncRestore(item.id),
+                                    onTap: () async {
+                                      final ok = await ref
+                                          .read(vaultStateProvider.notifier)
+                                          .syncRestore(item.id);
+                                      if (!ok && context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              ref
+                                                  .read(vaultStateProvider)
+                                                  .syncStatus,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
                                     borderRadius:
                                         BorderRadius.circular(OvRadius.full),
                                     child: Container(
@@ -3839,9 +3859,21 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                             : 'Delete Forever',
                                       );
                                       if (!ok || !context.mounted) return;
-                                      await ref
+                                      final purged = await ref
                                           .read(vaultStateProvider.notifier)
                                           .syncPurge(item.id);
+                                      if (!purged && context.mounted) {
+                                        ScaffoldMessenger.of(context)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              ref
+                                                  .read(vaultStateProvider)
+                                                  .syncStatus,
+                                            ),
+                                          ),
+                                        );
+                                      }
                                     },
                                     borderRadius:
                                         BorderRadius.circular(OvRadius.full),

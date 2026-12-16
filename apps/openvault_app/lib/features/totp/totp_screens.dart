@@ -1320,36 +1320,47 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                           child: FilledButton.icon(
                             onPressed: validCode == null
                                 ? null
-                                : () {
+                                : () async {
+                                    final notifier =
+                                        ref.read(vaultStateProvider.notifier);
+                                    final VaultItem? saved;
                                     if (!useNewMode) {
-                                      ref
-                                          .read(vaultStateProvider.notifier)
-                                          .linkTotpToItem(
-                                            itemId: effectiveTarget.id,
-                                            otpauthUri: normalizedUri,
-                                          );
-                                      context.go(
-                                        '/items/detail/${effectiveTarget.id}',
+                                      saved = await notifier.syncUpsertItem(
+                                        effectiveTarget.copyWith(
+                                          totp: normalizedUri,
+                                        ),
                                       );
                                     } else {
                                       final title = meta.issuer.isNotEmpty
                                           ? meta.issuer
                                           : 'New 2FA Account';
-                                      final saved = ref
-                                          .read(vaultStateProvider.notifier)
-                                          .upsertItem(
-                                            VaultItem(
-                                              id: '',
-                                              kind: VaultItemKind.login,
-                                              name: title,
-                                              username: meta.account.isNotEmpty
-                                                  ? meta.account
-                                                  : null,
-                                              totp: normalizedUri,
-                                            ),
-                                          );
-                                      context.go('/items/detail/${saved.id}');
+                                      saved = await notifier.syncUpsertItem(
+                                        VaultItem(
+                                          id: '',
+                                          kind: VaultItemKind.login,
+                                          name: title,
+                                          username: meta.account.isNotEmpty
+                                              ? meta.account
+                                              : null,
+                                          totp: normalizedUri,
+                                        ),
+                                      );
                                     }
+                                    if (!context.mounted) return;
+                                    if (saved == null) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            ref
+                                                .read(vaultStateProvider)
+                                                .syncStatus,
+                                          ),
+                                        ),
+                                      );
+                                      return;
+                                    }
+                                    context.go('/items/detail/${saved.id}');
                                   },
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,

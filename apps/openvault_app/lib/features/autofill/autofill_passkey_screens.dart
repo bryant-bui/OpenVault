@@ -1086,13 +1086,21 @@ class _AutofillSavePasswordScreenState
             password: password,
             uris: [domain.contains('://') ? domain : 'https://$displayHost'],
           );
-    ref.read(vaultStateProvider.notifier).upsertItem(item);
+    final saved = await ref
+        .read(vaultStateProvider.notifier)
+        .syncUpsertItem(item);
+    if (!mounted) return;
+    if (saved == null) {
+      setState(() {
+        _error = ref.read(vaultStateProvider).syncStatus;
+      });
+      return;
+    }
 
     _syncNativeSafetyState(ref.read(vaultStateProvider));
 
-    if (!mounted) return;
     if (widget.onSaved != null) {
-      widget.onSaved!(item);
+      widget.onSaved!(saved);
     } else {
       Navigator.of(context).maybePop(true);
     }

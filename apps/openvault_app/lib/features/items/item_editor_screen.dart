@@ -324,6 +324,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             customFields: customFields,
             ovIcon: _existing?.ovIcon,
             allowSubdomain: _allowSubdomain,
+            revisionDate: _existing?.revisionDate,
             deletedDate: _existing?.deletedDate,
             rawEncryptedJson: _existing?.rawEncryptedJson,
           ),

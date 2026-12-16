@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -30,8 +32,12 @@ String _resolveRustDllPath() {
 class _FakeBackendState {
   bool signupDisabled = false;
   bool offline = false;
+  bool returnNonJson502 = false;
+  Duration? artificialDelay;
   Map<String, dynamic>? user;
   String? activeToken;
+  String? activeRefreshToken;
+  String? lastLogoutRefreshToken;
   final List<Map<String, dynamic>> folders = [];
   final List<Map<String, dynamic>> ciphers = [];
   final List<String> deletedCipherIds = [];
@@ -39,8 +45,14 @@ class _FakeBackendState {
 
   MockClient buildClient() {
     return MockClient((request) async {
+      if (artificialDelay != null) {
+        await Future<void>.delayed(artificialDelay!);
+      }
       if (offline) {
         throw const SocketException('Connection refused');
+      }
+      if (returnNonJson502) {
+        return http.Response('<html><body>502 Bad Gateway</body></html>', 502);
       }
       final path = request.url.path;
 
@@ -117,9 +129,11 @@ class _FakeBackendState {
           );
         }
         activeToken = 'jwt-${_seq++}';
+        activeRefreshToken = 'rt-${_seq++}';
         return http.Response(
           jsonEncode({
             'access_token': activeToken,
+            'refresh_token': activeRefreshToken,
             'expires_in': 3600,
             'token_type': 'Bearer',
             'Key': user!['key'],
@@ -142,19 +156,35 @@ class _FakeBackendState {
       }
 
       if (request.method == 'POST' && path == '/api/accounts/logout') {
+        final body = request.body.isNotEmpty
+            ? jsonDecode(request.body) as Map<String, dynamic>
+            : <String, dynamic>{};
+        lastLogoutRefreshToken = body['refreshToken']?.toString();
         activeToken = null;
+        activeRefreshToken = null;
         return http.Response(jsonEncode({'ok': true}), 200);
       }
 
       if (request.method == 'GET' && path == '/api/sync') {
         final since = request.url.queryParameters['since'];
+        final isDelta = since != null && since.isNotEmpty;
+        final outFolders = isDelta
+            ? folders
+                .where((f) => (f['revisionDate']?.toString() ?? '').compareTo(since) > 0)
+                .toList()
+            : folders;
+        final outCiphers = isDelta
+            ? ciphers
+                .where((c) => (c['revisionDate']?.toString() ?? '').compareTo(since) > 0)
+                .toList()
+            : ciphers;
         return http.Response(
           jsonEncode({
             'object': 'sync',
-            'delta': since != null && since.isNotEmpty,
+            'delta': isDelta,
             'serverRevisionDate': DateTime.now().toUtc().toIso8601String(),
-            'folders': folders,
-            'ciphers': ciphers,
+            'folders': outFolders,
+            'ciphers': outCiphers,
             'hardDeletedCipherIds': deletedCipherIds,
             'hardDeletedFolderIds': const <String>[],
           }),
@@ -251,6 +281,7 @@ class _FakeBackendState {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() {
     RustCryptoBridge.instance = RustCryptoBridge(
       explicitLibraryPath: _resolveRustDllPath(),
@@ -428,5 +459,244 @@ void main() {
       expect(container.read(vaultStateProvider).syncStatus, startsWith('Sync error:'));
     },
     timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Backend review regression 1: TLS enforcement and empty release default',
+    () async {
+      expect(defaultServerUrl(releaseMode: true), isEmpty);
+      expect(defaultServerUrl(releaseMode: false), 'http://127.0.0.1:8787');
+      expect(isAllowedRemoteServerUrl('http://vault.example.com'), isFalse);
+      expect(
+        isAllowedRemoteServerUrl('http://127.0.0.1:8787', releaseMode: true),
+        isFalse,
+      );
+      expect(
+        isAllowedRemoteServerUrl('http://127.0.0.1:8787', releaseMode: false),
+        isTrue,
+      );
+      expect(
+        isAllowedRemoteServerUrl('https://vault.example.com', releaseMode: true),
+        isTrue,
+      );
+
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState();
+      final container = ProviderContainer(
+        overrides: [
+          httpClientProvider.overrideWithValue(backend.buildClient()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      final ok = await auth.signIn(
+        serverUrl: 'http://vault.example.com',
+        email: 'user@example.org',
+        masterPassword: 'StrongPassword!1',
+      );
+      expect(ok, isFalse);
+      expect(
+        container.read(authStateProvider).lastError,
+        contains('HTTPS is required'),
+      );
+    },
+  );
+
+  test(
+    'Backend review regression 2 & 3: cold-restart fail-closed unlock, no silent local fallback, and preserve fido2Credentials + passwordHistory',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState();
+      final client = backend.buildClient();
+
+      // Seed remote account + cipher with fido2Credentials and passwordHistory
+      final c1 = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(client)],
+      );
+      addTearDown(c1.dispose);
+      final auth1 = c1.read(authStateProvider.notifier);
+      final vault1 = c1.read(vaultStateProvider.notifier);
+      expect(
+        await auth1.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'cold.restart@example.org',
+          masterPassword: 'ColdRestartPassword!1',
+        ),
+        isTrue,
+      );
+      final created = await vault1.syncUpsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.login,
+          name: 'Passkey Site',
+          username: 'cold@example.org',
+          password: 'InitialPassword!1',
+          uris: ['https://passkey.example.org'],
+        ),
+      );
+      expect(created, isNotNull);
+
+      // Inject fido2Credentials & passwordHistory on server cipher (as created by Extension/WebAuthn)
+      final bridge = RustCryptoBridge.instance;
+      final key = auth1.userKeyB64!;
+      backend.ciphers[0]['login']['fido2Credentials'] = [
+        {
+          'credentialId': bridge.encryptString('cred-abc', key),
+          'keyType': bridge.encryptString('public-key', key),
+          'keyAlgorithm': bridge.encryptString('ES256', key),
+          'keyCurve': bridge.encryptString('P-256', key),
+          'keyValue': bridge.encryptString('pem-pub', key),
+          'rpId': bridge.encryptString('passkey.example.org', key),
+          'userName': bridge.encryptString('cold@example.org', key),
+          'counter': bridge.encryptString('0', key),
+          'discoverable': bridge.encryptString('true', key),
+          'creationDate': '2026-12-15T10:00:00Z',
+        },
+      ];
+      backend.ciphers[0]['passwordHistory'] = [
+        {
+          'password': bridge.encryptString('OlderPassword!0', key),
+          'lastUsedDate': '2026-12-01T10:00:00Z',
+        },
+      ];
+
+      // Simulate cold restart (new ProviderContainer, SharedPreferences still has ov_authenticated=true, no RAM verifier/token)
+      SharedPreferences.setMockInitialValues({
+        'ov_authenticated': true,
+        'ov_server_url': 'http://127.0.0.1:8787',
+        'ov_email': 'cold.restart@example.org',
+      });
+      final c2 = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(client)],
+      );
+      addTearDown(c2.dispose);
+      final auth2 = c2.read(authStateProvider.notifier);
+      final vault2 = c2.read(vaultStateProvider.notifier);
+
+      // Wrong password must fail closed (never accept arbitrary password!)
+      expect(await auth2.unlockWithMasterPassword('AnyWrongPassword'), isFalse);
+      expect(c2.read(authStateProvider).isUnlocked, isFalse);
+
+      // Unauthenticated remote syncUpsertItem must fail closed (never silently save to RAM)
+      final unauthSave = await vault2.syncUpsertItem(
+        const VaultItem(id: '', kind: VaultItemKind.login, name: 'ShouldFail'),
+      );
+      expect(unauthSave, isNull);
+      expect(c2.read(vaultStateProvider).syncStatus, contains('Session expired'));
+
+      // Correct password re-authenticates via backend and syncs cipher + passkey
+      expect(
+        await auth2.unlockWithMasterPassword('ColdRestartPassword!1'),
+        isTrue,
+      );
+      expect(c2.read(vaultStateProvider).activeItems, hasLength(1));
+      final syncedItem = c2.read(vaultStateProvider).activeItems.first;
+      expect(syncedItem.passkeys, hasLength(1));
+
+      // Editing synced item preserves fido2Credentials and passwordHistory on server
+      final edited = await vault2.syncUpsertItem(
+        syncedItem.copyWith(notes: 'Updated notes'),
+      );
+      expect(edited, isNotNull);
+      expect(backend.ciphers[0]['login']['fido2Credentials'], hasLength(1));
+      expect(backend.ciphers[0]['passwordHistory'], hasLength(1));
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Backend review regression 4: logout revokes refresh token and wipes secrets, clipboard, and autofill snapshot',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final nativeCalls = <MethodCall>[];
+      const nativeChannel = MethodChannel('io.openvault.app/native');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeChannel, (call) async {
+        nativeCalls.add(call);
+        return true;
+      });
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async => null);
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(nativeChannel, null);
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final backend = _FakeBackendState();
+      final container = ProviderContainer(
+        overrides: [
+          httpClientProvider.overrideWithValue(backend.buildClient()),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'wipe.user@example.org',
+          masterPassword: 'WipePassword!1',
+          displayName: 'Wipe User',
+        ),
+        isTrue,
+      );
+      final expectedRt = auth.api.refreshToken;
+      expect(expectedRt, isNotEmpty);
+
+      await container.read(clipboardCountdownProvider.notifier).copySensitive(
+            label: 'Secret',
+            value: 'TopSecretClipboardValue',
+          );
+      container.read(appSettingsProvider.notifier).addLocalBackup('{"format":"ovbk-v1"}');
+      container.read(vaultStateProvider.notifier).recordSearchQuery('secret-search');
+
+      await auth.signOut();
+
+      expect(backend.lastLogoutRefreshToken, expectedRt);
+      expect(auth.api.accessToken, isNull);
+      expect(auth.api.refreshToken, isNull);
+      expect(container.read(authStateProvider).recoveryKitCode, isNull);
+      expect(container.read(authStateProvider).email, isEmpty);
+      expect(container.read(appSettingsProvider).localBackups, isEmpty);
+      expect(container.read(vaultStateProvider).recentSearches, isEmpty);
+      expect(container.read(clipboardCountdownProvider).isActive, isFalse);
+      final syncCall = nativeCalls.lastWhere(
+        (c) => c.method == 'syncAutofillSnapshot',
+      );
+      expect(
+        jsonDecode((syncCall.arguments as Map)['entriesJson'] as String),
+        isEmpty,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Backend review regression 5: non-JSON 502 returns ApiException and timeout throws TimeoutException',
+    () async {
+      final backend = _FakeBackendState()..returnNonJson502 = true;
+      final api = OpenVaultApiClient(
+        baseUrl: 'https://vault.example.com',
+        httpClient: backend.buildClient(),
+        timeout: const Duration(milliseconds: 80),
+      );
+
+      await expectLater(
+        api.prelogin('a@example.org'),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 502),
+        ),
+      );
+
+      backend.returnNonJson502 = false;
+      backend.artificialDelay = const Duration(milliseconds: 250);
+      await expectLater(
+        api.prelogin('a@example.org'),
+        throwsA(isA<TimeoutException>()),
+      );
+    },
   );
 }

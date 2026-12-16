@@ -1014,10 +1014,23 @@ class _WatchtowerRemediateScreenState
                     ],
 
                     FilledButton.icon(
-                      onPressed: () {
-                        ref.read(vaultStateProvider.notifier).upsertItem(
+                      onPressed: () async {
+                        final saved = await ref
+                            .read(vaultStateProvider.notifier)
+                            .syncUpsertItem(
                               item.copyWith(password: _suggestedPassword),
                             );
+                        if (!context.mounted) return;
+                        if (saved == null) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ref.read(vaultStateProvider).syncStatus,
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         if (context.canPop()) {
                           context.pop();
                         } else {

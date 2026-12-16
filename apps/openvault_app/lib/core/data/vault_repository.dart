@@ -27,7 +27,7 @@ enum OpenVaultAppIcon {
 
 class AuthState {
   const AuthState({
-    this.serverUrl = kDefaultServerUrl,
+    this.serverUrl = '',
     this.email = '',
     this.displayName = '',
     this.isAuthenticated = false,
@@ -71,6 +71,7 @@ class AuthState {
     OpenVaultAppIcon? appIcon,
     int? autoLockMinutes,
     String? recoveryKitCode,
+    bool clearRecoveryKit = false,
     String? lastError,
     bool clearError = false,
     bool? isBusy,
@@ -87,7 +88,8 @@ class AuthState {
       vaultPlusTourSeen: vaultPlusTourSeen ?? this.vaultPlusTourSeen,
       appIcon: appIcon ?? this.appIcon,
       autoLockMinutes: autoLockMinutes ?? this.autoLockMinutes,
-      recoveryKitCode: recoveryKitCode ?? this.recoveryKitCode,
+      recoveryKitCode:
+          clearRecoveryKit ? null : (recoveryKitCode ?? this.recoveryKitCode),
       lastError: clearError ? null : (lastError ?? this.lastError),
       isBusy: isBusy ?? this.isBusy,
     );
@@ -105,11 +107,12 @@ class AuthNotifier extends Notifier<AuthState> {
   int? _localKdfMemory = 64;
   int? _localKdfParallelism = 4;
   OpenVaultApiClient? _api;
+  Future<void>? _loadPrefsFuture;
 
   @override
   AuthState build() {
-    _loadPrefs();
-    return const AuthState();
+    _loadPrefsFuture = _loadPrefs();
+    return AuthState(serverUrl: kDefaultServerUrl);
   }
 
   OpenVaultApiClient get api => _api ??= OpenVaultApiClient(
@@ -132,8 +135,9 @@ class AuthNotifier extends Notifier<AuthState> {
         (v) => v.id == iconId,
         orElse: () => OpenVaultAppIcon.classicRoyal,
       );
+      final loadedUrl = prefs.getString('ov_server_url') ?? state.serverUrl;
       state = state.copyWith(
-        serverUrl: prefs.getString('ov_server_url') ?? state.serverUrl,
+        serverUrl: loadedUrl,
         email: prefs.getString('ov_email') ?? state.email,
         displayName: prefs.getString('ov_display_name') ?? state.displayName,
         isAuthenticated: prefs.getBool('ov_authenticated') ?? false,
@@ -144,6 +148,7 @@ class AuthNotifier extends Notifier<AuthState> {
         autoLockMinutes: prefs.getInt('ov_autolock_minutes') ?? 5,
         appIcon: appIcon,
       );
+      _api?.setServerUrl(loadedUrl);
     } catch (_) {
       // Safe fallback under unit tests without SharedPreferences channel mock.
     }
@@ -235,6 +240,13 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       final remote = isRemoteServerUrl(serverUrl);
+      if (remote && !isAllowedRemoteServerUrl(serverUrl)) {
+        state = state.copyWith(
+          isBusy: false,
+          lastError: 'HTTPS is required for remote servers',
+        );
+        return false;
+      }
       final userKey = bridge.generateUserSymmetricKeyB64();
       String? kdfSalt;
       if (remote) {
@@ -336,6 +348,13 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       final remote = isRemoteServerUrl(serverUrl);
+      if (remote && !isAllowedRemoteServerUrl(serverUrl)) {
+        state = state.copyWith(
+          isBusy: false,
+          lastError: 'HTTPS is required for remote servers',
+        );
+        return false;
+      }
       var kdf = 0;
       var kdfIterations = 600000;
       int? kdfMemory;
@@ -417,6 +436,25 @@ class AuthNotifier extends Notifier<AuthState> {
 
   Future<bool> unlockWithMasterPassword(String masterPassword) async {
     if (masterPassword.isEmpty || state.isBusy) return false;
+    await (_loadPrefsFuture ?? Future<void>.value());
+    final remote = isRemoteServerUrl(state.serverUrl);
+    if (remote &&
+        (_localMasterVerifier == null ||
+            api.accessToken == null ||
+            api.accessToken!.isEmpty)) {
+      if (state.email.trim().isEmpty) {
+        state = state.copyWith(
+          lastError: 'Session expired — sign in again',
+        );
+        return false;
+      }
+      return signIn(
+        serverUrl: state.serverUrl,
+        email: state.email,
+        masterPassword: masterPassword,
+      );
+    }
+
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
@@ -608,10 +646,21 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  void lockVault() {
+  Future<void> _wipeEphemeralSecrets() async {
     _userKeyB64 = null;
     ref.read(vaultPlusStateProvider.notifier).lockSafe();
+    final vault = ref.read(vaultStateProvider);
     ref.read(vaultStateProvider.notifier).clearVault();
+    await ref.read(clipboardCountdownProvider.notifier).clearNow();
+    await NativeAndroidBridge.syncAutofillSnapshot(
+      entries: const [],
+      antiPhishingEnabled: vault.antiPhishingEnabled,
+      neverSaveDomains: vault.neverSaveDomains,
+    );
+  }
+
+  void lockVault() {
+    unawaited(_wipeEphemeralSecrets());
     state = state.copyWith(isUnlocked: false);
   }
 
@@ -625,19 +674,28 @@ class AuthNotifier extends Notifier<AuthState> {
         // Always wipe local keys even if server is unreachable.
       }
     }
-    _userKeyB64 = null;
     _protectedUserKey = null;
     _localMasterVerifier = null;
     _localKdfSalt = null;
     api.setAccessToken(null);
-    ref.read(vaultPlusStateProvider.notifier).lockSafe();
-    ref.read(vaultStateProvider.notifier).clearVault();
+    api.setRefreshToken(null);
+    await _wipeEphemeralSecrets();
+    ref.read(vaultStateProvider.notifier).clearRecentSearches();
+    ref.read(appSettingsProvider.notifier).clearLocalBackups();
     state = state.copyWith(
+      email: '',
+      displayName: '',
+      clearRecoveryKit: true,
       isAuthenticated: false,
       isUnlocked: false,
       clearError: true,
     );
-    await _savePref((p) => p.setBool('ov_authenticated', false));
+    await _savePref((p) async {
+      await p.setBool('ov_authenticated', false);
+      await p.remove('ov_email');
+      await p.remove('ov_display_name');
+      await p.remove('ov_password_hint');
+    });
   }
 }
 
@@ -714,6 +772,7 @@ class VaultState {
     bool? antiPhishingEnabled,
     String? syncStatus,
     String? lastSyncedAt,
+    bool clearLastSyncedAt = false,
     VaultItemKind? selectedKindFilter,
     bool clearKindFilter = false,
   }) {
@@ -727,7 +786,8 @@ class VaultState {
       neverSaveDomains: neverSaveDomains ?? this.neverSaveDomains,
       antiPhishingEnabled: antiPhishingEnabled ?? this.antiPhishingEnabled,
       syncStatus: syncStatus ?? this.syncStatus,
-      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
+      lastSyncedAt:
+          clearLastSyncedAt ? null : (lastSyncedAt ?? this.lastSyncedAt),
       selectedKindFilter: clearKindFilter
           ? null
           : (selectedKindFilter ?? this.selectedKindFilter),
@@ -872,7 +932,12 @@ class VaultNotifier extends Notifier<VaultState> {
 
   void clearVault() {
     _isDemoSeeded = false;
-    state = state.copyWith(items: const [], folders: const []);
+    state = state.copyWith(
+      items: const [],
+      folders: const [],
+      pendingConflicts: const [],
+      clearLastSyncedAt: true,
+    );
   }
 
   void clearDemoItemsIfPresent() {
@@ -1012,10 +1077,20 @@ class VaultNotifier extends Notifier<VaultState> {
     addConflict(conflict);
   }
 
-  void resolveConflict(String itemId, {required bool keepLocal}) {
+  Future<void> resolveConflict(String itemId, {required bool keepLocal}) async {
     final conflict = state.pendingConflicts.where((c) => c.itemId == itemId).firstOrNull;
     if (conflict == null) return;
-    upsertItem(keepLocal ? conflict.localVersion : conflict.serverVersion);
+    final target = keepLocal
+        ? conflict.localVersion.copyWith(revisionDate: conflict.serverRevisionDate)
+        : conflict.serverVersion;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      if (_failIfRemoteSessionExpired()) return;
+      upsertItem(target);
+    } else {
+      final saved = await syncUpsertItem(target);
+      if (saved == null) return;
+    }
     state = state.copyWith(
       pendingConflicts: state.pendingConflicts
           .where((c) => c.itemId != itemId)
@@ -1023,17 +1098,24 @@ class VaultNotifier extends Notifier<VaultState> {
     );
   }
 
-  void resolveConflictKeepBoth(String itemId) {
+  Future<void> resolveConflictKeepBoth(String itemId) async {
     final conflict = state.pendingConflicts.where((c) => c.itemId == itemId).firstOrNull;
     if (conflict == null) return;
-    upsertItem(conflict.localVersion);
-    final srv = conflict.serverVersion;
-    upsertItem(
-      srv.copyWith(
-        id: '',
-        name: '${srv.name} (Cloud)',
-      ),
+    final auth = ref.read(authStateProvider.notifier);
+    final localTarget = conflict.localVersion.copyWith(
+      revisionDate: conflict.serverRevisionDate,
     );
+    final srv = conflict.serverVersion;
+    final cloudCopy = srv.copyWith(id: '', name: '${srv.name} (Cloud)');
+    if (!auth.isRemoteAuthenticated) {
+      if (_failIfRemoteSessionExpired()) return;
+      upsertItem(localTarget);
+      upsertItem(cloudCopy);
+    } else {
+      final savedLocal = await syncUpsertItem(localTarget);
+      if (savedLocal == null) return;
+      await syncUpsertItem(cloudCopy);
+    }
     state = state.copyWith(
       pendingConflicts: state.pendingConflicts
           .where((c) => c.itemId != itemId)
@@ -1337,7 +1419,20 @@ class VaultNotifier extends Notifier<VaultState> {
     }
   }
 
+  bool _failIfRemoteSessionExpired() {
+    final authState = ref.read(authStateProvider);
+    final auth = ref.read(authStateProvider.notifier);
+    if (authState.isAuthenticated &&
+        isRemoteServerUrl(authState.serverUrl) &&
+        !auth.isRemoteAuthenticated) {
+      state = state.copyWith(syncStatus: 'Session expired — sign in again');
+      return true;
+    }
+    return false;
+  }
+
   Future<bool> triggerSyncNow() async {
+    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
       final now = DateTime.now();
@@ -1418,8 +1513,10 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   /// Creates or updates a cipher on the remote backend (when connected) with
-  /// E2EE encryption and 409 conflict detection. Never fakes success on error.
+  /// E2EE encryption and 409 conflict detection. Never fakes success on error
+  /// and never silently falls back to local RAM when a remote server is configured.
   Future<VaultItem?> syncUpsertItem(VaultItem draft) async {
+    if (_failIfRemoteSessionExpired()) return null;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
       return upsertItem(draft);
@@ -1468,6 +1565,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<bool> syncSoftDelete(String id) async {
+    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
       softDelete(id);
@@ -1485,6 +1583,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<bool> syncRestore(String id) async {
+    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
       restore(id);
@@ -1502,6 +1601,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<bool> syncPurge(String id) async {
+    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
       purge(id);
@@ -1519,6 +1619,7 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   Future<VaultFolder?> syncCreateFolder(String name) async {
+    if (_failIfRemoteSessionExpired()) return null;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
       return createFolder(name);
@@ -1536,6 +1637,13 @@ class VaultNotifier extends Notifier<VaultState> {
       state = state.copyWith(syncStatus: 'Sync error: $e');
       return null;
     }
+  }
+
+  Future<bool> syncToggleFavorite(String id) async {
+    final item = findById(id);
+    if (item == null) return false;
+    final saved = await syncUpsertItem(item.copyWith(favorite: !item.favorite));
+    return saved != null;
   }
 
   WatchtowerSummary computeWatchtower() {
@@ -1673,7 +1781,9 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
         final next = state.remainingSeconds - 1;
         if (next <= 0) {
           timer.cancel();
-          await Clipboard.setData(const ClipboardData(text: ''));
+          try {
+            await Clipboard.setData(const ClipboardData(text: ''));
+          } catch (_) {}
           if (ref.mounted) {
             state = const ClipboardCountdownState();
           }
@@ -1686,7 +1796,9 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
         }
       });
     }
-    await Clipboard.setData(ClipboardData(text: value));
+    try {
+      await Clipboard.setData(ClipboardData(text: value));
+    } catch (_) {}
     await NativeAndroidBridge.copySensitive(
       label: label,
       value: value,
@@ -1697,7 +1809,9 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
   Future<void> clearNow() async {
     _timer?.cancel();
     state = const ClipboardCountdownState();
-    await Clipboard.setData(const ClipboardData(text: ''));
+    try {
+      await Clipboard.setData(const ClipboardData(text: ''));
+    } catch (_) {}
   }
 }
 
@@ -1988,6 +2102,10 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
           .where((b) => b.id != id)
           .toList(growable: false),
     );
+  }
+
+  void clearLocalBackups() {
+    state = state.copyWith(localBackups: const <LocalBackupRecord>[]);
   }
 
   Future<void> resetDefaults() async {

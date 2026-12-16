@@ -1,15 +1,29 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-/// Config-driven server URL (`--dart-define=OPENVAULT_SERVER_URL=...`).
-/// Defaults to local `cf dev` origin; never hardcodes a private/production URL.
-const String kDefaultServerUrl = String.fromEnvironment(
+const String _envServerUrl = String.fromEnvironment(
   'OPENVAULT_SERVER_URL',
-  defaultValue: 'http://127.0.0.1:8787',
+  defaultValue: '',
 );
 
-/// Returns true only when [url] is a valid `http://` or `https://` origin.
+/// Config-driven default server URL (`--dart-define=OPENVAULT_SERVER_URL=...`).
+/// Empty in release builds unless overridden; defaults to local `cf dev`
+/// loopback origin only in debug/profile builds.
+String defaultServerUrl({bool releaseMode = kReleaseMode}) {
+  if (_envServerUrl.isNotEmpty) return _envServerUrl;
+  return releaseMode ? '' : 'http://127.0.0.1:8787';
+}
+
+String get kDefaultServerUrl => defaultServerUrl();
+
+bool isLoopbackHost(String host) {
+  final h = host.trim().toLowerCase();
+  return h == '127.0.0.1' || h == 'localhost' || h == '10.0.2.2' || h == '::1';
+}
+
+/// Returns true when [url] is an HTTP(S) URL (distinct from `'local'` test mode).
 bool isRemoteServerUrl(String url) {
   final trimmed = url.trim();
   if (trimmed.isEmpty || trimmed == 'local') return false;
@@ -17,6 +31,19 @@ bool isRemoteServerUrl(String url) {
   return uri != null &&
       (uri.scheme == 'http' || uri.scheme == 'https') &&
       uri.host.isNotEmpty;
+}
+
+/// Enforces HTTPS for all remote servers. Cleartext `http://` is permitted
+/// ONLY for loopback dev hosts in non-release builds.
+bool isAllowedRemoteServerUrl(String url, {bool releaseMode = kReleaseMode}) {
+  final trimmed = url.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || uri.host.isEmpty) return false;
+  if (uri.scheme == 'https') return true;
+  if (uri.scheme == 'http') {
+    return !releaseMode && isLoopbackHost(uri.host);
+  }
+  return false;
 }
 
 final httpClientProvider = Provider<http.Client>((ref) => http.Client());
@@ -75,15 +102,19 @@ class OpenVaultApiClient {
   OpenVaultApiClient({
     required String baseUrl,
     http.Client? httpClient,
+    this.timeout = const Duration(seconds: 20),
   })  : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
         _http = httpClient ?? http.Client();
 
   String _baseUrl;
   final http.Client _http;
+  final Duration timeout;
   String? _accessToken;
+  String? _refreshToken;
 
   String get baseUrl => _baseUrl;
   String? get accessToken => _accessToken;
+  String? get refreshToken => _refreshToken;
 
   void setServerUrl(String baseUrl) {
     _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
@@ -91,6 +122,20 @@ class OpenVaultApiClient {
 
   void setAccessToken(String? token) {
     _accessToken = token;
+  }
+
+  void setRefreshToken(String? token) {
+    _refreshToken = token;
+  }
+
+  Map<String, dynamic> _safeDecodeJson(String body) {
+    if (body.trim().isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } on FormatException {
+      return <String, dynamic>{};
+    }
   }
 
   Map<String, String> _headers({bool auth = true, Map<String, String>? extra}) {
@@ -121,10 +166,9 @@ class OpenVaultApiClient {
       request.body = body is String ? body : jsonEncode(body);
     }
 
-    final streamed = await _http.send(request);
-    final response = await http.Response.fromStream(streamed);
-    final decoded = response.body.isNotEmpty ? jsonDecode(response.body) : null;
-    final payload = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    final streamed = await _http.send(request).timeout(timeout);
+    final response = await http.Response.fromStream(streamed).timeout(timeout);
+    final payload = _safeDecodeJson(response.body);
 
     if (response.statusCode == 409) {
       final serverCipher = payload['serverCipher'];
@@ -206,33 +250,36 @@ class OpenVaultApiClient {
     String deviceLabel = 'OpenVault Android',
   }) async {
     final uri = Uri.parse('$_baseUrl/identity/connect/token');
-    final response = await _http.post(
-      uri,
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'X-Device-Label': deviceLabel,
-      },
-      body: {
-        'grant_type': 'password',
-        'username': email,
-        'password': masterPasswordHash,
-        'scope': 'api offline_access',
-        'client_id': 'mobile',
-        'deviceName': deviceLabel,
-      },
-    );
-    final payload = response.body.isNotEmpty
-        ? jsonDecode(response.body) as Map<String, dynamic>
-        : <String, dynamic>{};
+    final response = await _http
+        .post(
+          uri,
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded',
+            'X-Device-Label': deviceLabel,
+          },
+          body: {
+            'grant_type': 'password',
+            'username': email,
+            'password': masterPasswordHash,
+            'scope': 'api offline_access',
+            'client_id': 'mobile',
+            'deviceName': deviceLabel,
+          },
+        )
+        .timeout(timeout);
+    final payload = _safeDecodeJson(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         statusCode: response.statusCode,
-        message: (payload['error_description'] ?? payload['error'] ?? 'Login failed')
+        message: (payload['error_description'] ??
+                payload['error'] ??
+                'HTTP ${response.statusCode}')
             .toString(),
         payload: payload,
       );
     }
     _accessToken = payload['access_token']?.toString();
+    _refreshToken = payload['refresh_token']?.toString();
     return payload;
   }
 
@@ -282,7 +329,19 @@ class OpenVaultApiClient {
   }
 
   Future<void> logout() async {
-    await _requestJson('POST', '/api/accounts/logout');
+    final rt = _refreshToken;
+    try {
+      await _requestJson(
+        'POST',
+        '/api/accounts/logout',
+        body: {
+          if (rt != null && rt.isNotEmpty) 'refreshToken': rt,
+        },
+      );
+    } finally {
+      _accessToken = null;
+      _refreshToken = null;
+    }
   }
 
   Future<void> revokeDevice(String id) async {

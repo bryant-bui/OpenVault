@@ -217,9 +217,20 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       icon: Symbols.star,
                       fill: item.favorite ? 1.0 : 0.0,
                       iconColor: item.favorite ? ov.warning : ov.onSurfaceVariant,
-                      onTap: () => ref
-                          .read(vaultStateProvider.notifier)
-                          .toggleFavorite(item.id),
+                      onTap: () async {
+                        final ok = await ref
+                            .read(vaultStateProvider.notifier)
+                            .syncToggleFavorite(item.id);
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ref.read(vaultStateProvider).syncStatus,
+                              ),
+                            ),
+                          );
+                        }
+                      },
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     Material(
