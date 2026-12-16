@@ -118,6 +118,17 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                           _scanCount++;
                           _lastAuditAt = DateTime.now();
                         });
+                        if (!res.ranRemote) {
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isVi
+                                    ? 'Đã quét cục bộ (chưa kiểm tra HIBP do chưa kết nối máy chủ).'
+                                    : 'Local scan only — HIBP not checked without a remote session.',
+                              ),
+                            ),
+                          );
+                        }
                       },
                       padding: const EdgeInsets.symmetric(
                         horizontal: OvSpacing.gutterMd,

@@ -82,6 +82,15 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         );
     } else {
       _activityTick.value++;
+      final synced = await ref.read(vaultPlusStateProvider.notifier).syncSafeFromServer();
+      if (!synced && mounted) {
+        final err = ref.read(vaultPlusStateProvider).lastError;
+        if (err != null && err.isNotEmpty) {
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(SnackBar(content: Text(err)));
+        }
+      }
     }
   }
 
@@ -881,6 +890,15 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     if (ok) {
       _passCtrl.clear();
       _activityTick.value++;
+      final synced = await ref.read(vaultPlusStateProvider.notifier).syncSafeFromServer();
+      if (!synced && mounted) {
+        final err = ref.read(vaultPlusStateProvider).lastError;
+        if (err != null && err.isNotEmpty) {
+          ScaffoldMessenger.of(context)
+            ..clearSnackBars()
+            ..showSnackBar(SnackBar(content: Text(err)));
+        }
+      }
     }
   }
 

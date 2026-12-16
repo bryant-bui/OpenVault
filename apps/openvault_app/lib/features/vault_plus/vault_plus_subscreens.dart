@@ -280,19 +280,39 @@ class _VaultPlusCameraScreenState extends ConsumerState<VaultPlusCameraScreen> {
             const SizedBox(width: OvSpacing.gutterSm),
             Expanded(
               child: FilledButton(
-                onPressed: () {
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final router = GoRouter.of(context);
                   final title = _titleCtrl.text.trim().isEmpty
                       ? 'RAM_Document.webp'
                       : _titleCtrl.text.trim();
-                  ref.read(vaultPlusStateProvider.notifier).addEncryptedDocument(
+                  final uploaded = await ref
+                      .read(vaultPlusStateProvider.notifier)
+                      .uploadEncryptedDocumentRemote(
                         title: title,
                         mimeType: 'image/webp',
                         plainBytes: bytes,
+                        category: 'photo',
                       );
-                  if (context.canPop()) {
-                    context.pop();
+                  if (!mounted) return;
+                  if (uploaded == null) {
+                    final err = ref.read(vaultPlusStateProvider).lastError;
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          err ??
+                              (isVi
+                                  ? 'Không thể tải ảnh mã hóa.'
+                                  : 'Unable to upload encrypted photo.'),
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  if (router.canPop()) {
+                    router.pop();
                   } else {
-                    context.go('/vault-plus');
+                    router.go('/vault-plus');
                   }
                 },
                 style: FilledButton.styleFrom(
@@ -508,23 +528,45 @@ class _VaultPlusMediaPickerScreenState
               FilledButton(
                 onPressed: _selectedPhotoIndices.isEmpty
                     ? null
-                    : () {
+                    : () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        final router = GoRouter.of(context);
                         final notifier =
                             ref.read(vaultPlusStateProvider.notifier);
                         for (final idx in _selectedPhotoIndices) {
                           final (title, _, _) = _samplePhotos[idx];
-                          notifier.addEncryptedDocument(
+                          final uploaded =
+                              await notifier.uploadEncryptedDocumentRemote(
                             title: title,
                             mimeType: 'image/webp',
                             plainBytes: Uint8List.fromList(
                               utf8.encode('OVSF-IMPORT-$title'),
                             ),
+                            category: 'photo',
                           );
+                          if (uploaded == null) {
+                            if (mounted) {
+                              final err =
+                                  ref.read(vaultPlusStateProvider).lastError;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    err ??
+                                        (isVi
+                                            ? 'Không thể tải ảnh mã hóa.'
+                                            : 'Unable to upload encrypted photo.'),
+                                  ),
+                                ),
+                              );
+                            }
+                            return;
+                          }
                         }
-                        if (context.canPop()) {
-                          context.pop();
+                        if (!mounted) return;
+                        if (router.canPop()) {
+                          router.pop();
                         } else {
-                          context.go('/vault-plus');
+                          router.go('/vault-plus');
                         }
                       },
                 style: FilledButton.styleFrom(
@@ -605,20 +647,38 @@ class _VaultPlusMediaPickerScreenState
                       '${(filtered[i].$2 / 1024 / 1024).toStringAsFixed(2)} MB',
                     ),
                     trailing: const Icon(Symbols.chevron_right),
-                    onTap: () {
-                      ref
+                    onTap: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      final router = GoRouter.of(context);
+                      final uploaded = await ref
                           .read(vaultPlusStateProvider.notifier)
-                          .addEncryptedDocument(
+                          .uploadEncryptedDocumentRemote(
                             title: filtered[i].$1,
                             mimeType: 'application/pdf',
                             plainBytes: Uint8List.fromList(
                               utf8.encode('%PDF-OVSF-${filtered[i].$1}'),
                             ),
+                            category: 'document',
                           );
-                      if (context.canPop()) {
-                        context.pop();
+                      if (!mounted) return;
+                      if (uploaded == null) {
+                        final err = ref.read(vaultPlusStateProvider).lastError;
+                        messenger.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              err ??
+                                  (isVi
+                                      ? 'Không thể tải tài liệu mã hóa.'
+                                      : 'Unable to upload encrypted document.'),
+                            ),
+                          ),
+                        );
+                        return;
+                      }
+                      if (router.canPop()) {
+                        router.pop();
                       } else {
-                        context.go('/vault-plus');
+                        router.go('/vault-plus');
                       }
                     },
                   ),
@@ -629,19 +689,39 @@ class _VaultPlusMediaPickerScreenState
         const SizedBox(height: OvSpacing.gutterMd),
         // shortcut: simulated SAF document import until file_picker / SAF channel is wired
         OutlinedButton.icon(
-          onPressed: () {
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            final router = GoRouter.of(context);
             final stamp = DateTime.now().millisecondsSinceEpoch % 10000;
-            ref.read(vaultPlusStateProvider.notifier).addEncryptedDocument(
+            final uploaded = await ref
+                .read(vaultPlusStateProvider.notifier)
+                .uploadEncryptedDocumentRemote(
                   title: 'SAF_Document_$stamp.pdf',
                   mimeType: 'application/pdf',
                   plainBytes: Uint8List.fromList(
                     utf8.encode('%PDF-OVSF-SAF-$stamp'),
                   ),
+                  category: 'document',
                 );
-            if (context.canPop()) {
-              context.pop();
+            if (!mounted) return;
+            if (uploaded == null) {
+              final err = ref.read(vaultPlusStateProvider).lastError;
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text(
+                    err ??
+                        (isVi
+                            ? 'Không thể tải tài liệu mã hóa.'
+                            : 'Unable to upload encrypted document.'),
+                  ),
+                ),
+              );
+              return;
+            }
+            if (router.canPop()) {
+              router.pop();
             } else {
-              context.go('/vault-plus');
+              router.go('/vault-plus');
             }
           },
           style: OutlinedButton.styleFrom(

@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/data/api_client.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
@@ -708,17 +709,31 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                   );
                   if (!ok || !mounted) return;
                 }
+                String? masterPw;
+                if (isRemoteServerUrl(ref.read(authStateProvider).serverUrl)) {
+                  if (!context.mounted) return;
+                  masterPw = await _promptMasterPasswordForAction(
+                    context,
+                    isVi: isVi,
+                    title: isVi
+                        ? 'Xác nhận mật khẩu chính'
+                        : 'Confirm master password',
+                  );
+                  if (masterPw == null || masterPw.isEmpty || !mounted) return;
+                }
                 final next = await ref
                     .read(authStateProvider.notifier)
-                    .regenerateRecoveryKey();
+                    .regenerateRecoveryKey(masterPassword: masterPw);
                 if (!context.mounted) return;
                 if (next == null) {
+                  final err = ref.read(authStateProvider).lastError;
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
                       content: Text(
-                        isVi
-                            ? 'Không thể tạo khóa khôi phục.'
-                            : 'Unable to generate recovery key.',
+                        err ??
+                            (isVi
+                                ? 'Không thể tạo khóa khôi phục.'
+                                : 'Unable to generate recovery key.'),
                       ),
                     ),
                   );
@@ -739,13 +754,69 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
   }
 }
 
-class _DevicesSheet extends ConsumerWidget {
+Future<String?> _promptMasterPasswordForAction(
+  BuildContext context, {
+  required bool isVi,
+  required String title,
+}) {
+  final ctrl = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: TextField(
+        controller: ctrl,
+        obscureText: true,
+        autofocus: true,
+        decoration: InputDecoration(
+          labelText: isVi ? 'Mật khẩu chính' : 'Master password',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text(isVi ? 'Hủy' : 'Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+          child: Text(isVi ? 'Xác nhận' : 'Confirm'),
+        ),
+      ],
+    ),
+  ).whenComplete(ctrl.dispose);
+}
+
+class _DevicesSheet extends ConsumerStatefulWidget {
   const _DevicesSheet({required this.isVi});
 
   final bool isVi;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_DevicesSheet> createState() => _DevicesSheetState();
+}
+
+class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(_load);
+  }
+
+  Future<void> _load() async {
+    final ok = await ref.read(vaultStateProvider.notifier).refreshDevices();
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = ok ? null : ref.read(vaultStateProvider).syncStatus;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isVi = widget.isVi;
     final ov = context.ov;
     final devices = ref.watch(vaultStateProvider.select((s) => s.devices));
     final hasOthers = devices.any((d) => !d.isCurrent);
@@ -767,7 +838,23 @@ class _DevicesSheet extends ConsumerWidget {
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: OvSpacing.gutterMd),
-            if (devices.isEmpty)
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null && devices.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
+                child: Text(
+                  _error!,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(color: ov.error),
+                ),
+              )
+            else if (devices.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
                 child: Text(
@@ -868,8 +955,19 @@ class _DevicesSheet extends ConsumerWidget {
                         : 'Only your current device session will remain active.',
                     confirmLabel: isVi ? 'Thu hồi tất cả' : 'Revoke All',
                   );
-                  if (!ok) return;
-                  ref.read(vaultStateProvider.notifier).revokeAllOtherDevices();
+                  if (!ok || !context.mounted) return;
+                  final revokedAll = await ref
+                      .read(vaultStateProvider.notifier)
+                      .syncRevokeAllOtherDevices();
+                  if (!revokedAll && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ref.read(vaultStateProvider).syncStatus,
+                        ),
+                      ),
+                    );
+                  }
                 },
                 child: Text(
                   isVi

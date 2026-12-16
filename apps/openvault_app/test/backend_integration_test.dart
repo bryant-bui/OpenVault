@@ -32,6 +32,8 @@ String _resolveRustDllPath() {
 class _FakeBackendState {
   bool signupDisabled = false;
   bool failRecoveryKit = false;
+  bool failLogin = false;
+  bool failSafeBlobUpload = false;
   bool offline = false;
   bool returnNonJson502 = false;
   Duration? artificialDelay;
@@ -134,9 +136,16 @@ class _FakeBackendState {
       }
 
       if (request.method == 'POST' && path == '/identity/connect/token') {
+        if (failLogin) {
+          return http.Response(jsonEncode({'error': 'server_error'}), 500);
+        }
         final form = Uri.splitQueryString(request.body);
         final email = (form['username'] ?? '').toLowerCase();
         final pwHash = form['password'] ?? '';
+        final devId = form['deviceIdentifier'];
+        if (devId != null && devId.isNotEmpty && devices.isNotEmpty) {
+          devices[0]['deviceId'] = devId;
+        }
         if (user == null ||
             user!['email'] != email ||
             user!['masterPasswordHash'] != pwHash) {
@@ -410,6 +419,9 @@ class _FakeBackendState {
       }
 
       if (request.method == 'PUT' && path.endsWith('/blob') && path.startsWith('/api/openvault/safe/items/')) {
+        if (failSafeBlobUpload) {
+          return http.Response(jsonEncode({'error': 'r2_error'}), 500);
+        }
         final id = path.split('/')[5];
         safeBlobs[id] = Uint8List.fromList(request.bodyBytes);
         final idx = safeItems.indexWhere((i) => i['id'] == id);
@@ -424,6 +436,13 @@ class _FakeBackendState {
         final bytes = safeBlobs[id];
         if (bytes == null) return http.Response('{}', 404);
         return http.Response.bytes(bytes, 200);
+      }
+
+      if (request.method == 'DELETE' && path.startsWith('/api/openvault/safe/items/')) {
+        final id = path.split('/').last;
+        safeItems.removeWhere((i) => i['id'] == id);
+        safeBlobs.remove(id);
+        return http.Response(jsonEncode({'ok': true}), 200);
       }
 
       return http.Response(jsonEncode({'error': 'not_found'}), 404);
@@ -1033,6 +1052,237 @@ void main() {
       );
       expect(offlineUp, isNull);
       expect(container.read(vaultPlusStateProvider).lastError, isNotEmpty);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Review regression: Vault+ expired remote session fails closed, signOut wipes secrets, failed blob upload cleans up orphan',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState();
+      final container = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+      final vp = container.read(vaultPlusStateProvider.notifier);
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'vp-sec@example.org',
+          masterPassword: 'SafeMasterPassword!1',
+        ),
+        isTrue,
+      );
+      expect(await vp.setupPassphrase('VaultPlus!Passphrase99'), isTrue);
+
+      // Failed blob upload cleans up the created server item (no orphan 0-byte row)
+      backend.failSafeBlobUpload = true;
+      final failUp = await vp.uploadEncryptedDocumentRemote(
+        title: 'Should Rollback',
+        mimeType: 'application/pdf',
+        plainBytes: Uint8List.fromList(utf8.encode('DATA')),
+      );
+      expect(failUp, isNull);
+      expect(backend.safeItems, isEmpty);
+      backend.failSafeBlobUpload = false;
+
+      // Upload one real item, then expire remote token -> all remote Vault+ ops must fail closed
+      final doc = await vp.uploadEncryptedDocumentRemote(
+        title: 'Real Doc',
+        mimeType: 'application/pdf',
+        plainBytes: Uint8List.fromList(utf8.encode('REAL-BYTES')),
+      );
+      expect(doc, isNotNull);
+
+      auth.api.setAccessToken(null);
+      expect(await vp.setupPassphrase('AnotherPassphrase!99'), isFalse);
+      expect(await vp.syncSafeFromServer(), isFalse);
+      expect(
+        await vp.uploadEncryptedDocumentRemote(
+          title: 'Expired Fail',
+          mimeType: 'text/plain',
+          plainBytes: Uint8List.fromList(utf8.encode('X')),
+        ),
+        isNull,
+      );
+      expect(await vp.downloadEncryptedDocumentRemote(doc!.id), isNull);
+      expect(await vp.syncDeleteDocument(doc.id), isFalse);
+      expect(
+        container.read(vaultPlusStateProvider).lastError,
+        contains('Session expired'),
+      );
+
+      // Re-attach token, remote delete works, then signOut clears all Vault+ secrets/docs
+      auth.api.setAccessToken(backend.activeToken);
+      expect(await vp.syncDeleteDocument(doc.id), isTrue);
+      expect(backend.safeItems, isEmpty);
+
+      await auth.signOut();
+      final afterSignOut = container.read(vaultPlusStateProvider);
+      expect(afterSignOut.isConfigured, isFalse);
+      expect(afterSignOut.isUnlocked, isFalse);
+      expect(afterSignOut.documents, isEmpty);
+      expect(afterSignOut.safeRecoveryCode, isNull);
+      expect(vp.unlockWithBiometrics(authenticated: true), isFalse);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Review regression: devices default empty, mark current via deviceIdentifier, remote revoke-all, Watchtower wipe & security-index',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState();
+      final container = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+      );
+      addTearDown(container.dispose);
+
+      // Default devices list must be empty (no fake demo devices)
+      expect(container.read(vaultStateProvider).devices, isEmpty);
+
+      final auth = container.read(authStateProvider.notifier);
+      final vault = container.read(vaultStateProvider.notifier);
+
+      // Local-only Watchtower scan returns ranRemote: false
+      final localScan = await vault.scanWatchtowerRemote();
+      expect(localScan.ok, isTrue);
+      expect(localScan.ranRemote, isFalse);
+
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'dev-wt@example.org',
+          masterPassword: 'DevWatchtower!123',
+        ),
+        isTrue,
+      );
+
+      expect(await vault.refreshDevices(), isTrue);
+      final devs = container.read(vaultStateProvider).devices;
+      expect(devs, hasLength(2));
+      expect(devs.singleWhere((d) => d.id == 'sess-1').isCurrent, isTrue);
+      expect(devs.singleWhere((d) => d.id == 'sess-2').isCurrent, isFalse);
+
+      expect(await vault.syncRevokeAllOtherDevices(), isTrue);
+      expect(backend.devices.map((d) => d['sessionId']).toList(), ['sess-1']);
+      expect(container.read(vaultStateProvider).devices, hasLength(1));
+
+      // Watchtower uses security-index: github.com is in tfa & passkeys, example.com is not
+      await vault.syncUpsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.login,
+          name: 'GitHub',
+          username: 'u',
+          password: 'password',
+          uris: ['https://github.com'],
+        ),
+      );
+      await vault.syncUpsertItem(
+        const VaultItem(
+          id: '',
+          kind: VaultItemKind.login,
+          name: 'Example',
+          username: 'u',
+          password: 'StrongUnique!Password99',
+          uris: ['https://example.com'],
+        ),
+      );
+      final remoteScan = await vault.scanWatchtowerRemote();
+      expect(remoteScan.ok, isTrue);
+      expect(remoteScan.ranRemote, isTrue);
+      final wt = vault.computeWatchtower();
+      expect(wt.breachedCount, 1);
+      expect(wt.missingTotpCount, 1); // Only github.com (in security-index)
+      expect(wt.missingPasskeyCount, 1); // Only github.com (in security-index)
+
+      // clearVault wipes breached IDs
+      vault.clearVault();
+      expect(vault.computeWatchtower().breachedCount, 0);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
+    'Review regression: changeMasterPassword atomic on re-login failure; recovery kit rollback & remote regenerate',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final backend = _FakeBackendState()..failRecoveryKit = true;
+      final container = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+      );
+      addTearDown(container.dispose);
+
+      final auth = container.read(authStateProvider.notifier);
+
+      // Failed recovery-kit during registration rolls back tokens in RAM
+      expect(
+        await auth.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'rec-fail@example.org',
+          masterPassword: 'MasterPassword!1',
+        ),
+        isFalse,
+      );
+      expect(auth.api.accessToken, isNull);
+      expect(auth.api.refreshToken, isNull);
+
+      // Register cleanly with a fresh backend state
+      final backend2 = _FakeBackendState();
+      final container2 = ProviderContainer(
+        overrides: [httpClientProvider.overrideWithValue(backend2.buildClient())],
+      );
+      addTearDown(container2.dispose);
+      final auth2 = container2.read(authStateProvider.notifier);
+      expect(
+        await auth2.registerAccount(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'rotate@example.org',
+          masterPassword: 'OldMasterPassword!1',
+        ),
+        isTrue,
+      );
+      final oldRecoveryCode = container2.read(authStateProvider).recoveryKitCode;
+
+      // Remote regenerateRecoveryKey rejects wrong password and uploads on right password
+      expect(
+        await auth2.regenerateRecoveryKey(masterPassword: 'WrongPassword!1'),
+        isNull,
+      );
+      expect(container2.read(authStateProvider).recoveryKitCode, oldRecoveryCode);
+      final newCode = await auth2.regenerateRecoveryKey(
+        masterPassword: 'OldMasterPassword!1',
+      );
+      expect(newCode, isNotNull);
+      expect(newCode, isNot(oldRecoveryCode));
+      expect(container2.read(authStateProvider).recoveryKitCode, newCode);
+
+      // changeMasterPassword where server succeeds but follow-up login fails:
+      // must clear tokens, lock vault, and still accept the NEW password on signIn.
+      backend2.failLogin = true;
+      expect(
+        await auth2.changeMasterPassword(
+          currentPassword: 'OldMasterPassword!1',
+          newPassword: 'NewMasterPassword!2',
+        ),
+        isFalse,
+      );
+      expect(auth2.api.accessToken, isNull);
+      expect(container2.read(authStateProvider).isUnlocked, isFalse);
+
+      backend2.failLogin = false;
+      expect(
+        await auth2.signIn(
+          serverUrl: 'http://127.0.0.1:8787',
+          email: 'rotate@example.org',
+          masterPassword: 'NewMasterPassword!2',
+        ),
+        isTrue,
+      );
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );

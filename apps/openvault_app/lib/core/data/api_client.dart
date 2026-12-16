@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,12 +105,22 @@ class OpenVaultApiClient {
     required String baseUrl,
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 20),
+    String? deviceIdentifier,
   })  : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
-        _http = httpClient ?? http.Client();
+        _http = httpClient ?? http.Client(),
+        deviceIdentifier = deviceIdentifier ?? _generateDeviceIdentifier();
+
+  static String _generateDeviceIdentifier() {
+    final rng = Random.secure();
+    return List<int>.generate(16, (_) => rng.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
 
   String _baseUrl;
   final http.Client _http;
   final Duration timeout;
+  final String deviceIdentifier;
   String? _accessToken;
   String? _refreshToken;
 
@@ -264,6 +275,7 @@ class OpenVaultApiClient {
             'password': masterPasswordHash,
             'scope': 'api offline_access',
             'client_id': 'mobile',
+            'deviceIdentifier': deviceIdentifier,
             'deviceName': deviceLabel,
           },
         )

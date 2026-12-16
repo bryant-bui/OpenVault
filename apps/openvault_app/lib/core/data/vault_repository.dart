@@ -294,28 +294,23 @@ class AuthNotifier extends Notifier<AuthState> {
           email: email.trim(),
           masterPasswordHash: masterHash,
         );
-        final recSaltBytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
-        final recoverySalt = base64Encode(recSaltBytes);
-        final recKeyB64 = await bridge.deriveMasterKeyB64Async(
-          password: formattedKey,
-          email: 'ov-recovery-kit',
-          kdf: 0,
-          kdfIterations: 200000,
-          saltB64: recoverySalt,
-        );
-        final recStretched = bridge.stretchMasterKeyB64(recKeyB64);
-        final recoveryEncryptedKey = bridge.encryptString(userKey, recStretched);
-        final recoveryVerifier = await bridge.deriveMasterPasswordHashAsync(
-          masterKeyB64: recKeyB64,
-          password: formattedKey,
-        );
-        await api.setRecoveryKit(
-          masterPasswordHash: masterHash,
-          recoveryEncryptedKey: recoveryEncryptedKey,
-          recoverySalt: recoverySalt,
-          recoveryKdfIterations: 200000,
-          recoveryVerifier: recoveryVerifier,
-        );
+        try {
+          final kit = await _wrapRecoveryKitForUserKey(
+            userKey: userKey,
+            formattedKey: formattedKey,
+          );
+          await api.setRecoveryKit(
+            masterPasswordHash: masterHash,
+            recoveryEncryptedKey: kit.recoveryEncryptedKey,
+            recoverySalt: kit.recoverySalt,
+            recoveryKdfIterations: 200000,
+            recoveryVerifier: kit.recoveryVerifier,
+          );
+        } catch (_) {
+          api.setAccessToken(null);
+          api.setRefreshToken(null);
+          rethrow;
+        }
       }
 
       _userKeyB64 = userKey;
@@ -619,6 +614,13 @@ class AuthNotifier extends Notifier<AuthState> {
     try {
       final bridge = RustCryptoBridge.instance;
       final emailNorm = state.email.trim().toLowerCase();
+      if (remote && _localMasterVerifier == null) {
+        state = state.copyWith(
+          isBusy: false,
+          lastError: 'Session verifier missing — sign in again',
+        );
+        return false;
+      }
       String? curHash;
       if (_localMasterVerifier != null) {
         curHash = await _deriveVerifierAsync(
@@ -665,19 +667,25 @@ class AuthNotifier extends Notifier<AuthState> {
       if (remote) {
         final stretched = bridge.stretchMasterKeyB64(newMasterKeyB64);
         newProtectedKey = bridge.encryptString(activeUserKey, stretched);
+        final currentVerifierHash = curHash;
+        if (currentVerifierHash == null) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'Session verifier missing — sign in again',
+          );
+          return false;
+        }
         await api.changeMasterPassword(
-          masterPasswordHash: curHash!,
+          masterPasswordHash: currentVerifierHash,
           newMasterPasswordHash: newHash,
           protectedUserKey: newProtectedKey,
           kdfSalt: nextKdfSalt,
         );
-        await api.login(
-          email: state.email.trim(),
-          masterPasswordHash: newHash,
-        );
         if (!ref.mounted) return false;
       }
 
+      // Server rotation succeeded (or local-only): commit local verifier & key
+      // before attempting token refresh so a failed re-login never desyncs state.
       _userKeyB64 = activeUserKey;
       if (newProtectedKey != null) {
         _protectedUserKey = newProtectedKey;
@@ -688,6 +696,27 @@ class AuthNotifier extends Notifier<AuthState> {
       _localKdfIterations = 3;
       _localKdfMemory = 64;
       _localKdfParallelism = 4;
+
+      if (remote) {
+        try {
+          await api.login(
+            email: state.email.trim(),
+            masterPasswordHash: newHash,
+          );
+        } catch (_) {
+          api.setAccessToken(null);
+          api.setRefreshToken(null);
+          if (ref.mounted) {
+            state = state.copyWith(
+              isBusy: false,
+              isUnlocked: false,
+              lastError: 'Password changed on server — please sign in again',
+            );
+          }
+          return false;
+        }
+        if (!ref.mounted) return false;
+      }
       state = state.copyWith(isBusy: false, clearError: true);
       return true;
     } catch (e) {
@@ -698,14 +727,90 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<String?> regenerateRecoveryKey() async {
+  Future<({String recoverySalt, String recoveryEncryptedKey, String recoveryVerifier})>
+      _wrapRecoveryKitForUserKey({
+    required String userKey,
+    required String formattedKey,
+  }) async {
+    final bridge = RustCryptoBridge.instance;
+    final recSaltBytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    final recoverySalt = base64Encode(recSaltBytes);
+    final recKeyB64 = await bridge.deriveMasterKeyB64Async(
+      password: formattedKey,
+      email: 'ov-recovery-kit',
+      kdf: 0,
+      kdfIterations: 200000,
+      saltB64: recoverySalt,
+    );
+    final recStretched = bridge.stretchMasterKeyB64(recKeyB64);
+    final recoveryEncryptedKey = bridge.encryptString(userKey, recStretched);
+    final recoveryVerifier = await bridge.deriveMasterPasswordHashAsync(
+      masterKeyB64: recKeyB64,
+      password: formattedKey,
+    );
+    return (
+      recoverySalt: recoverySalt,
+      recoveryEncryptedKey: recoveryEncryptedKey,
+      recoveryVerifier: recoveryVerifier,
+    );
+  }
+
+  Future<String?> regenerateRecoveryKey({String? masterPassword}) async {
     try {
+      final remote = isRemoteServerUrl(state.serverUrl);
+      if (remote) {
+        if (!isRemoteAuthenticated ||
+            _localMasterVerifier == null ||
+            _userKeyB64 == null) {
+          state = state.copyWith(lastError: 'Session expired — sign in again');
+          return null;
+        }
+        if (masterPassword == null || masterPassword.isEmpty) {
+          state = state.copyWith(lastError: 'Master password required');
+          return null;
+        }
+        final curHash = await _deriveVerifierAsync(
+          password: masterPassword,
+          email: state.email.trim().toLowerCase(),
+          kdf: _localKdf,
+          kdfIterations: _localKdfIterations,
+          kdfMemory: _localKdfMemory,
+          kdfParallelism: _localKdfParallelism,
+          saltB64: _localKdfSalt,
+        );
+        if (!ref.mounted) return null;
+        if (curHash != _localMasterVerifier) {
+          state = state.copyWith(lastError: 'Current master password mismatch');
+          return null;
+        }
+        final recRes = RustCryptoBridge.instance.call('generate_recovery_key');
+        final formatted = recRes['formatted']?.toString().trim() ?? '';
+        if (formatted.isEmpty) return null;
+        final kit = await _wrapRecoveryKitForUserKey(
+          userKey: _userKeyB64!,
+          formattedKey: formatted,
+        );
+        await api.setRecoveryKit(
+          masterPasswordHash: curHash,
+          recoveryEncryptedKey: kit.recoveryEncryptedKey,
+          recoverySalt: kit.recoverySalt,
+          recoveryKdfIterations: 200000,
+          recoveryVerifier: kit.recoveryVerifier,
+        );
+        if (!ref.mounted) return null;
+        state = state.copyWith(recoveryKitCode: formatted, clearError: true);
+        return formatted;
+      }
+
       final recRes = RustCryptoBridge.instance.call('generate_recovery_key');
       final formatted = recRes['formatted']?.toString().trim() ?? '';
       if (formatted.isEmpty) return null;
       state = state.copyWith(recoveryKitCode: formatted, clearError: true);
       return formatted;
-    } catch (_) {
+    } catch (e) {
+      if (ref.mounted) {
+        state = state.copyWith(lastError: e.toString());
+      }
       return null;
     }
   }
@@ -744,6 +849,7 @@ class AuthNotifier extends Notifier<AuthState> {
     api.setAccessToken(null);
     api.setRefreshToken(null);
     await _wipeEphemeralSecrets();
+    ref.read(vaultPlusStateProvider.notifier).clearAll();
     ref.read(vaultStateProvider.notifier).clearRecentSearches();
     ref.read(appSettingsProvider.notifier).clearLocalBackups();
     state = state.copyWith(
@@ -779,21 +885,7 @@ class VaultState {
     ],
     this.recentSearches = const ['github', 'vietcombank', 'wifi'],
     this.pendingConflicts = const [],
-    this.devices = const [
-      DeviceSession(
-        id: 'dev-current',
-        deviceLabel: 'Pixel 9 Pro · Android 15',
-        createdAt: '2026-12-01T08:30:00Z',
-        lastUsedAt: 'Now',
-        isCurrent: true,
-      ),
-      DeviceSession(
-        id: 'dev-chrome',
-        deviceLabel: 'Chrome Extension · Windows 11',
-        createdAt: '2026-11-18T14:20:00Z',
-        lastUsedAt: '2h ago',
-      ),
-    ],
+    this.devices = const [],
     this.neverSaveDomains = const ['localhost', '127.0.0.1'],
     this.antiPhishingEnabled = true,
     this.syncStatus = 'Synced',
@@ -996,10 +1088,12 @@ class VaultNotifier extends Notifier<VaultState> {
 
   void clearVault() {
     _isDemoSeeded = false;
+    _breachedItemIds.clear();
     state = state.copyWith(
       items: const [],
       folders: const [],
       pendingConflicts: const [],
+      devices: const [],
       clearLastSyncedAt: true,
     );
   }
@@ -1716,6 +1810,7 @@ class VaultNotifier extends Notifier<VaultState> {
     if (!auth.isRemoteAuthenticated) return true;
     try {
       final rows = await auth.api.listDevices();
+      final currentDevId = auth.api.deviceIdentifier;
       final mapped = rows
           .map(
             (r) => DeviceSession(
@@ -1724,12 +1819,14 @@ class VaultNotifier extends Notifier<VaultState> {
                   .toString(),
               createdAt: (r['createdAt'] ?? '').toString(),
               lastUsedAt: (r['lastUsedAt'] ?? r['createdAt'] ?? '').toString(),
-              isCurrent: false,
+              isCurrent: r['isCurrent'] == true ||
+                  (r['deviceId'] != null &&
+                      r['deviceId'].toString() == currentDevId),
             ),
           )
           .where((d) => d.id.isNotEmpty)
           .toList(growable: false);
-      state = state.copyWith(devices: mapped);
+      state = state.copyWith(devices: mapped, syncStatus: 'Synced');
       return true;
     } catch (e) {
       state = state.copyWith(syncStatus: 'Device sync error: $e');
@@ -1754,6 +1851,39 @@ class VaultNotifier extends Notifier<VaultState> {
     }
   }
 
+  Future<bool> syncRevokeAllOtherDevices() async {
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      revokeAllOtherDevices();
+      return true;
+    }
+    final others = state.devices.where((d) => !d.isCurrent).toList();
+    final revokedIds = <String>{};
+    Object? firstError;
+    for (final dev in others) {
+      try {
+        await auth.api.revokeDevice(dev.id);
+        revokedIds.add(dev.id);
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (revokedIds.isNotEmpty) {
+      state = state.copyWith(
+        devices: state.devices
+            .where((d) => d.isCurrent || !revokedIds.contains(d.id))
+            .toList(growable: false),
+      );
+    }
+    if (firstError != null) {
+      state = state.copyWith(syncStatus: 'Device revoke error: $firstError');
+      return false;
+    }
+    state = state.copyWith(syncStatus: 'Synced');
+    return true;
+  }
+
   final Set<String> _breachedItemIds = <String>{};
   final Set<String> _passkeySupportedDomains = <String>{};
   final Set<String> _totpSupportedDomains = <String>{};
@@ -1766,11 +1896,12 @@ class VaultNotifier extends Notifier<VaultState> {
 
   /// Runs zero-knowledge Watchtower scan against `/api/directories/security-index`
   /// and `/api/watchtower/pwned-range/:prefix5` (k-anonymity: only 5-char SHA-1 prefix leaves device).
-  Future<({bool ok, int breachedCount, int indexDomains, String? error})>
+  Future<({bool ok, bool ranRemote, int breachedCount, int indexDomains, String? error})>
       scanWatchtowerRemote() async {
     if (_failIfRemoteSessionExpired()) {
       return (
         ok: false,
+        ranRemote: false,
         breachedCount: _breachedItemIds.length,
         indexDomains: _passkeySupportedDomains.length + _totpSupportedDomains.length,
         error: state.syncStatus,
@@ -1780,6 +1911,7 @@ class VaultNotifier extends Notifier<VaultState> {
     if (!auth.isRemoteAuthenticated) {
       return (
         ok: true,
+        ranRemote: false,
         breachedCount: 0,
         indexDomains: 0,
         error: null,
@@ -1838,6 +1970,7 @@ class VaultNotifier extends Notifier<VaultState> {
         ..addAll(breachedIds);
       return (
         ok: true,
+        ranRemote: true,
         breachedCount: breachedIds.length,
         indexDomains:
             _passkeySupportedDomains.length + _totpSupportedDomains.length,
@@ -1846,12 +1979,23 @@ class VaultNotifier extends Notifier<VaultState> {
     } catch (e) {
       return (
         ok: false,
+        ranRemote: true,
         breachedCount: _breachedItemIds.length,
         indexDomains:
             _passkeySupportedDomains.length + _totpSupportedDomains.length,
         error: e.toString(),
       );
     }
+  }
+
+  static bool _domainInSet(String? rawDomain, Set<String> set) {
+    if (rawDomain == null || rawDomain.isEmpty || set.isEmpty) return false;
+    final host = rawDomain.trim().toLowerCase();
+    if (set.contains(host)) return true;
+    for (final d in set) {
+      if (host.endsWith('.$d')) return true;
+    }
+    return false;
   }
 
   WatchtowerSummary computeWatchtower() {
@@ -1922,18 +2066,26 @@ class VaultNotifier extends Notifier<VaultState> {
         }
       }
       if (settings.watchtower2faAlerts && !item.hasTotp) {
-        missingTotpCount++;
-        findings.add(
-          WatchtowerFinding(
-            itemId: item.id,
-            itemName: item.name,
-            kind: WatchtowerIssueKind.missingTotp,
-            domain: item.primaryDomain,
-          ),
-        );
+        final shouldFlagTotp = _totpSupportedDomains.isEmpty ||
+            _domainInSet(item.primaryDomain, _totpSupportedDomains);
+        if (shouldFlagTotp) {
+          missingTotpCount++;
+          findings.add(
+            WatchtowerFinding(
+              itemId: item.id,
+              itemName: item.name,
+              kind: WatchtowerIssueKind.missingTotp,
+              domain: item.primaryDomain,
+            ),
+          );
+        }
       }
       if (!item.hasPasskey) {
-        missingPasskeyCount++;
+        final supportsPasskey = _passkeySupportedDomains.isEmpty ||
+            _domainInSet(item.primaryDomain, _passkeySupportedDomains);
+        if (supportsPasskey) {
+          missingPasskeyCount++;
+        }
       }
     }
 
@@ -2505,6 +2657,18 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
+  bool _failIfRemoteSessionExpired() {
+    final authState = ref.read(authStateProvider);
+    final auth = ref.read(authStateProvider.notifier);
+    if (authState.isAuthenticated &&
+        isRemoteServerUrl(authState.serverUrl) &&
+        !auth.isRemoteAuthenticated) {
+      state = state.copyWith(lastError: 'Session expired — sign in again');
+      return true;
+    }
+    return false;
+  }
+
   /// Initializes Vault+ using a strong passphrase (>= 8 chars, recommended >= 20) — zero PIN.
   /// Runs heavy PBKDF2 key wrapping on a background Isolate to avoid Android ANR.
   Future<bool> setupPassphrase(
@@ -2513,6 +2677,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool requireRecoveryConfirmation = false,
   }) async {
     if (state.isBusy) return false;
+    if (_failIfRemoteSessionExpired()) return false;
     if (passphrase.length < 8) {
       state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
@@ -2873,6 +3038,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     state = state.copyWith(isUnlocked: false);
   }
 
+  void clearAll() {
+    _safeKeyB64 = null;
+    _biometricCachedSafeKeyB64 = null;
+    _recoveryEncryptedSafeKey = null;
+    _recoverySaltB64 = null;
+    _passphraseVerifier = null;
+    _passphraseSaltB64 = null;
+    _encryptedSafeKey = null;
+    state = const VaultPlusState();
+  }
+
   void setFilter(SafeStorageFilter filter) {
     state = state.copyWith(storageFilter: filter);
   }
@@ -2929,6 +3105,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   /// Fetches Vault+ config and encrypted item list from `/api/openvault/safe/*`.
   Future<bool> syncSafeFromServer() async {
+    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) return true;
     try {
@@ -3000,6 +3177,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool isQuickNote = false,
     String? noteContent,
   }) async {
+    if (_failIfRemoteSessionExpired()) return null;
     final safeKey = _safeKeyB64;
     if (safeKey == null) {
       state = state.copyWith(lastError: 'safe_locked');
@@ -3017,6 +3195,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       return state.documents.first;
     }
+    String? createdDocId;
     try {
       final metaJson = jsonEncode({
         'title': title,
@@ -3035,6 +3214,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       if (docId.isEmpty) {
         throw StateError('Server did not return Safe item id');
       }
+      createdDocId = docId;
       final keyBytes = base64Decode(safeKey);
       final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
       final encBlob = await RustCryptoBridge.instance
@@ -3062,6 +3242,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(documents: [doc, ...state.documents]);
       return doc;
     } catch (e) {
+      if (createdDocId != null) {
+        try {
+          await auth.api.deleteSafeItemPermanently(createdDocId);
+        } catch (_) {}
+      }
       state = state.copyWith(lastError: e.toString());
       return null;
     }
@@ -3069,6 +3254,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   /// Downloads OVSF v1 blob from `/api/openvault/safe/items/:id/blob` and decrypts strictly in RAM.
   Future<Uint8List?> downloadEncryptedDocumentRemote(String docId) async {
+    if (_failIfRemoteSessionExpired()) return null;
     final safeKey = _safeKeyB64;
     if (safeKey == null) {
       state = state.copyWith(lastError: 'safe_locked');
@@ -3203,6 +3389,23 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     state = state.copyWith(
       documents: state.documents.where((d) => d.id != id).toList(growable: false),
     );
+  }
+
+  Future<bool> syncDeleteDocument(String id) async {
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      deleteDocument(id);
+      return true;
+    }
+    try {
+      await auth.api.deleteSafeItemPermanently(id);
+      deleteDocument(id);
+      return true;
+    } catch (e) {
+      state = state.copyWith(lastError: e.toString());
+      return false;
+    }
   }
 }
 

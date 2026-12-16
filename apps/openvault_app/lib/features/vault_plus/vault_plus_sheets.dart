@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../core/data/api_client.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
@@ -367,9 +368,22 @@ Future<void> showVaultPlusDocOptionsSheet(
               isVi ? 'Xóa tệp' : 'Delete file',
               style: TextStyle(color: ov.error),
             ),
-            onTap: () {
-              ref.read(vaultPlusStateProvider.notifier).deleteDocument(doc.id);
+            onTap: () async {
               Navigator.of(ctx).pop();
+              final deleted = await ref
+                  .read(vaultPlusStateProvider.notifier)
+                  .syncDeleteDocument(doc.id);
+              if (!deleted && context.mounted) {
+                final err = ref.read(vaultPlusStateProvider).lastError;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      err ??
+                          (isVi ? 'Không thể xóa tệp.' : 'Unable to delete file.'),
+                    ),
+                  ),
+                );
+              }
             },
           ),
         ],
@@ -499,6 +513,57 @@ Future<void> showVaultPlusDocDetailSheet(
             row(isVi ? 'Ghi chú' : 'Notes', doc.noteContent!),
           ],
           const SizedBox(height: OvSpacing.gutterLg),
+          Consumer(
+            builder: (context, ref, _) {
+              final isRemote = isRemoteServerUrl(
+                ref.watch(authStateProvider.select((s) => s.serverUrl)),
+              );
+              if (!isRemote || doc.isQuickNote) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    final bytes = await ref
+                        .read(vaultPlusStateProvider.notifier)
+                        .downloadEncryptedDocumentRemote(doc.id);
+                    if (!ctx.mounted) return;
+                    if (bytes == null) {
+                      final err = ref.read(vaultPlusStateProvider).lastError;
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            err ??
+                                (isVi
+                                    ? 'Không thể tải & giải mã tệp.'
+                                    : 'Unable to download & decrypt file.'),
+                          ),
+                        ),
+                      );
+                    } else {
+                      ScaffoldMessenger.of(ctx).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            isVi
+                                ? 'Đã giải mã ${bytes.length} byte trong RAM.'
+                                : 'Decrypted ${bytes.length} bytes in RAM.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  style: OutlinedButton.styleFrom(
+                    shape: const StadiumBorder(),
+                  ),
+                  icon: const Icon(Symbols.cloud_download, size: 18),
+                  label: Text(
+                    isVi ? 'Tải & giải mã (RAM)' : 'Download & decrypt (RAM)',
+                  ),
+                ),
+              );
+            },
+          ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
             style: FilledButton.styleFrom(
@@ -967,18 +1032,32 @@ Future<void> showVaultPlusQuickNoteSheet(
     builder: (ctx) => _QuickNoteSheetBody(
       isVi: isVi,
       existingDoc: existingDoc,
-      onSave: (title, body) {
+      onSave: (title, body) async {
         final notifier = ref.read(vaultPlusStateProvider.notifier);
         if (existingDoc != null) {
           notifier.updateDocumentNote(existingDoc.id, body);
         } else {
-          notifier.addEncryptedDocument(
+          final created = await notifier.uploadEncryptedDocumentRemote(
             title: title,
             mimeType: 'text/plain',
             plainBytes: Uint8List.fromList(utf8.encode(body)),
+            category: 'other',
             isQuickNote: true,
             noteContent: body,
           );
+          if (created == null && context.mounted) {
+            final err = ref.read(vaultPlusStateProvider).lastError;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  err ??
+                      (isVi
+                          ? 'Không thể lưu ghi chú lên máy chủ.'
+                          : 'Unable to upload encrypted note.'),
+                ),
+              ),
+            );
+          }
         }
       },
     ),
