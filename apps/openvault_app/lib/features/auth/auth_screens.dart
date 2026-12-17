@@ -4,14 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/account_avatar.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+import '../../core/widgets/vault_door_reveal.dart';
 import '../../l10n/app_localizations.dart';
 
 List<BoxShadow> _royalOrbShadow(OpenVaultThemeTokens ov) => [
@@ -56,11 +57,18 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
     super.initState();
     _isRegister = widget.initialRegister;
     final auth = ref.read(authStateProvider);
-    final storedServer = auth.serverUrl;
+    final storedServer = auth.serverUrl.trim();
+    // Never prefill a placeholder/default host as if it were the user's
+    // server: start from a bare 'https://' (host hint shows the rest)
+    // until a real one is saved; a stored real URL is kept as-is.
+    final isPlaceholderServer = storedServer.contains('example.com') ||
+        storedServer.contains('vault.openvault.') ||
+        storedServer.contains('127.0.0.1') ||
+        storedServer.contains('localhost');
     _serverCtrl = TextEditingController(
-      text: storedServer.isNotEmpty
-          ? storedServer
-          : 'https://vault.openvault.workers.dev',
+      text: (isPlaceholderServer || storedServer.isEmpty)
+          ? 'https://'
+          : storedServer,
     );
     if (auth.email.isNotEmpty) {
       _emailCtrl.text = auth.email;
@@ -102,17 +110,21 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
       }
     }
 
+    // Bare scheme prefill counts as no server entered (same as empty).
+    final rawServer = _serverCtrl.text.trim();
+    final serverUrl =
+        (rawServer == 'https://' || rawServer == 'http://') ? '' : rawServer;
     final notifier = ref.read(authStateProvider.notifier);
     final ok = _isRegister
         ? await notifier.registerAccount(
-            serverUrl: _serverCtrl.text,
+            serverUrl: serverUrl,
             email: _emailCtrl.text,
             masterPassword: _passwordCtrl.text,
             displayName: _displayNameCtrl.text.trim(),
             passwordHint: _hintCtrl.text.trim(),
           )
         : await notifier.signIn(
-            serverUrl: _serverCtrl.text,
+            serverUrl: serverUrl,
             email: _emailCtrl.text,
             masterPassword: _passwordCtrl.text,
           );
@@ -214,20 +226,11 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       // Brand Identity
-                      Container(
+                      Image.asset(
+                        'assets/images/openvault_logo.png',
                         width: 80,
                         height: 80,
-                        decoration: BoxDecoration(
-                          color: ov.primaryContainer,
-                          borderRadius: BorderRadius.circular(OvRadius.xl),
-                          boxShadow: _royalOrbShadow(ov),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Symbols.shield_lock,
-                          size: 36,
-                          color: ov.onPrimary,
-                        ),
+                        fit: BoxFit.contain,
                       ),
                       const SizedBox(height: OvSpacing.gutterMd),
                       Text(
@@ -247,6 +250,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                       // Sign-In Liquid Glass Card
                       OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.80),
                         padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -313,6 +317,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                 label: isVi ? 'URL Máy chủ' : 'Server URL',
                                 child: _StitchInput(
                                   controller: _serverCtrl,
+                                  hintText: 'vault.example.com',
                                   mono: true,
                                   keyboardType: TextInputType.url,
                                 ),
@@ -625,6 +630,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           const SizedBox(height: OvSpacing.gutterXs),
                           _StitchInput(
                             controller: _serverCtrl,
+                            hintText: 'vault.example.com',
                             prefixIcon: Symbols.cloud,
                             prefixColor: ov.primary,
                             mono: true,
@@ -763,6 +769,9 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
     final l10n = AppLocalizations.of(context);
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(l10n.authRecoveryKitSavedTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -814,7 +823,7 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
   }
 }
 
-/// 1:1 Stitch Unlock (`UNLOCK.html` + `UNLOCK_BIOMETRIC.html`).
+/// 1:1 Stitch Unlock (`UNLOCK.html`); biometric uses the system prompt only.
 /// Strictly Master Password + Biometrics (0% Mobile PIN).
 class UnlockScreen extends ConsumerStatefulWidget {
   const UnlockScreen({super.key, this.biometricAuthenticator});
@@ -828,7 +837,7 @@ class UnlockScreen extends ConsumerStatefulWidget {
 class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   final _pwCtrl = TextEditingController();
   bool _obscure = true;
-  bool _showBiometricModal = false;
+  bool _biometricInFlight = false;
   String? _biometricError;
 
   @override
@@ -838,38 +847,42 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   }
 
   Future<void> _openBiometricAndAuth() async {
+    if (_biometricInFlight) return;
+    _biometricInFlight = true;
     final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
-    setState(() {
-      _showBiometricModal = true;
-      _biometricError = null;
-    });
+    // Only the Android system biometric prompt is shown; no custom dialog.
+    setState(() => _biometricError = null);
     final reason = AppLocalizations.of(context).fingerprintUnlock;
-    bool passed = false;
-    try {
-      if (widget.biometricAuthenticator != null) {
+    bool passed = true;
+    var skipPrompt = false;
+    if (widget.biometricAuthenticator != null) {
+      try {
         passed = await widget.biometricAuthenticator!(reason);
-      } else {
-        final localAuth = LocalAuthentication();
-        final supported = await localAuth.isDeviceSupported();
-        if (supported) {
-          passed = await localAuth.authenticate(localizedReason: reason);
-        } else {
-          passed = false;
-        }
+        skipPrompt = passed;
+      } catch (_) {
+        passed = false;
       }
-    } catch (_) {
-      passed = false;
     }
-    if (!mounted) return;
-    if (passed && _showBiometricModal) {
-      final ok = await ref.read(authStateProvider.notifier).unlockWithBiometrics();
+    if (passed) {
+      vaultDoorRevealPending = true;
+      // Repository shows exactly one system prompt: local_auth for warm
+      // lock, Keystore storage read for cold start.
+      final ok = await ref
+          .read(authStateProvider.notifier)
+          .unlockWithBiometrics(skipPromptForTest: skipPrompt);
+      _biometricInFlight = false;
       if (ok && mounted) {
         context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
         return;
       }
+      vaultDoorRevealPending = false;
+      // Fingerprint passed but vault could not restore (e.g. password
+      // needed once after restart): auth.lastError already explains it.
+      return;
     }
+    _biometricInFlight = false;
     if (!mounted) return;
-    if (_showBiometricModal) {
+    {
       setState(() {
         _biometricError = isVi
             ? 'Xác thực sinh trắc học không thành công hoặc thiết bị không hỗ trợ.'
@@ -879,9 +892,11 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   }
 
   Future<void> _unlockPassword() async {
+    vaultDoorRevealPending = true;
     final ok = await ref
         .read(authStateProvider.notifier)
         .unlockWithMasterPassword(_pwCtrl.text);
+    if (!ok) vaultDoorRevealPending = false;
     if (ok && mounted) {
       context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
     }
@@ -904,8 +919,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
     final textTheme = Theme.of(context).textTheme;
-    final name = _displayName(auth.email, isVi);
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : 'O';
+    final name = auth.displayName.trim().isNotEmpty
+        ? auth.displayName.trim()
+        : _displayName(auth.email, isVi);
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -991,22 +1007,11 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                         // User Greeting Row
                         Row(
                           children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: ov.secondaryContainer
-                                    .withValues(alpha: 0.50),
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                initial,
-                                style: textTheme.titleMedium?.copyWith(
-                                  fontFamily: OpenVaultTheme.displayFontFamily,
-                                  color: ov.primary,
-                                ),
-                              ),
+                            AccountAvatar(
+                              email: auth.email,
+                              displayName: name,
+                              avatarBase64: auth.avatarBase64,
+                              size: 44,
                             ),
                             const SizedBox(width: OvSpacing.gutterMd),
                             Expanded(
@@ -1038,6 +1043,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                         // 56dp Liquid Glass Master Password Field
                         OvLiquidGlassSurface(
                           style: OvGlassStyle.surface,
+                          showBorder: false,
                           borderRadius: BorderRadius.circular(OvRadius.md),
                           tintColor:
                               ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -1099,6 +1105,14 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                 ?.copyWith(color: ov.error),
                           ),
                         ],
+                        if (_biometricError != null) ...[
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          Text(
+                            _biometricError!,
+                            style: textTheme.bodySmall
+                                ?.copyWith(color: ov.error),
+                          ),
+                        ],
                         const SizedBox(height: OvSpacing.gutterLg),
                         // Primary Unlock + Fingerprint Action Row
                         Row(
@@ -1119,6 +1133,8 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                 height: 48,
                                 child: OvLiquidGlassSurface(
                                   style: OvGlassStyle.surface,
+                                  showBorder: false,
+                                  showShadow: false,
                                   borderRadius:
                                       BorderRadius.circular(OvRadius.md),
                                   tintColor: ov.surfaceContainerLowest
@@ -1187,84 +1203,6 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
               ),
             ),
           ),
-          // Biometric Modal Overlay (`UNLOCK_BIOMETRIC.html`)
-          if (_showBiometricModal)
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () => setState(() => _showBiometricModal = false),
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: Container(
-                    color: ov.onSurface.withValues(alpha: 0.35),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: OvSpacing.pageMargin,
-                    ),
-                    alignment: Alignment.center,
-                    child: GestureDetector(
-                      onTap: () {},
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 320),
-                        child: OvLiquidGlassSurface(
-                          style: OvGlassStyle.sheet,
-                          borderRadius: BorderRadius.circular(OvRadius.xl),
-                          tintColor:
-                              ov.surfaceContainerLowest.withValues(alpha: 0.95),
-                          padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 64,
-                                height: 64,
-                                decoration: BoxDecoration(
-                                  color: ov.primaryContainer
-                                      .withValues(alpha: 0.10),
-                                  shape: BoxShape.circle,
-                                ),
-                                alignment: Alignment.center,
-                                child: Icon(
-                                  Symbols.fingerprint,
-                                  size: 32,
-                                  color: ov.primary,
-                                ),
-                              ),
-                              const SizedBox(height: OvSpacing.gutterLg),
-                              Text(
-                                isVi
-                                    ? 'Vui lòng quét vân tay để tiếp tục'
-                                    : 'Please scan your fingerprint to continue',
-                                textAlign: TextAlign.center,
-                                style: textTheme.bodyMedium
-                                    ?.copyWith(color: ov.onSurface),
-                              ),
-                              if (_biometricError != null) ...[
-                                const SizedBox(height: OvSpacing.gutterSm),
-                                Text(
-                                  _biometricError!,
-                                  textAlign: TextAlign.center,
-                                  style: textTheme.bodySmall
-                                      ?.copyWith(color: ov.error),
-                                ),
-                              ],
-                              const SizedBox(height: OvSpacing.gutterLg),
-                              _PrimaryActionButton(
-                                label:
-                                    isVi ? 'Dùng mật khẩu' : 'Use Password',
-                                height: 48,
-                                borderRadius: OvRadius.md,
-                                onTap: () => setState(
-                                  () => _showBiometricModal = false,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -1501,6 +1439,7 @@ class _ForgotPasswordRecoveryScreenState
                   // Step 1: Account & Recovery Key
                   OvLiquidGlassSurface(
                     style: OvGlassStyle.surface,
+                    showBorder: false,
                     borderRadius: BorderRadius.circular(OvRadius.xl),
                     tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
                     padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -1595,6 +1534,7 @@ class _ForgotPasswordRecoveryScreenState
                   // Step 2: New Master Password
                   OvLiquidGlassSurface(
                     style: OvGlassStyle.surface,
+                    showBorder: false,
                     borderRadius: BorderRadius.circular(OvRadius.xl),
                     tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
                     padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -1608,8 +1548,8 @@ class _ForgotPasswordRecoveryScreenState
                           child: _StitchInput(
                             controller: _newPwCtrl,
                             hintText: isVi
-                                ? 'Tối thiểu 12 ký tự'
-                                : 'Minimum 12 characters',
+                                ? 'Tối thiểu 8 ký tự'
+                                : 'Minimum 8 characters',
                             height: 48,
                             obscureText: _obscure,
                             suffix: IconButton(
@@ -1762,6 +1702,7 @@ class _GlassBackOrb extends StatelessWidget {
       height: 40,
       child: OvLiquidGlassSurface(
         style: OvGlassStyle.pill,
+        showBorder: false,
         isCircle: true,
         tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.80),
         onTap: onTap,
@@ -1791,7 +1732,6 @@ class _LabeledField extends StatelessWidget {
       children: [
         Text(
           label,
-          overflow: TextOverflow.ellipsis,
           style: Theme.of(context)
               .textTheme
               .labelSmall
@@ -1942,8 +1882,7 @@ class _PrimaryActionButton extends StatelessWidget {
                         Flexible(
                           child: Text(
                             label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: Theme.of(context)
                                 .textTheme
                                 .labelLarge
@@ -1983,7 +1922,7 @@ class _EncryptionFooter extends StatelessWidget {
             isVi
                 ? 'Mã hóa AES-256-CBC + HMAC-SHA256'
                 : 'AES-256-CBC + HMAC-SHA256 Encrypted',
-            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: OpenVaultTheme.monoStyle(
               fontSize: 12,
               fontWeight: FontWeight.w400,

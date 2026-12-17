@@ -1,18 +1,46 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../core/data/vault_repository.dart';
+import '../../core/router/app_router.dart';
 import '../../core/theme/ov_theme.dart';
-import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
 
 /// 1:1 Stitch Splash Screen (`SPLASH.html` / `Splash Screen — Liquid Glass (Light)`).
-class SplashScreen extends ConsumerWidget {
+class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends ConsumerState<SplashScreen> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_route());
+  }
+
+  Future<void> _route() async {
+    final started = DateTime.now();
+    await ref.read(authStateProvider.notifier).prefsReady;
+    final elapsed = DateTime.now().difference(started);
+    const minShow = Duration(milliseconds: 750);
+    if (elapsed < minShow) await Future<void>.delayed(minShow - elapsed);
+    if (!mounted) return;
+    context.go(resolveAuthInitialRoute(
+      ref.read(authStateProvider),
+      ref.read(appSettingsProvider).startTab,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
@@ -33,23 +61,10 @@ class SplashScreen extends ConsumerWidget {
               children: [
                 const SizedBox(height: 24),
                 Center(
-                  child: Container(
+                  child: Image.asset(
+                    'assets/images/openvault_logo.png',
                     width: 112,
                     height: 112,
-                    decoration: BoxDecoration(
-                      color: ov.primaryContainer,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ov.primaryContainer.withValues(alpha: 0.45),
-                          blurRadius: 40,
-                          spreadRadius: -10,
-                          offset: const Offset(0, 20),
-                        ),
-                      ],
-                    ),
-                    alignment: Alignment.center,
-                    child: const OpenVaultVaultEmblem(size: 64),
                   ),
                 ),
                 Column(

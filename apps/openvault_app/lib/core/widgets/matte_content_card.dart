@@ -81,15 +81,7 @@ class PatternedRoyalHeroBanner extends StatelessWidget {
       borderRadius: shape,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              ov.primary,
-              ov.primaryContainer,
-              ov.secondary,
-            ],
-          ),
+          color: ov.primary,
           boxShadow: [
             BoxShadow(
               color: ov.primaryContainer.withValues(alpha: 0.36),

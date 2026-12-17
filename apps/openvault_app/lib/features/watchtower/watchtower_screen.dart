@@ -20,7 +20,8 @@ import '../items/item_shared_widgets.dart';
 
 /// 019 | Watchtower Opt A — Hành Động Ngay & Danh Sách (Light)
 class WatchtowerScreen extends ConsumerStatefulWidget {
-  const WatchtowerScreen({super.key});
+  const WatchtowerScreen({super.key, this.initialFilter});
+  final String? initialFilter;
 
   @override
   ConsumerState<WatchtowerScreen> createState() => _WatchtowerScreenState();
@@ -38,6 +39,15 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     final textTheme = Theme.of(context).textTheme;
     final vault = ref.watch(vaultStateProvider);
     final summary = ref.read(vaultStateProvider.notifier).computeWatchtower();
+    final filteredFindings = switch (widget.initialFilter) {
+      'reused' => summary.findings
+          .where((f) => f.kind == WatchtowerIssueKind.reusedPassword)
+          .toList(),
+      'weak' => summary.findings
+          .where((f) => f.kind == WatchtowerIssueKind.weakPassword)
+          .toList(),
+      _ => summary.findings,
+    };
     final score1000 = summary.score * 10;
     final affectedLoginIds = summary.findings.map((f) => f.itemId).toSet();
     final safeCount = (summary.totalLogins - affectedLoginIds.length)
@@ -45,11 +55,12 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     final statusColor = summary.score >= 80
         ? ov.success
         : (summary.score >= 55 ? ov.warning : ov.error);
+    final hasLogins = summary.totalLogins > 0;
     final auditLabel = _scanCount == 0 || _lastAuditAt == null
-        ? (isVi ? 'Quét gần nhất: Vừa xong' : 'Last audit: Just now')
+        ? (isVi ? 'Chưa quét' : 'Not scanned yet')
         : (isVi
-            ? 'Đã quét lại lúc ${_lastAuditAt!.hour.toString().padLeft(2, '0')}:${_lastAuditAt!.minute.toString().padLeft(2, '0')}'
-            : 'Rescanned at ${_lastAuditAt!.hour.toString().padLeft(2, '0')}:${_lastAuditAt!.minute.toString().padLeft(2, '0')}');
+            ? 'Quét gần nhất: ${_lastAuditAt!.hour.toString().padLeft(2, '0')}:${_lastAuditAt!.minute.toString().padLeft(2, '0')}'
+            : 'Last audit: ${_lastAuditAt!.hour.toString().padLeft(2, '0')}:${_lastAuditAt!.minute.toString().padLeft(2, '0')}');
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -95,6 +106,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                     ),
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.pill,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.85),
@@ -163,6 +175,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                     // Hero Health Score Card (850 / 1000)
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.92),
@@ -171,14 +184,18 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                isVi
-                                    ? 'Sức khỏe kho lưu trữ'
-                                    : 'Vault Health Score',
-                                style: textTheme.titleMedium,
+                              Expanded(
+                                child: Text(
+                                  isVi
+                                      ? 'Sức khỏe kho lưu trữ'
+                                      : 'Vault Health Score',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.titleMedium,
+                                ),
                               ),
+                              const SizedBox(width: OvSpacing.gutterSm),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: OvSpacing.gutterSm,
@@ -190,9 +207,15 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                       BorderRadius.circular(OvRadius.full),
                                 ),
                                 child: Text(
-                                  '${summary.score}% ${summary.score >= 80 ? (isVi ? 'Mạnh' : 'Strong') : (isVi ? 'Cần sửa' : 'Needs fix')}',
-                                  style: textTheme.labelSmall
-                                      ?.copyWith(color: statusColor),
+                                  hasLogins
+                                      ? '${summary.score}% ${summary.score >= 80 ? (isVi ? 'Mạnh' : 'Strong') : (isVi ? 'Cần sửa' : 'Needs fix')}'
+                                      : (isVi ? 'Chưa có dữ liệu' : 'No data yet'),
+                                  maxLines: 1,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: hasLogins
+                                        ? statusColor
+                                        : ov.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ],
@@ -203,7 +226,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                             textBaseline: TextBaseline.alphabetic,
                             children: [
                               Text(
-                                '$score1000',
+                                hasLogins ? '$score1000' : '—',
                                 style: textTheme.displaySmall?.copyWith(
                                   color: ov.primary,
                                   fontFeatures: const [
@@ -220,15 +243,21 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
-                          _ScoreTrendSparkline(
-                            score: summary.score,
+                          _ScoreProgressBar(
+                            score: hasLogins ? summary.score : 0,
+                            score1000: score1000,
+                            issuesCount: affectedLoginIds.length,
                             isVi: isVi,
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
-                            isVi
-                                ? '$safeCount an toàn · ${affectedLoginIds.length} cần sửa'
-                                : '$safeCount safe · ${affectedLoginIds.length} need attention',
+                            !hasLogins
+                                ? (isVi
+                                    ? 'Thêm đăng nhập để Watchtower kiểm tra sức khỏe kho.'
+                                    : 'Add a login so Watchtower can check vault health.')
+                                : (isVi
+                                    ? '$safeCount an toàn · ${affectedLoginIds.length} cần sửa'
+                                    : '$safeCount safe · ${affectedLoginIds.length} need attention'),
                             style: textTheme.bodySmall
                                 ?.copyWith(color: ov.onSurfaceVariant),
                           ),
@@ -253,8 +282,8 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                           ),
                           Text(
                             isVi
-                                ? '${summary.findings.length} mục'
-                                : '${summary.findings.length} items',
+                                ? '${filteredFindings.length} mục'
+                                : '${filteredFindings.length} items',
                             style: textTheme.labelSmall
                                 ?.copyWith(color: ov.primary),
                           ),
@@ -262,34 +291,51 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                       ),
                     ),
 
-                    if (summary.findings.isEmpty)
+                    if (filteredFindings.isEmpty)
                       OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor:
                             ov.surfaceContainerLowest.withValues(alpha: 0.90),
                         padding: const EdgeInsets.all(OvSpacing.gutterLg),
                         child: Row(
                           children: [
-                            Icon(Symbols.verified, color: ov.success),
+                            Icon(
+                              hasLogins
+                                  ? Symbols.verified
+                                  : Symbols.shield_lock,
+                              color: hasLogins
+                                  ? ov.success
+                                  : ov.onSurfaceVariant,
+                            ),
                             const SizedBox(width: OvSpacing.gutterMd),
-                            Expanded(child: Text(l10n.watchtowerAllClear)),
+                            Expanded(
+                              child: Text(
+                                hasLogins
+                                    ? l10n.watchtowerAllClear
+                                    : (isVi
+                                        ? 'Chưa có đăng nhập nào để kiểm tra.'
+                                        : 'No logins to check yet.'),
+                              ),
+                            ),
                           ],
                         ),
                       )
                     else
                       OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor:
                             ov.surfaceContainerLowest.withValues(alpha: 0.90),
                         child: Column(
                           children: [
-                            for (int i = 0; i < summary.findings.length; i++) ...[
+                            for (int i = 0; i < filteredFindings.length; i++) ...[
                               if (i > 0) itemHairlineDivider(ov),
                               _buildFindingRow(
                                 context,
-                                summary.findings[i],
+                                filteredFindings[i],
                                 ov,
                                 l10n,
                                 isVi,
@@ -325,6 +371,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                     ),
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -338,9 +385,11 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                             title: isVi
                                 ? 'Rò rỉ dữ liệu (Breach)'
                                 : 'Data Breaches (HIBP)',
-                            countLabel: isVi
-                                ? '${summary.breachedCount} lộ lọt'
-                                : '${summary.breachedCount} breached',
+                            countLabel: _scanCount == 0
+                                ? (isVi ? 'Chưa quét HIBP' : 'HIBP not scanned')
+                                : (isVi
+                                    ? '${summary.breachedCount} lộ lọt'
+                                    : '${summary.breachedCount} breached'),
                             countColor: summary.breachedCount > 0
                                 ? ov.error
                                 : ov.success,
@@ -379,8 +428,8 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                 ? 'Hỗ trợ nâng cấp Passkey'
                                 : 'Passkey Upgrade Available',
                             countLabel: isVi
-                                ? '${summary.missingPasskeyCount} khả dụng'
-                                : '${summary.missingPasskeyCount} available',
+                                ? '${summary.missingPasskeyCount} chưa có'
+                                : '${summary.missingPasskeyCount} without',
                             countColor: ov.primary,
                           ),
                         ],
@@ -475,26 +524,39 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
             ),
           ),
           const SizedBox(width: OvSpacing.gutterSm),
-          FilledButton.tonal(
-            onPressed: () {
-              if (isTotp) {
-                context.push(
-                  '/totp/scan?itemId=${Uri.encodeQueryComponent(finding.itemId)}',
-                );
-              } else if (isNonPassword) {
-                context.push('/items/detail/${finding.itemId}');
-              } else {
-                context.push(
-                  '/watchtower/remediate/${finding.itemId}?kind=${finding.kind.name}',
-                );
-              }
-            },
-            child: Text(
-              isTotp
-                  ? (isVi ? 'Bật 2FA' : 'Enable 2FA')
-                  : (isNonPassword
-                      ? (isVi ? 'Xem mục' : 'Open item')
-                      : l10n.watchtowerFixNow),
+          Material(
+            color: ov.secondaryContainer.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(OvRadius.full),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(OvRadius.full),
+              onTap: () {
+                if (isTotp) {
+                  context.push(
+                    '/totp/scan?itemId=${Uri.encodeQueryComponent(finding.itemId)}',
+                  );
+                } else if (isNonPassword) {
+                  context.push('/items/detail/${finding.itemId}');
+                } else {
+                  context.push(
+                    '/watchtower/remediate/${finding.itemId}?kind=${finding.kind.name}',
+                  );
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterMd,
+                  vertical: OvSpacing.gutterSm,
+                ),
+                child: Text(
+                  isTotp
+                      ? (isVi ? 'Bật 2FA' : 'Enable 2FA')
+                      : (isNonPassword
+                          ? (isVi ? 'Xem mục' : 'Open item')
+                          : l10n.watchtowerFixNow),
+                  maxLines: 1,
+                  style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                ),
+              ),
             ),
           ),
         ],
@@ -530,9 +592,18 @@ class _AuditCategoryRow extends StatelessWidget {
         children: [
           Icon(icon, size: 20, color: iconColor),
           const SizedBox(width: OvSpacing.gutterMd),
-          Expanded(child: Text(title, style: textTheme.titleSmall)),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall,
+            ),
+          ),
+          const SizedBox(width: OvSpacing.gutterSm),
           Text(
             countLabel,
+            maxLines: 1,
             style: textTheme.labelSmall?.copyWith(color: countColor),
           ),
         ],
@@ -541,143 +612,68 @@ class _AuditCategoryRow extends StatelessWidget {
   }
 }
 
-class _ScoreTrendSparkline extends StatelessWidget {
-  const _ScoreTrendSparkline({required this.score, required this.isVi});
+/// Current-score bar only. Stitch shows a trend chart, but the app keeps
+/// no score history, so no historical points or delta are invented here.
+class _ScoreProgressBar extends StatelessWidget {
+  const _ScoreProgressBar({
+    required this.score,
+    required this.score1000,
+    required this.issuesCount,
+    required this.isVi,
+  });
 
   final int score;
+  final int score1000;
+  final int issuesCount;
   final bool isVi;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final current = (score / 100).clamp(0.05, 1.0);
-    final points = [
-      (current - 0.14).clamp(0.08, 0.95),
-      (current - 0.08).clamp(0.10, 0.96),
-      (current - 0.04).clamp(0.12, 0.98),
-      current,
-    ];
-    final labels = isVi
-        ? const ['T9', 'T10', 'T11', 'Nay']
-        : const ['M-3', 'M-2', 'M-1', 'Now'];
-    final deltaPct = ((points.last - points.first) * 100).round();
-
+    final fraction = (score / 100).clamp(0.0, 1.0);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(OvRadius.full),
+          child: SizedBox(
+            height: 8,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: ColoredBox(color: ov.surfaceContainerHigh),
+                ),
+                FractionallySizedBox(
+                  widthFactor: fraction,
+                  child: ColoredBox(color: ov.primaryContainer),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: OvSpacing.gutterSm),
         Row(
           children: [
             Expanded(
-              child: SizedBox(
-                height: 36,
-                child: CustomPaint(
-                  painter: _SparklinePainter(
-                    points: points,
-                    lineColor: ov.primaryContainer,
-                    fillColor: ov.primaryContainer.withValues(alpha: 0.14),
-                    dotColor: ov.primary,
-                    trackColor: ov.surfaceContainerHigh,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterSm,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: ov.success.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(OvRadius.full),
-              ),
               child: Text(
-                '${deltaPct >= 0 ? '+' : ''}$deltaPct%',
-                style: textTheme.labelSmall?.copyWith(color: ov.success),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            for (final label in labels)
-              Text(
-                label,
+                isVi ? 'Hôm nay · $score1000 điểm' : 'Today · $score1000 pts',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: textTheme.labelSmall
                     ?.copyWith(color: ov.onSurfaceVariant),
               ),
+            ),
+            Text(
+              isVi ? '$issuesCount cần sửa' : '$issuesCount to fix',
+              maxLines: 1,
+              style: textTheme.labelSmall?.copyWith(color: ov.primary),
+            ),
           ],
         ),
       ],
     );
   }
-}
-
-class _SparklinePainter extends CustomPainter {
-  const _SparklinePainter({
-    required this.points,
-    required this.lineColor,
-    required this.fillColor,
-    required this.dotColor,
-    required this.trackColor,
-  });
-
-  final List<double> points;
-  final Color lineColor;
-  final Color fillColor;
-  final Color dotColor;
-  final Color trackColor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (points.length < 2) return;
-    final baselinePaint = Paint()
-      ..color = trackColor
-      ..strokeWidth = 1;
-    canvas.drawLine(
-      Offset(0, size.height - 2),
-      Offset(size.width, size.height - 2),
-      baselinePaint,
-    );
-
-    final coords = <Offset>[];
-    for (int i = 0; i < points.length; i++) {
-      final x = (i / (points.length - 1)) * (size.width - 8) + 4;
-      final y = (1 - points[i]) * (size.height - 10) + 4;
-      coords.add(Offset(x, y));
-    }
-
-    final fillPath = Path()..moveTo(coords.first.dx, size.height - 2);
-    for (final c in coords) {
-      fillPath.lineTo(c.dx, c.dy);
-    }
-    fillPath
-      ..lineTo(coords.last.dx, size.height - 2)
-      ..close();
-    canvas.drawPath(fillPath, Paint()..color = fillColor);
-
-    final strokePath = Path()..moveTo(coords.first.dx, coords.first.dy);
-    for (int i = 1; i < coords.length; i++) {
-      strokePath.lineTo(coords[i].dx, coords[i].dy);
-    }
-    canvas.drawPath(
-      strokePath,
-      Paint()
-        ..color = lineColor
-        ..strokeWidth = 2.2
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-    canvas.drawCircle(coords.last, 3.5, Paint()..color = dotColor);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SparklinePainter oldDelegate) =>
-      oldDelegate.points != points || oldDelegate.lineColor != lineColor;
 }
 
 /// 134 | Watchtower · Xử Lý Cảnh Báo (Light)
@@ -808,6 +804,8 @@ class _WatchtowerRemediateScreenState
                     Expanded(
                       child: Text(
                         isVi ? 'Xử lý cảnh báo' : 'Resolve Alert',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: textTheme.headlineMedium
                             ?.copyWith(color: ov.onSurface),
                       ),
@@ -843,6 +841,7 @@ class _WatchtowerRemediateScreenState
                     // Alert Overview Card
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -855,6 +854,7 @@ class _WatchtowerRemediateScreenState
                               BrandAvatar(
                                 title: item.name,
                                 customIconBase64: item.ovIcon,
+                                domain: item.primaryDomain,
                                 fallbackIcon: Symbols.gpp_bad,
                                 size: 44,
                               ),
@@ -909,6 +909,7 @@ class _WatchtowerRemediateScreenState
                     // Current Password Card
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -931,6 +932,11 @@ class _WatchtowerRemediateScreenState
                                 ),
                               ),
                               IconButton(
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 36,
+                                  height: 36,
+                                ),
+                                padding: EdgeInsets.zero,
                                 onPressed: () => setState(
                                   () => _revealCurrent = !_revealCurrent,
                                 ),
@@ -952,6 +958,7 @@ class _WatchtowerRemediateScreenState
                     // Suggested Strong 16-char Password Card
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.94),
@@ -987,12 +994,22 @@ class _WatchtowerRemediateScreenState
                                 ),
                               ),
                               IconButton(
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 36,
+                                  height: 36,
+                                ),
+                                padding: EdgeInsets.zero,
                                 onPressed: () => setState(
                                   () => _suggestedPassword = _generateStrong16(),
                                 ),
                                 icon: Icon(Symbols.refresh, color: ov.primary),
                               ),
                               IconButton(
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 36,
+                                  height: 36,
+                                ),
+                                padding: EdgeInsets.zero,
                                 onPressed: () {
                                   ref
                                       .read(clipboardCountdownProvider.notifier)
@@ -1024,6 +1041,7 @@ class _WatchtowerRemediateScreenState
                           mode: LaunchMode.externalApplication,
                         ),
                         style: OutlinedButton.styleFrom(
+                          side: BorderSide.none,
                           minimumSize: const Size.fromHeight(48),
                           shape: const StadiumBorder(),
                         ),
@@ -1074,6 +1092,8 @@ class _WatchtowerRemediateScreenState
                         isVi
                             ? 'Đánh dấu đã cập nhật'
                             : 'Mark as updated',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],

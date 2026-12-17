@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../crypto/rust_crypto_bridge.dart';
@@ -30,6 +32,7 @@ class AuthState {
     this.serverUrl = '',
     this.email = '',
     this.displayName = '',
+    this.avatarBase64,
     this.isAuthenticated = false,
     this.isUnlocked = false,
     this.biometricEnabled = false,
@@ -46,6 +49,7 @@ class AuthState {
   final String serverUrl;
   final String email;
   final String displayName;
+  final String? avatarBase64;
   final bool isAuthenticated;
   final bool isUnlocked;
   final bool biometricEnabled;
@@ -62,6 +66,8 @@ class AuthState {
     String? serverUrl,
     String? email,
     String? displayName,
+    String? avatarBase64,
+    bool clearAvatar = false,
     bool? isAuthenticated,
     bool? isUnlocked,
     bool? biometricEnabled,
@@ -80,6 +86,7 @@ class AuthState {
       serverUrl: serverUrl ?? this.serverUrl,
       email: email ?? this.email,
       displayName: displayName ?? this.displayName,
+      avatarBase64: clearAvatar ? null : (avatarBase64 ?? this.avatarBase64),
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
@@ -99,6 +106,49 @@ class AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   // Strictly in-RAM symmetric keys; wiped immediately on lock/logout.
   String? _userKeyB64;
+  // RAM-only copy kept across lock so biometric unlock can restore the
+  // real vault key (same pattern as Vault+ safe key). Never persisted;
+  // cleared on sign-out or when biometrics are disabled. After a process
+  // restart it is gone and biometric unlock fails closed to password.
+  String? _biometricCachedUserKeyB64;
+  // Persistent biometric unlock (Bitwarden-style): the user key + refresh
+  // token live only inside Android Keystore AES-GCM storage bound to a
+  // strong biometric. Reading it shows the system prompt; the plaintext
+  // never touches SharedPreferences or disk outside the Keystore cipher.
+  static const _biometricStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions.biometric(
+      enforceBiometrics: true,
+      biometricType: AndroidBiometricType.strongBiometricOnly,
+      biometricPromptTitle: 'Mở khóa OpenVault',
+      biometricPromptSubtitle: 'Quét vân tay để mở kho',
+    ),
+  );
+  static const _biometricBlobKey = 'ov_biometric_unlock_v1';
+
+  Future<void> _persistBiometricBlob() async {
+    if (!state.biometricEnabled || _userKeyB64 == null) return;
+    try {
+      await _biometricStorage.write(
+        key: _biometricBlobKey,
+        value: jsonEncode({
+          'userKeyB64': _userKeyB64,
+          'protectedUserKey': _protectedUserKey,
+          'accessToken': api.accessToken,
+          'refreshToken': api.refreshToken,
+          'email': state.email,
+          'serverUrl': state.serverUrl,
+        }),
+      );
+    } catch (_) {
+      // Device without strong biometric: fail closed, password still works.
+    }
+  }
+
+  Future<void> _deleteBiometricBlob() async {
+    try {
+      await _biometricStorage.delete(key: _biometricBlobKey);
+    } catch (_) {}
+  }
   String? _protectedUserKey;
   String? _localMasterVerifier;
   String? _localKdfSalt;
@@ -120,6 +170,7 @@ class AuthNotifier extends Notifier<AuthState> {
         httpClient: ref.read(httpClientProvider),
       );
   String? get userKeyB64 => _userKeyB64;
+  Future<void> get prefsReady => _loadPrefsFuture ?? Future<void>.value();
   bool get isRemoteAuthenticated =>
       isRemoteServerUrl(state.serverUrl) &&
       state.isAuthenticated &&
@@ -136,11 +187,19 @@ class AuthNotifier extends Notifier<AuthState> {
         orElse: () => OpenVaultAppIcon.classicRoyal,
       );
       final loadedUrl = prefs.getString('ov_server_url') ?? state.serverUrl;
+      final loadedEmail = (prefs.getString('ov_email') ?? state.email).trim();
+      final rawAuth = prefs.getBool('ov_authenticated') ?? false;
+      final validAuth = rawAuth && loadedEmail.isNotEmpty;
+      if (rawAuth && !validAuth) {
+        await prefs.setBool('ov_authenticated', false);
+      }
       state = state.copyWith(
         serverUrl: loadedUrl,
-        email: prefs.getString('ov_email') ?? state.email,
+        email: loadedEmail,
         displayName: prefs.getString('ov_display_name') ?? state.displayName,
-        isAuthenticated: prefs.getBool('ov_authenticated') ?? false,
+        avatarBase64: prefs.getString('ov_account_avatar'),
+        isAuthenticated: validAuth,
+        isUnlocked: false,
         onboardingCompleted: prefs.getBool('ov_onboarding_done') ?? false,
         mobileTourSeen: prefs.getBool('ov_mobile_tour_seen') ?? false,
         vaultPlusTourSeen: prefs.getBool('ov_vp_tour_seen') ?? false,
@@ -161,6 +220,29 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (_) {}
   }
 
+  /// Applies avatar/display name synced E2EE via the legacy internal
+  /// profile cipher (`__openvault_profile__`).
+  Future<void> applySyncedProfile({String? avatarBase64, String? displayName}) async {
+    final avatar = avatarBase64?.trim();
+    state = state.copyWith(
+      avatarBase64: (avatar != null && avatar.isNotEmpty) ? avatar : null,
+      clearAvatar: avatar == null || avatar.isEmpty,
+      displayName: (displayName != null && displayName.trim().isNotEmpty)
+          ? displayName.trim()
+          : state.displayName,
+    );
+    await _savePref((p) async {
+      if (avatar != null && avatar.isNotEmpty) {
+        await p.setString('ov_account_avatar', avatar);
+      } else {
+        await p.remove('ov_account_avatar');
+      }
+      if (displayName != null && displayName.trim().isNotEmpty) {
+        await p.setString('ov_display_name', displayName.trim());
+      }
+    });
+  }
+
   Future<void> completeOnboarding() async {
     state = state.copyWith(onboardingCompleted: true);
     await _savePref((p) => p.setBool('ov_onboarding_done', true));
@@ -176,8 +258,21 @@ class AuthNotifier extends Notifier<AuthState> {
     await _savePref((p) => p.setBool('ov_vp_tour_seen', seen));
   }
 
+  void _cacheBiometricKey() {
+    if (state.biometricEnabled && _userKeyB64 != null) {
+      _biometricCachedUserKeyB64 = _userKeyB64;
+      unawaited(_persistBiometricBlob());
+    }
+  }
+
   Future<void> setBiometricEnabled(bool enabled) async {
     state = state.copyWith(biometricEnabled: enabled);
+    if (enabled) {
+      _cacheBiometricKey();
+    } else {
+      _biometricCachedUserKeyB64 = null;
+      await _deleteBiometricBlob();
+    }
     await _savePref((p) => p.setBool('ov_biometric_enabled', enabled));
   }
 
@@ -277,7 +372,7 @@ class AuthNotifier extends Notifier<AuthState> {
       if (remote) {
         api.setServerUrl(serverUrl);
         final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
-        protectedKey = bridge.encryptString(userKey, stretched);
+        protectedKey = bridge.protectSymmetricKey(userKey, stretched);
         await api.register(
           email: email.trim(),
           masterPasswordHash: masterHash,
@@ -412,7 +507,7 @@ class AuthNotifier extends Notifier<AuthState> {
           throw StateError('Server response missing protected symmetric key');
         }
         final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
-        _userKeyB64 = bridge.decryptStringAuto(protectedKey, stretched);
+        _userKeyB64 = bridge.unprotectSymmetricKeyB64(protectedKey, stretched);
         _protectedUserKey = protectedKey;
       } else {
         _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
@@ -440,9 +535,22 @@ class AuthNotifier extends Notifier<AuthState> {
         await p.setBool('ov_authenticated', true);
         await p.setBool('ov_onboarding_done', true);
       });
+      _cacheBiometricKey();
       ref.read(vaultStateProvider.notifier).clearDemoItemsIfPresent();
       if (remote) {
-        await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+        final synced =
+            await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+        if (!synced) {
+          // Fail closed: never present an empty vault as if data vanished.
+          await _wipeEphemeralSecrets();
+          state = state.copyWith(
+            isUnlocked: false,
+            isBusy: false,
+            lastError:
+                'Không tải được dữ liệu từ máy chủ. Kiểm tra mạng rồi thử lại.',
+          );
+          return false;
+        }
       }
       return true;
     } catch (e) {
@@ -498,13 +606,35 @@ class AuthNotifier extends Notifier<AuthState> {
         }
         if (_protectedUserKey != null && _protectedUserKey!.isNotEmpty) {
           final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
-          _userKeyB64 = bridge.decryptStringAuto(_protectedUserKey!, stretched);
+          _userKeyB64 =
+              bridge.unprotectSymmetricKeyB64(_protectedUserKey!, stretched);
         }
       }
+      if (remote && _userKeyB64 == null) {
+        // No real vault key restored: re-authenticate instead of opening
+        // an empty vault under a freshly generated key.
+        state = state.copyWith(isBusy: false);
+        return await signIn(
+          serverUrl: state.serverUrl,
+          email: state.email,
+          masterPassword: masterPassword,
+        );
+      }
       _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
+      _cacheBiometricKey();
       state = state.copyWith(isUnlocked: true, isBusy: false, clearError: true);
       if (isRemoteAuthenticated) {
-        await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+        final synced =
+            await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+        if (!synced) {
+          // Token may have expired while locked: one full re-login retry.
+          final ok = await signIn(
+            serverUrl: state.serverUrl,
+            email: state.email,
+            masterPassword: masterPassword,
+          );
+          if (!ok) return false;
+        }
       }
       return true;
     } catch (e) {
@@ -513,10 +643,80 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<bool> unlockWithBiometrics() async {
+  Future<bool> unlockWithBiometrics({bool skipPromptForTest = false}) async {
     if (!state.biometricEnabled) return false;
-    _userKeyB64 ??= RustCryptoBridge.instance.generateUserSymmetricKeyB64();
+    await (_loadPrefsFuture ?? Future<void>.value());
+    var cached = _biometricCachedUserKeyB64;
+    if (!skipPromptForTest && cached != null && cached.isNotEmpty) {
+      // Warm lock: RAM key present, gate it behind the system prompt.
+      try {
+        final passed = await LocalAuthentication().authenticate(
+          localizedReason: 'Quét vân tay để mở kho',
+        );
+        if (!passed) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (cached == null || cached.isEmpty) {
+      // Cold start: read the Keystore biometric-bound blob. This read is
+      // what shows the Android system fingerprint prompt.
+      try {
+        final raw = await _biometricStorage.read(key: _biometricBlobKey);
+        if (raw != null && raw.isNotEmpty) {
+          final blob = jsonDecode(raw) as Map<String, dynamic>;
+          if ((blob['email']?.toString() ?? '') == state.email &&
+              (blob['serverUrl']?.toString() ?? '') == state.serverUrl) {
+            cached = blob['userKeyB64']?.toString();
+            _protectedUserKey = blob['protectedUserKey']?.toString();
+            api.setServerUrl(state.serverUrl);
+            api.setAccessToken(blob['accessToken']?.toString());
+            api.setRefreshToken(blob['refreshToken']?.toString());
+          }
+        }
+      } catch (_) {
+        cached = null;
+      }
+    }
+    if (cached == null || cached.isEmpty) {
+      state = state.copyWith(
+        lastError:
+            'Vân tay chưa sẵn sàng, vui lòng nhập mật khẩu chính một lần.',
+      );
+      return false;
+    }
+    _userKeyB64 = cached;
+    _biometricCachedUserKeyB64 = cached;
+    if (isRemoteServerUrl(state.serverUrl) &&
+        (api.accessToken == null || api.accessToken!.isEmpty)) {
+      await api.refreshSession();
+    }
     state = state.copyWith(isUnlocked: true, clearError: true);
+    if (isRemoteAuthenticated) {
+      // Lock wiped items from RAM; restore them from the server.
+      var synced =
+          await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+      if (!synced && await api.refreshSession()) {
+        synced = await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+        if (synced) unawaited(_persistBiometricBlob());
+      }
+      if (!synced) {
+        await _wipeEphemeralSecrets();
+        state = state.copyWith(
+          isUnlocked: false,
+          lastError:
+              'Không tải được dữ liệu từ máy chủ. Kiểm tra mạng rồi thử lại, hoặc nhập mật khẩu chính.',
+        );
+        return false;
+      }
+    } else if (isRemoteServerUrl(state.serverUrl)) {
+      await _wipeEphemeralSecrets();
+      state = state.copyWith(
+        isUnlocked: false,
+        lastError: 'Phiên đăng nhập đã hết hạn, vui lòng nhập mật khẩu chính.',
+      );
+      return false;
+    }
     return true;
   }
 
@@ -666,7 +866,7 @@ class AuthNotifier extends Notifier<AuthState> {
       String? newProtectedKey;
       if (remote) {
         final stretched = bridge.stretchMasterKeyB64(newMasterKeyB64);
-        newProtectedKey = bridge.encryptString(activeUserKey, stretched);
+        newProtectedKey = bridge.protectSymmetricKey(activeUserKey, stretched);
         final currentVerifierHash = curHash;
         if (currentVerifierHash == null) {
           state = state.copyWith(
@@ -717,6 +917,7 @@ class AuthNotifier extends Notifier<AuthState> {
         }
         if (!ref.mounted) return false;
       }
+      _cacheBiometricKey();
       state = state.copyWith(isBusy: false, clearError: true);
       return true;
     } catch (e) {
@@ -743,7 +944,8 @@ class AuthNotifier extends Notifier<AuthState> {
       saltB64: recoverySalt,
     );
     final recStretched = bridge.stretchMasterKeyB64(recKeyB64);
-    final recoveryEncryptedKey = bridge.encryptString(userKey, recStretched);
+    final recoveryEncryptedKey =
+        bridge.protectSymmetricKey(userKey, recStretched);
     final recoveryVerifier = await bridge.deriveMasterPasswordHashAsync(
       masterKeyB64: recKeyB64,
       password: formattedKey,
@@ -844,6 +1046,8 @@ class AuthNotifier extends Notifier<AuthState> {
       }
     }
     _protectedUserKey = null;
+    _biometricCachedUserKeyB64 = null;
+    await _deleteBiometricBlob();
     _localMasterVerifier = null;
     _localKdfSalt = null;
     api.setAccessToken(null);
@@ -883,7 +1087,7 @@ class VaultState {
       VaultItemKind.passport,
       VaultItemKind.sshKey,
     ],
-    this.recentSearches = const ['github', 'vietcombank', 'wifi'],
+    this.recentSearches = const [],
     this.pendingConflicts = const [],
     this.devices = const [],
     this.neverSaveDomains = const ['localhost', '127.0.0.1'],
@@ -954,6 +1158,16 @@ class VaultState {
 class VaultNotifier extends Notifier<VaultState> {
   final _rng = Random.secure();
   bool _isDemoSeeded = false;
+  bool _defaultFoldersEnsured = false;
+
+  /// Canonical default folders, synced with Home quick-filter tabs.
+  /// Aliases are matched (case-insensitive) so existing server folders
+  /// are renamed in place instead of duplicated.
+  static const Map<String, List<String>> _defaultFolderAliases = {
+    'Công việc': ['công việc', 'work'],
+    'Tài chính': ['tài chính', 'finance'],
+    'Cá nhân': ['cá nhân', 'personal'],
+  };
 
   static const List<VaultFolder> _defaultFolders = [
     VaultFolder(id: 'fld-work', name: 'Công Việc'),
@@ -1088,6 +1302,7 @@ class VaultNotifier extends Notifier<VaultState> {
 
   void clearVault() {
     _isDemoSeeded = false;
+    _defaultFoldersEnsured = false;
     _breachedItemIds.clear();
     state = state.copyWith(
       items: const [],
@@ -1589,6 +1804,70 @@ class VaultNotifier extends Notifier<VaultState> {
     return false;
   }
 
+  /// Ensures Công việc / Tài chính / Cá nhân exist exactly once.
+  /// Remote: renames an alias folder (e.g. Personal) in place via
+  /// PUT /api/folders/:id and creates only truly missing folders via
+  /// POST /api/folders, both E2EE-encrypted. Runs once per session and
+  /// only after a full (non-delta) sync, when [folders] is authoritative,
+  /// so it can never duplicate a folder that simply was not in a delta.
+  Future<List<VaultFolder>> _ensureDefaultFolders(
+    List<VaultFolder> folders,
+  ) async {
+    if (_defaultFoldersEnsured) return folders;
+    _defaultFoldersEnsured = true;
+    final auth = ref.read(authStateProvider.notifier);
+    var result = [...folders];
+    try {
+      for (final entry in _defaultFolderAliases.entries) {
+        final canonical = entry.key;
+        final aliases = entry.value;
+        final existing = result.where(
+          (f) => aliases.contains(f.name.trim().toLowerCase()),
+        ).firstOrNull;
+        if (existing == null) {
+          if (auth.isRemoteAuthenticated) {
+            final userKey = auth.userKeyB64!;
+            final res = await auth.api.createFolder(
+              encryptFolderName(canonical, userKey),
+            );
+            result.add(decryptVaultFolder(res, userKey));
+          } else {
+            result.add(VaultFolder(id: _newId(), name: canonical));
+          }
+        } else if (existing.name != canonical) {
+          if (auth.isRemoteAuthenticated) {
+            final userKey = auth.userKeyB64!;
+            final res = await auth.api.updateFolder(
+              existing.id,
+              encryptFolderName(canonical, userKey),
+            );
+            final renamed = decryptVaultFolder(res, userKey);
+            result = [
+              for (final f in result) f.id == existing.id ? renamed : f,
+            ];
+          } else {
+            result = [
+              for (final f in result)
+                f.id == existing.id
+                    ? VaultFolder(
+                        id: f.id,
+                        name: canonical,
+                        revisionDate: f.revisionDate,
+                      )
+                    : f,
+            ];
+          }
+        }
+      }
+    } catch (_) {
+      // Folder seeding must never fail sync or lose vault data; retry
+      // on the next full sync.
+      _defaultFoldersEnsured = false;
+      return folders;
+    }
+    return result;
+  }
+
   Future<bool> triggerSyncNow() async {
     if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
@@ -1596,7 +1875,8 @@ class VaultNotifier extends Notifier<VaultState> {
       final now = DateTime.now();
       final hh = now.hour.toString().padLeft(2, '0');
       final mm = now.minute.toString().padLeft(2, '0');
-      state = state.copyWith(syncStatus: 'Local $hh:$mm');
+      final folders = await _ensureDefaultFolders(state.folders);
+      state = state.copyWith(folders: folders, syncStatus: 'Local $hh:$mm');
       return true;
     }
 
@@ -1650,6 +1930,41 @@ class VaultNotifier extends Notifier<VaultState> {
         nextItems = itemMap.values.toList(growable: false);
       }
 
+      // Legacy E2EE profile sync: avatar + display name live in a hidden
+      // secure-note cipher, not Gravatar/server profile.
+      bool isProfileItem(VaultItem i) =>
+          i.name == '__openvault_profile__' ||
+          i.customFields.any((f) =>
+              f.name == '_ov_account_avatar' ||
+              f.name == '_ov_account_profile');
+      final profileItems = nextItems.where(isProfileItem).toList()
+        ..sort((a, b) =>
+            (b.revisionDate ?? '').compareTo(a.revisionDate ?? ''));
+      if (profileItems.isNotEmpty) {
+        final p = profileItems.first;
+        String? field(String n) {
+          for (final f in p.customFields) {
+            if (f.name == n) return f.value;
+          }
+          return null;
+        }
+        String? syncedName;
+        final profileJson = field('_ov_account_profile');
+        if (profileJson != null && profileJson.trim().isNotEmpty) {
+          try {
+            final decoded = jsonDecode(profileJson);
+            if (decoded is Map) {
+              syncedName = decoded['displayName']?.toString();
+            }
+          } catch (_) {}
+        }
+        await auth.applySyncedProfile(
+          avatarBase64: field('_ov_account_avatar'),
+          displayName: syncedName,
+        );
+      }
+      nextItems = nextItems.where((i) => !isProfileItem(i)).toList(growable: false);
+
       final now = DateTime.now();
       final hh = now.hour.toString().padLeft(2, '0');
       final mm = now.minute.toString().padLeft(2, '0');
@@ -1663,6 +1978,12 @@ class VaultNotifier extends Notifier<VaultState> {
             : DateTime.now().toUtc().toIso8601String(),
         syncStatus: 'Synced $hh:$mm',
       );
+      if (!isDelta) {
+        final ensured = await _ensureDefaultFolders(nextFolders);
+        if (!identical(ensured, nextFolders)) {
+          state = state.copyWith(folders: ensured);
+        }
+      }
       return true;
     } catch (e) {
       state = state.copyWith(syncStatus: 'Sync error: $e');
@@ -1998,20 +2319,57 @@ class VaultNotifier extends Notifier<VaultState> {
     return false;
   }
 
-  WatchtowerSummary computeWatchtower() {
+  /// [onlyItemIds] scopes the summary to one Home filter category;
+  /// null means the whole vault (Tổng quan / Watchtower screen).
+  WatchtowerSummary computeWatchtower({Set<String>? onlyItemIds}) {
     final bridge = RustCryptoBridge.instance;
     final settings = ref.read(appSettingsProvider);
-    final logins = state.activeItems
-        .where((i) => i.kind == VaultItemKind.login)
-        .toList();
+    // Distinct active logins only: non-login kinds and trashed items never
+    // count, and a duplicated sync entry must not double-count an account.
+    final seenIds = <String>{};
+    final logins = <VaultItem>[];
+    for (final item in state.activeItems) {
+      if (item.kind != VaultItemKind.login) continue;
+      if (onlyItemIds != null && !onlyItemIds.contains(item.id)) continue;
+      if (item.id.isNotEmpty && !seenIds.add(item.id)) continue;
+      logins.add(item);
+    }
     final findings = <WatchtowerFinding>[];
 
-    final passwordGroups = <String, List<VaultItem>>{};
+    // Reuse groups: non-empty password -> distinct logins sharing it.
+    // Empty passwords are never grouped, so passwordless logins (e.g.
+    // passkey-only) cannot look "reused" with each other.
+    final passwordGroups = <String, Set<Object>>{};
     for (final item in logins) {
       final pw = item.password ?? '';
       if (pw.isNotEmpty) {
-        passwordGroups.putIfAbsent(pw, () => []).add(item);
+        passwordGroups
+            .putIfAbsent(pw, () => <Object>{})
+            .add(item.id.isNotEmpty ? item.id : item);
       }
+    }
+
+    // Rust FFI `classify_password_strength` returns
+    // {'entropyBits': double, 'strength': 'Weak'|'Fair'|'Good'|'Strong'}.
+    // There is no 'score'/'level' key: reading one defaulted every login
+    // to 0 and flagged the whole vault weak. Weak means Rust 'Weak'
+    // (<8 chars or <40 entropy bits); Fair and above are not flagged.
+    final weakByPassword = <String, bool>{};
+    bool isWeakPassword(String pw) {
+      return weakByPassword.putIfAbsent(pw, () {
+        try {
+          final result =
+              bridge.call('classify_password_strength', {'password': pw});
+          final level = result['strength']?.toString().toLowerCase();
+          if (level != null && level.isNotEmpty) return level == 'weak';
+          final bits = (result['entropyBits'] as num?)?.toDouble();
+          return bits != null && bits < 40;
+        } catch (_) {
+          // Unknown strength is not weak: a bridge failure must not
+          // flag the whole vault.
+          return false;
+        }
+      });
     }
 
     int weakCount = 0;
@@ -2022,7 +2380,9 @@ class VaultNotifier extends Notifier<VaultState> {
 
     for (final item in logins) {
       final pw = item.password ?? '';
-      if (_breachedItemIds.contains(item.id)) {
+      // Breached ids come from scanning non-empty passwords; a login whose
+      // password was since cleared must not keep counting as breached.
+      if (pw.isNotEmpty && _breachedItemIds.contains(item.id)) {
         breachedCount++;
         findings.add(
           WatchtowerFinding(
@@ -2033,24 +2393,24 @@ class VaultNotifier extends Notifier<VaultState> {
           ),
         );
       }
-      if (settings.watchtowerWeakAlerts) {
-        final strength = pw.isNotEmpty
-            ? bridge.call('classify_password_strength', {'password': pw})
-            : const {'score': 0, 'level': 'weak'};
-        final pwScore = (strength['score'] as num?)?.toInt() ?? 0;
-        if (pw.isEmpty || pwScore < 60) {
-          weakCount++;
-          findings.add(
-            WatchtowerFinding(
-              itemId: item.id,
-              itemName: item.name,
-              kind: WatchtowerIssueKind.weakPassword,
-              domain: item.primaryDomain,
-            ),
-          );
-        }
+      // Weak only when a password is present and classified weak;
+      // a missing password is not a weak password.
+      if (settings.watchtowerWeakAlerts &&
+          pw.isNotEmpty &&
+          isWeakPassword(pw)) {
+        weakCount++;
+        findings.add(
+          WatchtowerFinding(
+            itemId: item.id,
+            itemName: item.name,
+            kind: WatchtowerIssueKind.weakPassword,
+            domain: item.primaryDomain,
+          ),
+        );
       }
-      if (settings.watchtowerReuseAlerts) {
+      // Reused only when a non-empty password is shared by >1 distinct
+      // login; empty passwords never form a group.
+      if (settings.watchtowerReuseAlerts && pw.isNotEmpty) {
         final group = passwordGroups[pw];
         if (group != null && group.length > 1) {
           reusedCount++;
@@ -2065,10 +2425,12 @@ class VaultNotifier extends Notifier<VaultState> {
           );
         }
       }
-      if (settings.watchtower2faAlerts && !item.hasTotp) {
-        final shouldFlagTotp = _totpSupportedDomains.isEmpty ||
-            _domainInSet(item.primaryDomain, _totpSupportedDomains);
-        if (shouldFlagTotp) {
+      // Missing TOTP only for a password login on a domain known to
+      // support TOTP. An empty index (remote scan not run yet / local
+      // mode) means support is unknown, not that every login is missing
+      // 2FA; _domainInSet already returns false for an empty set.
+      if (settings.watchtower2faAlerts && pw.isNotEmpty && !item.hasTotp) {
+        if (_domainInSet(item.primaryDomain, _totpSupportedDomains)) {
           missingTotpCount++;
           findings.add(
             WatchtowerFinding(
@@ -2080,12 +2442,11 @@ class VaultNotifier extends Notifier<VaultState> {
           );
         }
       }
-      if (!item.hasPasskey) {
-        final supportsPasskey = _passkeySupportedDomains.isEmpty ||
-            _domainInSet(item.primaryDomain, _passkeySupportedDomains);
-        if (supportsPasskey) {
-          missingPasskeyCount++;
-        }
+      // Same rule as TOTP: only count missing passkey where the domain
+      // is known to support passkeys, not for every login pre-scan.
+      if (!item.hasPasskey &&
+          _domainInSet(item.primaryDomain, _passkeySupportedDomains)) {
+        missingPasskeyCount++;
       }
     }
 
@@ -2346,7 +2707,11 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         wifiOnlySync: p.getBool('ov_sync_wifi_only') ?? false,
         allowScreenshots: p.getBool('ov_allow_screenshots') ?? false,
       );
-    } catch (_) {}
+      // Re-apply FLAG_SECURE from persisted setting on cold start.
+      await NativeAndroidBridge.setFlagSecure(!state.allowScreenshots);
+    } catch (_) {
+      await NativeAndroidBridge.setFlagSecure(true);
+    }
   }
 
   Future<void> _save(Future<void> Function(SharedPreferences p) fn) async {

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ov_tokens.g.dart';
 
@@ -35,10 +36,29 @@ final appLocaleProvider = NotifierProvider<AppLocaleNotifier, Locale>(
 );
 
 class DynamicBackgroundNotifier extends Notifier<DynamicBackgroundMode> {
-  @override
-  DynamicBackgroundMode build() => DynamicBackgroundMode.wave;
+  static const _key = 'ov_bg_pattern';
 
-  void select(DynamicBackgroundMode mode) => state = mode;
+  @override
+  DynamicBackgroundMode build() {
+    _load();
+    return DynamicBackgroundMode.wave;
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(_key) == 'grid') {
+        state = DynamicBackgroundMode.grid;
+      }
+    } catch (_) {}
+  }
+
+  void select(DynamicBackgroundMode mode) {
+    state = mode;
+    SharedPreferences.getInstance()
+        .then((p) => p.setString(_key, mode.name))
+        .catchError((_) => false);
+  }
 }
 
 final dynamicBackgroundProvider =
@@ -47,10 +67,28 @@ final dynamicBackgroundProvider =
 );
 
 class DynamicBgEnabledNotifier extends Notifier<bool> {
-  @override
-  bool build() => true;
+  static const _key = 'ov_bg_enabled';
 
-  void setEnabled(bool enabled) => state = enabled;
+  @override
+  bool build() {
+    _load();
+    return true;
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final v = prefs.getBool(_key);
+      if (v != null) state = v;
+    } catch (_) {}
+  }
+
+  void setEnabled(bool enabled) {
+    state = enabled;
+    SharedPreferences.getInstance()
+        .then((p) => p.setBool(_key, enabled))
+        .catchError((_) => false);
+  }
 }
 
 final dynamicBgEnabledProvider = NotifierProvider<DynamicBgEnabledNotifier, bool>(
@@ -227,17 +265,24 @@ abstract final class OpenVaultTheme {
         scrolledUnderElevation: 0,
         foregroundColor: tokens.onSurface,
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: tokens.surfaceContainerLow,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(OvRadius.md),
-          borderSide: BorderSide.none,
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(OvRadius.md),
-          borderSide: BorderSide(color: tokens.primaryContainer, width: 1.5),
-        ),
+      // Stitch: fields are transparent borderless rows inside one matte
+      // card; a filled theme here caused the boxy nested-rectangle look.
+      // Standalone inputs opt into their own decoration explicitly.
+      inputDecorationTheme: const InputDecorationTheme(
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        errorBorder: InputBorder.none,
+        focusedErrorBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        contentPadding: EdgeInsets.zero,
+        isDense: true,
+      ),
+      dividerTheme: DividerThemeData(
+        color: tokens.outlineVariant.withValues(alpha: 0.4),
+        thickness: 1,
+        space: 1,
       ),
     );
   }

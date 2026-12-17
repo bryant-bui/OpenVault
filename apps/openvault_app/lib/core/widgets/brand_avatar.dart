@@ -13,16 +13,44 @@ class BrandAvatar extends StatelessWidget {
     super.key,
     required this.title,
     this.customIconBase64,
+    this.domain,
     this.fallbackIcon = Symbols.passkey,
     this.size = 44,
     this.tintColor,
+    this.preferKindIcon = false,
   });
 
   final String title;
   final String? customIconBase64;
+
+  /// Website domain from the item URI (e.g. `VaultItem.primaryDomain`).
+  /// When website icons are enabled and there is no custom icon, the
+  /// favicon for this domain is fetched and shown instead of the letter.
+  final String? domain;
   final IconData fallbackIcon;
   final double size;
   final Color? tintColor;
+
+  /// Non-login kinds (passport, card, note, …): show the kind icon
+  /// instead of a favicon/letter avatar.
+  final bool preferKindIcon;
+
+  /// Google favicon service URL for [domain], or null when the domain is
+  /// missing or not a plausible public hostname (no dot, spaces, IP, …).
+  String? get _faviconUrl {
+    final host = domain?.trim().toLowerCase().replaceFirst(
+          RegExp(r'^www\.'),
+          '',
+        );
+    if (host == null || host.isEmpty) return null;
+    final valid = RegExp(
+      r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$',
+    ).hasMatch(host);
+    final tld = host.split('.').last;
+    if (!valid || tld.length < 2 || int.tryParse(tld) != null) return null;
+    return 'https://www.google.com/s2/favicons'
+        '?domain=${Uri.encodeQueryComponent(host)}&sz=128';
+  }
 
   Uint8List? _decodeBase64Icon() {
     final raw = customIconBase64?.trim();
@@ -37,15 +65,28 @@ class BrandAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ov = context.ov;
-    var showFavicons = true;
+    var hasProviderScope = true;
     try {
-      showFavicons = ProviderScope.containerOf(context)
-          .read(appSettingsProvider)
-          .showFavicons;
+      ProviderScope.containerOf(context);
     } catch (_) {
       // Safe fallback when pumped without ProviderScope in isolated widget tests.
+      hasProviderScope = false;
     }
+    if (!hasProviderScope) return _build(context, showFavicons: true);
+    // Watch (not read) so toggling "Show website icons" in Settings
+    // immediately shows/hides favicons on already-built avatars.
+    return Consumer(
+      builder: (ctx, ref, _) => _build(
+        ctx,
+        showFavicons: ref.watch(
+          appSettingsProvider.select((s) => s.showFavicons),
+        ),
+      ),
+    );
+  }
+
+  Widget _build(BuildContext context, {required bool showFavicons}) {
+    final ov = context.ov;
     final bytes = showFavicons ? _decodeBase64Icon() : null;
     final radius = BorderRadius.circular(size >= 48 ? OvRadius.md : OvRadius.standard);
     final bgColor = tintColor ?? ov.accentSoft;
@@ -62,6 +103,32 @@ class BrandAvatar extends StatelessWidget {
         ),
       );
     }
+
+    final faviconUrl =
+        (showFavicons && !preferKindIcon) ? _faviconUrl : null;
+    if (faviconUrl != null) {
+      return ClipRRect(
+        borderRadius: radius,
+        child: Container(
+          width: size,
+          height: size,
+          color: bgColor,
+          padding: EdgeInsets.all(size * 0.12),
+          child: Image.network(
+            faviconUrl,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            // Letter avatar while loading and if the fetch/decode fails
+            // (offline, unknown domain, non-image response).
+            loadingBuilder: (_, child, progress) => progress == null
+                ? child
+                : _buildFallback(ov, radius, bgColor),
+            errorBuilder: (_, _, _) => _buildFallback(ov, radius, bgColor),
+          ),
+        ),
+      );
+    }
     return _buildFallback(ov, radius, bgColor);
   }
 
@@ -72,6 +139,11 @@ class BrandAvatar extends StatelessWidget {
   ) {
     final cleanTitle = title.trim();
     final initial = cleanTitle.isNotEmpty ? cleanTitle[0].toUpperCase() : null;
+    // Saturated tints (e.g. primaryContainer in the frequent grid) need a
+    // light foreground, otherwise the letter/icon vanishes into the tile.
+    final fgColor = bgColor.computeLuminance() < 0.35
+        ? ov.onPrimary
+        : ov.primaryContainer;
 
     return Container(
       width: size,
@@ -81,20 +153,20 @@ class BrandAvatar extends StatelessWidget {
         borderRadius: radius,
       ),
       alignment: Alignment.center,
-      child: initial != null
+      child: (!preferKindIcon && initial != null)
           ? Text(
               initial,
               style: TextStyle(
                 fontFamily: OpenVaultTheme.displayFontFamily,
                 fontSize: size * 0.42,
                 fontWeight: FontWeight.w700,
-                color: ov.primaryContainer,
+                color: fgColor,
               ),
             )
           : Icon(
               fallbackIcon,
               size: size * 0.52,
-              color: ov.primaryContainer,
+              color: fgColor,
             ),
     );
   }
@@ -113,11 +185,7 @@ class OpenVaultBrandCrest extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.28),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [ov.primaryContainer, ov.primary],
-        ),
+        color: ov.primary,
         boxShadow: [
           BoxShadow(
             color: ov.primaryContainer.withValues(alpha: 0.32),
@@ -154,11 +222,7 @@ class OpenVaultKeyholeDial extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [ov.surfaceContainerLowest, ov.surfaceContainerHigh],
-        ),
+        color: ov.surfaceContainerLowest,
         border: Border.all(
           color: ov.primaryContainer.withValues(alpha: 0.24),
           width: 2,

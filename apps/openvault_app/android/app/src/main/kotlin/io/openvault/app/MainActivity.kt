@@ -3,7 +3,6 @@ package io.openvault.app
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -11,16 +10,33 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.openvault.app.autofill.OpenVaultAutofillService
 import io.openvault.app.security.ClipboardClearReceiver
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+        applyPersistedFlagSecure()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-apply on every resume: some OEMs/biometric prompts drop the
+        // flag, and recents thumbnails must stay protected.
+        applyPersistedFlagSecure()
+    }
+
+    private fun applyPersistedFlagSecure() {
+        val allowScreenshots = getSharedPreferences(
+            "FlutterSharedPreferences",
+            Context.MODE_PRIVATE,
+        ).getBoolean("flutter.ov_allow_screenshots", false)
+        if (allowScreenshots) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
@@ -34,6 +50,12 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "setFlagSecure" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: true
+                    // Persist synchronously so onResume/cold start cannot
+                    // revert the toggle before Dart finishes saving.
+                    getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean("flutter.ov_allow_screenshots", !enabled)
+                        .commit()
                     if (enabled) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     } else {

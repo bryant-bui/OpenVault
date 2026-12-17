@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:openvault_app/core/crypto/rust_crypto_bridge.dart';
 import 'package:openvault_app/core/data/api_client.dart';
 import 'package:openvault_app/core/data/vault_item_models.dart';
 import 'package:openvault_app/core/data/vault_repository.dart';
+import 'package:openvault_app/core/router/app_router.dart';
 
 final _cipherStringRe = RegExp(
   r'^[27]\.[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$',
@@ -1286,4 +1288,77 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+
+  test('Release APK manifest has INTERNET & ACCESS_NETWORK_STATE and auth screen does not prefill placeholder URL', () {
+    final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android.permission.INTERNET'));
+    expect(manifest, contains('android.permission.ACCESS_NETWORK_STATE'));
+
+    final authSource = File('lib/features/auth/auth_screens.dart').readAsStringSync();
+    expect(authSource, isNot(contains('vault.openvault.workers.dev')));
+  });
+
+  testWidgets('Initial route & auth guard: fresh install starts at /onboarding, clears stale ov_authenticated, and blocks /home until unlocked', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'ov_authenticated': true,
+      // Missing ov_email -> stale auth flag from prior install/restore must be cleared
+    });
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    // Trigger AuthNotifier._loadPrefs and let it settle
+    container.read(authStateProvider);
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('ov_authenticated'), isFalse);
+    final authState = container.read(authStateProvider);
+    expect(authState.isAuthenticated, isFalse);
+    expect(resolveAuthInitialRoute(authState, 'home'), '/onboarding');
+
+    final router = container.read(appRouterProvider);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pump();
+    expect(router.routeInformationProvider.value.uri.path, '/onboarding');
+    router.go('/home');
+    await tester.pump();
+    expect(router.routeInformationProvider.value.uri.path, '/onboarding');
+
+    expect(
+      resolveAuthInitialRoute(
+        const AuthState(onboardingCompleted: true, isAuthenticated: false),
+        'home',
+      ),
+      '/auth/login',
+    );
+    expect(
+      resolveAuthInitialRoute(
+        const AuthState(
+          email: 'u@example.org',
+          onboardingCompleted: true,
+          isAuthenticated: true,
+          isUnlocked: false,
+        ),
+        'home',
+      ),
+      '/auth/unlock',
+    );
+    expect(
+      resolveAuthInitialRoute(
+        const AuthState(
+          email: 'u@example.org',
+          onboardingCompleted: true,
+          isAuthenticated: true,
+          isUnlocked: true,
+        ),
+        'home',
+      ),
+      '/home',
+    );
+  });
 }

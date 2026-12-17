@@ -22,10 +22,8 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
   bool _selectedLocal = true;
 
   String _maskPreview(String? raw) {
-    final s = raw?.trim() ?? '';
-    if (s.isEmpty) return '••••••••';
-    if (s.length <= 6) return '••••••';
-    return '${s.substring(0, 6)}•••';
+    // Fully masked: never leak a password prefix on the conflict screen.
+    return '••••••••';
   }
 
   @override
@@ -64,6 +62,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                             height: 40,
                             child: OvLiquidGlassSurface(
                               style: OvGlassStyle.pill,
+                              showBorder: false,
                               isCircle: true,
                               tintColor: ov.surfaceContainerLowest
                                   .withValues(alpha: 0.85),
@@ -136,6 +135,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                         children: [
                           OvLiquidGlassSurface(
                             style: OvGlassStyle.surface,
+                            showBorder: false,
                             borderRadius: BorderRadius.circular(OvRadius.xl),
                             tintColor: ov.surfaceContainerLowest
                                 .withValues(alpha: 0.90),
@@ -166,6 +166,9 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                                 ),
                                 const SizedBox(height: OvSpacing.gutterLg),
                                 OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    side: BorderSide.none,
+                                  ),
                                   onPressed: () => ref
                                       .read(vaultStateProvider.notifier)
                                       .simulateDemoConflict(),
@@ -194,6 +197,18 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
     );
   }
 
+  String _formatRevisionTime(String? raw, bool isVi) {
+    final parsed = DateTime.tryParse(raw ?? '')?.toLocal();
+    if (parsed == null) {
+      return isVi ? 'Không rõ thời gian' : 'Unknown time';
+    }
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final mm = parsed.minute.toString().padLeft(2, '0');
+    return isVi
+        ? '${parsed.day}/${parsed.month}/${parsed.year} · $hh:$mm'
+        : '${parsed.month}/${parsed.day}/${parsed.year} · $hh:$mm';
+  }
+
   Widget _buildConflictResolver(
     BuildContext context,
     OpenVaultThemeTokens ov,
@@ -212,6 +227,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
         // Target Item Summary
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
           padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -271,7 +287,10 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
           icon: Symbols.smartphone,
           title: isVi ? 'Bản trên thiết bị này' : 'Version on This Device',
           deviceLabel: isVi ? 'Android · OpenVault Mobile' : 'Android · Mobile',
-          timeLabel: isVi ? 'Hôm nay' : 'Today',
+          timeLabel: _formatRevisionTime(
+            conflict.localVersion.revisionDate,
+            isVi,
+          ),
           passwordPreview: _maskPreview(conflict.localVersion.password),
           notesPreview: conflict.localVersion.notes?.trim().isNotEmpty == true
               ? conflict.localVersion.notes!
@@ -287,15 +306,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
           icon: Symbols.cloud,
           title: isVi ? 'Bản từ Đám mây' : 'Cloud Version',
           deviceLabel: isVi ? 'Máy chủ đồng bộ' : 'Cloud sync',
-          timeLabel: (() {
-            final parsed = DateTime.tryParse(conflict.serverRevisionDate)?.toLocal();
-            if (parsed == null) {
-              return isVi ? 'Đồng bộ gần đây' : 'Recent';
-            }
-            final hh = parsed.hour.toString().padLeft(2, '0');
-            final mm = parsed.minute.toString().padLeft(2, '0');
-            return '$hh:$mm';
-          })(),
+          timeLabel: _formatRevisionTime(conflict.serverRevisionDate, isVi),
           passwordPreview: _maskPreview(conflict.serverVersion.password),
           notesPreview: conflict.serverVersion.notes?.trim().isNotEmpty == true
               ? conflict.serverVersion.notes!
@@ -433,6 +444,7 @@ class _VersionCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(OvRadius.xl),
       child: OvLiquidGlassSurface(
         style: OvGlassStyle.surface,
+        showBorder: false,
         borderRadius: BorderRadius.circular(OvRadius.xl),
         tintColor: ov.surfaceContainerLowest
             .withValues(alpha: selected ? 0.96 : 0.85),

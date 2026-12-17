@@ -8,6 +8,7 @@ import '../../core/data/api_client.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/account_avatar.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../items/item_shared_widgets.dart';
 import 'settings_screens.dart';
@@ -45,6 +46,7 @@ class SettingsAccountScreen extends ConsumerWidget {
         // Profile Hero Card (no Pro badge)
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
           padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -52,20 +54,11 @@ class SettingsAccountScreen extends ConsumerWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: BoxDecoration(
-                      color: ov.primaryContainer,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      initial,
-                      style: textTheme.headlineMedium?.copyWith(
-                        color: ov.onPrimary,
-                      ),
-                    ),
+                  AccountAvatar(
+                    email: auth.email,
+                    displayName: displayName,
+                    avatarBase64: auth.avatarBase64,
+                    size: 56,
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(
@@ -89,24 +82,26 @@ class SettingsAccountScreen extends ConsumerWidget {
                             color: ov.onSurfaceVariant,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Symbols.sync, size: 14, color: ov.success),
+                        if (auth.email.trim().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Symbols.sync, size: 14, color: ov.success),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
                                 vault.syncStatus,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: ov.success,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: ov.success,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -203,7 +198,7 @@ class SettingsAccountScreen extends ConsumerWidget {
             SettingsNavRow(
               icon: Symbols.enhanced_encryption,
               title: isVi ? 'Mã hóa đầu cuối' : 'End-to-end encryption',
-              subtitle: 'Zero-Knowledge · AES-256-CBC + HMAC-SHA256',
+              subtitle: 'Zero-Knowledge',
               showChevron: false,
             ),
           ],
@@ -355,11 +350,14 @@ class _SingleFieldDialogState extends State<_SingleFieldDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(widget.title),
       content: TextField(
         controller: _ctrl,
         autofocus: true,
-        decoration: InputDecoration(labelText: widget.label),
+        decoration: ovSettingsInputDecoration(context, labelText: widget.label),
       ),
       actions: [
         TextButton(
@@ -473,7 +471,8 @@ class _ChangeMasterPasswordSheetState
             TextField(
               controller: _curCtrl,
               obscureText: true,
-              decoration: InputDecoration(
+              decoration: ovSettingsInputDecoration(
+                context,
                 labelText: isVi ? 'Mật khẩu hiện tại' : 'Current password',
               ),
             ),
@@ -482,7 +481,8 @@ class _ChangeMasterPasswordSheetState
               controller: _newCtrl,
               obscureText: true,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
+              decoration: ovSettingsInputDecoration(
+                context,
                 labelText: isVi ? 'Mật khẩu mới' : 'New password',
               ),
             ),
@@ -506,7 +506,8 @@ class _ChangeMasterPasswordSheetState
             TextField(
               controller: _confirmCtrl,
               obscureText: true,
-              decoration: InputDecoration(
+              decoration: ovSettingsInputDecoration(
+                context,
                 labelText:
                     isVi ? 'Xác nhận mật khẩu mới' : 'Confirm new password',
               ),
@@ -637,6 +638,10 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                   final scale = MediaQuery.textScalerOf(context).scale(1);
                   final stacked = constraints.maxWidth < 340 || scale > 1.3;
                   final revealBtn = OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide.none,
+                      backgroundColor: ov.surfaceContainerLow,
+                    ),
                     onPressed: () => setState(() => _revealed = !_revealed),
                     icon: Icon(
                       _revealed ? Symbols.visibility_off : Symbols.visibility,
@@ -694,6 +699,10 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
             ],
             const SizedBox(height: OvSpacing.gutterMd),
             OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                side: BorderSide.none,
+                backgroundColor: ov.surfaceContainerLow,
+              ),
               onPressed: () async {
                 if (hasKey) {
                   final ok = await confirmSettingsAction(
@@ -763,12 +772,16 @@ Future<String?> _promptMasterPasswordForAction(
   return showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(title),
       content: TextField(
         controller: ctrl,
         obscureText: true,
         autofocus: true,
-        decoration: InputDecoration(
+        decoration: ovSettingsInputDecoration(
+          context,
           labelText: isVi ? 'Mật khẩu chính' : 'Master password',
         ),
       ),
@@ -943,6 +956,10 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
             if (hasOthers) ...[
               const SizedBox(height: OvSpacing.gutterSm),
               OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide.none,
+                  backgroundColor: ov.surfaceContainerLow,
+                ),
                 onPressed: () async {
                   final ok = await confirmSettingsAction(
                     context,
@@ -1006,8 +1023,8 @@ class SettingsSecurityScreen extends ConsumerWidget {
               icon: Symbols.fingerprint,
               title: isVi ? 'Mở khóa sinh trắc học' : 'Biometric Unlock',
               subtitle: isVi
-                  ? 'Chỉ dùng Mật khẩu chính & Sinh trắc học (0% PIN)'
-                  : 'Strictly Master Password & Biometrics (0% PIN)',
+                  ? 'Mở khóa bằng vân tay hoặc khuôn mặt'
+                  : 'Unlock with fingerprint or face',
               value: auth.biometricEnabled,
               onChanged: (v) =>
                   ref.read(authStateProvider.notifier).setBiometricEnabled(v),
@@ -1155,6 +1172,7 @@ class SettingsPrivacyScreen extends ConsumerWidget {
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
           borderRadius: BorderRadius.circular(OvRadius.xl),
+          showBorder: false,
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
           padding: const EdgeInsets.all(OvSpacing.gutterLg),
           child: Row(
@@ -1223,7 +1241,7 @@ class SettingsGeneralScreen extends ConsumerWidget {
                       Flexible(
                         flex: 0,
                         child: Text(
-                          isVi ? 'Wave 1 · Sáng' : 'Wave 1 · Light',
+                          isVi ? 'Sáng' : 'Light',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.labelSmall?.copyWith(
@@ -1240,36 +1258,6 @@ class SettingsGeneralScreen extends ConsumerWidget {
                         icon: Symbols.light_mode,
                         label: isVi ? 'Sáng' : 'Light',
                         selected: true,
-                      ),
-                      const SizedBox(width: OvSpacing.gutterXs),
-                      _ModePill(
-                        icon: Symbols.dark_mode,
-                        label: isVi ? 'Tối' : 'Dark',
-                        selected: false,
-                        onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              isVi
-                                  ? 'Chế độ Tối sẽ ra mắt ở Wave 2.'
-                                  : 'Dark theme is coming in Wave 2.',
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterXs),
-                      _ModePill(
-                        icon: Symbols.brightness_auto,
-                        label: isVi ? 'Hệ thống' : 'System',
-                        selected: false,
-                        onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              isVi
-                                  ? 'Theo hệ thống sẽ ra mắt ở Wave 2.'
-                                  : 'System theme is coming in Wave 2.',
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ),
@@ -1288,7 +1276,11 @@ class SettingsGeneralScreen extends ConsumerWidget {
                       Flexible(
                         flex: 0,
                         child: Text(
-                          isVi ? preset.labelVi : preset.labelEn,
+                          isVi
+                              ? (preset.labelVi == 'Blue Royal'
+                                  ? 'Xanh Royal'
+                                  : preset.labelVi)
+                              : preset.labelEn,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.labelSmall?.copyWith(
@@ -1299,51 +1291,66 @@ class SettingsGeneralScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
-                  Wrap(
-                    spacing: OvSpacing.gutterMd,
-                    runSpacing: OvSpacing.gutterSm,
-                    children: OpenVaultAccentPreset.values.map((p) {
-                      final active = p == preset;
-                      return Semantics(
-                        label: isVi ? p.labelVi : p.labelEn,
-                        selected: active,
-                        button: true,
-                        child: InkWell(
-                          onTap: () =>
-                              ref.read(accentPresetProvider.notifier).select(p),
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                          child: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color: p.container,
-                              shape: BoxShape.circle,
-                              border: active
-                                  ? Border.all(color: ov.onSurface, width: 2.5)
-                                  : null,
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = OvSpacing.gutterSm;
+                      final count = OpenVaultAccentPreset.values.length;
+                      final size = ((constraints.maxWidth - gap * (count - 1)) /
+                              count)
+                          .clamp(28.0, 38.0);
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: OpenVaultAccentPreset.values.map((p) {
+                          final active = p == preset;
+                          final label = isVi
+                              ? (p.labelVi == 'Blue Royal'
+                                  ? 'Xanh Royal'
+                                  : p.labelVi)
+                              : p.labelEn;
+                          return Semantics(
+                            label: label,
+                            selected: active,
+                            button: true,
+                            child: InkWell(
+                              onTap: () => ref
+                                  .read(accentPresetProvider.notifier)
+                                  .select(p),
+                              borderRadius: BorderRadius.circular(OvRadius.full),
+                              child: Container(
+                                width: size,
+                                height: size,
+                                decoration: BoxDecoration(
+                                  color: p.container,
+                                  shape: BoxShape.circle,
+                                  border: active
+                                      ? Border.all(
+                                          color: ov.onSurface, width: 2.5)
+                                      : null,
+                                ),
+                                alignment: Alignment.center,
+                                child: active
+                                    ? Icon(
+                                        Symbols.check,
+                                        size: 18,
+                                        color: ov.onPrimary,
+                                      )
+                                    : null,
+                              ),
                             ),
-                            alignment: Alignment.center,
-                            child: active
-                                ? Icon(
-                                    Symbols.check,
-                                    size: 18,
-                                    color: ov.onPrimary,
-                                  )
-                                : null,
-                          ),
-                        ),
+                          );
+                        }).toList(),
                       );
-                    }).toList(),
+                    },
                   ),
                 ],
               ),
             ),
             SettingsSwitchRow(
               icon: Symbols.grain,
-              title: isVi ? 'Tương tác nền' : 'Dynamic background',
+              title: isVi ? 'Họa tiết nền' : 'Background pattern',
               subtitle: isVi
-                  ? 'Hiệu ứng sóng hoặc hắt sáng khi chạm'
-                  : '3D dot wave or interactive grid',
+                  ? 'Họa tiết sóng hoặc lưới tĩnh'
+                  : 'Static wave or grid pattern',
               value: bgEnabled,
               onChanged: (v) =>
                   ref.read(dynamicBgEnabledProvider.notifier).setEnabled(v),
@@ -1456,13 +1463,12 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                       : ov.surfaceContainerLow,
                                   borderRadius:
                                       BorderRadius.circular(OvRadius.md),
-                                  border: Border.all(
-                                    color: active
-                                        ? ov.primary
-                                        : ov.outlineVariant
-                                            .withValues(alpha: 0.35),
-                                    width: active ? 1.5 : 1,
-                                  ),
+                                  border: active
+                                      ? Border.all(
+                                          color: ov.primary,
+                                          width: 1.5,
+                                        )
+                                      : null,
                                 ),
                                 child: Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -1622,9 +1628,7 @@ class _BgChoiceCard extends StatelessWidget {
               ? ov.secondaryContainer.withValues(alpha: 0.75)
               : ov.surfaceContainerLow,
           borderRadius: BorderRadius.circular(OvRadius.md),
-          border: Border.all(
-            color: selected ? ov.primary : ov.outlineVariant.withValues(alpha: 0.35),
-          ),
+          border: selected ? Border.all(color: ov.primary) : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1712,6 +1716,7 @@ class _SettingsAutofillScreenState
         // Hero Setup Card (3 numbered steps)
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
           padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -1819,6 +1824,7 @@ class _SettingsAutofillScreenState
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
           borderRadius: BorderRadius.circular(OvRadius.xl),
+          showBorder: false,
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.88),
           padding: const EdgeInsets.all(OvSpacing.gutterLg),
           child: Column(
@@ -1831,7 +1837,8 @@ class _SettingsAutofillScreenState
                       controller: _domainCtrl,
                       keyboardType: TextInputType.url,
                       onSubmitted: (_) => _addDomain(isVi),
-                      decoration: InputDecoration(
+                      decoration: ovSettingsInputDecoration(
+                        context,
                         hintText: 'example.com',
                         errorText: _domainError,
                       ),
@@ -1858,11 +1865,43 @@ class _SettingsAutofillScreenState
                   spacing: OvSpacing.gutterSm,
                   runSpacing: OvSpacing.gutterXs,
                   children: vault.neverSaveDomains.map((d) {
-                    return InputChip(
-                      label: Text(d),
-                      onDeleted: () => ref
-                          .read(vaultStateProvider.notifier)
-                          .removeNeverSaveDomain(d),
+                    return Container(
+                      padding: const EdgeInsets.fromLTRB(
+                        OvSpacing.gutterMd,
+                        OvSpacing.gutterXs,
+                        OvSpacing.gutterSm,
+                        OvSpacing.gutterXs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ov.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              d,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.labelSmall,
+                            ),
+                          ),
+                          const SizedBox(width: OvSpacing.gutterXs),
+                          InkWell(
+                            onTap: () => ref
+                                .read(vaultStateProvider.notifier)
+                                .removeNeverSaveDomain(d),
+                            borderRadius:
+                                BorderRadius.circular(OvRadius.full),
+                            child: Icon(
+                              Symbols.close,
+                              size: 14,
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     );
                   }).toList(),
                 ),
@@ -1877,6 +1916,9 @@ class _SettingsAutofillScreenState
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+        ),
         title: Text(
           isVi ? 'Kiểm tra Dịch vụ Tự động điền' : 'Verify Autofill Service',
         ),
@@ -2109,6 +2151,7 @@ class SettingsBackupScreen extends ConsumerWidget {
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final vault = ref.watch(vaultStateProvider);
     final settings = ref.watch(appSettingsProvider);
+    final auth = ref.watch(authStateProvider);
 
     return SettingsPageScaffold(
       title: isVi ? 'Sao lưu & Nhập/Xuất' : 'Backup & Import/Export',
@@ -2164,7 +2207,11 @@ class SettingsBackupScreen extends ConsumerWidget {
                               style: Theme.of(context).textTheme.titleSmall,
                             ),
                             Text(
-                              '${vault.syncStatus} · ${vault.activeItems.length} ${isVi ? 'mục' : 'items'}',
+                              auth.email.trim().isEmpty
+                                  ? (isVi
+                                      ? 'Chưa đăng nhập'
+                                      : 'Not signed in')
+                                  : '${vault.syncStatus} · ${vault.activeItems.length} ${isVi ? 'mục' : 'items'}',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context)
@@ -2460,6 +2507,9 @@ class _MasterPasswordReauthDialogState
   Widget build(BuildContext context) {
     final isVi = widget.isVi;
     return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(isVi ? 'Xác minh Mật khẩu chính' : 'Verify Master Password'),
       content: TextField(
         controller: _pwCtrl,
@@ -2467,7 +2517,8 @@ class _MasterPasswordReauthDialogState
         autofocus: true,
         enabled: !_busy,
         onSubmitted: (_) => _verify(),
-        decoration: InputDecoration(
+        decoration: ovSettingsInputDecoration(
+          context,
           labelText: isVi ? 'Mật khẩu chính' : 'Master Password',
           errorText: _error,
         ),
@@ -2558,6 +2609,9 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
   Widget build(BuildContext context) {
     final isVi = widget.isVi;
     return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(
         isVi ? 'Tạo bản sao lưu mã hóa' : 'Create Encrypted Backup',
       ),
@@ -2567,7 +2621,8 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
         autofocus: true,
         enabled: !_busy,
         onSubmitted: (_) => _export(),
-        decoration: InputDecoration(
+        decoration: ovSettingsInputDecoration(
+          context,
           labelText:
               isVi ? 'Mật khẩu mã hóa (≥ 8 ký tự)' : 'Backup password (≥ 8 chars)',
           errorText: _error,
@@ -2659,6 +2714,9 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
   Widget build(BuildContext context) {
     final isVi = widget.isVi;
     return AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(isVi ? 'Nhập & Khôi phục dữ liệu' : 'Import & Restore'),
       content: SingleChildScrollView(
         child: Column(
@@ -2668,7 +2726,8 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
               controller: _jsonCtrl,
               maxLines: 4,
               enabled: !_busy,
-              decoration: InputDecoration(
+              decoration: ovSettingsInputDecoration(
+                context,
                 labelText: isVi ? 'Nội dung JSON / .ovbk' : 'JSON / .ovbk payload',
               ),
             ),
@@ -2678,7 +2737,8 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
               obscureText: true,
               enabled: !_busy,
               onSubmitted: (_) => _import(),
-              decoration: InputDecoration(
+              decoration: ovSettingsInputDecoration(
+                context,
                 labelText:
                     isVi ? 'Mật khẩu sao lưu (≥ 8 ký tự)' : 'Backup password',
                 errorText: _error,
@@ -2729,8 +2789,8 @@ class SettingsAdvancedScreen extends ConsumerWidget {
               icon: Symbols.screenshot_monitor,
               title: isVi ? 'Cho phép chụp màn hình' : 'Allow screenshots',
               subtitle: isVi
-                  ? 'Nên tắt (FLAG_SECURE) để tránh lộ ảnh chụp màn hình và ảnh thu nhỏ.'
-                  : 'Keep off (FLAG_SECURE) to protect secrets from screenshots.',
+                  ? 'Nên tắt để tránh lộ ảnh chụp màn hình và ảnh thu nhỏ.'
+                  : 'Keep off to protect secrets from screenshots.',
               value: settings.allowScreenshots,
               onChanged: (v) =>
                   ref.read(appSettingsProvider.notifier).setAllowScreenshots(v),
@@ -2889,6 +2949,7 @@ class SettingsAboutScreen extends ConsumerWidget {
       children: [
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
           padding: const EdgeInsets.all(OvSpacing.gutterXl),
@@ -2943,10 +3004,13 @@ class SettingsAboutScreen extends ConsumerWidget {
             SettingsNavRow(
               icon: Symbols.gavel,
               title: isVi ? 'Điều khoản & Chính sách' : 'Terms & Privacy',
-              subtitle: 'Zero-Knowledge · AES-256-CBC + Argon2id',
+              subtitle: 'Zero-Knowledge',
               onTap: () => showDialog<void>(
                 context: context,
                 builder: (ctx) => AlertDialog(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(OvRadius.xl),
+                  ),
                   title: Text(isVi ? 'Chính sách Zero-Knowledge' : 'Zero-Knowledge Policy'),
                   content: Text(
                     isVi

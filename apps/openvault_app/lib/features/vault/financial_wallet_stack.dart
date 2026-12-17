@@ -19,11 +19,13 @@ class FinancialWalletStack extends ConsumerStatefulWidget {
     required this.items,
     required this.isVi,
     this.expanded = false,
+    this.onExpandedChanged,
   });
 
   final List<VaultItem> items;
   final bool isVi;
   final bool expanded;
+  final ValueChanged<bool>? onExpandedChanged;
 
   @override
   ConsumerState<FinancialWalletStack> createState() =>
@@ -32,12 +34,75 @@ class FinancialWalletStack extends ConsumerStatefulWidget {
 
 class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   int? _activeIndex;
+  bool? _expandedOverride;
+  String? _openDeleteId;
+  bool get _expanded => _expandedOverride ?? widget.expanded;
+
+  void _setExpanded(bool value) {
+    if (_expanded == value) return;
+    setState(() {
+      _expandedOverride = value;
+      _openDeleteId = null;
+    });
+    widget.onExpandedChanged?.call(value);
+    HapticFeedback.selectionClick();
+  }
+
+  Future<void> _confirmDelete(VaultItem item) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(widget.isVi ? 'Xoá thẻ này?' : 'Delete this card?'),
+        content: Text(widget.isVi
+            ? '"${item.name}" sẽ được đưa vào thùng rác.'
+            : '"${item.name}" will be moved to trash.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(widget.isVi ? 'Huỷ' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(widget.isVi ? 'Xoá' : 'Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final done =
+        await ref.read(vaultStateProvider.notifier).syncSoftDelete(item.id);
+    if (!mounted) return;
+    setState(() => _openDeleteId = null);
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        content: Text(done
+            ? (widget.isVi ? 'Đã xoá ${item.name}' : 'Deleted ${item.name}')
+            : (widget.isVi
+                ? 'Chưa xoá được, thử lại sau'
+                : 'Could not delete, try again')),
+        behavior: SnackBarBehavior.floating,
+      ));
+  }
+
+  Widget _swipeWrap(VaultItem item, Widget child) {
+    return _SwipeDeleteCard(
+      key: ValueKey('swipe-${item.id}'),
+      isVi: widget.isVi,
+      open: _openDeleteId == item.id,
+      onOpenChanged: (open) =>
+          setState(() => _openDeleteId = open ? item.id : null),
+      onDelete: () => _confirmDelete(item),
+      child: child,
+    );
+  }
+
   final Set<String> _flippedIds = <String>{};
   final Set<String> _revealedIds = <String>{};
 
   void _handleCardTap(int index, String id) {
     setState(() {
-      if (widget.expanded || _activeIndex == index || widget.items.length == 1) {
+      if (_expanded || _activeIndex == index || widget.items.length == 1) {
         if (_flippedIds.contains(id)) {
           _flippedIds.remove(id);
         } else {
@@ -94,28 +159,48 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     final items = widget.items;
     if (items.isEmpty) return const SizedBox.shrink();
 
-    if (widget.expanded || items.length == 1) {
-      return Column(
+    if (_expanded || items.length == 1) {
+      return GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragEnd: (details) {
+          final dy = details.velocity.pixelsPerSecond.dy;
+          if (dy < -250) _setExpanded(false);
+        },
+        child: Column(
         children: [
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
-            _WalletFlipCard(
-              index: i,
-              item: items[i],
-              isVi: widget.isVi,
-              flipped: _flippedIds.contains(items[i].id),
-              revealed: _revealedIds.contains(items[i].id),
-              onTapCard: () => _handleCardTap(i, items[i].id),
-              onToggleFlip: () => _toggleFlip(items[i].id),
-              onToggleReveal: () => _toggleReveal(items[i].id),
-              onCopy: (val, lbl) => _copyValue(context, val, lbl),
+            _swipeWrap(
+              items[i],
+              _WalletFlipCard(
+                index: i,
+                item: items[i],
+                isVi: widget.isVi,
+                flipped: _flippedIds.contains(items[i].id),
+                revealed: _revealedIds.contains(items[i].id),
+                onTapCard: () => _handleCardTap(i, items[i].id),
+                onToggleFlip: () => _toggleFlip(items[i].id),
+                onToggleReveal: () => _toggleReveal(items[i].id),
+                onCopy: (val, lbl) => _copyValue(context, val, lbl),
+              ),
             ),
           ],
         ],
+        ),
       );
     }
 
-    return LayoutBuilder(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onVerticalDragEnd: (details) {
+        final dy = details.velocity.pixelsPerSecond.dy;
+        if (dy > 250) {
+          _setExpanded(true);
+        } else if (dy < -250) {
+          _setExpanded(false);
+        }
+      },
+      child: LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite ? constraints.maxWidth : 350.0;
         final cardHeight = width / (85.6 / 53.98);
@@ -159,6 +244,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
           ),
         );
       },
+      ),
     );
   }
 
@@ -187,7 +273,9 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         ..setEntry(3, 2, 0.0009)
         ..scaleByDouble(scale, scale, 1.0, 1.0)
         ..rotateX(rotateX),
-      child: _WalletFlipCard(
+      child: _swipeWrap(
+        item,
+        _WalletFlipCard(
         index: index,
         item: item,
         isVi: widget.isVi,
@@ -197,7 +285,110 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         onToggleFlip: () => _toggleFlip(item.id),
         onToggleReveal: () => _toggleReveal(item.id),
         onCopy: (val, lbl) => _copyValue(context, val, lbl),
+        ),
       ),
+    );
+  }
+}
+
+/// Stitch 026 swipe tray: drag card left/right (>48) snaps to 76 revealing
+/// a round red delete button on the opposite side; tap it to confirm delete.
+class _SwipeDeleteCard extends StatefulWidget {
+  const _SwipeDeleteCard({
+    super.key,
+    required this.isVi,
+    required this.open,
+    required this.onOpenChanged,
+    required this.onDelete,
+    required this.child,
+  });
+  final bool isVi;
+  final bool open;
+  final ValueChanged<bool> onOpenChanged;
+  final VoidCallback onDelete;
+  final Widget child;
+  @override
+  State<_SwipeDeleteCard> createState() => _SwipeDeleteCardState();
+}
+
+class _SwipeDeleteCardState extends State<_SwipeDeleteCard> {
+  double _dx = 0;
+  bool _dragging = false;
+
+  @override
+  void didUpdateWidget(covariant _SwipeDeleteCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.open && oldWidget.open && !_dragging) {
+      setState(() => _dx = 0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        if (_dx.abs() > 12)
+          Positioned.fill(
+            child: Align(
+              alignment:
+                  _dx > 0 ? Alignment.centerLeft : Alignment.centerRight,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Material(
+                  color: ov.error,
+                  shape: const CircleBorder(),
+                  elevation: 4,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: widget.onDelete,
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Icon(Symbols.delete,
+                          color: ov.onError, size: 24),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (_) => _dragging = true,
+          onHorizontalDragUpdate: (details) {
+            setState(() {
+              _dx = (_dx + details.delta.dx).clamp(-110.0, 110.0);
+            });
+          },
+          onHorizontalDragEnd: (_) {
+            _dragging = false;
+            setState(() {
+              if (_dx > 48) {
+                _dx = 76;
+              } else if (_dx < -48) {
+                _dx = -76;
+              } else {
+                _dx = 0;
+              }
+            });
+            widget.onOpenChanged(_dx != 0);
+          },
+          onHorizontalDragCancel: () {
+            _dragging = false;
+            setState(() => _dx = widget.open ? _dx.sign * 76 : 0);
+          },
+          child: AnimatedContainer(
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 250),
+            curve: const Cubic(0.22, 1, 0.36, 1),
+            transform: Matrix4.translationValues(_dx, 0, 0),
+            child: widget.child,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -704,7 +895,6 @@ class _WalletCardBack extends StatelessWidget {
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        border: Border.all(color: ov.outlineVariant.withValues(alpha: 0.45)),
         boxShadow: [
           BoxShadow(
             color: ov.secondary.withValues(alpha: 0.14),
@@ -966,7 +1156,6 @@ class _WalletCardBack extends StatelessWidget {
       decoration: BoxDecoration(
         color: ov.surfaceContainerLow.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(OvRadius.sm),
-        border: Border.all(color: ov.outlineVariant.withValues(alpha: 0.45)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

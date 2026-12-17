@@ -17,6 +17,18 @@ import 'package:openvault_app/features/home/favorites_list_screen.dart';
 import 'package:openvault_app/features/home/search_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
+class _UnlockedAuthNotifier extends AuthNotifier {
+  @override
+  AuthState build() => const AuthState(
+        email: 'demo@example.org',
+        isAuthenticated: true,
+        isUnlocked: true,
+        onboardingCompleted: true,
+        mobileTourSeen: true,
+        vaultPlusTourSeen: true,
+      );
+}
+
 Widget _wrapTestApp(
   Widget child, {
   Locale locale = const Locale('vi'),
@@ -48,7 +60,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [authStateProvider.overrideWith(_UnlockedAuthNotifier.new)],
+    );
     addTearDown(container.dispose);
     container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 
@@ -225,7 +239,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [authStateProvider.overrideWith(_UnlockedAuthNotifier.new)],
+    );
     addTearDown(container.dispose);
     container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 
@@ -278,7 +294,12 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    await tester.pumpWidget(const ProviderScope(child: OpenVaultApp()));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [authStateProvider.overrideWith(_UnlockedAuthNotifier.new)],
+        child: const OpenVaultApp(),
+      ),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -305,7 +326,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [authStateProvider.overrideWith(_UnlockedAuthNotifier.new)],
+    );
     addTearDown(container.dispose);
     container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 
@@ -341,7 +364,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [authStateProvider.overrideWith(_UnlockedAuthNotifier.new)],
+    );
     addTearDown(container.dispose);
     container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 
@@ -385,7 +410,9 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer();
+    final container = ProviderContainer(
+      overrides: [authStateProvider.overrideWith(_UnlockedAuthNotifier.new)],
+    );
     addTearDown(container.dispose);
     container.read(vaultStateProvider.notifier).seedDefaultDemoIfEmpty();
 

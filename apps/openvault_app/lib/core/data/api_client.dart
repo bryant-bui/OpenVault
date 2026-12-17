@@ -26,8 +26,16 @@ bool isLoopbackHost(String host) {
 }
 
 /// Returns true when [url] is an HTTP(S) URL (distinct from `'local'` test mode).
-bool isRemoteServerUrl(String url) {
+/// Normalizes a user-typed server address: bare hosts get https://.
+String normalizeServerUrl(String url) {
   final trimmed = url.trim();
+  if (trimmed.isEmpty || trimmed == 'local') return trimmed;
+  if (trimmed.contains('://')) return trimmed;
+  return 'https://$trimmed';
+}
+
+bool isRemoteServerUrl(String url) {
+  final trimmed = normalizeServerUrl(url);
   if (trimmed.isEmpty || trimmed == 'local') return false;
   final uri = Uri.tryParse(trimmed);
   return uri != null &&
@@ -38,7 +46,7 @@ bool isRemoteServerUrl(String url) {
 /// Enforces HTTPS for all remote servers. Cleartext `http://` is permitted
 /// ONLY for loopback dev hosts in non-release builds.
 bool isAllowedRemoteServerUrl(String url, {bool releaseMode = kReleaseMode}) {
-  final trimmed = url.trim();
+  final trimmed = normalizeServerUrl(url);
   final uri = Uri.tryParse(trimmed);
   if (uri == null || uri.host.isEmpty) return false;
   if (uri.scheme == 'https') return true;
@@ -129,7 +137,7 @@ class OpenVaultApiClient {
   String? get refreshToken => _refreshToken;
 
   void setServerUrl(String baseUrl) {
-    _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    _baseUrl = normalizeServerUrl(baseUrl).replaceFirst(RegExp(r'/+$'), ''); 
   }
 
   void setAccessToken(String? token) {
@@ -296,6 +304,30 @@ class OpenVaultApiClient {
     return payload;
   }
 
+  Future<bool> refreshSession() async {
+    final rt = _refreshToken;
+    if (rt == null || rt.isEmpty) return false;
+    try {
+      final uri = Uri.parse('$_baseUrl/identity/connect/token');
+      final response = await _http.post(uri, headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+      }, body: {
+        'grant_type': 'refresh_token',
+        'refresh_token': rt,
+        'client_id': 'mobile',
+      }).timeout(timeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return false;
+      }
+      final payload = _safeDecodeJson(response.body);
+      _accessToken = payload['access_token']?.toString();
+      _refreshToken = payload['refresh_token']?.toString() ?? rt;
+      return _accessToken != null && _accessToken!.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> syncVault({String? since}) {
     final query = since != null && since.isNotEmpty
         ? '?since=${Uri.encodeQueryComponent(since)}'
@@ -333,6 +365,13 @@ class OpenVaultApiClient {
 
   Future<Map<String, dynamic>> createFolder(String encryptedName) {
     return _requestJson('POST', '/api/folders', body: {'name': encryptedName});
+  }
+
+  Future<Map<String, dynamic>> updateFolder(
+    String id,
+    String encryptedName,
+  ) {
+    return _requestJson('PUT', '/api/folders/$id', body: {'name': encryptedName});
   }
 
   Future<List<Map<String, dynamic>>> listDevices() async {

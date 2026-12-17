@@ -26,40 +26,124 @@ import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
 import '../widgets/adaptive_scaffold.dart';
 import '../widgets/floating_pill_nav_bar.dart';
+import '../widgets/ov_animations.dart';
 import '../widgets/tour_coachmark_overlay.dart';
+import '../widgets/vault_door_reveal.dart';
+
+/// Standard pushed route: fade + slight slide-up + subtle scale
+/// (see [OvPageTransition]). Reverse plays the same transition backwards.
+CustomTransitionPage<void> _ovPage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: OvPageTransition.duration,
+    reverseTransitionDuration: OvPageTransition.reverseDuration,
+    transitionsBuilder: OvPageTransition.build,
+    child: child,
+  );
+}
+
+/// Fade-only route for splash / onboarding / auth.
+CustomTransitionPage<void> _ovFadePage(GoRouterState state, Widget child) {
+  return CustomTransitionPage<void>(
+    key: state.pageKey,
+    transitionDuration: OvPageTransition.fadeDuration,
+    reverseTransitionDuration: OvPageTransition.fadeDuration,
+    transitionsBuilder: OvPageTransition.buildFade,
+    child: child,
+  );
+}
+
+/// Resolves the cold-start route: onboarding/login when unauthenticated,
+/// unlock when authenticated-but-locked, and the configured start tab once unlocked.
+String resolveAuthInitialRoute(AuthState auth, String startTab) {
+  if (!auth.isAuthenticated) {
+    return auth.onboardingCompleted ? '/auth/login' : '/onboarding';
+  }
+  if (!auth.isUnlocked) {
+    return '/auth/unlock';
+  }
+  return startTabRoute(startTab);
+}
+
+const _publicUnauthRoutes = <String>{
+  '/splash',
+  '/onboarding',
+  '/auth/login',
+  '/auth/register',
+  '/auth/recovery',
+};
+
+const _lockedAllowedRoutes = <String>{
+  '/splash',
+  '/auth/unlock',
+  '/auth/login',
+  '/auth/register',
+  '/auth/recovery',
+};
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  final initialRoute = startTabRoute(ref.read(appSettingsProvider).startTab);
+  final refreshListenable = ValueNotifier<int>(0);
+  ref.listen<AuthState>(authStateProvider, (_, _) {
+    refreshListenable.value++;
+  });
+  ref.onDispose(refreshListenable.dispose);
+
   return GoRouter(
-    initialLocation: initialRoute,
+    initialLocation: '/splash',
+    refreshListenable: refreshListenable,
+    redirect: (context, state) {
+      final auth = ref.read(authStateProvider);
+      final loc = state.matchedLocation;
+      if (loc.startsWith('/autofill/')) return null;
+      if (loc == '/splash') return null;
+
+      if (!auth.isAuthenticated) {
+        if (_publicUnauthRoutes.contains(loc)) return null;
+        return auth.onboardingCompleted ? '/auth/login' : '/onboarding';
+      }
+      if (!auth.isUnlocked) {
+        if (_lockedAllowedRoutes.contains(loc)) return null;
+        return '/auth/unlock';
+      }
+      if (_lockedAllowedRoutes.contains(loc) || loc == '/onboarding') {
+        return startTabRoute(ref.read(appSettingsProvider).startTab);
+      }
+      return null;
+    },
     routes: [
       GoRoute(
         path: '/splash',
-        builder: (context, state) => const SplashScreen(),
+        pageBuilder: (context, state) =>
+            _ovFadePage(state, const SplashScreen()),
       ),
       GoRoute(
         path: '/onboarding',
-        builder: (context, state) => const OnboardingScreen(),
+        pageBuilder: (context, state) =>
+            _ovFadePage(state, const OnboardingScreen()),
       ),
       GoRoute(
         path: '/auth/login',
-        builder: (context, state) => const LoginRegisterScreen(
-          initialRegister: false,
+        pageBuilder: (context, state) => _ovFadePage(
+          state,
+          const LoginRegisterScreen(initialRegister: false),
         ),
       ),
       GoRoute(
         path: '/auth/register',
-        builder: (context, state) => const LoginRegisterScreen(
-          initialRegister: true,
+        pageBuilder: (context, state) => _ovFadePage(
+          state,
+          const LoginRegisterScreen(initialRegister: true),
         ),
       ),
       GoRoute(
         path: '/auth/unlock',
-        builder: (context, state) => const UnlockScreen(),
+        pageBuilder: (context, state) =>
+            _ovFadePage(state, const UnlockScreen()),
       ),
       GoRoute(
         path: '/auth/recovery',
-        builder: (context, state) => const ForgotPasswordRecoveryScreen(),
+        pageBuilder: (context, state) =>
+            _ovFadePage(state, const ForgotPasswordRecoveryScreen()),
       ),
       GoRoute(
         path: '/home',
@@ -81,175 +165,251 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/items/types',
-        builder: (context, state) => const AllItemTypesScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const AllItemTypesScreen()),
       ),
       GoRoute(
         path: '/items/pins',
-        builder: (context, state) => const CustomizePinnedKindsScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const CustomizePinnedKindsScreen()),
       ),
       GoRoute(
         path: '/items/folder/:id',
-        builder: (context, state) => VaultFolderDetailScreen(
-          folderId: state.pathParameters['id'] ?? '',
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          VaultFolderDetailScreen(
+            folderId: state.pathParameters['id'] ?? '',
+          ),
         ),
       ),
       GoRoute(
         path: '/items/category/:kind',
-        builder: (context, state) => VaultCategoryListScreen(
-          kind: VaultItemKind.fromWireId(state.pathParameters['kind']),
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          VaultCategoryListScreen(
+            kind: VaultItemKind.fromWireId(state.pathParameters['kind']),
+          ),
         ),
       ),
       GoRoute(
         path: '/items/trash',
-        builder: (context, state) => const VaultTrashScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultTrashScreen()),
       ),
       GoRoute(
         path: '/items/new',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final kindParam = state.uri.queryParameters['kind'];
-          return ItemEditorScreen(
-            initialKind: VaultItemKind.fromWireId(kindParam),
+          return _ovPage(
+            state,
+            ItemEditorScreen(
+              initialKind: VaultItemKind.fromWireId(kindParam),
+            ),
           );
         },
       ),
       GoRoute(
         path: '/items/detail/:id',
-        builder: (context, state) => ItemDetailScreen(
-          itemId: state.pathParameters['id'] ?? '',
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          ItemDetailScreen(itemId: state.pathParameters['id'] ?? ''),
         ),
       ),
       GoRoute(
         path: '/items/edit/:id',
-        builder: (context, state) => ItemEditorScreen(
-          itemId: state.pathParameters['id'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          ItemEditorScreen(itemId: state.pathParameters['id']),
         ),
       ),
       GoRoute(
         path: '/search',
-        builder: (context, state) => const VaultSearchScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultSearchScreen()),
       ),
       GoRoute(
         path: '/favorites',
-        builder: (context, state) => const FavoritesListScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const FavoritesListScreen()),
       ),
       GoRoute(
         path: '/conflicts',
-        builder: (context, state) => const SyncConflictScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const SyncConflictScreen()),
       ),
       GoRoute(
         path: '/totp',
-        builder: (context, state) => const TotpHubScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const TotpHubScreen()),
       ),
       GoRoute(
         path: '/totp/scan',
-        builder: (context, state) => QrTotpScanScreen(
-          targetItemId: state.uri.queryParameters['itemId'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          QrTotpScanScreen(
+            targetItemId: state.uri.queryParameters['itemId'],
+          ),
         ),
       ),
       GoRoute(
         path: '/totp/link',
-        builder: (context, state) => QrTotpLinkScreen(
-          initialUri: state.uri.queryParameters['uri'],
-          targetItemId: state.uri.queryParameters['itemId'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          QrTotpLinkScreen(
+            initialUri: state.uri.queryParameters['uri'],
+            targetItemId: state.uri.queryParameters['itemId'],
+          ),
         ),
       ),
       GoRoute(
         path: '/watchtower',
-        builder: (context, state) => const WatchtowerScreen(),
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          WatchtowerScreen(
+            initialFilter: state.uri.queryParameters['filter'],
+          ),
+        ),
       ),
       GoRoute(
         path: '/watchtower/remediate/:itemId',
-        builder: (context, state) => WatchtowerRemediateScreen(
-          itemId: state.pathParameters['itemId'] ?? '',
-          issueKind: state.uri.queryParameters['kind'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          WatchtowerRemediateScreen(
+            itemId: state.pathParameters['itemId'] ?? '',
+            issueKind: state.uri.queryParameters['kind'],
+          ),
         ),
       ),
       GoRoute(
         path: '/generator',
-        builder: (context, state) => const PasswordGeneratorScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const PasswordGeneratorScreen()),
       ),
       GoRoute(
         path: '/vault-plus/camera',
-        builder: (context, state) => const VaultPlusCameraScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultPlusCameraScreen()),
       ),
       GoRoute(
         path: '/vault-plus/pick/:mode',
-        builder: (context, state) => VaultPlusMediaPickerScreen(
-          mode: state.pathParameters['mode'] ?? 'photo',
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          VaultPlusMediaPickerScreen(
+            mode: state.pathParameters['mode'] ?? 'photo',
+          ),
         ),
       ),
       GoRoute(
         path: '/vault-plus/settings',
-        builder: (context, state) => const VaultPlusSettingsScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultPlusSettingsScreen()),
       ),
       GoRoute(
         path: '/vault-plus/change-passphrase',
-        builder: (context, state) => const VaultPlusChangePassphraseScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultPlusChangePassphraseScreen()),
       ),
       GoRoute(
         path: '/vault-plus/recovery-key',
-        builder: (context, state) => const VaultPlusEmergencyKeyScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultPlusEmergencyKeyScreen()),
       ),
       GoRoute(
         path: '/vault-plus/recover',
-        builder: (context, state) => const VaultPlusRecoverScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultPlusRecoverScreen()),
       ),
       GoRoute(
         path: '/vault-plus/delete',
-        builder: (context, state) => const VaultPlusDeleteScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const VaultPlusDeleteScreen()),
       ),
       GoRoute(
         path: '/settings',
-        builder: (context, state) => const SettingsHubScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const SettingsHubScreen()),
       ),
       GoRoute(
         path: '/settings/:section',
-        builder: (context, state) => SettingsDetailScreen(
-          sectionName: state.pathParameters['section'] ?? 'general',
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          SettingsDetailScreen(
+            sectionName: state.pathParameters['section'] ?? 'general',
+          ),
         ),
       ),
       GoRoute(
         path: '/autofill/picker',
-        builder: (context, state) => AutofillPickerScreen(
-          targetDomain: state.uri.queryParameters['domain'],
-          targetPackage: state.uri.queryParameters['package'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          AutofillPickerScreen(
+            targetDomain: state.uri.queryParameters['domain'],
+            targetPackage: state.uri.queryParameters['package'],
+          ),
         ),
       ),
       GoRoute(
         path: '/autofill/unlock',
-        builder: (context, state) => AutofillQuickUnlockScreen(
-          targetDomain: state.uri.queryParameters['domain'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          AutofillQuickUnlockScreen(
+            targetDomain: state.uri.queryParameters['domain'],
+          ),
         ),
       ),
       GoRoute(
         path: '/autofill/save',
-        builder: (context, state) => AutofillSavePasswordScreen(
-          initialDomain: state.uri.queryParameters['domain'],
-          initialUsername: state.uri.queryParameters['username'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          AutofillSavePasswordScreen(
+            initialDomain: state.uri.queryParameters['domain'],
+            initialUsername: state.uri.queryParameters['username'],
+          ),
         ),
       ),
       GoRoute(
         path: '/autofill/passkey',
-        builder: (context, state) => const PasskeyProviderEntryScreen(),
+        pageBuilder: (context, state) =>
+            _ovPage(state, const PasskeyProviderEntryScreen()),
       ),
       GoRoute(
         path: '/autofill/phishing',
-        builder: (context, state) => AntiPhishingWarningScreen(
-          suspiciousDomain: state.uri.queryParameters['suspicious'],
-          savedDomain: state.uri.queryParameters['saved'],
+        pageBuilder: (context, state) => _ovPage(
+          state,
+          AntiPhishingWarningScreen(
+            suspiciousDomain: state.uri.queryParameters['suspicious'],
+            savedDomain: state.uri.queryParameters['saved'],
+          ),
         ),
       ),
     ],
   );
 });
 
-class _ShellTabScaffold extends ConsumerWidget {
+class _ShellTabScaffold extends ConsumerStatefulWidget {
   const _ShellTabScaffold({required this.tab});
 
   final MainTab tab;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ShellTabScaffold> createState() => _ShellTabScaffoldState();
+}
+
+class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
+  bool _showDoorReveal = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (vaultDoorRevealPending) {
+      vaultDoorRevealPending = false;
+      _showDoorReveal = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tab = widget.tab;
     final bgMode = ref.watch(dynamicBackgroundProvider);
     final bgEnabled = ref.watch(dynamicBgEnabledProvider);
     final auth = ref.watch(authStateProvider);
@@ -265,7 +425,7 @@ class _ShellTabScaffold extends ConsumerWidget {
         auth.isAuthenticated &&
         !auth.mobileTourSeen;
 
-    return AdaptiveScaffold(
+    final scaffold = AdaptiveScaffold(
       selectedTab: tab,
       backgroundMode: bgMode,
       backgroundEnabled: bgEnabled,
@@ -311,6 +471,18 @@ class _ShellTabScaffold extends ConsumerWidget {
                   ref.read(authStateProvider.notifier).markMobileTourSeen(true),
             )
           : null,
+    );
+    if (!_showDoorReveal) return scaffold;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        scaffold,
+        VaultDoorRevealOverlay(
+          onFinished: () {
+            if (mounted) setState(() => _showDoorReveal = false);
+          },
+        ),
+      ],
     );
   }
 }

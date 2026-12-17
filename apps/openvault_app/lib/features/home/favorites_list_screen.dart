@@ -381,10 +381,30 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               ),
                               const SizedBox(height: OvSpacing.gutterSm),
                               Text(
-                                l10n.vaultEmptyTitle,
+                                favs.isEmpty
+                                    ? (isVi
+                                        ? 'Chưa có mục yêu thích'
+                                        : 'No favorites yet')
+                                    : l10n.searchNoResults,
+                                textAlign: TextAlign.center,
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleMedium
+                                    ?.copyWith(color: ov.onSurfaceVariant),
+                              ),
+                              const SizedBox(height: OvSpacing.gutterXs),
+                              Text(
+                                favs.isEmpty
+                                    ? (isVi
+                                        ? 'Đánh dấu sao một mục để ghim tại đây và trên Trang chủ.'
+                                        : 'Star an item to pin it here and on Home.')
+                                    : (isVi
+                                        ? 'Thử từ khóa hoặc bộ lọc khác.'
+                                        : 'Try another keyword or filter.'),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
                             ],
@@ -430,7 +450,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
                               Text(
-                                isVi ? '3 mục đầu' : 'Top 3',
+                                isVi
+                                    ? '${pinnedTop3.length} mục đầu'
+                                    : 'Top ${pinnedTop3.length}',
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
@@ -548,6 +570,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
             BrandAvatar(
               title: item.name,
               customIconBase64: item.ovIcon,
+              domain: item.primaryDomain,
               fallbackIcon: item.kind.icon,
               size: 40,
             ),
@@ -575,7 +598,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                           ),
                           decoration: BoxDecoration(
                             color: badgeBg,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(OvRadius.full),
                           ),
                           child: Text(
                             badge,

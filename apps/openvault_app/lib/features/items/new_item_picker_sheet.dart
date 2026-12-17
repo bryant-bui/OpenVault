@@ -7,7 +7,6 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_item_models.dart';
 import '../../core/theme/ov_theme.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
 
 /// Shared semantic category badge palette derived strictly from theme tokens.
 ({Color bg, Color fg}) ovKindPalette(
@@ -16,8 +15,8 @@ import '../../core/widgets/liquid_glass_surface.dart';
 ) {
   return switch (kind) {
     VaultItemKind.login => (
-        bg: ov.primaryContainer,
-        fg: ov.onPrimary,
+        bg: ov.secondaryContainer.withValues(alpha: 0.60),
+        fg: ov.primary,
       ),
     VaultItemKind.paymentCard ||
     VaultItemKind.membershipCard ||
@@ -59,8 +58,9 @@ Future<void> showNewItemPickerSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useSafeArea: false,
+    constraints: const BoxConstraints(maxWidth: double.infinity),
     backgroundColor: Colors.transparent,
-    barrierColor: ov.onSurface.withValues(alpha: 0.22),
+    barrierColor: ov.onSurface.withValues(alpha: 0.20), 
     builder: (_) => const NewItemPickerSheet(),
   );
 }
@@ -155,11 +155,6 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(OvRadius.xl),
               ),
-              border: Border(
-                top: BorderSide(
-                  color: ov.outlineVariant.withValues(alpha: 0.45),
-                ),
-              ),
               boxShadow: [
                 BoxShadow(
                   color: ov.secondary.withValues(alpha: 0.14),
@@ -230,7 +225,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                           alignment: Alignment.center,
                           child: Icon(
                             Symbols.close,
-                            size: 20,
+                            size: 16,
                             color: ov.onSurface,
                           ),
                         ),
@@ -258,19 +253,31 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                         child: TextField(
                           controller: _searchCtrl,
                           onChanged: (v) => setState(() => _query = v),
+                          style: textTheme.bodyMedium
+                              ?.copyWith(color: ov.onSurface),
                           decoration: InputDecoration(
                             filled: false,
+                            isDense: true,
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(
+                              vertical: OvSpacing.gutterMd,
+                            ),
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
                             prefixIcon: Icon(
                               Symbols.search,
-                              size: 20,
+                              size: 16,
                               color: ov.onSurfaceVariant,
                             ),
                             hintText: isVi
                                 ? 'Tìm loại mục...'
                                 : 'Search item type...',
+                            hintStyle: textTheme.bodyMedium
+                                ?.copyWith(color: ov.onSurfaceVariant),
                           ),
                         ),
                       ),
@@ -303,29 +310,12 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                             ),
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
-                          OvLiquidGlassSurface(
-                            style: OvGlassStyle.surface,
-                            borderRadius: BorderRadius.circular(OvRadius.xl),
-                            tintColor: ov.surfaceContainerLowest,
-                            child: Column(
-                              children: [
-                                for (var i = 0; i < sec.kinds.length; i++) ...[
-                                  if (i > 0)
-                                    Divider(
-                                      height: 1,
-                                      thickness: 1,
-                                      color: ov.outlineVariant
-                                          .withValues(alpha: 0.40),
-                                    ),
-                                  _PickerRow(
-                                    kind: sec.kinds[i],
-                                    isVi: isVi,
-                                    onTap: () => _pickKind(sec.kinds[i]),
-                                  ),
-                                ],
-                              ],
+                          for (final kind in sec.kinds)
+                            _PickerRow(
+                              kind: kind,
+                              isVi: isVi,
+                              onTap: () => _pickKind(kind),
                             ),
-                          ),
                           const SizedBox(height: OvSpacing.gutterLg),
                         ],
                     ],
@@ -359,8 +349,15 @@ class _PickerRow extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
+      splashColor: Colors.transparent,
+      highlightColor: ov.primary.withValues(alpha: 0.06),
+      hoverColor: ov.primary.withValues(alpha: 0.06),
+      borderRadius: BorderRadius.circular(OvRadius.md),
       child: Padding(
-        padding: const EdgeInsets.all(OvSpacing.gutterMd),
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterSm,
+          vertical: OvSpacing.gutterMd,
+        ),
         child: Row(
           children: [
             Container(
@@ -371,7 +368,7 @@ class _PickerRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(OvRadius.md),
               ),
               alignment: Alignment.center,
-              child: Icon(kind.icon, size: 18, color: palette.fg),
+              child: Icon(kind.icon, size: 16, color: palette.fg),
             ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
@@ -384,7 +381,7 @@ class _PickerRow extends StatelessWidget {
             ),
             Icon(
               Symbols.chevron_right,
-              size: 20,
+              size: 16,
               color: ov.onSurfaceVariant,
             ),
           ],

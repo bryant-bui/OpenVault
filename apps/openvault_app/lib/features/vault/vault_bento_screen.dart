@@ -11,9 +11,11 @@ import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/account_avatar.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+import '../../core/widgets/ov_animations.dart';
 import '../../l10n/app_localizations.dart';
 import '../items/item_shared_widgets.dart';
 import '../items/new_item_picker_sheet.dart';
@@ -62,15 +64,24 @@ Future<bool> _confirmPermanentDelete(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
+      backgroundColor: ov.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(title),
       content: Text(message),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(shape: const StadiumBorder()),
           onPressed: () => Navigator.of(ctx).pop(false),
           child: Text(isVi ? 'Hủy' : 'Cancel'),
         ),
         FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: ov.error),
+          style: FilledButton.styleFrom(
+            backgroundColor: ov.error,
+            foregroundColor: ov.onError,
+            shape: const StadiumBorder(),
+          ),
           onPressed: () => Navigator.of(ctx).pop(true),
           child: Text(confirmLabel),
         ),
@@ -108,20 +119,62 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
     return AlertDialog(
+      backgroundColor: ov.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(widget.title),
-      content: TextField(
-        controller: _ctrl,
-        autofocus: true,
-        decoration: InputDecoration(labelText: widget.labelText),
-        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.labelText,
+            style: textTheme.labelSmall
+                ?.copyWith(color: ov.onSurfaceVariant),
+          ),
+          const SizedBox(height: OvSpacing.gutterXs),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterMd,
+              vertical: OvSpacing.gutterSm,
+            ),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(OvRadius.lg),
+            ),
+            child: TextField(
+              controller: _ctrl,
+              autofocus: true,
+              style: textTheme.bodyMedium,
+              decoration: const InputDecoration(
+                filled: false,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+              onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
+          style: TextButton.styleFrom(shape: const StadiumBorder()),
           onPressed: () => Navigator.of(context).pop(),
           child: Text(widget.cancelText),
         ),
         FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: ov.primaryContainer,
+            foregroundColor: ov.onPrimary,
+            shape: const StadiumBorder(),
+          ),
           onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
           child: Text(widget.createText),
         ),
@@ -208,6 +261,46 @@ class _VaultAddOrb extends StatelessWidget {
   }
 }
 
+class _VaultFilterPill extends StatelessWidget {
+  const _VaultFilterPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Material(
+      color: selected
+          ? ov.primaryContainer
+          : ov.surfaceContainerLowest.withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(OvRadius.full),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterMd,
+            vertical: 6,
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+                ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _VaultGroupedCard extends StatelessWidget {
   const _VaultGroupedCard({required this.children});
 
@@ -215,25 +308,9 @@ class _VaultGroupedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ov = context.ov;
-    return OvLiquidGlassSurface(
-      style: OvGlassStyle.surface,
-      borderRadius: BorderRadius.circular(OvRadius.xl),
-      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.88),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 1,
-                color: ov.outlineVariant.withValues(alpha: 0.40),
-              ),
-            children[i],
-          ],
-        ],
-      ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: children,
     );
   }
 }
@@ -253,39 +330,32 @@ class _VaultItemRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final palette = ovKindPalette(item.kind, ov);
     final payload = _itemCopyPayload(item);
 
-    return InkWell(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
       onTap: () => context.push('/items/detail/${item.id}'),
+      onLongPress: () => _copyAndNotify(context, ref, payload, isVi ? 'Đã sao chép ${item.name}' : 'Copied ${item.name}'),
+      borderRadius: BorderRadius.circular(OvRadius.lg),
+      highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
+      splashColor: Colors.transparent,
+      hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
+          horizontal: OvSpacing.gutterSm,
           vertical: OvSpacing.gutterMd,
         ),
         child: Row(
           children: [
-            item.ovIcon != null && item.ovIcon!.isNotEmpty
-                ? BrandAvatar(
-                    title: item.name,
-                    customIconBase64: item.ovIcon,
-                    fallbackIcon: item.kind.icon,
-                    size: 40,
-                  )
-                : Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: isHighlighted ? ov.primaryContainer : palette.bg,
-                      borderRadius: BorderRadius.circular(OvRadius.standard),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      item.kind.icon,
-                      size: 20,
-                      color: isHighlighted ? ov.onPrimary : palette.fg,
-                    ),
-                  ),
+            BrandAvatar(
+              title: item.name,
+              customIconBase64: item.ovIcon,
+              domain: item.primaryDomain,
+              fallbackIcon: item.kind.icon,
+              preferKindIcon: item.kind != VaultItemKind.login,
+              size: 40,
+            ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
               child: Column(
@@ -354,34 +424,9 @@ class _VaultItemRow extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            InkWell(
-              onTap: () => _copyAndNotify(
-                context,
-                ref,
-                payload,
-                isVi
-                    ? 'Đã sao chép ${item.name}'
-                    : 'Copied ${item.name}',
-              ),
-              borderRadius: BorderRadius.circular(OvRadius.full),
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: ov.surfaceContainerLow,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Symbols.content_copy,
-                  size: 18,
-                  color: ov.primary,
-                ),
-              ),
-            ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -475,7 +520,9 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
       ),
       child: Column(
         children: [
-          Row(
+          OvEntrance(
+            index: 0,
+            child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Expanded(
@@ -503,6 +550,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                 height: 40,
                 child: OvLiquidGlassSurface(
                   style: OvGlassStyle.pill,
+                  showBorder: false,
                   isCircle: true,
                   tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
                   onTap: () => context.push('/search'),
@@ -512,9 +560,12 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                 ),
               ),
             ],
+            ),
           ),
           Expanded(
-            child: Center(
+            child: OvEntrance(
+              index: 1,
+              child: Center(
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -602,6 +653,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   ],
                 ),
               ),
+              ),
             ),
           ),
         ],
@@ -618,8 +670,10 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
     List<VaultItem> active,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final firstName = _profileFirstName(auth.email, isVi);
-    final initial = firstName.isNotEmpty ? firstName[0].toUpperCase() : 'U';
+    final displayName = auth.displayName.trim();
+    final firstName = displayName.isNotEmpty
+        ? displayName
+        : _profileFirstName(auth.email, isVi);
 
     final logins = active.where((i) => i.kind == VaultItemKind.login).toList();
     final passkeyCount = logins.where((i) => i.hasPasskey).length;
@@ -643,6 +697,13 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
 
     final safeCard =
         cards.isNotEmpty ? cards[_cardIndex % cards.length] : null;
+    final pinned = vault.pinnedKinds.take(4).toList();
+    final wideKind = pinned.length >= 4 ? pinned[3] : null;
+    final wideCount = wideKind == null
+        ? notesAndDocs.length
+        : active.where((i) => i.kind == wideKind).length;
+    final widePalette =
+        wideKind == null ? null : ovKindPalette(wideKind, ov);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -653,7 +714,9 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
       ),
       children: [
         // Header Row + Profile Pill
-        Row(
+        OvEntrance(
+          index: 0,
+          child: Row(
           children: [
             Expanded(
               child: Column(
@@ -684,6 +747,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
             const SizedBox(width: OvSpacing.gutterSm),
             OvLiquidGlassSurface(
               style: OvGlassStyle.pill,
+              showBorder: false,
               borderRadius: BorderRadius.circular(OvRadius.full),
               tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.80),
               onTap: () => context.push('/settings'),
@@ -696,36 +760,36 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: ov.primaryContainer,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      initial,
-                      style: textTheme.labelLarge?.copyWith(
-                        fontFamily: OpenVaultTheme.displayFontFamily,
-                        color: ov.onPrimary,
-                      ),
-                    ),
+                  AccountAvatar(
+                    email: auth.email,
+                    displayName: firstName,
+                    avatarBase64: auth.avatarBase64,
+                    size: 32,
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
-                  Text(
-                    firstName,
-                    style: textTheme.bodySmall?.copyWith(color: ov.onSurface),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 96),
+                    child: Text(
+                      firstName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          textTheme.bodySmall?.copyWith(color: ov.onSurface),
+                    ),
                   ),
                 ],
               ),
             ),
           ],
+          ),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
         // Floating 44dp Search Pill
-        OvLiquidGlassSurface(
+        OvEntrance(
+          index: 1,
+          child: OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.full),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
           onTap: () => context.push('/search'),
@@ -744,26 +808,17 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                         ?.copyWith(color: ov.onSurfaceVariant),
                   ),
                 ),
-                InkWell(
-                  onTap: () => context.push('/totp/link'),
-                  borderRadius: BorderRadius.circular(OvRadius.full),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Icon(
-                      Symbols.qr_code_scanner,
-                      size: 20,
-                      color: ov.primary,
-                    ),
-                  ),
-                ),
               ],
             ),
+          ),
           ),
         ),
         const SizedBox(height: OvSpacing.gutterLg),
 
         // Pinned Categories Header
-        Padding(
+        OvEntrance(
+          index: 2,
+          child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
           child: Row(
             children: [
@@ -809,11 +864,14 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               ),
             ],
           ),
+          ),
         ),
         const SizedBox(height: OvSpacing.gutterSm),
 
         // Asymmetric 6:6 Bento Row
-        IntrinsicHeight(
+        OvEntrance(
+          index: 3,
+          child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -827,11 +885,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                       onTap: () => context.push('/items/category/login'),
                       child: Ink(
                         decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [ov.primary, ov.primaryContainer],
-                          ),
+                          color: ov.primary,
                           borderRadius: BorderRadius.circular(OvRadius.xl),
                           boxShadow: _vaultOrbShadow(ov),
                         ),
@@ -931,6 +985,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                     Expanded(
                       child: OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor:
                             ov.surfaceContainerLowest.withValues(alpha: 0.85),
@@ -1075,45 +1130,57 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                     const SizedBox(height: OvSpacing.gutterMd),
                     // Live 2FA TOTP Tile (isolated 1Hz ticker)
                     Expanded(
-                      child: _VaultTotpBentoTile(
-                        totps: totps,
-                        totpIndex: _totpIndex,
-                        isVi: isVi,
-                        onCycle: () => setState(() => _totpIndex++),
-                      ),
+                      child: pinned.length >= 3
+                          ? _buildPinnedSmallTile(
+                              context, ov, isVi, pinned[2], active)
+                          : _VaultTotpBentoTile(
+                              totps: totps,
+                              totpIndex: _totpIndex,
+                              isVi: isVi,
+                              onCycle: () => setState(() => _totpIndex++),
+                            ),
                     ),
                   ],
                 ),
               ),
             ],
           ),
+          ),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
 
-        // Full-Width Strip: Ghi chú mật & Tài liệu
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
+        // Ghi chú mật & Tài liệu row removed per Bùi (in Tất cả loại mục)
+        if (false)
+        OvEntrance(
+          index: 4,
+          child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+          onTap: () => context.push(
+              '/items/category/${wideKind?.wireId ?? 'secure_note'}'),
           borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
-          onTap: () => context.push('/items/category/secure_note'),
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
+          splashColor: Colors.transparent,
+          highlightColor: ov.primary.withValues(alpha: 0.04),
+          hoverColor: ov.primary.withValues(alpha: 0.04),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterXs,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
             children: [
               Container(
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: ov.warningSoft,
+                  color: widePalette?.bg ?? ov.warningSoft,
                   borderRadius: BorderRadius.circular(OvRadius.lg),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
-                  Symbols.description,
+                  wideKind?.icon ?? Symbols.description,
                   size: 20,
-                  color: ov.warning,
+                  color: widePalette?.fg ?? ov.warning,
                 ),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
@@ -1122,16 +1189,22 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isVi ? 'Ghi chú mật & Tài liệu' : 'Secure Notes & Docs',
+                      wideKind == null
+                          ? (isVi
+                              ? 'Ghi chú mật & Tài liệu'
+                              : 'Secure Notes & Docs')
+                          : (isVi ? wideKind.labelVi : wideKind.labelEn), 
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style:
                           textTheme.titleMedium?.copyWith(color: ov.onSurface),
                     ),
                     Text(
-                      isVi
-                          ? 'Khóa khôi phục, Wi-Fi, giấy tờ'
-                          : 'Recovery keys, Wi-Fi, documents',
+                      wideKind == null
+                          ? (isVi
+                              ? 'Khóa khôi phục, Wi-Fi, giấy tờ'
+                              : 'Recovery keys, Wi-Fi, documents')
+                          : (isVi ? '$wideCount mục' : '$wideCount items'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodySmall
@@ -1142,7 +1215,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               ),
               const SizedBox(width: OvSpacing.gutterSm),
               Text(
-                '${notesAndDocs.length}',
+                '$wideCount',
                 style: OpenVaultTheme.monoStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
@@ -1155,21 +1228,28 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                 color: ov.onSurfaceVariant,
               ),
             ],
+            ),
+          ),
+          ),
           ),
         ),
-        const SizedBox(height: OvSpacing.gutterMd),
-
-        // All 16 Item Types Entry Strip
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLow.withValues(alpha: 0.88),
+        // All 16 Item Types Entry Strip (flat row)
+        OvEntrance(
+          index: 5,
+          child: Material(
+          color: Colors.transparent,
+          child: InkWell(
           onTap: () => context.push('/items/types'),
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          splashColor: Colors.transparent,
+          highlightColor: ov.primary.withValues(alpha: 0.04),
+          hoverColor: ov.primary.withValues(alpha: 0.04),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterXs,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
             children: [
               Container(
                 width: 40,
@@ -1187,7 +1267,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isVi ? 'Tất cả loại mục (16)' : 'All Item Types (16)',
+                      isVi ? 'Tất cả loại mục' : 'All Item Types',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style:
@@ -1207,12 +1287,17 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               ),
               Icon(Symbols.chevron_right, size: 22, color: ov.primary),
             ],
+            ),
+          ),
+          ),
           ),
         ),
         const SizedBox(height: OvSpacing.gutterLg),
 
         // Folders Section
-        Padding(
+        OvEntrance(
+          index: 6,
+          child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1237,15 +1322,80 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               ),
             ],
           ),
+          ),
         ),
         const SizedBox(height: OvSpacing.gutterSm),
-        _VaultGroupedCard(
+        Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (final folder in vault.folders)
-              _buildFolderRow(context, ov, isVi, folder, active),
+            for (var i = 0; i < vault.folders.length; i++) ...[
+              OvEntrance(
+                key: ValueKey('vault-folder-${vault.folders[i].id}'),
+                index: (7 + i).clamp(0, 8),
+                child: _buildFolderRow(
+                  context,
+                  ov,
+                  isVi,
+                  vault.folders[i],
+                  active,
+                ),
+              ),
+            ],
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildPinnedSmallTile(
+    BuildContext context,
+    OpenVaultThemeTokens ov,
+    bool isVi,
+    VaultItemKind kind,
+    List<VaultItem> active,
+  ) {
+    final textTheme = Theme.of(context).textTheme;
+    final palette = ovKindPalette(kind, ov);
+    final count = active.where((i) => i.kind == kind).length;
+    return OvLiquidGlassSurface(
+      style: OvGlassStyle.surface,
+      showBorder: false,
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+      onTap: () => context.push('/items/category/${kind.wireId}'),
+      padding: const EdgeInsets.all(OvSpacing.gutterMd),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: palette.bg,
+              borderRadius: BorderRadius.circular(OvRadius.standard),
+            ),
+            alignment: Alignment.center,
+            child: Icon(kind.icon, size: 18, color: palette.fg),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isVi ? kind.labelVi : kind.labelEn,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+              ),
+              Text(
+                isVi ? '$count mục' : '$count items',
+                style: textTheme.bodySmall
+                    ?.copyWith(color: ov.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -1269,8 +1419,14 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               )
             : (Symbols.work, ov.accentSoft, ov.primary));
 
-    return InkWell(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
       onTap: () => context.push('/items/folder/${folder.id}'),
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      splashColor: Colors.transparent,
+      highlightColor: ov.primary.withValues(alpha: 0.04),
+      hoverColor: ov.primary.withValues(alpha: 0.04),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: OvSpacing.gutterLg,
@@ -1314,6 +1470,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -1492,9 +1649,7 @@ class _CustomizePinnedKindsScreenState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isVi
-                                ? 'Tùy chỉnh mục ghim'
-                                : 'Customize Pinned Items',
+                            isVi ? 'Tùy chỉnh' : 'Customize',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.headlineMedium
@@ -1502,8 +1657,8 @@ class _CustomizePinnedKindsScreenState
                           ),
                           Text(
                             isVi
-                                ? 'Chọn tối đa 4 mục hiển thị trên Bento'
-                                : 'Choose up to 4 items shown on Bento',
+                                ? 'Chọn tối đa 4 mục hiển thị'
+                                : 'Choose up to 4 items to show',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.bodySmall
@@ -1555,9 +1710,7 @@ class _CustomizePinnedKindsScreenState
                             ),
                             const SizedBox(width: OvSpacing.gutterXs),
                             Text(
-                              isVi
-                                  ? 'Đang ghim trên Bento'
-                                  : 'Pinned on Bento',
+                              isVi ? 'Đang ghim' : 'Pinned',
                               style: textTheme.titleMedium
                                   ?.copyWith(color: ov.onSurface),
                             ),
@@ -1586,6 +1739,7 @@ class _CustomizePinnedKindsScreenState
                     const SizedBox(height: OvSpacing.gutterSm),
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -1755,9 +1909,7 @@ class _CustomizePinnedKindsScreenState
                       children: [
                         Flexible(
                           child: Text(
-                            isVi
-                                ? 'Loại mục có thể ghim (${available.length})'
-                                : 'Available to Pin (${available.length})',
+                            isVi ? 'Danh mục' : 'Categories',
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.titleMedium
                                 ?.copyWith(color: ov.onSurface),
@@ -1982,6 +2134,7 @@ class _AllItemTypesScreenState extends ConsumerState<AllItemTypesScreen> {
                     const SizedBox(height: OvSpacing.gutterMd),
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.85),
@@ -1990,19 +2143,26 @@ class _AllItemTypesScreenState extends ConsumerState<AllItemTypesScreen> {
                         child: TextField(
                           controller: _searchCtrl,
                           onChanged: (v) => setState(() => _query = v),
+                          textAlignVertical: TextAlignVertical.center,
                           decoration: InputDecoration(
                             filled: false,
+                            isDense: true,
+                            contentPadding: EdgeInsets.zero,
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
+                            prefixIconConstraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
                             prefixIcon: Icon(
                               Symbols.search,
                               size: 20,
                               color: ov.onSurfaceVariant,
                             ),
                             hintText: isVi
-                                ? 'Tìm trong 16 loại mục (API, SSH, Passport...)'
-                                : 'Search 16 item types (API, SSH, Passport...)',
+                                ? 'Đăng nhập, Thẻ, ví, ...'
+                                : 'Logins, cards, wallets, ...',
                           ),
                         ),
                       ),
@@ -2072,6 +2232,7 @@ class _AllItemTypesScreenState extends ConsumerState<AllItemTypesScreen> {
                     if (showTrash)
                       OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor:
                             ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -2190,6 +2351,7 @@ class _PopularGrid extends StatelessWidget {
                       final palette = ovKindPalette(k, ov);
                       return OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor:
                             ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -2508,21 +2670,10 @@ class _VaultFolderDetailScreenState
                             for (var i = 0; i < pills.length; i++) ...[
                               if (i > 0)
                                 const SizedBox(width: OvSpacing.gutterSm),
-                              ChoiceChip(
+                              _VaultFilterPill(
+                                label: pills[i].label,
                                 selected: _filter == i,
-                                showCheckmark: false,
-                                label: Text(pills[i].label),
-                                onSelected: (_) => setState(() => _filter = i),
-                                selectedColor: ov.primaryContainer,
-                                backgroundColor: ov.surfaceContainerLowest
-                                    .withValues(alpha: 0.85),
-                                labelStyle: textTheme.labelSmall?.copyWith(
-                                  color: _filter == i
-                                      ? ov.onPrimary
-                                      : ov.onSurfaceVariant,
-                                ),
-                                side: BorderSide.none,
-                                shape: const StadiumBorder(),
+                                onTap: () => setState(() => _filter = i),
                               ),
                             ],
                           ],
@@ -2537,11 +2688,7 @@ class _VaultFolderDetailScreenState
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                          child: OvLiquidGlassSurface(
-                            style: OvGlassStyle.surface,
-                            borderRadius: BorderRadius.circular(OvRadius.xl),
-                            padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                            child: Column(
+                          child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
@@ -2558,7 +2705,6 @@ class _VaultFolderDetailScreenState
                                 ),
                               ],
                             ),
-                          ),
                         ),
                       )
                     : ListView(
@@ -3144,22 +3290,11 @@ class _VaultCategoryListScreenState
                               for (var i = 0; i < filters.length; i++) ...[
                                 if (i > 0)
                                   const SizedBox(width: OvSpacing.gutterSm),
-                                ChoiceChip(
+                                _VaultFilterPill(
+                                  label: filters[i].label,
                                   selected: safeIdx == i,
-                                  showCheckmark: false,
-                                  label: Text(filters[i].label),
-                                  onSelected: (_) =>
+                                  onTap: () =>
                                       setState(() => _filterIndex = i),
-                                  selectedColor: ov.primaryContainer,
-                                  backgroundColor: ov.surfaceContainerLowest
-                                      .withValues(alpha: 0.85),
-                                  labelStyle: textTheme.labelSmall?.copyWith(
-                                    color: safeIdx == i
-                                        ? ov.onPrimary
-                                        : ov.onSurfaceVariant,
-                                  ),
-                                  side: BorderSide.none,
-                                  shape: const StadiumBorder(),
                                 ),
                               ],
                             ],
@@ -3175,11 +3310,7 @@ class _VaultCategoryListScreenState
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                          child: OvLiquidGlassSurface(
-                            style: OvGlassStyle.surface,
-                            borderRadius: BorderRadius.circular(OvRadius.xl),
-                            padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                            child: Column(
+                          child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
@@ -3200,6 +3331,11 @@ class _VaultCategoryListScreenState
                                   onPressed: () => context.push(
                                     '/items/new?kind=${widget.kind.wireId}',
                                   ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: ov.primaryContainer,
+                                    foregroundColor: ov.onPrimary,
+                                    shape: const StadiumBorder(),
+                                  ),
                                   icon: const Icon(Symbols.add),
                                   label: Text(
                                     isVi ? 'Thêm mục mới' : 'Add Item',
@@ -3207,7 +3343,6 @@ class _VaultCategoryListScreenState
                                 ),
                               ],
                             ),
-                          ),
                         ),
                       )
                     : ListView(
@@ -3223,6 +3358,8 @@ class _VaultCategoryListScreenState
                               items: filtered,
                               isVi: isVi,
                               expanded: _expandedWallet,
+                              onExpandedChanged: (value) =>
+                                  setState(() => _expandedWallet = value),
                             )
                           else ...[
                             Padding(
@@ -3331,27 +3468,31 @@ class _DocumentCategoryRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final palette = ovKindPalette(item.kind, ov);
     final payload = _itemCopyPayload(item);
 
-    return InkWell(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
       onTap: () => context.push('/items/detail/${item.id}'),
+      onLongPress: () => _copyAndNotify(context, ref, payload, isVi ? 'Đã sao chép ${item.name}' : 'Copied ${item.name}'),
+      borderRadius: BorderRadius.circular(OvRadius.lg),
+      highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
+      splashColor: Colors.transparent,
+      hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
+          horizontal: OvSpacing.gutterSm,
           vertical: OvSpacing.gutterMd,
         ),
         child: Row(
           children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: palette.bg,
-                borderRadius: BorderRadius.circular(OvRadius.lg),
-              ),
-              alignment: Alignment.center,
-              child: Icon(item.kind.icon, size: 20, color: palette.fg),
+            BrandAvatar(
+              title: item.name,
+              customIconBase64: item.ovIcon,
+              domain: item.primaryDomain,
+              fallbackIcon: item.kind.icon,
+              preferKindIcon: item.kind != VaultItemKind.login,
+              size: 40,
             ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
@@ -3405,34 +3546,9 @@ class _DocumentCategoryRow extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            InkWell(
-              onTap: () => _copyAndNotify(
-                context,
-                ref,
-                payload,
-                isVi
-                    ? 'Đã sao chép ${item.name}'
-                    : 'Copied ${item.name}',
-              ),
-              borderRadius: BorderRadius.circular(OvRadius.full),
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: ov.surfaceContainerLow,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Symbols.content_copy,
-                  size: 18,
-                  color: ov.primary,
-                ),
-              ),
-            ),
           ],
         ),
+      ),
       ),
     );
   }
@@ -3449,11 +3565,11 @@ class VaultTrashScreen extends ConsumerStatefulWidget {
 class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
   int _filter = 0; // 0 = All, 1 = Expiring, 2 = Tech, 3 = Finance
 
-  int _daysRemaining(VaultItem item) {
+  int? _daysRemaining(VaultItem item) {
     final parsed = DateTime.tryParse(item.deletedDate ?? '');
-    if (parsed == null) return 27;
+    if (parsed == null) return null;
     final age = DateTime.now().toUtc().difference(parsed.toUtc()).inDays;
-    return math.max(1, 30 - age);
+    return math.max(0, 30 - age);
   }
 
   @override
@@ -3464,7 +3580,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
     final trashed = vault.trashedItems;
     final textTheme = Theme.of(context).textTheme;
 
-    bool isExpiring(VaultItem i) => _daysRemaining(i) <= 7;
+    bool isExpiring(VaultItem i) => (_daysRemaining(i) ?? 99) <= 7;
     bool isTech(VaultItem i) => i.kind.group == VaultKindGroup.developer;
     bool isFinance(VaultItem i) => i.kind.group == VaultKindGroup.financial;
 
@@ -3623,21 +3739,10 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                             for (var i = 0; i < pills.length; i++) ...[
                               if (i > 0)
                                 const SizedBox(width: OvSpacing.gutterSm),
-                              ChoiceChip(
+                              _VaultFilterPill(
+                                label: pills[i],
                                 selected: _filter == i,
-                                showCheckmark: false,
-                                label: Text(pills[i]),
-                                onSelected: (_) => setState(() => _filter = i),
-                                selectedColor: ov.primaryContainer,
-                                backgroundColor: ov.surfaceContainerLowest
-                                    .withValues(alpha: 0.85),
-                                labelStyle: textTheme.labelSmall?.copyWith(
-                                  color: _filter == i
-                                      ? ov.onPrimary
-                                      : ov.onSurfaceVariant,
-                                ),
-                                side: BorderSide.none,
-                                shape: const StadiumBorder(),
+                                onTap: () => setState(() => _filter = i),
                               ),
                             ],
                           ],
@@ -3675,11 +3780,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                     ),
                     const SizedBox(height: OvSpacing.gutterSm),
                     if (filtered.isEmpty)
-                      OvLiquidGlassSurface(
-                        style: OvGlassStyle.surface,
-                        borderRadius: BorderRadius.circular(OvRadius.xl),
-                        tintColor:
-                            ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                      Padding(
                         padding: const EdgeInsets.all(OvSpacing.gutterXl),
                         child: Column(
                           children: [
@@ -3771,7 +3872,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                                 vertical: 2,
                                               ),
                                               decoration: BoxDecoration(
-                                                color: _daysRemaining(item) <= 7
+                                                color: (_daysRemaining(item) ?? 99) <= 7
                                                     ? ov.errorContainer
                                                         .withValues(alpha: 0.75)
                                                     : ov.surfaceContainerLow,
@@ -3779,14 +3880,20 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                                     BorderRadius.circular(4),
                                               ),
                                               child: Text(
-                                                isVi
-                                                    ? 'Còn ${_daysRemaining(item)} ngày'
-                                                    : '${_daysRemaining(item)}d left',
+                                                _daysRemaining(item) == null
+                                                    ? (isVi
+                                                        ? 'Đã xóa'
+                                                        : 'Deleted')
+                                                    : (isVi
+                                                        ? 'Còn ${_daysRemaining(item)} ngày'
+                                                        : '${_daysRemaining(item)}d left'),
                                                 style:
                                                     textTheme.labelSmall?.copyWith(
                                                   fontSize: 10,
                                                   color:
-                                                      _daysRemaining(item) <= 7
+                                                      (_daysRemaining(item) ??
+                                                                  99) <=
+                                                              7
                                                           ? ov.error
                                                           : ov.onSurfaceVariant,
                                                 ),
@@ -4035,6 +4142,7 @@ class _VaultTotpBentoTileState extends State<_VaultTotpBentoTile> {
 
     return OvLiquidGlassSurface(
       style: OvGlassStyle.surface,
+      showBorder: false,
       borderRadius: BorderRadius.circular(OvRadius.xl),
       tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
       onTap: () => context.push('/totp'),

@@ -194,6 +194,22 @@ class RustCryptoBridge {
     return data['symmetricKeyB64'] as String;
   }
 
+  String protectSymmetricKey(String targetKeyB64, String wrappingKeyB64) {
+    final data = call('protect_symmetric_key', {
+      'targetKeyB64': targetKeyB64,
+      'wrappingKeyB64': wrappingKeyB64,
+    });
+    return data['cipherString'] as String;
+  }
+
+  String unprotectSymmetricKeyB64(String encryptedKey, String wrappingKeyB64) {
+    final data = call('unprotect_symmetric_key', {
+      'encryptedKey': encryptedKey,
+      'wrappingKeyB64': wrappingKeyB64,
+    });
+    return data['symmetricKeyB64'] as String;
+  }
+
   String encryptString(String plaintext, String keyB64) {
     final data = call('encrypt_string', {
       'plaintext': plaintext,

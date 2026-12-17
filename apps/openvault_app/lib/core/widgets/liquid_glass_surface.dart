@@ -17,6 +17,8 @@ class OvLiquidGlassSurface extends StatelessWidget {
     this.tintColor,
     this.padding = EdgeInsets.zero,
     this.onTap,
+    this.showBorder = false,
+    this.showShadow = true,
   });
 
   final Widget child;
@@ -26,6 +28,8 @@ class OvLiquidGlassSurface extends StatelessWidget {
   final Color? tintColor;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
+  final bool showBorder;
+  final bool showShadow;
 
   OvGlassSpec get _spec => switch (style) {
         OvGlassStyle.pill => OvGlassParams.pill,
@@ -58,13 +62,15 @@ class OvLiquidGlassSurface extends StatelessWidget {
     final inner = Container(
       decoration: BoxDecoration(
         borderRadius: shapeRadius,
-        boxShadow: [
-          BoxShadow(
-            color: dropColor,
-            blurRadius: dropBlur,
-            offset: Offset(0, dropOffsetY),
-          ),
-        ],
+        boxShadow: showShadow
+            ? [
+                BoxShadow(
+                  color: dropColor,
+                  blurRadius: dropBlur,
+                  offset: Offset(0, dropOffsetY),
+                ),
+              ]
+            : const [],
       ),
       child: ClipRRect(
         borderRadius: shapeRadius,
@@ -84,6 +90,7 @@ class OvLiquidGlassSurface extends StatelessWidget {
               isCircle: isCircle,
               borderRadius: shapeRadius,
               isDark: ov.isDark,
+              showBorder: showBorder,
             ),
             child: Padding(
               padding: padding,
@@ -117,6 +124,7 @@ class _LiquidGlassLensPainter extends CustomPainter {
     required this.isCircle,
     required this.borderRadius,
     required this.isDark,
+    this.showBorder = false,
   });
 
   final OvGlassSpec spec;
@@ -128,6 +136,7 @@ class _LiquidGlassLensPainter extends CustomPainter {
   final bool isCircle;
   final BorderRadius borderRadius;
   final bool isDark;
+  final bool showBorder;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -148,19 +157,12 @@ class _LiquidGlassLensPainter extends CustomPainter {
       bottomLeft: Radius.circular(bl),
     );
 
-    // 1. Multi-stop Liquid Glass lens fill (bright top-left sheen -> frosted center -> subtle sky/indigo edge tint).
-    final lensPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Color.lerp(tintColor, specularColor, isDark ? 0.14 : 0.42)!,
-          tintColor,
-          Color.lerp(tintColor, secondaryTint, isDark ? 0.18 : 0.34)!,
-        ],
-        stops: const [0.0, 0.52, 1.0],
-      ).createShader(rect);
+    // 1. Plain solid fill (Bui 2026-12-17: no gradient on cards/buttons;
+    // white/surface tint with its existing alpha for the glass look).
+    final lensPaint = Paint()..color = tintColor;
     canvas.drawRRect(rrect, lensPaint);
+
+    if (!showBorder) return;
 
     // 2. Soft internal top highlight bevel simulating refracted glass thickness.
     final insetRect = rect.deflate(1.2);
@@ -212,6 +214,7 @@ class _LiquidGlassLensPainter extends CustomPainter {
         oldDelegate.secondaryTint != secondaryTint ||
         oldDelegate.spec != spec ||
         oldDelegate.isDark != isDark ||
+        oldDelegate.showBorder != showBorder ||
         oldDelegate.isCircle != isCircle;
   }
 }

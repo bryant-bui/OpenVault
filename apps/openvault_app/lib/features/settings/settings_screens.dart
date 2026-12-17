@@ -60,6 +60,9 @@ Future<bool> confirmSettingsAction(
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+      ),
       title: Text(title),
       content: Text(message),
       actions: [
@@ -78,6 +81,87 @@ Future<bool> confirmSettingsAction(
     ),
   );
   return confirmed == true;
+}
+
+/// Flat Stitch input for settings dialogs/sheets: matte fill, no boxy outline.
+InputDecoration ovSettingsInputDecoration(
+  BuildContext context, {
+  String? labelText,
+  String? hintText,
+  String? errorText,
+}) {
+  final ov = context.ov;
+  final border = OutlineInputBorder(
+    borderRadius: BorderRadius.circular(OvRadius.md),
+    borderSide: BorderSide.none,
+  );
+  return InputDecoration(
+    labelText: labelText,
+    hintText: hintText,
+    errorText: errorText,
+    filled: true,
+    fillColor: ov.surfaceContainerLow.withValues(alpha: 0.65),
+    border: border,
+    enabledBorder: border,
+    focusedBorder: border,
+    contentPadding: const EdgeInsets.symmetric(
+      horizontal: OvSpacing.gutterMd,
+      vertical: OvSpacing.gutterSm,
+    ),
+  );
+}
+
+/// Stitch ov-switch: 44x24 royal pill, 20px thumb (not stock Material).
+class OvSettingsSwitch extends StatelessWidget {
+  const OvSettingsSwitch({super.key, required this.value, this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Semantics(
+      toggled: value,
+      button: onChanged != null,
+      child: GestureDetector(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        child: AnimatedContainer(
+          duration: OvMotion.stateChange,
+          curve: OvMotion.stateChangeCurve,
+          width: 44,
+          height: 24,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: value
+                ? ov.primaryContainer
+                : ov.outlineVariant,
+            borderRadius: BorderRadius.circular(OvRadius.full),
+          ),
+          child: AnimatedAlign(
+            duration: OvMotion.stateChange,
+            curve: OvMotion.stateChangeCurve,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                color: ov.surfaceContainerLowest,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: ov.onSurface.withValues(alpha: 0.18),
+                    blurRadius: 4,
+                    offset: const Offset(0, 1),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SettingsPageScaffold extends ConsumerWidget {
@@ -130,8 +214,7 @@ class SettingsPageScaffold extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: 2,
                         style: textTheme.headlineMedium?.copyWith(
                           color: ov.onSurface,
                         ),
@@ -199,6 +282,7 @@ class SettingsGlassGroup extends StatelessWidget {
     final ov = context.ov;
     return OvLiquidGlassSurface(
       style: OvGlassStyle.surface,
+      showBorder: false,
       borderRadius: BorderRadius.circular(OvRadius.xl),
       tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.88),
       child: Column(
@@ -411,10 +495,7 @@ class SettingsSwitchRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: OvSpacing.gutterSm),
-              Switch.adaptive(
-                value: value,
-                onChanged: onChanged,
-              ),
+              OvSettingsSwitch(value: value, onChanged: onChanged),
             ],
           ),
         ),
@@ -592,9 +673,10 @@ class SettingsHubScreen extends ConsumerWidget {
     final displayName = settingsAccountDisplayName(auth, isVi);
     final initial =
         displayName.isNotEmpty ? displayName[0].toUpperCase() : 'O';
-    final emailSubtitle = auth.email.trim().isNotEmpty
+    final signedIn = auth.email.trim().isNotEmpty;
+    final emailSubtitle = signedIn
         ? auth.email.trim()
-        : (auth.serverUrl.trim().isNotEmpty ? auth.serverUrl.trim() : '—');
+        : (isVi ? 'Đăng nhập để đồng bộ kho' : 'Sign in to sync your vault');
 
     return SettingsPageScaffold(
       title: isVi ? 'Cài đặt' : 'Settings',
@@ -603,6 +685,7 @@ class SettingsHubScreen extends ConsumerWidget {
         // Profile Hero Card -> Account & Devices
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
           onTap: () => context.push('/settings/account'),
@@ -617,13 +700,20 @@ class SettingsHubScreen extends ConsumerWidget {
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Text(
-                  initial,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                child: signedIn
+                    ? Text(
+                        initial,
+                        style:
+                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  color: ov.onPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                      )
+                    : Icon(
+                        Symbols.shield_lock,
+                        size: 22,
                         color: ov.onPrimary,
-                        fontWeight: FontWeight.w700,
                       ),
-                ),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -718,7 +808,6 @@ class SettingsHubScreen extends ConsumerWidget {
             SettingsNavRow(
               icon: Symbols.info,
               title: isVi ? 'Giới thiệu' : 'About',
-              badge: 'v$kOpenVaultAppVersion',
               onTap: () => context.push('/settings/about'),
             ),
           ],

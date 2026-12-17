@@ -8,7 +8,6 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
-import 'liquid_glass_surface.dart';
 
 enum MainTab {
   home(Symbols.home),
@@ -105,6 +104,71 @@ class OpenVaultFooterBlurScrim extends StatelessWidget {
 /// - Active tab expands (`wrapContentWidth`, `30dp` filled icon + `17sp SemiBold` label)
 /// - Inactive tabs stay compact (`weight(1f)`, `20dp` outline icon, no text)
 /// - '+' orb supports tap (new item) OR 0.5s hold charge ring -> drag-and-release onto 4 radial actions
+/// Liquid Glass nav surface — port of legacy LiquidGlass.kt GlassStyle.PILL:
+/// light -45deg @80%, refraction 70, depth 20dp, dispersion 45, frost 4dp,
+/// rim 1.05dp, inner white@20% offsetY2 blur8, drop black@25% offsetY8 blur20.
+/// Bùi 2026-12-17 wants liquid glass nav (overrides earlier no-blur rule).
+/// Flutter approximation (no fragment shader — removed 2026-12-17 per Bùi:
+/// rainbow distortion): frost blur sigma 2.88 (4dp x 0.72, legacy formula),
+/// -45deg specular gradient, 1.05dp rim, inner white@20%, drop black@25%.
+class _LegacyNavSurface extends StatelessWidget {
+  const _LegacyNavSurface({required this.child, required this.color, this.padding = EdgeInsets.zero, this.isCircle = false});
+  final Widget child;
+  final Color color;
+  final EdgeInsetsGeometry padding;
+  final bool isCircle;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final radius = BorderRadius.circular(OvRadius.full);
+    return DecoratedBox(
+      decoration: BoxDecoration(borderRadius: radius, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8))]),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 2.88, sigmaY: 2.88),
+          child: CustomPaint(
+            foregroundPainter: _LiquidGlassRimPainter(isDark: ov.isDark),
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(borderRadius: radius, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, stops: const [0.0, 0.45, 1.0], colors: [Color.alphaBlend(Colors.white.withValues(alpha: ov.isDark ? 0.10 : 0.35), color), color, color])),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidGlassRimPainter extends CustomPainter {
+  const _LiquidGlassRimPainter({required this.isDark});
+  final bool isDark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect.deflate(0.55), Radius.circular(size.height / 2));
+    final rimPaint = Paint()..style = PaintingStyle.stroke..strokeWidth = 1.05..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, stops: const [0.0, 0.35, 0.7, 1.0], colors: [Colors.white.withValues(alpha: isDark ? 0.55 : 0.95), Colors.white.withValues(alpha: isDark ? 0.18 : 0.45), Colors.white.withValues(alpha: isDark ? 0.05 : 0.15), Colors.white.withValues(alpha: isDark ? 0.28 : 0.60)]).createShader(rect);
+    canvas.drawRRect(rrect, rimPaint);
+    final innerPaint = Paint()..style = PaintingStyle.stroke..strokeWidth = 6..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)..color = Colors.white.withValues(alpha: isDark ? 0.10 : 0.20);
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2)));
+    canvas.drawRRect(rrect.deflate(3), innerPaint);
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(_LiquidGlassRimPainter old) => old.isDark != isDark;
+}
+
+class _LegacyNavColors {
+  static Color pillBg(bool dark) => dark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF);
+  static Color active(bool dark) => dark ? const Color(0x33FFFFFF) : const Color(0x80DCE4FD);
+  static Color activeFg(bool dark) => dark ? Colors.white : const Color(0xFF3559C6);
+  static Color inactive(bool dark) => dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
+  static const addFg = Color(0xFF4169E1);
+}
+
 class OpenVaultFloatingPillNavBar extends StatefulWidget {
   const OpenVaultFloatingPillNavBar({
     super.key,
@@ -431,10 +495,8 @@ class _OpenVaultFloatingPillNavBarState
       width: targetPillW,
       height: pillHeight,
       onEnd: () => WidgetsBinding.instance.addPostFrameCallback((_) => _measureLayout()),
-      child: OvLiquidGlassSurface(
-        style: OvGlassStyle.pill,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-        tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.45),
+      child: _LegacyNavSurface(
+        color: _LegacyNavColors.pillBg(ov.isDark),
         padding: EdgeInsets.symmetric(
           horizontal: isNarrow ? 6 : 8,
           vertical: isNarrow ? 6 : 7,
@@ -442,15 +504,28 @@ class _OpenVaultFloatingPillNavBarState
         child: LayoutBuilder(
           builder: (context, constraints) {
             final innerW = constraints.maxWidth;
-            final resting = _slotBounds[activeTab];
-            final hasMeasuredPill = resting != null && innerW > 0;
-            final targetWidth = resting?.width ?? 0.0;
+            // Compute the active pill from icon + label metrics instead of
+            // measured slot bounds: measurement during the AnimatedSize
+            // expansion captured a mid-animation (too narrow) width, so
+            // the label spilled past the pill background.
+            final hasMeasuredPill = innerW > 0;
+            final targetWidth = hasMeasuredPill
+                ? _activeSlotWidth(
+                    context: context,
+                    label: activeTab.label(l10n),
+                    isNarrow: isNarrow,
+                    innerWidth: innerW,
+                  )
+                : 0.0;
+            final activeIndex = tabs.indexOf(activeTab);
+            final restingLeft =
+                activeIndex * math.max(0.0, innerW - targetWidth) / 2.0;
             final double targetLeft = hasMeasuredPill
                 ? (_isDragging
                     ? (_dragFingerX - targetWidth / 2.0)
                         .clamp(0.0, math.max(0.0, innerW - targetWidth))
                         .toDouble()
-                    : resting.left)
+                    : restingLeft)
                 : 0.0;
 
             return GestureDetector(
@@ -518,10 +593,8 @@ class _OpenVaultFloatingPillNavBarState
                           child: Transform.scale(
                             scaleX: _isDragging ? 1.04 : 1.0,
                             scaleY: _isDragging ? 0.96 : 1.0,
-                            child: OvLiquidGlassSurface(
-                              style: OvGlassStyle.pill,
-                              borderRadius: BorderRadius.circular(OvRadius.full),
-                              tintColor: ov.onPrimaryContainer.withValues(alpha: 0.90),
+                            child: _LegacyNavSurface(
+                              color: _LegacyNavColors.active(ov.isDark),
                               child: const SizedBox.expand(),
                             ),
                           ),
@@ -580,7 +653,7 @@ class _OpenVaultFloatingPillNavBarState
                     painter: _HoldChargeRingPainter(
                       progress: pulseFraction,
                       ringColor: ov.primary,
-                      haloColor: ov.onPrimaryContainer.withValues(alpha: 0.35),
+                      haloColor: _LegacyNavColors.active(ov.isDark).withValues(alpha: 0.35),
                     ),
                   ),
                 );
@@ -596,10 +669,9 @@ class _OpenVaultFloatingPillNavBarState
                   duration: const Duration(milliseconds: 150),
                   curve: Curves.easeOutBack,
                   scale: _isHoldingAdd ? 0.92 : 1.0,
-                  child: OvLiquidGlassSurface(
-                    style: OvGlassStyle.pill,
+                  child: _LegacyNavSurface(
                     isCircle: true,
-                    tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.45),
+                    color: _LegacyNavColors.pillBg(ov.isDark),
                     child: Center(
                       child: AnimatedBuilder(
                         animation: _holdController,
@@ -612,7 +684,7 @@ class _OpenVaultFloatingPillNavBarState
                         child: Icon(
                           Symbols.add,
                           size: isNarrow ? 26.0 : 30.0,
-                          color: ov.primaryContainer,
+                          color: _LegacyNavColors.addFg,
                         ),
                       ),
                     ),
@@ -652,6 +724,35 @@ class _OpenVaultFloatingPillNavBarState
     );
   }
 
+  /// Wrap-content width of the active slot: horizontal padding + icon +
+  /// gap + label, capped so the two inactive tabs keep room.
+  double _activeSlotWidth({
+    required BuildContext context,
+    required String label,
+    required bool isNarrow,
+    required double innerWidth,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          fontFamily: OpenVaultTheme.sansFontFamily,
+          fontSize: isNarrow ? 14.0 : 17.0,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      maxLines: 1,
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final content = (isNarrow ? 14.0 : 18.0) * 2 +
+        (isNarrow ? 24.0 : 30.0) +
+        (isNarrow ? 6.0 : 8.0) +
+        painter.width;
+    final maxActiveWidth = math.max(84.0, innerWidth - 64.0);
+    return math.min(content, maxActiveWidth);
+  }
+
   Widget _buildTabSlot({
     required MainTab tab,
     required bool active,
@@ -667,18 +768,27 @@ class _OpenVaultFloatingPillNavBarState
         ? math.max(84.0, innerWidth - 64.0)
         : 220.0;
 
+    final activeWidth = active && innerWidth > 0
+        ? _activeSlotWidth(
+            context: context,
+            label: label,
+            isNarrow: isNarrow,
+            innerWidth: innerWidth,
+          )
+        : null;
     final innerRow = Container(
       key: slotKey,
+      width: activeWidth,
       constraints: active
           ? BoxConstraints(maxWidth: maxActiveWidth)
-          : const BoxConstraints(),
+          : const BoxConstraints(), 
       height: double.infinity,
       padding: active
           ? EdgeInsets.symmetric(horizontal: isNarrow ? 14 : 18)
           : EdgeInsets.zero,
       decoration: active && fallbackActiveBg
           ? BoxDecoration(
-              color: ov.onPrimaryContainer.withValues(alpha: 0.90),
+              color: _LegacyNavColors.active(ov.isDark),
               borderRadius: BorderRadius.circular(OvRadius.full),
             )
           : null,
@@ -708,7 +818,7 @@ class _OpenVaultFloatingPillNavBarState
                     tab.icon,
                     size: active ? (isNarrow ? 24.0 : 30.0) : 20.0,
                     fill: active ? 1.0 : 0.0,
-                    color: active ? ov.navActiveFg : ov.navInactiveFg,
+                    color: active ? _LegacyNavColors.activeFg(ov.isDark) : _LegacyNavColors.inactive(ov.isDark),
                   ),
                 ),
                 if (active) ...[
@@ -722,7 +832,7 @@ class _OpenVaultFloatingPillNavBarState
                       fontFamily: OpenVaultTheme.sansFontFamily,
                       fontSize: isNarrow ? 14.0 : 17.0,
                       fontWeight: FontWeight.w600,
-                      color: ov.navActiveFg,
+                      color: _LegacyNavColors.activeFg(ov.isDark),
                     ),
                   ),
                 ],
@@ -1023,7 +1133,7 @@ class _AddItemsRadialMenuOverlayState extends State<AddItemsRadialMenuOverlay>
         : ov.surfaceContainerLowest;
     final actionBorder = isActivated
         ? ov.navActiveFg
-        : (isLit ? ov.navActiveFg.withValues(alpha: 0.75) : ov.outlineVariant);
+        : ov.navActiveFg.withValues(alpha: 0.75);
     final iconTint = isLit ? ov.navActiveFg : ov.onSurfaceVariant;
     final iconSize = switch (action) {
       QuickMenuAction.generator => isNarrow ? 27.0 : 31.0,
@@ -1074,10 +1184,12 @@ class _AddItemsRadialMenuOverlayState extends State<AddItemsRadialMenuOverlay>
                   child: Material(
                     color: actionBg,
                     shape: CircleBorder(
-                      side: BorderSide(
-                        color: actionBorder,
-                        width: isActivated ? 2.0 : (isLit ? 1.5 : 0.9),
-                      ),
+                      side: isLit
+                          ? BorderSide(
+                              color: actionBorder,
+                              width: isActivated ? 2.0 : 1.5,
+                            )
+                          : BorderSide.none,
                     ),
                     elevation: isActivated ? 14 : (isLit ? 10 : 4),
                     shadowColor: ov.secondary.withValues(alpha: 0.25),

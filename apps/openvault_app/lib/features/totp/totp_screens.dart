@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
@@ -38,7 +39,7 @@ String? _tryTotpCodeFor(String raw) {
   }
 }
 
-String _totpCodeFor(String secret) => _tryTotpCodeFor(secret) ?? '000000';
+String _totpCodeFor(String secret) => _tryTotpCodeFor(secret) ?? '------';
 
 void _copyTotpCode(
   BuildContext context,
@@ -47,6 +48,7 @@ void _copyTotpCode(
   required String code,
   required bool isVi,
 }) {
+  if (!RegExp(r'^\d+$').hasMatch(code.trim())) return;
   ref.read(clipboardCountdownProvider.notifier).copySensitive(
         label: '$name 2FA',
         value: code,
@@ -194,6 +196,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                     // Liquid Glass Search Bar
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.pill,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.85),
@@ -204,10 +207,23 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                         controller: _searchCtrl,
                         onChanged: (v) => setState(() => _query = v),
                         decoration: InputDecoration(
+                          filled: false,
+                          isDense: true,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                           prefixIcon: Icon(
                             Symbols.search,
+                            size: 20,
                             color: ov.onSurfaceVariant,
+                          ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
+                          ),
+                          suffixIconConstraints: const BoxConstraints(
+                            minWidth: 36,
+                            minHeight: 36,
                           ),
                           hintText: isVi
                               ? 'Tìm mã xác thực 2FA...'
@@ -230,6 +246,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                     if (filtered.isEmpty)
                       OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor:
                             ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -243,12 +260,29 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                             ),
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              l10n.vaultEmptyTitle,
+                              allTotp.isEmpty
+                                  ? (isVi
+                                      ? 'Chưa có mã xác thực 2FA'
+                                      : 'No 2FA codes yet')
+                                  : l10n.searchNoResults,
                               textAlign: TextAlign.center,
                               style: textTheme.titleMedium,
                             ),
+                            if (allTotp.isNotEmpty) ...[
+                              const SizedBox(height: OvSpacing.gutterXs),
+                              Text(
+                                isVi
+                                    ? 'Thử từ khóa khác.'
+                                    : 'Try another keyword.',
+                                textAlign: TextAlign.center,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                             const SizedBox(height: OvSpacing.gutterMd),
-                            FilledButton.icon(
+                            if (allTotp.isEmpty)
+                              FilledButton.icon(
                               onPressed: () => context.push('/totp/scan'),
                               style: FilledButton.styleFrom(
                                 backgroundColor: ov.primaryContainer,
@@ -295,6 +329,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                         ),
                         OvLiquidGlassSurface(
                           style: OvGlassStyle.surface,
+                          showBorder: false,
                           borderRadius: BorderRadius.circular(OvRadius.xl),
                           tintColor:
                               ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -342,6 +377,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
     final code = _totpCodeFor(item.totp ?? '');
     return OvLiquidGlassSurface(
       style: OvGlassStyle.surface,
+      showBorder: false,
       borderRadius: BorderRadius.circular(OvRadius.xl),
       tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.94),
       padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -360,6 +396,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
               BrandAvatar(
                 title: item.name,
                 customIconBase64: item.ovIcon,
+                domain: item.primaryDomain,
                 fallbackIcon: Symbols.passkey,
                 size: 44,
               ),
@@ -378,13 +415,15 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                             style: textTheme.titleMedium,
                           ),
                         ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Symbols.push_pin,
-                          size: 16,
-                          fill: 1.0,
-                          color: ov.primary,
-                        ),
+                        if (item.favorite) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            Symbols.push_pin,
+                            size: 16,
+                            fill: 1.0,
+                            color: ov.primary,
+                          ),
+                        ],
                       ],
                     ),
                     Text(
@@ -421,7 +460,14 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                 ),
               ),
               const SizedBox(width: OvSpacing.gutterSm),
-              FilledButton.tonalIcon(
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor:
+                      ov.secondaryContainer.withValues(alpha: 0.65),
+                  foregroundColor: ov.primary,
+                  elevation: 0,
+                  shape: const StadiumBorder(),
+                ),
                 onPressed: () => _copyTotpCode(
                   context,
                   ref,
@@ -465,6 +511,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
             BrandAvatar(
               title: item.name,
               customIconBase64: item.ovIcon,
+              domain: item.primaryDomain,
               fallbackIcon: Symbols.language,
               size: 40,
             ),
@@ -521,8 +568,11 @@ class QrTotpScanScreen extends ConsumerStatefulWidget {
 class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _scanCtrl;
-  // shortcut: simulated camera reticle & flash toggle until CameraX/mobile_scanner is wired
-  bool _flashOn = false;
+  final MobileScannerController _scanner = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+    detectionSpeed: DetectionSpeed.noDuplicates,
+  );
+  bool _handled = false;
 
   @override
   void initState() {
@@ -536,7 +586,27 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
   @override
   void dispose() {
     _scanCtrl.dispose();
+    _scanner.dispose();
     super.dispose();
+  }
+
+  void _onDetect(BarcodeCapture capture, bool isVi) {
+    if (_handled) return;
+    for (final barcode in capture.barcodes) {
+      final raw = barcode.rawValue?.trim() ?? '';
+      if (raw.isEmpty) continue;
+      _handled = true;
+      _scanner.stop();
+      _proceedWithSecret(raw, isVi);
+      // Invalid code: allow scanning again after the snackbar.
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted && _handled) {
+          _handled = false;
+          _scanner.start();
+        }
+      });
+      return;
+    }
   }
 
   void _proceedWithSecret(String raw, bool isVi) {
@@ -625,14 +695,23 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                     Expanded(
                       child: Text(
                         isVi ? 'Quét mã QR 2FA' : 'Scan 2FA QR Code',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: textTheme.headlineMedium
                             ?.copyWith(color: ov.onSurface),
                       ),
                     ),
-                    ItemGlassCircleButton(
-                      icon: _flashOn ? Symbols.flash_on : Symbols.flash_off,
-                      iconColor: _flashOn ? ov.warning : ov.onSurface,
-                      onTap: () => setState(() => _flashOn = !_flashOn),
+                    ValueListenableBuilder<MobileScannerState>(
+                      valueListenable: _scanner,
+                      builder: (context, state, _) {
+                        final torchOn = state.torchState == TorchState.on;
+                        return ItemGlassCircleButton(
+                          icon:
+                              torchOn ? Symbols.flash_on : Symbols.flash_off,
+                          iconColor: torchOn ? ov.warning : ov.onSurface,
+                          onTap: () => _scanner.toggleTorch(),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -651,76 +730,180 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                           children: [
                             OvLiquidGlassSurface(
                               style: OvGlassStyle.surface,
+                              showBorder: false,
                               borderRadius: BorderRadius.circular(OvRadius.xl),
                               tintColor:
                                   ov.inverseSurface.withValues(alpha: 0.92),
-                              padding: const EdgeInsets.all(OvSpacing.gutterXl),
+                              padding: EdgeInsets.zero,
                               child: Column(
                                 children: [
                                   SizedBox(
-                                    width: 220,
-                                    height: 220,
-                                    child: AnimatedBuilder(
-                                      animation: _scanCtrl,
-                                      builder: (context, _) {
-                                        return CustomPaint(
-                                          painter: _QrReticlePainter(
-                                            cornerColor: ov.primaryContainer,
-                                            scanProgress: _scanCtrl.value,
+                                    width: double.infinity,
+                                    height: 380,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(
+                                        OvRadius.xl,
+                                      ),
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          MobileScanner(
+                                            controller: _scanner,
+                                            onDetect: (capture) =>
+                                                _onDetect(capture, isVi),
+                                            errorBuilder: (context, error) {
+                                              final denied =
+                                                  error.errorCode ==
+                                                  MobileScannerErrorCode
+                                                      .permissionDenied;
+                                              return ColoredBox(
+                                                color: ov.inverseSurface,
+                                                child: Padding(
+                                                  padding:
+                                                      const EdgeInsets.all(
+                                                        OvSpacing.gutterLg,
+                                                      ),
+                                                  child: Column(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    children: [
+                                                      Icon(
+                                                        Symbols
+                                                            .photo_camera,
+                                                        size: 40,
+                                                        color: ov
+                                                            .surfaceContainerLowest,
+                                                      ),
+                                                      const SizedBox(
+                                                        height: OvSpacing
+                                                            .gutterMd,
+                                                      ),
+                                                      Text(
+                                                        denied
+                                                            ? (isVi
+                                                                  ? 'OpenVault chưa được cấp quyền camera. Vào Cài đặt hệ thống > Ứng dụng > OpenVault > Quyền > Camera để bật, hoặc nhập khóa thủ công bên dưới.'
+                                                                  : 'Camera permission is off. Enable it in system Settings > Apps > OpenVault > Permissions > Camera, or enter the key manually below.')
+                                                            : (isVi
+                                                                  ? 'Không mở được camera trên thiết bị này. Anh nhập khóa thủ công bên dưới nhé.'
+                                                                  : 'Camera unavailable on this device. Enter the key manually below.'),
+                                                        textAlign:
+                                                            TextAlign.center,
+                                                        style: textTheme
+                                                            .bodySmall
+                                                            ?.copyWith(
+                                                              color: ov
+                                                                  .surfaceContainerLowest,
+                                                            ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              );
+                                            },
                                           ),
-                                          child: Center(
-                                            child: Icon(
-                                              Symbols.qr_code_2,
-                                              size: 84,
-                                              color: ov.surfaceContainerLowest
-                                                  .withValues(alpha: 0.25),
+                                          IgnorePointer(
+                                            child: Padding(
+                                              padding: const EdgeInsets.all(
+                                                20,
+                                              ),
+                                              child: AnimatedBuilder(
+                                                animation: _scanCtrl,
+                                                builder: (context, _) {
+                                                  return CustomPaint(
+                                                    painter:
+                                                        _QrReticlePainter(
+                                                          cornerColor: ov
+                                                              .primaryContainer,
+                                                          scanProgress:
+                                                              _scanCtrl.value,
+                                                        ),
+                                                  );
+                                                },
+                                              ),
                                             ),
                                           ),
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(height: OvSpacing.gutterLg),
-                                  Text(
-                                    isVi
-                                        ? 'Căn chỉnh mã QR 2FA vào trong khung'
-                                        : 'Align the 2FA QR code inside the frame',
-                                    textAlign: TextAlign.center,
-                                    style: textTheme.bodyMedium?.copyWith(
-                                      color: ov.surfaceContainerLowest,
+                                          Positioned(
+                                            left: 0,
+                                            right: 0,
+                                            bottom: 0,
+                                            child: IgnorePointer(
+                                              child: Container(
+                                                padding: const EdgeInsets.fromLTRB(24, 40, 24, 20),
+                                                decoration: BoxDecoration(
+                                                  gradient: LinearGradient(
+                                                    begin: Alignment.topCenter,
+                                                    end: Alignment.bottomCenter,
+                                                    colors: [Colors.transparent, Colors.black.withValues(alpha: 0.55)],
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  isVi ? 'Căn chỉnh mã QR 2FA vào trong khung' : 'Align the 2FA QR code inside the frame',
+                                                  textAlign: TextAlign.center,
+                                                  style: textTheme.bodyMedium?.copyWith(color: Colors.white, fontWeight: FontWeight.w500),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
                             const SizedBox(height: OvSpacing.gutterLg),
-                            FilledButton.icon(
-                              onPressed: () => _pasteFromClipboard(isVi),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: ov.primaryContainer,
-                                foregroundColor: ov.onPrimary,
-                                minimumSize: const Size.fromHeight(48),
-                                shape: const StadiumBorder(),
+                            Container(
+                              height: 56,
+                              decoration: BoxDecoration(
+                                color: ov.surfaceContainerLowest.withValues(alpha: 0.65),
+                                borderRadius: BorderRadius.circular(OvRadius.lg),
                               ),
-                              icon: const Icon(Symbols.content_paste),
-                              label: Text(
-                                isVi
-                                    ? 'Dán URI / Khóa từ Clipboard'
-                                    : 'Paste URI / Key from Clipboard',
-                              ),
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            OutlinedButton.icon(
-                              onPressed: () => _openManualEntrySheet(isVi),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size.fromHeight(48),
-                                shape: const StadiumBorder(),
-                              ),
-                              icon: const Icon(Symbols.keyboard),
-                              label: Text(
-                                isVi
-                                    ? 'Nhập khóa bí mật thủ công'
-                                    : 'Enter secret key manually',
+                              clipBehavior: Clip.antiAlias,
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Material(
+                                      color: Colors.transparent,
+                                      child: InkWell(
+                                        onTap: () => _openManualEntrySheet(isVi),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                                          child: Row(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            children: [
+                                              Icon(Symbols.keyboard, size: 20, color: ov.onSurface),
+                                              const SizedBox(width: 10),
+                                              Flexible(
+                                                child: Text(
+                                                  isVi ? 'Nhập khóa bí mật thủ công' : 'Enter secret key manually',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: textTheme.labelLarge?.copyWith(color: ov.onSurface, fontWeight: FontWeight.w600, letterSpacing: 0.2),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Container(width: 1, height: 28, color: ov.outlineVariant.withValues(alpha: 0.7)),
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      onTap: () => _pasteFromClipboard(isVi),
+                                      child: Tooltip(
+                                        message: isVi ? 'Dán URI / Khóa từ Clipboard' : 'Paste URI / Key from Clipboard',
+                                        child: SizedBox(
+                                          width: 56,
+                                          height: 56,
+                                          child: Icon(Symbols.content_paste, size: 20, color: ov.primaryContainer),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -846,15 +1029,45 @@ class _ManualSecretSheetState extends State<_ManualSecretSheet> {
           ],
         ),
         const SizedBox(height: OvSpacing.gutterSm),
-        TextField(
-          controller: _ctrl,
-          autofocus: true,
-          style: OpenVaultTheme.monoStyle(fontSize: 13),
-          decoration: InputDecoration(
-            labelText: widget.isVi
-                ? 'Khóa Base32 hoặc otpauth://'
-                : 'Base32 secret or otpauth:// URI',
-            prefixIcon: const Icon(Symbols.key),
+        Text(
+          widget.isVi
+              ? 'Khóa Base32 hoặc otpauth://'
+              : 'Base32 secret or otpauth:// URI',
+          style: Theme.of(context)
+              .textTheme
+              .labelSmall
+              ?.copyWith(color: ov.onSurfaceVariant),
+        ),
+        const SizedBox(height: OvSpacing.gutterXs),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterMd,
+            vertical: OvSpacing.gutterSm,
+          ),
+          decoration: BoxDecoration(
+            color: ov.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(OvRadius.lg),
+          ),
+          child: Row(
+            children: [
+              Icon(Symbols.key, size: 18, color: ov.onSurfaceVariant),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Expanded(
+                child: TextField(
+                  controller: _ctrl,
+                  autofocus: true,
+                  style: OpenVaultTheme.monoStyle(fontSize: 13),
+                  decoration: const InputDecoration(
+                    filled: false,
+                    isDense: true,
+                    contentPadding: EdgeInsets.zero,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
@@ -932,7 +1145,12 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
           const SizedBox(height: OvSpacing.gutterSm),
           for (final item in logins)
             ListTile(
-              leading: BrandAvatar(title: item.name, size: 36),
+              leading: BrandAvatar(
+                title: item.name,
+                customIconBase64: item.ovIcon,
+                domain: item.primaryDomain,
+                size: 36,
+              ),
               title: Text(item.name),
               subtitle: Text(item.username ?? ''),
               trailing: _selectedLoginId == item.id
@@ -981,7 +1199,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
     final useNewMode = _createNew || effectiveTarget == null;
     final normalizedUri = _normalizeTotpInput(_uriCtrl.text);
     final validCode = _tryTotpCodeFor(normalizedUri);
-    final previewCode = validCode ?? '000000';
+    final previewCode = validCode ?? '------';
     final hasInvalidInput =
         _uriCtrl.text.trim().isNotEmpty && validCode == null;
 
@@ -1076,6 +1294,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                     // Preview Card
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor:
                           ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -1101,6 +1320,8 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                       meta.issuer.isNotEmpty
                                           ? meta.issuer
                                           : 'TOTP · 30s',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                       style: textTheme.titleMedium,
                                     ),
                                     if (meta.account.isNotEmpty)
@@ -1140,20 +1361,60 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                             onRefresh: () => setState(() {}),
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
-                          TextField(
-                            controller: _uriCtrl,
-                            onChanged: (_) => setState(() {}),
-                            style: OpenVaultTheme.monoStyle(fontSize: 12.5),
-                            decoration: InputDecoration(
-                              labelText: l10n.totpManualUri,
-                              prefixIcon: const Icon(Symbols.link),
-                              errorText: hasInvalidInput
-                                  ? (isVi
-                                      ? 'Khóa 2FA hoặc URI không hợp lệ'
-                                      : 'Invalid 2FA secret or otpauth:// URI')
-                                  : null,
+                          Text(
+                            l10n.totpManualUri,
+                            style: textTheme.labelSmall
+                                ?.copyWith(color: ov.onSurfaceVariant),
+                          ),
+                          const SizedBox(height: OvSpacing.gutterXs),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterMd,
+                              vertical: OvSpacing.gutterSm,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ov.surfaceContainerLow,
+                              borderRadius:
+                                  BorderRadius.circular(OvRadius.lg),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Symbols.link,
+                                  size: 18,
+                                  color: ov.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: OvSpacing.gutterSm),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _uriCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    style: OpenVaultTheme.monoStyle(
+                                      fontSize: 12.5,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      filled: false,
+                                      isDense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      border: InputBorder.none,
+                                      enabledBorder: InputBorder.none,
+                                      focusedBorder: InputBorder.none,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          if (hasInvalidInput) ...[
+                            const SizedBox(height: OvSpacing.gutterXs),
+                            Text(
+                              isVi
+                                  ? 'Khóa 2FA hoặc URI không hợp lệ'
+                                  : 'Invalid 2FA secret or otpauth:// URI',
+                              style: textTheme.bodySmall
+                                  ?.copyWith(color: ov.error),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1169,6 +1430,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                     if (effectiveTarget != null) ...[
                       OvLiquidGlassSurface(
                         style: OvGlassStyle.surface,
+                        showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         tintColor: !useNewMode
                             ? ov.secondaryContainer.withValues(alpha: 0.35)
@@ -1220,6 +1482,8 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                               children: [
                                 BrandAvatar(
                                   title: effectiveTarget.name,
+                                  customIconBase64: effectiveTarget.ovIcon,
+                                  domain: effectiveTarget.primaryDomain,
                                   size: 36,
                                 ),
                                 const SizedBox(width: OvSpacing.gutterSm),
@@ -1230,6 +1494,8 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                     children: [
                                       Text(
                                         effectiveTarget.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                         style: textTheme.titleSmall,
                                       ),
                                       Text(
@@ -1259,6 +1525,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
 
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
+                      showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                       tintColor: useNewMode
                           ? ov.secondaryContainer.withValues(alpha: 0.35)
@@ -1308,6 +1575,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                 ? context.pop()
                                 : context.pushReplacement('/totp/scan'),
                             style: OutlinedButton.styleFrom(
+                              side: BorderSide.none,
                               padding: const EdgeInsets.symmetric(vertical: 14),
                               shape: const StadiumBorder(),
                             ),

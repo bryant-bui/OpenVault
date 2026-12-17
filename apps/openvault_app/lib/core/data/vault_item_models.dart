@@ -1034,13 +1034,36 @@ class VaultItem {
   }
 
   String? get primaryDomain {
+    // Favicons only make sense for login/web items; other kinds
+    // (passport, card, note, …) show their kind icon instead.
+    if (kind != VaultItemKind.login) return null;
     for (final uri in uris) {
       final parsed = Uri.tryParse(uri.contains('://') ? uri : 'https://$uri');
       if (parsed != null && parsed.host.isNotEmpty) {
         return parsed.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
       }
     }
-    return null;
+    final n = name.trim().toLowerCase();
+    if (RegExp(r'^[a-z0-9-]+\.[a-z]{2,}$').hasMatch(n)) return n;
+    const known = {
+      'zalo': 'zalo.me',
+      'cloudflare': 'cloudflare.com',
+      'facebook': 'facebook.com',
+      'google': 'google.com',
+      'github': 'github.com',
+      'apple': 'apple.com',
+      'adobe': 'adobe.com',
+      'microsoft': 'microsoft.com',
+      'amazon': 'amazon.com',
+      'netflix': 'netflix.com',
+      'spotify': 'spotify.com',
+      'telegram': 'telegram.org',
+      'whatsapp': 'whatsapp.com',
+      'instagram': 'instagram.com',
+      'tiktok': 'tiktok.com',
+      'youtube': 'youtube.com',
+    };
+    return known[n];
   }
 
   String subtitle(bool isVi) {

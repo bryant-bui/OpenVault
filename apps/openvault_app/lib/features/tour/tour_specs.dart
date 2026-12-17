@@ -3,134 +3,141 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/widgets/tour_coachmark_overlay.dart';
 
-/// 9-step Interactive Mobile App Tour + 4-step Vault+ Tour (matching Stitch Interactive Tour specs).
+/// Stitch Tour 1–9 (134–142) + Vault+ Tour 1–4 (143–146), verbatim VI copy.
+/// EN is a translation of the same steps. The Vault+ step 1 Stitch text says
+/// "đổi mã PIN"; design-system.md forbids legacy PIN terminology for Vault+,
+/// so it reads "đổi mật khẩu chính" here.
 class OpenVaultTourSpecs {
   static List<TourStepSpec> mobileTour(bool isVi) => [
         TourStepSpec(
-          id: 'security-score',
-          icon: Symbols.shield,
+          id: 'context-filters',
+          icon: Symbols.tune,
           alignment: Alignment.topCenter,
-          title: isVi ? 'Điểm Bảo Mật Thời Gian Thực' : 'Live Security Score',
+          title: isVi ? 'Bộ lọc ngữ cảnh' : 'Context Filters',
           description: isVi
-              ? 'Theo dõi sức khỏe mật khẩu, cảnh báo tái sử dụng, HIBP và tên miền giả mạo tại một nơi.'
-              : 'Monitor password health, reuse alerts, HIBP breaches, and phishing protection at a glance.',
+              ? 'Lọc nhanh tài khoản theo Công việc, Cá nhân, Tài chính hoặc Cần xử lý.'
+              : 'Quickly filter accounts by Work, Personal, Finance, or Needs Attention.',
         ),
         TourStepSpec(
-          id: 'favorites-totp',
+          id: 'security-score-watchtower',
+          icon: Symbols.radar,
+          alignment: Alignment.topCenter,
+          title: isVi ? 'Điểm an toàn & Watchtower' : 'Safety Score & Watchtower',
+          description: isVi
+              ? 'Chạm để kiểm tra mật khẩu yếu, trùng lặp và cảnh báo rò rỉ.'
+              : 'Tap to check weak or reused passwords and breach alerts.',
+        ),
+        TourStepSpec(
+          id: 'search-swipe-right',
+          icon: Symbols.swipe_right,
+          alignment: Alignment.center,
+          title: isVi ? 'Tìm kiếm & Vuốt phải' : 'Search & Swipe Right',
+          description: isVi
+              ? 'Vuốt phải hoặc chạm thanh tìm kiếm để tra cứu, tạo mật khẩu và quét QR 2FA.'
+              : 'Swipe right or tap the search bar to look up items, generate passwords, and scan 2FA QR codes.',
+        ),
+        TourStepSpec(
+          id: 'favorites-2fa',
           icon: Symbols.star,
           alignment: Alignment.center,
-          title: isVi ? 'Yêu Thích & 2FA Một Chạm' : 'Favorites & 1-Tap 2FA',
+          title: isVi ? 'Yêu Thích & 2FA 1 chạm' : 'Favorites & 1-Tap 2FA',
           description: isVi
-              ? 'Chạm vào thẻ yêu thích để sao chép mã TOTP 6 chữ số mà không cần mở chi tiết.'
-              : 'Tap any starred login card to copy live TOTP codes without opening item details.',
+              ? 'Sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại màn hình chính.'
+              : 'Quickly copy pinned accounts and 2FA codes right from the home screen.',
         ),
         TourStepSpec(
-          id: 'floating-pill-nav',
-          icon: Symbols.dock_to_bottom,
+          id: 'items-vault-plus',
+          icon: Symbols.shield_lock,
           alignment: Alignment.bottomCenter,
-          title: isVi ? 'Thanh Điều Hướng Liquid Glass' : 'Liquid Glass Pill Navigation',
+          title: isVi ? 'Kho Items & Két sắt Vault+' : 'Items Vault & Vault+ Safe',
           description: isVi
-              ? 'Chuyển nhanh giữa Trang chủ, Két sắt Vault+ và Kho mật khẩu gồm 16 loại mục.'
-              : 'Switch effortlessly between Home, isolated Vault+, and Items across 16 item types.',
+              ? 'Chuyển nhanh giữa kho mục thường và két sắt tài liệu mật Vault+.'
+              : 'Switch quickly between the regular item vault and the Vault+ document safe.',
         ),
         TourStepSpec(
-          id: 'radial-quick-menu',
-          icon: Symbols.add_circle,
+          id: 'quick-menu',
+          icon: Symbols.touch_app,
           alignment: Alignment.bottomRight,
-          title: isVi ? 'Menu Quạt Nhanh Liquid Glass' : 'Radial Quick Action Menu',
+          title: isVi
+              ? 'Chạm hoặc Giữ + mở Quick Menu'
+              : 'Tap or Hold + for Quick Menu',
           description: isVi
-              ? 'Nhấn giữ nút + để mở nhanh Trình tạo mật khẩu, Quét QR 2FA, Khóa kho hoặc Cài đặt.'
-              : 'Long-press the + orb to jump to Password Generator, 2FA QR Scanner, Lock, or Settings.',
+              ? 'Chạm + để thêm mục mới; giữ 1 giây để mở nhanh bộ lọc, tạo mã và quét QR.'
+              : 'Tap + to add a new item; hold for 1 second to open filters, the generator, and QR scanning.',
         ),
         TourStepSpec(
-          id: 'sixteen-item-types',
-          icon: Symbols.category,
+          id: 'account-autofill-swipe-left',
+          icon: Symbols.swipe_left,
           alignment: Alignment.center,
-          title: isVi ? '16 Loại Dữ Liệu Mã Hóa E2EE' : '16 Encrypted Item Types',
+          title: isVi
+              ? 'Vuốt trái mở Tài khoản & Autofill'
+              : 'Swipe Left for Account & Autofill',
           description: isVi
-              ? 'Lưu mật khẩu, thẻ ngân hàng, ví crypto, hộ chiếu, CCCD, SSH key, API và Wi-Fi QR.'
-              : 'Store logins, payment cards, crypto wallets, passports, IDs, SSH keys, APIs, and Wi-Fi QR.',
+              ? 'Vuốt trái để mở Hồ sơ, bật Tự động điền và lưu Khóa khôi phục.'
+              : 'Swipe left to open your profile, enable Autofill, and save your Recovery Key.',
         ),
         TourStepSpec(
-          id: '3d-membership-cards',
-          icon: Symbols.loyalty,
-          alignment: Alignment.center,
-          title: isVi ? 'Thẻ Thành Viên 3D & Mã Vạch' : '3D Depth Cards & Barcodes',
+          id: 'customize-quick-view',
+          icon: Symbols.tune,
+          alignment: Alignment.topCenter,
+          title: isVi ? 'Tùy chỉnh & Xem nhanh' : 'Customize & Quick View',
           description: isVi
-              ? 'Chạm vào thẻ thành viên để lật mặt sau và quét mã vạch / QR trực tiếp tại quầy.'
-              : 'Tap membership cards to flip in 3D and present crisp QR/barcodes at checkout.',
+              ? 'Chạm Tùy chỉnh để ghim nhóm hay dùng; lướt thẻ để xem nhanh số thẻ và 2FA.'
+              : 'Tap Customize to pin frequent groups; swipe the cards to preview card counts and 2FA.',
         ),
         TourStepSpec(
-          id: 'vault-plus-safe',
-          icon: Symbols.verified_user,
-          alignment: Alignment.center,
-          title: isVi ? 'Két Vault+ Tách Biệt' : 'Isolated Vault+ Safe',
-          description: isVi
-              ? 'Quét tài liệu camera chỉ giữ trong RAM, ảnh và PDF với khóa SafeKey 64-byte độc lập.'
-              : 'Keep RAM-only camera scans, photos, and PDFs under an independent 64-byte SafeKey.',
-        ),
-        TourStepSpec(
-          id: 'unified-recovery',
-          icon: Symbols.key,
-          alignment: Alignment.center,
-          title: isVi ? 'Bộ Khôi Phục OVRK Thống Nhất' : 'Unified OVRK Recovery Kit',
-          description: isVi
-              ? 'Một khóa dự phòng duy nhất bảo vệ cả Kho chính lẫn Vault+ mà không phá vỡ Zero-Knowledge.'
-              : 'One printable recovery key rescues both your Main Vault and Vault+ with zero cloud access.',
-        ),
-        TourStepSpec(
-          id: 'appearance-sync',
-          icon: Symbols.palette,
+          id: 'folders-add-item',
+          icon: Symbols.folder_open,
           alignment: Alignment.bottomCenter,
-          title: isVi ? 'Cá Nhân Hóa & Đồng Bộ Tức Thì' : 'Personalize & Real-Time Sync',
+          title: isVi ? 'Thư mục & Thêm mục mới' : 'Folders & Add New Item',
           description: isVi
-              ? 'Tùy chỉnh 6 màu chủ đạo, 3 biểu tượng ứng dụng, nền 3D Wave/Grid và đồng bộ delta thông minh.'
-              : 'Pick from 6 accent palettes, 3 launcher icons, 3D Wave/Grid canvas, and delta sync.',
+              ? 'Gom nhóm theo Thư mục với + Tạo mới, hoặc chạm nút + góc dưới để thêm từ 20+ loại mục.'
+              : 'Group items into Folders with + Create, or tap the + button below to add from 20+ item types.',
         ),
       ];
 
   static List<TourStepSpec> vaultPlusTour(bool isVi) => [
         TourStepSpec(
           id: 'vp-autolock',
-          icon: Symbols.timer,
+          icon: Symbols.lock,
           alignment: Alignment.topCenter,
-          title: isVi ? 'Tự khóa & Khóa ngay' : 'Auto-lock & Instant Lock',
+          title: isVi ? 'Tự khóa phiên & Khóa ngay' : 'Auto-lock & Lock Now',
           description: isVi
-              ? 'Vault+ tự động khóa sau thời gian chờ và có nút Khóa ngay ở góc trên để bảo vệ tức thì.'
-              : 'Vault+ locks automatically after inactivity and offers an instant Lock pill at the top.',
+              ? 'Vault+ tự khóa lại khi hết đồng hồ đếm ngược. Chạm Khóa bất kỳ lúc nào để đóng két sắt hoặc vào Cài đặt đổi mật khẩu chính.'
+              : 'Vault+ locks again when the countdown ends. Tap Lock anytime to close the safe, or open Settings to change the master passphrase.',
         ),
         TourStepSpec(
           id: 'vp-ram-camera',
-          icon: Symbols.photo_camera,
+          icon: Symbols.document_scanner,
           alignment: Alignment.center,
           title: isVi
               ? 'Camera RAM không lưu tạm'
               : 'RAM-Only Private Camera',
           description: isVi
-              ? 'Ảnh chụp giấy tờ được mã hóa thẳng thành OVSF v1 trong RAM và không bao giờ lưu ra Thư viện.'
-              : 'Captured document photos encrypt straight to OVSF v1 in RAM without touching system gallery.',
+              ? 'Chụp CCCD, hộ chiếu trực tiếp vào bộ nhớ mã hóa RAM—ảnh không bao giờ lưu ra Thư viện ảnh của điện thoại.'
+              : 'Capture IDs and passports straight into encrypted RAM—the photo never lands in your phone gallery.',
         ),
         TourStepSpec(
           id: 'vp-filter-view',
           icon: Symbols.grid_view,
           alignment: Alignment.center,
           title: isVi
-              ? 'Lọc & Đổi Lưới/Danh sách'
-              : 'Filter & Grid/List Toggle',
+              ? 'Lọc & Đổi Lưới / Danh sách'
+              : 'Filter & Grid / List Toggle',
           description: isVi
-              ? 'Lọc nhanh theo Yêu thích, Tài liệu, Ảnh, Ghi chú hoặc Thư mục và chuyển đổi Lưới/Danh sách.'
-              : 'Filter by Favorites, Docs, Photos, Notes, or Folders and switch between Grid and List.',
+              ? 'Lọc nhanh tài liệu theo CCCD, Hộ chiếu, Tài chính hoặc chuyển đổi giữa chế độ xem Lưới trực quan và Danh sách gọn nhẹ.'
+              : 'Filter documents by ID, Passport, or Finance, or switch between the visual Grid and compact List views.',
         ),
         TourStepSpec(
           id: 'vp-add-encrypted',
-          icon: Symbols.add_circle,
+          icon: Symbols.add_photo_alternate,
           alignment: Alignment.bottomCenter,
           title: isVi
               ? 'Thêm tài liệu mã hóa'
               : 'Add Encrypted Documents',
           description: isVi
-              ? 'Nhập PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo Ghi chú nhanh mã hóa AES-256-GCM.'
-              : 'Import PDFs, gallery photos, RAM camera scans, or encrypted quick notes under AES-256-GCM.',
+              ? 'Chạm nút + để chụp ảnh RAM, chọn ảnh từ thư viện, nhập tệp PDF hoặc viết ghi chú nhanh—tất cả đều được mã hóa AES-256.'
+              : 'Tap + to capture with the RAM camera, pick gallery photos, import PDFs, or write a quick note—all AES-256 encrypted.',
         ),
       ];
 }

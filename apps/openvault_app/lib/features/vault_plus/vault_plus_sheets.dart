@@ -70,7 +70,7 @@ Future<void> showVaultPlusAddDocumentSheet(
                     ),
                     Text(
                       isVi
-                          ? 'Tệp được mã hóa cục bộ trên thiết bị trước khi lưu'
+                          ? 'Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên'
                           : 'Files are encrypted locally on device before saving',
                       style: textTheme.bodySmall
                           ?.copyWith(color: ov.onSurfaceVariant),
@@ -176,6 +176,7 @@ class _AddDocTile extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     return OvLiquidGlassSurface(
       style: OvGlassStyle.surface,
+      showBorder: false,
       borderRadius: BorderRadius.circular(OvRadius.lg),
       tintColor: ov.surfaceContainerLow.withValues(alpha: 0.72),
       padding: const EdgeInsets.all(OvSpacing.gutterMd),
@@ -262,7 +263,7 @@ Future<void> showVaultPlusDocOptionsSheet(
                       style: textTheme.titleMedium,
                     ),
                     Text(
-                      '$sizeLabel · ${doc.folderId ?? (isVi ? 'Thư mục gốc' : 'Root')}',
+                      '${isVi ? 'Đã mở khóa' : 'Unlocked'} · $sizeLabel · ${doc.folderId ?? (isVi ? 'Thư mục gốc' : 'Root')}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodySmall
@@ -279,95 +280,11 @@ Future<void> showVaultPlusDocOptionsSheet(
           ),
           const SizedBox(height: OvSpacing.gutterSm),
           itemHairlineDivider(ov),
-          ListTile(
-            leading: Icon(Symbols.info, color: ov.primary),
-            title: Text(isVi ? 'Chi tiết tài liệu' : 'Document details'),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              showVaultPlusDocDetailSheet(context, doc: doc, isVi: isVi);
-            },
-          ),
-          ListTile(
-            leading: Icon(
-              Symbols.star,
-              fill: doc.isFavorite ? 1.0 : 0.0,
-              color: doc.isFavorite ? ov.warning : ov.onSurfaceVariant,
-            ),
-            title: Text(
-              doc.isFavorite
-                  ? (isVi ? 'Bỏ yêu thích' : 'Remove favorite')
-                  : (isVi ? 'Yêu thích' : 'Favorite'),
-            ),
-            onTap: () {
-              ref
-                  .read(vaultPlusStateProvider.notifier)
-                  .toggleFavoriteDocument(doc.id);
-              Navigator.of(ctx).pop();
-            },
-          ),
-          ListTile(
-            leading: Icon(Symbols.edit, color: ov.onSurface),
-            title: Text(isVi ? 'Đổi tên' : 'Rename'),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              showVaultPlusRenameDocSheet(
-                context,
-                ref: ref,
-                doc: doc,
-                isVi: isVi,
-              );
-            },
-          ),
-          ListTile(
-            leading: Icon(Symbols.drive_file_move, color: ov.primary),
-            title: Text(isVi ? 'Di chuyển vào thư mục' : 'Move to folder'),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              showVaultPlusMoveFolderSheet(
-                context,
-                ref: ref,
-                doc: doc,
-                isVi: isVi,
-              );
-            },
-          ),
-          ListTile(
-            leading: Icon(Symbols.sticky_note_2, color: ov.tertiary),
-            title: Text(isVi ? 'Ghi chú' : 'Notes'),
-            onTap: () {
-              Navigator.of(ctx).pop();
-              showVaultPlusQuickNoteSheet(
-                context,
-                ref: ref,
-                isVi: isVi,
-                existingDoc: doc,
-              );
-            },
-          ),
-          ListTile(
-            leading: Icon(
-              doc.isOfflineReady ? Symbols.cloud_done : Symbols.cloud_off,
-              color: doc.isOfflineReady ? ov.success : ov.onSurfaceVariant,
-            ),
-            title: Text(
-              doc.isOfflineReady
-                  ? (isVi ? 'Đã lưu xem ngoại tuyến' : 'Available offline')
-                  : (isVi ? 'Lưu xem ngoại tuyến' : 'Save for offline'),
-            ),
-            onTap: () {
-              ref
-                  .read(vaultPlusStateProvider.notifier)
-                  .toggleOfflineDocument(doc.id);
-              Navigator.of(ctx).pop();
-            },
-          ),
-          itemHairlineDivider(ov),
-          ListTile(
-            leading: Icon(Symbols.delete, color: ov.error),
-            title: Text(
-              isVi ? 'Xóa tệp' : 'Delete file',
-              style: TextStyle(color: ov.error),
-            ),
+          _OvSheetRow(
+            icon: Symbols.delete,
+            iconColor: ov.error,
+            title: isVi ? 'Xóa tệp' : 'Delete file',
+            titleColor: ov.error,
             onTap: () async {
               Navigator.of(ctx).pop();
               final deleted = await ref
@@ -384,6 +301,114 @@ Future<void> showVaultPlusDocOptionsSheet(
                   ),
                 );
               }
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.download,
+            title: isVi ? 'Tải xuống' : 'Download',
+            subtitle: isVi
+                ? 'Tải & giải mã trong RAM, không ghi tệp rõ ra đĩa'
+                : 'Download & decrypt in RAM, no plaintext file on disk',
+            onTap: () async {
+              Navigator.of(ctx).pop();
+              final bytes = await ref
+                  .read(vaultPlusStateProvider.notifier)
+                  .downloadEncryptedDocumentRemote(doc.id);
+              if (!context.mounted) return;
+              final err = ref.read(vaultPlusStateProvider).lastError;
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    bytes == null
+                        ? (err ??
+                            (isVi
+                                ? 'Không thể tải & giải mã tệp.'
+                                : 'Unable to download & decrypt file.'))
+                        : (isVi
+                            ? 'Đã giải mã ${bytes.length} byte trong RAM.'
+                            : 'Decrypted ${bytes.length} bytes in RAM.'),
+                  ),
+                ),
+              );
+            },
+          ),
+          _OvSheetRow(
+            icon: doc.isOfflineReady ? Symbols.cloud_done : Symbols.cloud_off,
+            iconColor: doc.isOfflineReady ? ov.success : null,
+            title: doc.isOfflineReady
+                ? (isVi ? 'Đã lưu xem ngoại tuyến' : 'Available offline')
+                : (isVi ? 'Lưu xem ngoại tuyến' : 'Save for offline'),
+            onTap: () {
+              ref
+                  .read(vaultPlusStateProvider.notifier)
+                  .toggleOfflineDocument(doc.id);
+              Navigator.of(ctx).pop();
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.star,
+            iconColor: doc.isFavorite ? ov.warning : null,
+            iconFill: doc.isFavorite ? 1.0 : 0.0,
+            title: doc.isFavorite
+                ? (isVi ? 'Bỏ yêu thích' : 'Remove favorite')
+                : (isVi ? 'Yêu thích' : 'Favorite'),
+            onTap: () {
+              ref
+                  .read(vaultPlusStateProvider.notifier)
+                  .toggleFavoriteDocument(doc.id);
+              Navigator.of(ctx).pop();
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.edit,
+            title: isVi ? 'Đổi tên' : 'Rename',
+            showChevron: true,
+            onTap: () {
+              Navigator.of(ctx).pop();
+              showVaultPlusRenameDocSheet(
+                context,
+                ref: ref,
+                doc: doc,
+                isVi: isVi,
+              );
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.drive_file_move,
+            title: isVi ? 'Di chuyển vào thư mục' : 'Move to folder',
+            showChevron: true,
+            onTap: () {
+              Navigator.of(ctx).pop();
+              showVaultPlusMoveFolderSheet(
+                context,
+                ref: ref,
+                doc: doc,
+                isVi: isVi,
+              );
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.sticky_note_2,
+            iconColor: ov.tertiary,
+            title: isVi ? 'Ghi chú' : 'Notes',
+            showChevron: true,
+            onTap: () {
+              Navigator.of(ctx).pop();
+              showVaultPlusQuickNoteSheet(
+                context,
+                ref: ref,
+                isVi: isVi,
+                existingDoc: doc,
+              );
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.info,
+            title: isVi ? 'Chi tiết tài liệu' : 'Document details',
+            showChevron: true,
+            onTap: () {
+              Navigator.of(ctx).pop();
+              showVaultPlusDocDetailSheet(context, doc: doc, isVi: isVi);
             },
           ),
         ],
@@ -506,7 +531,15 @@ Future<void> showVaultPlusDocDetailSheet(
           row(isVi ? 'Ngày tạo' : 'Created', doc.createdAt),
           if ((doc.digestHex ?? '').isNotEmpty) ...[
             itemHairlineDivider(ov),
-            row('SHA-1', doc.digestHex!, mono: true),
+            row(
+              doc.digestHex!.length == 64
+                  ? 'SHA-256'
+                  : doc.digestHex!.length == 40
+                      ? 'SHA-1'
+                      : 'Digest',
+              doc.digestHex!,
+              mono: true,
+            ),
           ],
           if ((doc.noteContent ?? '').isNotEmpty) ...[
             itemHairlineDivider(ov),
@@ -554,6 +587,7 @@ Future<void> showVaultPlusDocDetailSheet(
                     }
                   },
                   style: OutlinedButton.styleFrom(
+                    side: BorderSide.none,
                     shape: const StadiumBorder(),
                   ),
                   icon: const Icon(Symbols.cloud_download, size: 18),
@@ -638,12 +672,11 @@ class _RenameDocSheetBodyState extends State<_RenameDocSheetBody> {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: OvSpacing.gutterMd),
-        TextField(
+        _OvFlatField(
+          label: widget.isVi ? 'Tên tài liệu' : 'Document title',
           controller: _ctrl,
+          icon: Symbols.edit,
           autofocus: true,
-          decoration: InputDecoration(
-            labelText: widget.isVi ? 'Tên tài liệu' : 'Document title',
-          ),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
         Row(
@@ -651,7 +684,10 @@ class _RenameDocSheetBodyState extends State<_RenameDocSheetBody> {
             Expanded(
               child: OutlinedButton(
                 onPressed: () => Navigator.of(context).pop(),
-                style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                ),
                 child: Text(widget.isVi ? 'Hủy' : 'Cancel'),
               ),
             ),
@@ -723,9 +759,12 @@ Future<void> showVaultPlusMoveFolderSheet(
             ],
           ),
           const SizedBox(height: OvSpacing.gutterSm),
-          ListTile(
-            leading: Icon(Symbols.shield_lock, color: ov.primary),
-            title: Text(isVi ? 'Thư mục gốc (Vault+)' : 'Root folder (Vault+)'),
+          _OvSheetRow(
+            icon: Symbols.shield_lock,
+            title: isVi ? 'Thư mục gốc (Vault+)' : 'Root folder (Vault+)',
+            subtitle: isVi
+                ? 'Cấp cao nhất trong két an toàn'
+                : 'Top level of the safe',
             trailing: doc.folderId == null
                 ? Icon(Symbols.check, color: ov.primary)
                 : null,
@@ -738,12 +777,12 @@ Future<void> showVaultPlusMoveFolderSheet(
           ),
           for (final folder in safe.folders) ...[
             itemHairlineDivider(ov),
-            ListTile(
-              leading: Icon(Symbols.folder, color: ov.warning),
-              title: Text(folder),
-              subtitle: Text(
-                '${safe.documents.where((d) => d.folderId == folder).length} ${isVi ? 'tài liệu' : 'items'}',
-              ),
+            _OvSheetRow(
+              icon: Symbols.folder,
+              iconColor: ov.warning,
+              title: folder,
+              subtitle:
+                  '${safe.documents.where((d) => d.folderId == folder).length} ${isVi ? 'tài liệu' : 'items'}',
               trailing: doc.folderId == folder
                   ? Icon(Symbols.check, color: ov.primary)
                   : null,
@@ -766,7 +805,10 @@ Future<void> showVaultPlusMoveFolderSheet(
                 moveDocId: doc.id,
               );
             },
-            style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+            ),
             icon: const Icon(Symbols.add),
             label: Text(
               isVi
@@ -870,12 +912,11 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
           style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
-        TextField(
+        _OvFlatField(
+          label: widget.isVi ? 'Tên thư mục' : 'Folder name',
           controller: _ctrl,
+          icon: Symbols.folder,
           autofocus: true,
-          decoration: InputDecoration(
-            labelText: widget.isVi ? 'Tên thư mục' : 'Folder name',
-          ),
         ),
         const SizedBox(height: 6),
         Text(
@@ -890,7 +931,10 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
             Expanded(
               child: OutlinedButton(
                 onPressed: () => Navigator.of(context).pop(),
-                style: OutlinedButton.styleFrom(shape: const StadiumBorder()),
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                ),
                 child: Text(widget.isVi ? 'Hủy' : 'Cancel'),
               ),
             ),
@@ -947,7 +991,12 @@ Future<void> showVaultPlusFolderOptionsSheet(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(folderName, style: textTheme.titleMedium),
+                    Text(
+                      folderName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleMedium,
+                    ),
                     Text(
                       '$itemCount ${isVi ? 'tài liệu' : 'documents'}',
                       style: textTheme.bodySmall
@@ -964,15 +1013,13 @@ Future<void> showVaultPlusFolderOptionsSheet(
           ),
           const SizedBox(height: OvSpacing.gutterSm),
           itemHairlineDivider(ov),
-          ListTile(
-            leading: Icon(Symbols.folder_open, color: ov.primary),
-            title: Text(isVi ? 'Mở thư mục' : 'Open folder'),
-            subtitle: Text(
-              isVi
-                  ? 'Xem các tài liệu bên trong'
-                  : 'View documents inside',
-            ),
-            trailing: const Icon(Symbols.chevron_right),
+          _OvSheetRow(
+            icon: Symbols.folder_open,
+            title: isVi ? 'Mở thư mục' : 'Open folder',
+            subtitle: isVi
+                ? 'Xem các tài liệu bên trong'
+                : 'View documents inside',
+            showChevron: true,
             onTap: () {
               ref
                   .read(vaultPlusStateProvider.notifier)
@@ -980,12 +1027,12 @@ Future<void> showVaultPlusFolderOptionsSheet(
               Navigator.of(ctx).pop();
             },
           ),
-          ListTile(
-            leading: Icon(Symbols.edit, color: ov.onSurface),
-            title: Text(isVi ? 'Đổi tên thư mục' : 'Rename folder'),
-            subtitle: Text(
-              isVi ? 'Cập nhật tên hiển thị' : 'Update display name',
-            ),
+          _OvSheetRow(
+            icon: Symbols.edit,
+            iconColor: ov.onSurface,
+            title: isVi ? 'Đổi tên thư mục' : 'Rename folder',
+            subtitle: isVi ? 'Cập nhật tên hiển thị' : 'Update display name',
+            showChevron: true,
             onTap: () {
               Navigator.of(ctx).pop();
               showVaultPlusCreateFolderSheet(
@@ -996,17 +1043,15 @@ Future<void> showVaultPlusFolderOptionsSheet(
               );
             },
           ),
-          ListTile(
-            leading: Icon(Symbols.delete, color: ov.error),
-            title: Text(
-              isVi ? 'Xóa thư mục' : 'Delete folder',
-              style: TextStyle(color: ov.error),
-            ),
-            subtitle: Text(
-              isVi
-                  ? 'Tệp bên trong vẫn được giữ an toàn ở Thư mục gốc'
-                  : 'Contained files remain safe in Root folder',
-            ),
+          _OvSheetRow(
+            icon: Symbols.delete,
+            iconColor: ov.error,
+            title: isVi ? 'Xóa thư mục' : 'Delete folder',
+            titleColor: ov.error,
+            subtitle: isVi
+                ? 'Tệp bên trong vẫn được giữ an toàn ở Thư mục gốc'
+                : 'Contained files remain safe in Root folder',
+            showChevron: true,
             onTap: () {
               ref
                   .read(vaultPlusStateProvider.notifier)
@@ -1146,23 +1191,38 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
         ),
         const SizedBox(height: OvSpacing.gutterMd),
         if (!isEditDoc) ...[
-          TextField(
+          _OvFlatField(
+            label: widget.isVi ? 'Tiêu đề ghi chú' : 'Note title',
             controller: _titleCtrl,
-            decoration: InputDecoration(
-              labelText: widget.isVi ? 'Tiêu đề ghi chú' : 'Note title',
-            ),
+            icon: Symbols.sticky_note_2,
           ),
           const SizedBox(height: OvSpacing.gutterSm),
         ],
-        TextField(
+        _OvFlatField(
+          label: widget.isVi
+              ? 'Nội dung ghi chú bảo mật'
+              : 'Secure note content',
           controller: _bodyCtrl,
+          icon: Symbols.lock,
           maxLines: 4,
-          decoration: InputDecoration(
-            labelText: widget.isVi
-                ? 'Nội dung ghi chú bảo mật'
-                : 'Secure note content',
-          ),
         ),
+        if (isEditDoc) ...[
+          const SizedBox(height: OvSpacing.gutterSm),
+          Row(
+            children: [
+              Icon(Symbols.warning, size: 16, color: ov.warning),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  widget.isVi
+                      ? 'Sửa ghi chú của tài liệu hiện chưa đồng bộ lên máy chủ trong bản này.'
+                      : 'Editing a document note does not sync to the server yet in this build.',
+                  style: textTheme.labelSmall?.copyWith(color: ov.warning),
+                ),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: OvSpacing.gutterSm),
         Row(
           children: [
@@ -1198,6 +1258,149 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
             shape: const StadiumBorder(),
           ),
           child: Text(widget.isVi ? 'Lưu ghi chú' : 'Save note'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Stitch sheet row: icon, title/subtitle, optional chevron/trailing.
+class _OvSheetRow extends StatelessWidget {
+  const _OvSheetRow({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+    this.iconColor,
+    this.titleColor,
+    this.iconFill,
+    this.showChevron = false,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Color? iconColor;
+  final Color? titleColor;
+  final double? iconFill;
+  final bool showChevron;
+  final Widget? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(OvRadius.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterSm,
+          vertical: OvSpacing.gutterMd,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: iconColor ?? ov.primary, fill: iconFill),
+            const SizedBox(width: OvSpacing.gutterMd),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleSmall?.copyWith(color: titleColor),
+                  ),
+                  if (subtitle != null)
+                    Text(
+                      subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall
+                          ?.copyWith(color: ov.onSurfaceVariant),
+                    ),
+                ],
+              ),
+            ),
+            if (trailing != null) trailing!,
+            if (showChevron)
+              Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch field pattern: label above, matte rounded container, flat input.
+class _OvFlatField extends StatelessWidget {
+  const _OvFlatField({
+    required this.label,
+    required this.controller,
+    required this.icon,
+    this.autofocus = false,
+    this.maxLines = 1,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final IconData icon;
+  final bool autofocus;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.labelSmall?.copyWith(color: ov.primary),
+        ),
+        const SizedBox(height: OvSpacing.gutterXs),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterXs,
+          ),
+          decoration: BoxDecoration(
+            color: ov.surfaceContainerLow.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(OvRadius.lg),
+          ),
+          child: Row(
+            crossAxisAlignment: maxLines > 1
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: maxLines > 1 ? 12 : 0),
+                child: Icon(icon, size: 20, color: ov.primary),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  autofocus: autofocus,
+                  maxLines: maxLines,
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );

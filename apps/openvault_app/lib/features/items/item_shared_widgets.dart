@@ -29,6 +29,7 @@ class ItemGlassCircleButton extends StatelessWidget {
       height: 40,
       child: OvLiquidGlassSurface(
         style: OvGlassStyle.pill,
+        showBorder: false,
         isCircle: true,
         tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
         onTap: onTap,
@@ -64,84 +65,92 @@ class ItemAccountFolderStrip extends StatelessWidget {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final cleanEmail = accountEmail.trim();
-    final initial = cleanEmail.isNotEmpty ? cleanEmail[0].toUpperCase() : 'A';
+    // Stitch account strip: avatar 28 + name + divider + folder pill
+    // (px8 py2, icon 14). No account yet -> folder pill only, never a
+    // placeholder email/initial.
+    final folderChip = OvLiquidGlassSurface(
+      style: OvGlassStyle.pill,
+      showBorder: false,
+      borderRadius: BorderRadius.circular(OvRadius.full),
+      tintColor: ov.surfaceContainerLowest.withValues(
+        alpha: onTapFolder == null ? 0.75 : 0.85,
+      ),
+      onTap: onTapFolder,
+      padding: const EdgeInsets.symmetric(
+        horizontal: OvSpacing.gutterSm,
+        vertical: 2,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isUnfiled ? Symbols.folder_off : Symbols.verified_user,
+            size: 14,
+            color: isUnfiled ? ov.onSurfaceVariant : ov.success,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              folderLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(color: ov.primary),
+            ),
+          ),
+          if (onTapFolder != null) ...[
+            const SizedBox(width: 2),
+            Icon(
+              Symbols.expand_more,
+              size: 14,
+              color: ov.onSurfaceVariant,
+            ),
+          ],
+        ],
+      ),
+    );
 
     return Padding(
       padding: const EdgeInsets.only(
         left: OvSpacing.gutterXs,
-        bottom: OvSpacing.gutterMd,
+        bottom: OvSpacing.gutterLg,
       ),
       child: Row(
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: ov.primaryContainer,
-              shape: BoxShape.circle,
+          if (cleanEmail.isNotEmpty) ...[
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: ov.primaryContainer,
+                shape: BoxShape.circle,
+              ),
+              child: Center(
+                child: Text(
+                  cleanEmail[0].toUpperCase(),
+                  style: textTheme.labelSmall?.copyWith(color: ov.onPrimary),
+                ),
+              ),
             ),
-            child: Center(
+            const SizedBox(width: OvSpacing.gutterSm),
+            Flexible(
               child: Text(
-                initial,
-                style: textTheme.labelSmall?.copyWith(color: ov.onPrimary),
+                cleanEmail,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodyMedium?.copyWith(color: ov.onSurface),
               ),
             ),
-          ),
-          const SizedBox(width: OvSpacing.gutterSm),
-          Flexible(
-            child: Text(
-              cleanEmail,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodyMedium?.copyWith(color: ov.onSurface),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterSm),
-            child: Text(
-              '|',
-              style: textTheme.bodyMedium?.copyWith(color: ov.outlineVariant),
-            ),
-          ),
-          if (onTapFolder == null) ...[
-            Icon(Symbols.verified_user, size: 16, color: ov.primary),
-            const SizedBox(width: 4),
-            Text(
-              folderLabel,
-              style: textTheme.labelMedium?.copyWith(color: ov.primary),
-            ),
-          ] else
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.pill,
-              borderRadius: BorderRadius.circular(OvRadius.full),
-              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
-              onTap: onTapFolder,
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterSm,
-                vertical: 5,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isUnfiled ? Symbols.folder_off : Symbols.verified_user,
-                    size: 16,
-                    color: isUnfiled ? ov.onSurfaceVariant : ov.success,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    folderLabel,
-                    style: textTheme.labelSmall?.copyWith(color: ov.primary),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Symbols.expand_more,
-                    size: 16,
-                    color: ov.onSurfaceVariant,
-                  ),
-                ],
+            Padding(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: OvSpacing.gutterSm),
+              child: Text(
+                '|',
+                style:
+                    textTheme.bodyMedium?.copyWith(color: ov.outlineVariant),
               ),
             ),
+          ],
+          Flexible(child: folderChip),
         ],
       ),
     );
@@ -153,10 +162,13 @@ Future<T?> showItemGlassSheet<T>({
   required WidgetBuilder builder,
 }) {
   final ov = context.ov;
+  // Stitch sheet: scrim on-surface 35%, radius-t 32, surface-lowest 95%,
+  // px20 pt12 pb24, grabber 40x4 outline-variant 70%.
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
+    barrierColor: ov.onSurface.withValues(alpha: 0.35),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: SafeArea(
@@ -165,14 +177,35 @@ Future<T?> showItemGlassSheet<T>({
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
           ),
-          child: Container(
-            margin: const EdgeInsets.all(OvSpacing.gutterMd),
-            child: OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.96),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: SingleChildScrollView(child: builder(ctx)),
+          child: OvLiquidGlassSurface(
+            style: OvGlassStyle.sheet,
+            showBorder: false,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(32),
+            ),
+            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.pageMargin,
+              OvSpacing.gutterMd,
+              OvSpacing.pageMargin,
+              OvSpacing.gutterXl,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: ov.outlineVariant.withValues(alpha: 0.70),
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  builder(ctx),
+                ],
+              ),
             ),
           ),
         ),
@@ -287,47 +320,77 @@ DateTime? _tryParseDocDate(String? raw) {
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
         );
-      case VaultItemKind.identity when index == 0:
-        return (
-          label: isVi ? 'Mặc định' : 'Default',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        );
-      case VaultItemKind.softwareLicense:
-        return (
-          label: isVi ? 'Kích hoạt' : 'Active',
-          bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
-        );
+      // No invented status: badge only from real field data.
       case VaultItemKind.sshKey:
+        final keyType = item.fieldValue('key_type')?.trim();
+        if (keyType == null || keyType.isEmpty) return null;
         return (
-          label: item.fieldValue('key_type') ?? 'Ed25519',
+          label: keyType,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
         );
       case VaultItemKind.apiCredential:
+        final env = item.fieldValue('environment')?.trim();
+        if (env == null || env.isEmpty) return null;
         return (
-          label: item.fieldValue('environment') ?? 'Live',
+          label: env,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
         );
       case VaultItemKind.server:
+        final port = item.fieldValue('port')?.trim();
+        if (port == null || port.isEmpty) return null;
         return (
-          label: (item.fieldValue('port')?.isNotEmpty ?? false)
-              ? 'SSH :${item.fieldValue('port')}'
-              : 'Online',
+          label: 'SSH :$port',
           bg: ov.surfaceContainerLow,
           fg: ov.success,
         );
       case VaultItemKind.wifi:
+        final security = item.fieldValue('security_type')?.trim();
+        if (security == null || security.isEmpty) return null;
         return (
-          label: item.fieldValue('security_type') ?? 'WPA3',
+          label: security,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
         );
       default:
         return null;
     }
+  }
+
+  // Detail badge: real status only, otherwise the plain kind label.
+  if (item.kind == VaultItemKind.passport ||
+      item.kind == VaultItemKind.driverLicense) {
+    final exp = _tryParseDocDate(item.fieldValue('expiry_date'));
+    if (exp == null) {
+      return (
+        label: item.kind.label(isVi),
+        bg: ov.secondaryContainer.withValues(alpha: 0.75),
+        fg: ov.primary,
+      );
+    }
+    final expired = exp.isBefore(DateTime.now());
+    return (
+      label: expired
+          ? (isVi ? 'Hết hạn' : 'Expired')
+          : (isVi ? 'Còn hạn' : 'Valid'),
+      bg: expired
+          ? ov.errorContainer.withValues(alpha: 0.70)
+          : ov.surfaceContainerLow,
+      fg: expired ? ov.error : ov.success,
+    );
+  }
+  if (item.kind == VaultItemKind.idCard) {
+    final idType = (item.fieldValue('id_type') ?? '').toLowerCase();
+    final digits =
+        (item.fieldValue('id_number') ?? '').replaceAll(RegExp(r'\D'), '');
+    final hasChip =
+        idType.contains('chip') || idType.contains('cccd') || digits.length == 12;
+    return (
+      label: hasChip ? 'Chip' : item.kind.label(isVi),
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    );
   }
 
   return switch (item.kind) {
@@ -348,17 +411,21 @@ DateTime? _tryParseDocDate(String? raw) {
         fg: ov.primary,
       ),
     VaultItemKind.bankAccount => (
-        label: item.fieldValue('routing_or_swift') ?? 'Bank',
+        label: isVi ? 'Ngân hàng' : 'Bank',
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),
     VaultItemKind.cryptoWallet => (
-        label: item.fieldValue('token_standard') ?? 'Web3',
+        label: (item.fieldValue('token_standard')?.trim().isNotEmpty ?? false)
+            ? item.fieldValue('token_standard')!.trim()
+            : (isVi ? 'Ví crypto' : 'Crypto'),
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),
     VaultItemKind.membershipCard => (
-        label: item.fieldValue('tier') ?? (isVi ? 'Thành viên' : 'Member'),
+        label: (item.fieldValue('tier')?.trim().isNotEmpty ?? false)
+            ? item.fieldValue('tier')!.trim()
+            : (isVi ? 'Thành viên' : 'Member'),
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),
@@ -383,34 +450,40 @@ DateTime? _tryParseDocDate(String? raw) {
         fg: ov.primary,
       ),
     VaultItemKind.identity => (
-        label: isVi ? 'Tự động điền' : 'Autofill',
+        label: isVi ? 'Danh tính' : 'Identity',
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),
     VaultItemKind.softwareLicense => (
-        label: isVi ? 'Đang kích hoạt' : 'Active',
-        bg: ov.surfaceContainerLow,
-        fg: ov.success,
+        label: isVi ? 'Phần mềm' : 'Software',
+        bg: ov.secondaryContainer.withValues(alpha: 0.75),
+        fg: ov.primary,
       ),
     VaultItemKind.sshKey => (
-        label: item.fieldValue('key_type') ?? 'Ed25519',
+        label: (item.fieldValue('key_type')?.trim().isNotEmpty ?? false)
+            ? item.fieldValue('key_type')!.trim()
+            : 'SSH Key',
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),
     VaultItemKind.apiCredential => (
-        label: item.fieldValue('environment') ?? 'Live',
+        label: (item.fieldValue('environment')?.trim().isNotEmpty ?? false)
+            ? item.fieldValue('environment')!.trim()
+            : 'API',
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),
     VaultItemKind.server => (
-        label: (item.fieldValue('port')?.isNotEmpty ?? false)
-            ? 'SSH :${item.fieldValue('port')}'
-            : 'SSH',
-        bg: ov.surfaceContainerLow,
-        fg: ov.success,
+        label: (item.fieldValue('port')?.trim().isNotEmpty ?? false)
+            ? 'SSH :${item.fieldValue('port')!.trim()}'
+            : (isVi ? 'Máy chủ' : 'Server'),
+        bg: ov.secondaryContainer.withValues(alpha: 0.75),
+        fg: ov.primary,
       ),
     VaultItemKind.wifi => (
-        label: item.fieldValue('security_type') ?? 'WPA3',
+        label: (item.fieldValue('security_type')?.trim().isNotEmpty ?? false)
+            ? item.fieldValue('security_type')!.trim()
+            : 'Wi-Fi',
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       ),

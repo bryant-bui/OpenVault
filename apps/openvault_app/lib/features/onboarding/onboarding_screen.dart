@@ -5,7 +5,6 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
-import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
@@ -319,23 +318,10 @@ class _SlideWelcome extends StatelessWidget {
           style: textTheme.headlineMedium?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterXl),
-        Container(
+        Image.asset(
+          'assets/images/openvault_logo.png',
           width: 96,
           height: 96,
-          decoration: BoxDecoration(
-            color: ov.primaryContainer,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            boxShadow: [
-              BoxShadow(
-                color: ov.primaryContainer.withValues(alpha: 0.44),
-                blurRadius: 32,
-                spreadRadius: -8,
-                offset: const Offset(0, 16),
-              ),
-            ],
-          ),
-          alignment: Alignment.center,
-          child: const OpenVaultVaultEmblem(size: 56),
         ),
         const SizedBox(height: OvSpacing.gutterXl),
         _SlideCopy(
@@ -366,6 +352,7 @@ class _SlideFastLogin extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 320),
           child: OvLiquidGlassSurface(
             style: OvGlassStyle.surface,
+            showBorder: false,
             borderRadius: BorderRadius.circular(OvRadius.xl),
             tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
             padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -410,7 +397,7 @@ class _SlideFastLogin extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          'alex@openvault.dev',
+                          isVi ? 'Tài khoản của bạn' : 'Your account',
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.bodySmall?.copyWith(color: ov.onSurface),
                         ),
@@ -531,6 +518,7 @@ class _SlideAccessAnywhere extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 320),
           child: OvLiquidGlassSurface(
             style: OvGlassStyle.surface,
+            showBorder: false,
             borderRadius: BorderRadius.circular(OvRadius.xl),
             tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
             padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -623,7 +611,7 @@ class _SlideMoreThanPasswords extends StatelessWidget {
       (
         icon: Symbols.credit_card,
         title: isVi ? 'Thẻ thanh toán' : 'Payment Cards',
-        sub: '•••• 4829',
+        sub: '•••• ••••',
         mono: true,
         accentSub: false,
       ),
@@ -637,7 +625,7 @@ class _SlideMoreThanPasswords extends StatelessWidget {
       (
         icon: Symbols.verified_user,
         title: isVi ? 'Mã 2FA TOTP' : '2FA TOTP Codes',
-        sub: '482 910',
+        sub: '••• •••',
         mono: true,
         accentSub: true,
       ),
@@ -653,6 +641,7 @@ class _SlideMoreThanPasswords extends StatelessWidget {
     Widget buildTile(({IconData icon, String title, String sub, bool mono, bool accentSub}) t) {
       return OvLiquidGlassSurface(
         style: OvGlassStyle.surface,
+        showBorder: false,
         borderRadius: BorderRadius.circular(OvRadius.lg),
         tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
         padding: const EdgeInsets.all(OvSpacing.gutterMd),
@@ -743,6 +732,7 @@ class _SlideSecureByDesign extends StatelessWidget {
       children: [
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
+          showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
           padding: const EdgeInsets.all(OvSpacing.gutterXl),

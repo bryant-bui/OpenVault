@@ -214,22 +214,16 @@ class AutofillPickerScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: ov.background,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          isVi ? 'Tự động điền OpenVault' : 'OpenVault Autofill',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(OvSpacing.pageMargin),
           children: [
+            _OvOverlayHeader(title: isVi ? 'Tự động điền OpenVault' : 'OpenVault Autofill'),
+            const SizedBox(height: OvSpacing.gutterLg),
             if (targetLabel.isNotEmpty) ...[
               OvLiquidGlassSurface(
                 style: OvGlassStyle.pill,
+                showBorder: false,
                 padding: const EdgeInsets.symmetric(
                   horizontal: OvSpacing.gutterMd,
                   vertical: OvSpacing.gutterSm,
@@ -277,6 +271,7 @@ class AutofillPickerScreen extends ConsumerWidget {
             ],
             OvLiquidGlassSurface(
               style: OvGlassStyle.sheet,
+              showBorder: false,
               borderRadius: BorderRadius.circular(OvRadius.xl),
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
               child: Column(
@@ -458,6 +453,7 @@ class AutofillPickerScreen extends ConsumerWidget {
                       final scale = MediaQuery.textScalerOf(context).scale(1);
                       final stacked = constraints.maxWidth < 300 || scale > 1.3;
                       final openVaultBtn = OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(side: BorderSide.none),
                         onPressed: () => context.go('/items'),
                         icon: const Icon(Symbols.open_in_new, size: 18),
                         label: Text(
@@ -532,6 +528,7 @@ class _AutofillMatchTile extends StatelessWidget {
               BrandAvatar(
                 title: item.name,
                 customIconBase64: item.ovIcon,
+                domain: item.primaryDomain,
                 size: 40,
               ),
               const SizedBox(width: OvSpacing.gutterMd),
@@ -740,21 +737,15 @@ class _AutofillQuickUnlockScreenState
 
     return Scaffold(
       backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: ov.background,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          isVi ? 'Mở khóa nhanh' : 'Quick Unlock',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(OvSpacing.pageMargin),
           children: [
+            _OvOverlayHeader(title: isVi ? 'Mở khóa nhanh' : 'Quick Unlock'),
+            const SizedBox(height: OvSpacing.gutterLg),
             OvLiquidGlassSurface(
               style: OvGlassStyle.sheet,
+              showBorder: false,
               borderRadius: BorderRadius.circular(OvRadius.xl),
               padding: const EdgeInsets.all(OvSpacing.gutterXl),
               child: Column(
@@ -902,16 +893,15 @@ class _AutofillQuickUnlockScreenState
                   ],
                   if (_showMasterPassword) ...[
                     const SizedBox(height: OvSpacing.gutterLg),
-                    TextField(
+                    _OvFlatField(
+                      label: isVi
+                          ? 'Mật khẩu chính OpenVault'
+                          : 'OpenVault Master Password',
                       controller: _pwCtrl,
+                      icon: Symbols.lock,
                       obscureText: true,
                       enabled: !_busy,
                       onSubmitted: (_) => _unlockWithPassword(),
-                      decoration: InputDecoration(
-                        labelText: isVi
-                            ? 'Mật khẩu chính OpenVault'
-                            : 'OpenVault Master Password',
-                      ),
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
                     FilledButton.icon(
@@ -928,6 +918,7 @@ class _AutofillQuickUnlockScreenState
                       final scale = MediaQuery.textScalerOf(context).scale(1);
                       final stacked = constraints.maxWidth < 300 || scale > 1.3;
                       final cancelBtn = OutlinedButton(
+                        style: OutlinedButton.styleFrom(side: BorderSide.none),
                         onPressed: _busy
                             ? null
                             : () => Navigator.of(context).maybePop(false),
@@ -1131,21 +1122,15 @@ class _AutofillSavePasswordScreenState
 
     return Scaffold(
       backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: ov.background,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          isVi ? 'Lưu mật khẩu mới' : 'Save New Password',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(OvSpacing.pageMargin),
           children: [
+            _OvOverlayHeader(title: isVi ? 'Lưu mật khẩu mới' : 'Save New Password'),
+            const SizedBox(height: OvSpacing.gutterLg),
             OvLiquidGlassSurface(
               style: OvGlassStyle.sheet,
+              showBorder: false,
               borderRadius: BorderRadius.circular(OvRadius.xl),
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
               child: Column(
@@ -1225,69 +1210,68 @@ class _AutofillSavePasswordScreenState
                     ],
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
-                  TextField(
+                  _OvFlatField(
+                    label: isVi ? 'Trang web / Ứng dụng' : 'Site / App',
                     controller: _domainCtrl,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Symbols.public, size: 18),
-                      labelText: isVi ? 'Trang web / Ứng dụng' : 'Site / App',
-                    ),
+                    icon: Symbols.public,
+                    onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
-                  TextField(
+                  _OvFlatField(
+                    label: isVi ? 'Tài khoản' : 'Username',
                     controller: _userCtrl,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Symbols.person, size: 18),
-                      labelText: isVi ? 'Tài khoản' : 'Username',
-                    ),
+                    icon: Symbols.person,
+                    onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
-                  TextField(
+                  _OvFlatField(
+                    label: isVi ? 'Mật khẩu' : 'Password',
                     controller: _pwCtrl,
+                    icon: Symbols.password,
                     obscureText: _obscurePw,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Symbols.password, size: 18),
-                      labelText: isVi ? 'Mật khẩu' : 'Password',
-                      suffixIcon: IconButton(
-                        tooltip: _obscurePw
-                            ? (isVi ? 'Hiện mật khẩu' : 'Show password')
-                            : (isVi ? 'Ẩn mật khẩu' : 'Hide password'),
-                        onPressed: () =>
-                            setState(() => _obscurePw = !_obscurePw),
-                        icon: Icon(
-                          _obscurePw
-                              ? Symbols.visibility
-                              : Symbols.visibility_off,
-                        ),
+                    trailing: IconButton(
+                      tooltip: _obscurePw
+                          ? (isVi ? 'Hiện mật khẩu' : 'Show password')
+                          : (isVi ? 'Ẩn mật khẩu' : 'Hide password'),
+                      onPressed: () =>
+                          setState(() => _obscurePw = !_obscurePw),
+                      icon: Icon(
+                        _obscurePw
+                            ? Symbols.visibility
+                            : Symbols.visibility_off,
                       ),
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
-                  DropdownButtonFormField<String?>(
-                    initialValue: _selectedFolderId,
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Symbols.folder, size: 18),
-                      labelText: isVi ? 'Thư mục lưu trữ' : 'Folder',
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      isVi ? 'Thư mục lưu trữ' : 'Folder',
+                      style: textTheme.labelSmall
+                          ?.copyWith(color: ov.primary),
                     ),
-                    items: [
-                      DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text(
-                          isVi ? 'Không có thư mục' : 'No folder',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterXs),
+                  Wrap(
+                    spacing: OvSpacing.gutterSm,
+                    runSpacing: OvSpacing.gutterSm,
+                    children: [
+                      _OvSelectPill(
+                        icon: Symbols.folder_off,
+                        label: isVi ? 'Không có thư mục' : 'No folder',
+                        selected: _selectedFolderId == null,
+                        onTap: () =>
+                            setState(() => _selectedFolderId = null),
                       ),
                       for (final f in folders)
-                        DropdownMenuItem<String?>(
-                          value: f.id,
-                          child: Text(
-                            f.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                        _OvSelectPill(
+                          icon: Symbols.folder,
+                          label: f.name,
+                          selected: _selectedFolderId == f.id,
+                          onTap: () =>
+                              setState(() => _selectedFolderId = f.id),
                         ),
                     ],
-                    onChanged: (v) => setState(() => _selectedFolderId = v),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: OvSpacing.gutterSm),
@@ -1314,6 +1298,7 @@ class _AutofillSavePasswordScreenState
                       final scale = MediaQuery.textScalerOf(context).scale(1);
                       final stacked = constraints.maxWidth < 300 || scale > 1.3;
                       final notNowBtn = OutlinedButton(
+                        style: OutlinedButton.styleFrom(side: BorderSide.none),
                         onPressed: () => Navigator.of(context).maybePop(false),
                         child: Text(
                           isVi ? 'Không phải lúc này' : 'Not now',
@@ -1407,21 +1392,15 @@ class _PasskeyProviderEntryScreenState
 
     return Scaffold(
       backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: ov.background,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          isVi ? 'Trình cung cấp Passkey' : 'Passkey Provider',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(OvSpacing.pageMargin),
           children: [
+            _OvOverlayHeader(title: isVi ? 'Trình cung cấp Passkey' : 'Passkey Provider'),
+            const SizedBox(height: OvSpacing.gutterLg),
             OvLiquidGlassSurface(
               style: OvGlassStyle.sheet,
+              showBorder: false,
               borderRadius: BorderRadius.circular(OvRadius.xl),
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
               child: Column(
@@ -1454,8 +1433,8 @@ class _PasskeyProviderEntryScreenState
                             ),
                             Text(
                               isVi
-                                  ? 'OpenVault · Trình cung cấp Android 14+ FIDO2'
-                                  : 'OpenVault · Android 14+ FIDO2 Provider',
+                                  ? 'OpenVault · Trình cung cấp Android 14+'
+                                  : 'OpenVault · Android 14+ Provider',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
@@ -1593,9 +1572,9 @@ class _PasskeyProviderEntryScreenState
                                 ),
                               ),
                               Icon(
-                                Symbols.check_circle,
+                                Symbols.passkey,
                                 size: 18,
-                                color: ov.success,
+                                color: ov.onSurfaceVariant,
                               ),
                             ],
                           ),
@@ -1622,8 +1601,8 @@ class _PasskeyProviderEntryScreenState
                               Expanded(
                                 child: Text(
                                   isVi
-                                      ? 'Bảo vệ khóa Hardware-backed · AES-256'
-                                      : 'Hardware-backed · AES-256 Protection',
+                                      ? 'Bảo vệ khóa trong OpenVault'
+                                      : 'Key protection in OpenVault',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: textTheme.titleSmall,
@@ -1755,21 +1734,15 @@ class _AntiPhishingWarningScreenState
 
     return Scaffold(
       backgroundColor: ov.background,
-      appBar: AppBar(
-        backgroundColor: ov.background,
-        surfaceTintColor: Colors.transparent,
-        title: Text(
-          isVi ? 'Cảnh báo bảo mật' : 'Security Warning',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(OvSpacing.pageMargin),
           children: [
+            _OvOverlayHeader(title: isVi ? 'Cảnh báo bảo mật' : 'Security Warning'),
+            const SizedBox(height: OvSpacing.gutterLg),
             OvLiquidGlassSurface(
               style: OvGlassStyle.sheet,
+              showBorder: false,
               borderRadius: BorderRadius.circular(OvRadius.xl),
               padding: const EdgeInsets.all(OvSpacing.gutterXl),
               child: Column(
@@ -1841,11 +1814,15 @@ class _AntiPhishingWarningScreenState
                     domain: saved.isNotEmpty
                         ? saved
                         : (isVi
-                            ? 'Khớp trong kho của bạn'
-                            : 'Matches your vault'),
-                    badge: isVi ? 'An toàn' : 'Trusted',
-                    badgeBg: ov.accentSoft,
-                    badgeFg: ov.success,
+                            ? 'Chưa xác định tên miền đã lưu'
+                            : 'Saved domain not identified'),
+                    badge: saved.isNotEmpty
+                        ? (isVi ? 'An toàn' : 'Trusted')
+                        : (isVi ? 'Chưa xác minh' : 'Unverified'),
+                    badgeBg:
+                        saved.isNotEmpty ? ov.accentSoft : ov.surfaceContainerHigh,
+                    badgeFg:
+                        saved.isNotEmpty ? ov.success : ov.onSurfaceVariant,
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
                   FilledButton.icon(
@@ -1874,6 +1851,7 @@ class _AntiPhishingWarningScreenState
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
                   OutlinedButton(
+                    style: OutlinedButton.styleFrom(side: BorderSide.none),
                     onPressed: () => context.go('/items'),
                     child: Text(
                       isVi
@@ -1968,6 +1946,173 @@ class _DomainComparisonCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Overlay header replacing stock AppBar (Stitch 125–129 are sheets/overlays).
+class _OvOverlayHeader extends StatelessWidget {
+  const _OvOverlayHeader({required this.title});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Row(
+      children: [
+        Material(
+          color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => Navigator.of(context).maybePop(),
+            child: const SizedBox(
+              width: 40,
+              height: 40,
+              child: Icon(Symbols.arrow_back, size: 20),
+            ),
+          ),
+        ),
+        const SizedBox(width: OvSpacing.gutterMd),
+        Expanded(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.headlineMedium,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Stitch field pattern: label above, matte rounded container, flat input.
+class _OvFlatField extends StatelessWidget {
+  const _OvFlatField({
+    required this.label,
+    required this.controller,
+    required this.icon,
+    this.obscureText = false,
+    this.enabled = true,
+    this.trailing,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final IconData icon;
+  final bool obscureText;
+  final bool enabled;
+  final Widget? trailing;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.labelSmall?.copyWith(color: ov.primary),
+        ),
+        const SizedBox(height: OvSpacing.gutterXs),
+        Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterXs,
+          ),
+          decoration: BoxDecoration(
+            color: ov.surfaceContainerLow.withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(OvRadius.lg),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: ov.primary),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  obscureText: obscureText,
+                  enabled: enabled,
+                  onChanged: onChanged,
+                  onSubmitted: onSubmitted,
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    filled: false,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OvSelectPill extends StatelessWidget {
+  const _OvSelectPill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Material(
+      color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(OvRadius.full),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterMd,
+            vertical: OvSpacing.gutterSm,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color:
+                            selected ? ov.onPrimary : ov.onSurfaceVariant,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -11,8 +11,10 @@ import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/account_avatar.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/matte_content_card.dart';
+import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/syntax_password_text.dart';
 import '../../l10n/app_localizations.dart';
 import 'home_customize_sheet.dart';
@@ -220,38 +222,32 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     WatchtowerSummary watchtower,
   ) {
     final active = vault.activeItems;
-    final folderMap = {
-      for (final f in vault.folders) f.id: f.name.toLowerCase(),
-    };
+    // Quick-filter tabs map 1:1 to the default folders in Vault
+    // (Công việc / Cá nhân / Tài chính), matched by folder name so the
+    // tabs always show exactly what is inside those folders.
+    Set<String> folderIdsFor(List<String> aliases) => vault.folders
+        .where((f) => aliases.contains(f.name.trim().toLowerCase()))
+        .map((f) => f.id)
+        .toSet();
 
     switch (tab) {
       case _HomeContextTab.overview:
         return vault.favoriteItems.isNotEmpty ? vault.favoriteItems : active;
       case _HomeContextTab.work:
-        final res = active.where((i) {
-          final fn = folderMap[i.folderId] ?? '';
-          return fn.contains('công việc') ||
-              fn.contains('work') ||
-              i.kind.group == VaultKindGroup.developer;
-        }).toList(growable: false);
-        return res.isNotEmpty ? res : active;
+        final ids = folderIdsFor(const ['công việc', 'work']);
+        return active
+            .where((i) => ids.contains(i.folderId))
+            .toList(growable: false);
       case _HomeContextTab.personal:
-        final res = active.where((i) {
-          final fn = folderMap[i.folderId] ?? '';
-          return fn.contains('cá nhân') ||
-              fn.contains('personal') ||
-              i.kind.group == VaultKindGroup.personal ||
-              i.kind == VaultItemKind.wifi;
-        }).toList(growable: false);
-        return res.isNotEmpty ? res : active;
+        final ids = folderIdsFor(const ['cá nhân', 'personal']);
+        return active
+            .where((i) => ids.contains(i.folderId))
+            .toList(growable: false);
       case _HomeContextTab.finance:
-        final res = active.where((i) {
-          final fn = folderMap[i.folderId] ?? '';
-          return fn.contains('tài chính') ||
-              fn.contains('finance') ||
-              i.kind.group == VaultKindGroup.financial;
-        }).toList(growable: false);
-        return res.isNotEmpty ? res : active;
+        final ids = folderIdsFor(const ['tài chính', 'finance']);
+        return active
+            .where((i) => ids.contains(i.folderId))
+            .toList(growable: false);
       case _HomeContextTab.alerts:
         final flaggedIds = watchtower.findings.map((f) => f.itemId).toSet();
         return active
@@ -270,15 +266,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     final totpItems = vault.totpItems;
     final passkeyCount =
         active.fold<int>(0, (acc, item) => acc + item.passkeys.length);
-    final score1000 = (watchtower.score * 10).clamp(150, 1000);
-    final pct = (score1000 / 10).round();
-    final tabItems = _filterItemsForTab(_contextTab, vault, watchtower);
-    final weakPlusReused = watchtower.weakCount + watchtower.reusedCount;
-    final contextTotp = tabItems.where((i) => i.hasTotp).firstOrNull ??
-        (totpItems.isEmpty
-            ? null
-            : totpItems[_totpIndex % totpItems.length]);
-
     String gradeFor(int p) {
       if (p >= 90) return isVi ? 'Rất tốt' : 'Excellent';
       if (p >= 80) return isVi ? 'Xuất sắc' : 'Strong';
@@ -286,18 +273,34 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       return isVi ? 'Cần tăng' : 'Weak';
     }
 
+    final hasLogins = watchtower.totalLogins > 0;
+    final score1000 = (watchtower.score * 10).clamp(0, 1000);
+    final pct = (score1000 / 10).round();
+    final scoreLabel = hasLogins ? '$score1000' : '—';
+    final scoreBadge = hasLogins
+        ? gradeFor(pct)
+        : (isVi ? 'Chưa có dữ liệu' : 'No data yet');
+    final tabItems = _filterItemsForTab(_contextTab, vault, watchtower);
+    final weakPlusReused = watchtower.weakCount + watchtower.reusedCount;
+    final contextTotp = tabItems.where((i) => i.hasTotp).firstOrNull ??
+        ((_contextTab == _HomeContextTab.overview ||
+                    _contextTab == _HomeContextTab.alerts) &&
+                totpItems.isNotEmpty
+            ? totpItems[_totpIndex % totpItems.length]
+            : null);
+
     switch (_contextTab) {
       case _HomeContextTab.overview:
         return _HomeContextConfig(
           subtitle: isVi
-              ? '${active.length} mục đã mã hóa · Đồng bộ vừa xong'
-              : '${active.length} encrypted items · Synced just now',
+              ? '${active.length} mục đang được bảo vệ'
+              : '${active.length} items protected',
           eyebrow: isVi ? 'Điểm an toàn' : 'Security Score',
-          score: '$score1000',
+          score: scoreLabel,
           unit: '/ 1000',
-          delta: '+9%',
+          delta: '',
           deltaIsPositive: true,
-          badge: '$pct% ${gradeFor(pct)}',
+          badge: scoreBadge,
           leftLabel: isVi ? 'Cần xử lý' : 'Action needed',
           leftValue: isVi
               ? '$weakPlusReused Yếu & Trùng'
@@ -318,23 +321,23 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         );
 
       case _HomeContextTab.work:
-        final workScore = (score1000 + 50).clamp(150, 990);
-        final wp = (workScore / 10).round();
         final workTotps = tabItems.where((i) => i.hasTotp).length;
         final workKeys =
             tabItems.fold<int>(0, (acc, i) => acc + i.passkeys.length);
         return _HomeContextConfig(
           subtitle: isVi
-              ? '${tabItems.length} mục Công việc · Nhóm DevOps'
-              : '${tabItems.length} Work items · DevOps group',
+              ? '${tabItems.length} mục Công việc'
+              : '${tabItems.length} Work items',
           eyebrow: isVi ? 'An toàn công việc' : 'Work Security',
-          score: '$workScore',
+          score: scoreLabel,
           unit: '/ 1000',
-          delta: '+4%',
+          delta: '',
           deltaIsPositive: true,
-          badge: '$wp% ${gradeFor(wp)}',
-          leftLabel: isVi ? 'Xoay khóa' : 'Key Rotation',
-          leftValue: isVi ? 'Kiểm tra SSH & API' : 'Review SSH & API',
+          badge: scoreBadge,
+          leftLabel: isVi ? 'Cần xử lý' : 'Action needed',
+          leftValue: isVi
+              ? '$weakPlusReused Yếu & Trùng'
+              : '$weakPlusReused Weak & Reused',
           rightLabel: isVi ? 'Xác thực nhóm' : 'Team Auth',
           rightValue: '$workTotps TOTP · $workKeys Key',
           searchHint: isVi
@@ -349,21 +352,19 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         );
 
       case _HomeContextTab.personal:
-        final personalScore = (score1000 + 25).clamp(150, 985);
-        final pp = (personalScore / 10).round();
         final personalTotps = tabItems.where((i) => i.hasTotp).length;
         final personalKeys =
             tabItems.fold<int>(0, (acc, i) => acc + i.passkeys.length);
         return _HomeContextConfig(
           subtitle: isVi
-              ? '${tabItems.length} mục Cá nhân · Đã đồng bộ'
-              : '${tabItems.length} Personal items · Synced',
+              ? '${tabItems.length} mục Cá nhân'
+              : '${tabItems.length} Personal items',
           eyebrow: isVi ? 'An toàn cá nhân' : 'Personal Security',
-          score: '$personalScore',
+          score: scoreLabel,
           unit: '/ 1000',
-          delta: '+6%',
+          delta: '',
           deltaIsPositive: true,
-          badge: '$pp% ${gradeFor(pp)}',
+          badge: scoreBadge,
           leftLabel: isVi ? 'Kiểm tra' : 'Review',
           leftValue: isVi ? '${watchtower.weakCount} Mật khẩu yếu' : '${watchtower.weakCount} Weak',
           rightLabel: 'Passkey',
@@ -380,20 +381,25 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         );
 
       case _HomeContextTab.finance:
+        final financeTotps = tabItems.where((i) => i.hasTotp).length;
+        final financeKeys =
+            tabItems.fold<int>(0, (acc, i) => acc + i.passkeys.length);
         return _HomeContextConfig(
           subtitle: isVi
-              ? '${tabItems.length} mục Tài chính · Khóa sinh trắc học'
-              : '${tabItems.length} Finance items · Biometric lock',
+              ? '${tabItems.length} mục Tài chính'
+              : '${tabItems.length} Finance items',
           eyebrow: isVi ? 'Bảo mật tài chính' : 'Finance Protection',
-          score: '980',
+          score: scoreLabel,
           unit: '/ 1000',
-          delta: '+2%',
+          delta: '',
           deltaIsPositive: true,
-          badge: isVi ? '98% Tối đa' : '98% Maximum',
-          leftLabel: isVi ? 'Cảnh báo' : 'Alerts',
-          leftValue: isVi ? '0 Rủi ro' : '0 Risks',
-          rightLabel: isVi ? 'Bảo vệ' : 'Protection',
-          rightValue: isVi ? 'Khóa 2 lớp' : '2-Layer Lock',
+          badge: scoreBadge,
+          leftLabel: isVi ? 'Cần xử lý' : 'Action needed',
+          leftValue: isVi
+              ? '$weakPlusReused Yếu & Trùng'
+              : '$weakPlusReused Weak & Reused',
+          rightLabel: isVi ? 'Xác thực' : 'Auth Ready',
+          rightValue: '$financeTotps TOTP · $financeKeys Key',
           searchHint: isVi
               ? 'Tìm thẻ ngân hàng, ví...'
               : 'Search bank cards, wallets...',
@@ -439,81 +445,102 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     }
   }
 
-  List<_WavePoint> _wavePointsFor(int currentScore, bool isVi, int issuesCount) {
-    final s0 = (currentScore - 180).clamp(150, 990);
-    final s1 = (currentScore - 110).clamp(180, 990);
-    final s2 = (currentScore - 55).clamp(200, 990);
-    final s3 = (currentScore - 70).clamp(200, 995);
-    final s4 = currentScore.clamp(150, 1000);
-
-    String fmtBadge(int sc) {
-      final pct = (sc / 10).round();
-      if (pct >= 85) return '$pct% ${isVi ? 'Xuất sắc' : 'Excellent'}';
-      if (pct >= 75) return '$pct% ${isVi ? 'Tốt' : 'Good'}';
-      return '$pct% ${isVi ? 'Khá' : 'Fair'}';
+  /// Real per-category security coverage for the hero wave.
+  ///
+  /// The app keeps no score history, so the wave must not invent a trend
+  /// over time. Each point is one current, measurable category: the share
+  /// of logins that are strong / unique / not breached / 2FA-covered /
+  /// passkey-covered. The red risk line plots the complementary issue
+  /// share of the same category. The painter builds both paths from these
+  /// exact points, so every dot sits on its line.
+  List<_WavePoint> _wavePointsFor(
+    WatchtowerSummary watchtower,
+    VaultState vault,
+    bool isVi, {
+    Set<String>? onlyItemIds,
+  }) {
+    final total = watchtower.totalLogins;
+    if (total <= 0) {
+      // No logins yet: one honest flat point, no fabricated series.
+      return [
+        _WavePoint(
+          xFrac: 0.5,
+          yFrac: 48 / 96,
+          riskYFrac: 48 / 96,
+          score: 0,
+          delta: '',
+          deltaPositive: true,
+          badge: isVi ? 'Chưa có dữ liệu' : 'No data yet',
+          tooltipLabel:
+              isVi ? 'Chưa có tài khoản đăng nhập' : 'No login accounts yet',
+        ),
+      ];
     }
 
+    final logins = vault.activeItems
+        .where((item) =>
+            item.kind == VaultItemKind.login &&
+            (onlyItemIds == null || onlyItemIds.contains(item.id)))
+        .toList(growable: false);
+    final totpCovered = logins.where((item) => item.hasTotp).length;
+    final passkeyCovered = logins.where((item) => item.hasPasskey).length;
+
+    // (short label, tooltip label, healthy count) per category.
+    final categories = <(String, String, int)>[
+      (
+        isVi ? 'Mạnh' : 'Strong',
+        isVi ? 'Mật khẩu mạnh' : 'Strong passwords',
+        total - watchtower.weakCount,
+      ),
+      (
+        isVi ? 'Không trùng' : 'Unique',
+        isVi ? 'Không trùng lặp' : 'Unique passwords',
+        total - watchtower.reusedCount,
+      ),
+      (
+        isVi ? 'Chưa rò rỉ' : 'Not breached',
+        isVi ? 'Chưa rò rỉ' : 'Not breached',
+        total - watchtower.breachedCount,
+      ),
+      (
+        '2FA',
+        isVi ? 'Có 2FA' : '2FA enabled',
+        totpCovered,
+      ),
+      (
+        'Passkey',
+        isVi ? 'Có Passkey' : 'Passkey enabled',
+        passkeyCovered,
+      ),
+    ];
+    const xFracs = [42 / 360, 110 / 360, 186 / 360, 260 / 360, 332 / 360];
+
+    // Chart band: 100% coverage sits at y=16/96, 0% at y=80/96.
+    double yFor(double share) => (80 - share.clamp(0.0, 1.0) * 64) / 96;
+
     return [
-      _WavePoint(
-        xFrac: 42 / 360,
-        yFrac: 70 / 96,
-        riskYFrac: 36 / 96,
-        score: s0,
-        delta: '-4%',
-        deltaPositive: false,
-        badge: fmtBadge(s0),
-        tooltipLabel: isVi
-            ? 'T7 · $s0 điểm · ${issuesCount + 11} cần xử lý'
-            : 'Jul · $s0 pts · ${issuesCount + 11} alerts',
-      ),
-      _WavePoint(
-        xFrac: 110 / 360,
-        yFrac: 54 / 96,
-        riskYFrac: 50 / 96,
-        score: s1,
-        delta: '+2%',
-        deltaPositive: true,
-        badge: fmtBadge(s1),
-        tooltipLabel: isVi
-            ? 'T8 · $s1 điểm · ${issuesCount + 7} cần xử lý'
-            : 'Aug · $s1 pts · ${issuesCount + 7} alerts',
-      ),
-      _WavePoint(
-        xFrac: 186 / 360,
-        yFrac: 37 / 96,
-        riskYFrac: 62 / 96,
-        score: s2,
-        delta: '+5%',
-        deltaPositive: true,
-        badge: fmtBadge(s2),
-        tooltipLabel: isVi
-            ? 'T9 · $s2 điểm · ${issuesCount + 3} cần xử lý'
-            : 'Sep · $s2 pts · ${issuesCount + 3} alerts',
-      ),
-      _WavePoint(
-        xFrac: 260 / 360,
-        yFrac: 38 / 96,
-        riskYFrac: 64 / 96,
-        score: s3,
-        delta: '+4%',
-        deltaPositive: true,
-        badge: fmtBadge(s3),
-        tooltipLabel: isVi
-            ? 'T10 · $s3 điểm · ${issuesCount + 4} cần xử lý'
-            : 'Oct · $s3 pts · ${issuesCount + 4} alerts',
-      ),
-      _WavePoint(
-        xFrac: 332 / 360,
-        yFrac: 16 / 96,
-        riskYFrac: 76 / 96,
-        score: s4,
-        delta: '+9%',
-        deltaPositive: true,
-        badge: fmtBadge(s4),
-        tooltipLabel: isVi
-            ? 'Hôm nay · $s4 điểm · $issuesCount cần xử lý'
-            : 'Today · $s4 pts · $issuesCount alerts',
-      ),
+      for (var i = 0; i < categories.length; i++)
+        () {
+          final (shortLabel, label, healthyRaw) = categories[i];
+          final healthy = healthyRaw.clamp(0, total);
+          final issues = total - healthy;
+          final share = healthy / total;
+          final pct = (share * 100).round();
+          return _WavePoint(
+            xFrac: xFracs[i],
+            yFrac: yFor(share),
+            riskYFrac: yFor(issues / total),
+            score: (share * 1000).round(),
+            delta: issues == 0
+                ? (isVi ? 'Đạt hết' : 'All clear')
+                : (isVi ? '$issues cần xử lý' : '$issues to fix'),
+            deltaPositive: issues == 0,
+            badge: '$pct% $shortLabel',
+            tooltipLabel: isVi
+                ? '$label · $healthy/$total tài khoản'
+                : '$label · $healthy/$total accounts',
+          );
+        }(),
     ];
   }
 
@@ -611,8 +638,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       }
     }
 
-    final secret = item.password ??
+    final secret = (item.password?.isNotEmpty == true ? item.password : null) ??
         item.fieldValue('password') ??
+        item.fieldValue('login_password') ??
+        item.fieldValue('secret') ??
         item.fieldValue('private_key') ??
         item.fieldValue('api_key') ??
         item.cardNumber ??
@@ -669,7 +698,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   BrandAvatar(
                                     title: item.name,
                                     customIconBase64: item.ovIcon,
+                                    domain: item.primaryDomain,
                                     fallbackIcon: item.kind.icon,
+                                    preferKindIcon:
+                                        item.kind != VaultItemKind.login,
                                     size: 44,
                                   ),
                                   const SizedBox(width: OvSpacing.gutterMd),
@@ -796,7 +828,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                           Flexible(
                                             child: secret.isEmpty
                                                 ? Text(
-                                                    '••••••••••••',
+                                                    '—',
                                                     style: OpenVaultTheme
                                                         .monoStyle(),
                                                   )
@@ -815,7 +847,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                               () => revealed = !revealed,
                                             ),
                                             child: Padding(
-                                              padding: const EdgeInsets.all(4),
+                                              padding: const EdgeInsets.all(10),
                                               child: Icon(
                                                 revealed
                                                     ? Symbols.visibility_off
@@ -1013,10 +1045,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
   String _formatRecentTimestamp(String? iso, bool isVi) {
     if (iso == null || iso.isEmpty) {
-      return isVi ? 'Cập nhật · Gần đây' : 'Updated · Recently';
+      return isVi ? 'Chưa có thời gian cập nhật' : 'No update time';
     }
     final parsed = DateTime.tryParse(iso)?.toLocal();
-    if (parsed == null) return isVi ? 'Cập nhật · Gần đây' : 'Updated · Recently';
+    if (parsed == null) return isVi ? 'Chưa có thời gian cập nhật' : 'No update time';
     final hh = parsed.hour.toString().padLeft(2, '0');
     final mm = parsed.minute.toString().padLeft(2, '0');
     return isVi
@@ -1033,58 +1065,66 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     final vault = ref.watch(vaultStateProvider);
     final clipboard = ref.watch(clipboardCountdownProvider);
     final homeLayout = ref.watch(homeLayoutProvider);
-    final watchtower = ref.read(vaultStateProvider.notifier).computeWatchtower();
+    final globalWatchtower =
+        ref.read(vaultStateProvider.notifier).computeWatchtower();
+    // Score, wave and tiles follow the selected filter category.
+    // Tổng quan and Cần xử lý are whole-vault views.
+    final categoryIds = switch (_contextTab) {
+      _HomeContextTab.overview || _HomeContextTab.alerts => null,
+      _ => _filterItemsForTab(_contextTab, vault, globalWatchtower)
+          .map((i) => i.id)
+          .toSet(),
+    };
+    final watchtower = categoryIds == null
+        ? globalWatchtower
+        : ref
+            .read(vaultStateProvider.notifier)
+            .computeWatchtower(onlyItemIds: categoryIds);
 
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isNarrow = screenWidth < 360;
     final hPad = isNarrow ? OvSpacing.gutterMd : OvSpacing.pageMargin;
 
-    final profileName = auth.email.isNotEmpty
-        ? auth.email.split('@').first
-        : (isVi ? 'Tài khoản' : 'Account');
+    // Prefer the display name set in Settings. `auth` is watched above,
+    // so renaming there rebuilds Home immediately; the email prefix is
+    // only a fallback when no display name has been set.
+    final displayName = auth.displayName.trim();
+    final profileName = displayName.isNotEmpty
+        ? displayName
+        : (auth.email.isNotEmpty
+            ? auth.email.split('@').first
+            : (isVi ? 'Tài khoản' : 'Account'));
     final profileInitial =
         profileName.isNotEmpty ? profileName[0].toUpperCase() : 'U';
 
     final cfg = _buildContextConfig(vault, watchtower, ov, isVi);
-    final baseHeroScore =
-        int.tryParse(cfg.score) ?? (watchtower.score * 10).clamp(150, 1000);
-    final wavePoints = _wavePointsFor(
-      _contextTab == _HomeContextTab.alerts
-          ? (watchtower.score * 10).clamp(150, 1000)
-          : baseHeroScore,
-      isVi,
-      watchtower.totalIssues,
-    );
+    final wavePoints =
+        _wavePointsFor(watchtower, vault, isVi, onlyItemIds: categoryIds);
     final activePoint = wavePoints[_scrubIndex.clamp(0, wavePoints.length - 1)];
 
-    final displayedScore = (_hasScrubbed && _contextTab != _HomeContextTab.alerts)
-        ? '${activePoint.score}'
-        : cfg.score;
-    final displayedDelta = (_hasScrubbed && _contextTab != _HomeContextTab.alerts)
-        ? activePoint.delta
-        : cfg.delta;
-    final displayedDeltaPos =
-        (_hasScrubbed && _contextTab != _HomeContextTab.alerts)
-            ? activePoint.deltaPositive
-            : cfg.deltaIsPositive;
+    // Score + badge stay stable while scrubbing the wave; the selected
+    // metric is shown in the caption row above the chart instead.
+    final displayedScore = cfg.score;
+    final displayedDelta = cfg.delta;
+    final displayedDeltaPos = cfg.deltaIsPositive;
     final String displayedBadge;
     if (_isRescanningHero) {
       displayedBadge = isVi ? 'Đang quét...' : 'Scanning...';
     } else if (_justCheckedHero) {
-      final pct = (baseHeroScore / 10).round();
-      displayedBadge =
-          isVi ? '$pct% Đã kiểm tra ✓' : '$pct% Checked ✓';
-    } else if (_hasScrubbed && _contextTab != _HomeContextTab.alerts) {
-      displayedBadge = activePoint.badge;
+      displayedBadge = isVi ? 'Đã kiểm tra ✓' : 'Checked ✓';
     } else {
       displayedBadge = cfg.badge;
     }
 
-    // Left Bento Card Pagination (3 items/page matching HOME_BENTO.html)
+    // Left Bento Card Pagination — items/page follows available height
+    // (Bùi 2026-12-17: fill the card instead of fixed 3 with empty space).
+    final screenH = MediaQuery.sizeOf(context).height;
+    final favPageSize = screenH >= 820 ? 5 : (screenH >= 700 ? 4 : 3);
     final listItems = cfg.items;
     final pages = <List<VaultItem>>[];
-    for (var i = 0; i < listItems.length; i += 3) {
-      pages.add(listItems.sublist(i, math.min(i + 3, listItems.length)));
+    for (var i = 0; i < listItems.length; i += favPageSize) {
+      pages.add(
+          listItems.sublist(i, math.min(i + favPageSize, listItems.length)));
     }
     final safePageCount = math.max(1, pages.length);
     final currentFavPage = _favPage.clamp(0, safePageCount - 1);
@@ -1118,32 +1158,22 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         ),
         children: [
           // ── Top Atmospheric Header (HOME_BENTO.html L372-390) ──────────────
+          OvEntrance(
+            key: const ValueKey('home-entrance-header'),
+            index: 0,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
+                  Image.asset(
+                    'assets/images/openvault_logo.png',
                     width: 40,
                     height: 40,
-                    decoration: BoxDecoration(
-                      color: ov.primaryContainer,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: ov.primaryContainer.withValues(alpha: 0.45),
-                          blurRadius: 28,
-                          offset: const Offset(0, 12),
-                        ),
-                      ],
-                    ),
-                    child: Icon(
-                      Symbols.shield_lock,
-                      size: 18,
-                      fill: 1.0,
-                      color: ov.onPrimary,
-                    ),
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
                   Text(
@@ -1166,40 +1196,28 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(OvRadius.full),
-                      boxShadow: [
-                        BoxShadow(
-                          color: ov.secondary.withValues(alpha: 0.14),
-                          blurRadius: 32,
-                          offset: const Offset(0, 14),
-                        ),
-                      ],
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            color: ov.primaryContainer,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            profileInitial,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
-                                ?.copyWith(color: ov.onPrimary),
-                          ),
+                        AccountAvatar(
+                          email: auth.email,
+                          displayName: profileName,
+                          avatarBase64: auth.avatarBase64,
+                          size: 32,
                         ),
                         const SizedBox(width: OvSpacing.gutterSm),
-                        Text(
-                          profileName,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: ov.onSurface),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 110),
+                          child: Text(
+                            profileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: ov.onSurface),
+                          ),
                         ),
                       ],
                     ),
@@ -1212,7 +1230,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           const SizedBox(height: OvSpacing.gutterMd),
 
           Text(
-            isVi ? 'Kho Bảo Mật' : 'Security Vault',
+            isVi ? 'Kho bảo mật' : 'Security Vault',
             style: Theme.of(context)
                 .textTheme
                 .displayLarge
@@ -1226,19 +1244,23 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
           ),
+              ],
+            ),
+          ),
 
           const SizedBox(height: OvSpacing.gutterMd),
 
-          // Horizontal Scrollable Context Tabs (5 tabs, edge-to-edge bleed)
-          Transform.translate(
-            offset: Offset(-hPad, 0),
-            child: SizedBox(
-              width: screenWidth,
-              child: SingleChildScrollView(
-                key: const Key('home-context-tabs'),
-                scrollDirection: Axis.horizontal,
-                padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 2),
-                child: Row(
+          // Horizontal Scrollable Context Tabs (5 tabs), aligned to the
+          // same horizontal edges as the cards below (ListView hPad).
+          OvEntrance(
+            key: const ValueKey('home-entrance-filter'),
+            index: 1,
+            child: SingleChildScrollView(
+            key: const Key('home-context-tabs'),
+            scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.hardEdge,
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
                   children: [
                     for (var idx = 0;
                         idx < _HomeContextTab.values.length;
@@ -1263,21 +1285,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   horizontal: OvSpacing.gutterLg,
                                   vertical: OvSpacing.gutterSm,
                                 ),
-                                decoration: selected
-                                    ? BoxDecoration(
-                                        borderRadius: BorderRadius.circular(
-                                          OvRadius.full,
-                                        ),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: ov.primaryContainer
-                                                .withValues(alpha: 0.40),
-                                            blurRadius: 22,
-                                            offset: const Offset(0, 10),
-                                          ),
-                                        ],
-                                      )
-                                    : null,
                                 alignment: Alignment.center,
                                 child: Text(
                                   _contextTabLabel(tab, isVi),
@@ -1296,9 +1303,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         },
                       ),
                     ],
-                  ],
-                ),
-              ),
+              ],
+            ),
             ),
           ),
 
@@ -1373,7 +1379,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
             final heroSection = !homeLayout.isEnabled(HomeWidgetId.securityScore)
                 ? null
-                : Container(
+                : OvEntrance(
+                    key: const ValueKey('home-entrance-score'),
+                    index: 2,
+                    child: Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
@@ -1406,6 +1415,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           children: [
                             Text(
                               cfg.eyebrow.toUpperCase(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall
@@ -1442,9 +1453,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         .bodyMedium
                                         ?.copyWith(color: ov.onSurfaceVariant),
                                   ),
-                                  const SizedBox(width: OvSpacing.gutterSm),
-                                  Text(
-                                    displayedDelta,
+                                  if (displayedDelta.isNotEmpty) ...[
+                                    const SizedBox(width: OvSpacing.gutterSm),
+                                    Text(
+                                      displayedDelta,
                                     style: Theme.of(context)
                                         .textTheme
                                         .labelSmall
@@ -1456,7 +1468,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                             FontFeature.tabularFigures(),
                                           ],
                                         ),
-                                  ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -1479,17 +1492,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                 color: ov.primaryContainer,
                                 borderRadius:
                                     BorderRadius.circular(OvRadius.full),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.primaryContainer
-                                        .withValues(alpha: 0.42),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
                               ),
                               child: Text(
                                 displayedBadge,
+                                maxLines: 1,
+                                softWrap: false,
                                 style: Theme.of(context)
                                     .textTheme
                                     .labelSmall
@@ -1518,6 +1525,72 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         ],
                       ),
                     ],
+                  ),
+                ),
+
+                // Selected-metric caption: fixed-height single line so the
+                // card never jumps or wraps while scrubbing.
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    OvSpacing.gutterLg,
+                    OvSpacing.gutterXs,
+                    OvSpacing.gutterLg,
+                    OvSpacing.gutterXs,
+                  ),
+                  child: SizedBox(
+                    height: 20,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: _hasScrubbed
+                                ? ov.primaryContainer
+                                : ov.outlineVariant,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Expanded(
+                          child: Text(
+                            _hasScrubbed
+                                ? activePoint.tooltipLabel
+                                : (isVi
+                                    ? 'Chạm biểu đồ để xem chi tiết'
+                                    : 'Tap the chart for details'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  color: _hasScrubbed
+                                      ? ov.onSurface
+                                      : ov.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                          ),
+                        ),
+                        if (_hasScrubbed)
+                          Text(
+                            activePoint.badge,
+                            maxLines: 1,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  color: ov.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
 
@@ -1553,40 +1626,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   gridColor: ov.outlineVariant
                                       .withValues(alpha: 0.45),
                                   haloStrokeColor: ov.surfaceContainerLowest,
+                                  points: wavePoints,
                                   activePoint: activePoint,
                                 ),
                               ),
                             ),
-                            if (_hasScrubbed)
-                              Positioned(
-                                top: 4,
-                                left: OvSpacing.gutterLg,
-                                child: IgnorePointer(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.surfaceContainerLowest
-                                          .withValues(alpha: 0.95),
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      activePoint.tooltipLabel,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            fontSize: 11,
-                                            color: ov.primary,
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              ),
                           ],
                         ),
                       ),
@@ -1610,7 +1654,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         Expanded(
                           child: InkWell(
                             onTap: () =>
-                                _selectContextTab(_HomeContextTab.alerts),
+                                _contextTab == _HomeContextTab.alerts
+                                    ? context.push('/watchtower?filter=weak')
+                                    : _selectContextTab(
+                                        _HomeContextTab.alerts),
                             child: Padding(
                               padding:
                                   const EdgeInsets.all(OvSpacing.gutterMd),
@@ -1665,7 +1712,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         ),
                         Expanded(
                           child: InkWell(
-                            onTap: () => context.push('/totp'),
+                            onTap: () => _contextTab == _HomeContextTab.alerts
+                                ? context.push('/watchtower?filter=reused')
+                                : context.push('/totp'),
                             child: Padding(
                               padding:
                                   const EdgeInsets.all(OvSpacing.gutterMd),
@@ -1720,11 +1769,15 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 ),
               ],
             ),
-          );
+                    ),
+                  );
 
           final searchSection = !homeLayout.isEnabled(HomeWidgetId.quickSearch)
               ? null
-              : Row(
+              : OvEntrance(
+                  key: const ValueKey('home-entrance-search'),
+                  index: 3,
+                  child: Row(
             children: [
               Material(
                 color: ov.primaryContainer,
@@ -1737,13 +1790,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     height: 48,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: ov.primaryContainer.withValues(alpha: 0.45),
-                          blurRadius: 24,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
                     ),
                     alignment: Alignment.center,
                     child: Icon(
@@ -1812,7 +1858,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 ),
               ),
             ],
-          );
+                  ),
+                );
 
           // ── Asymmetric 12-Col Bento Grid (7 cols Favorites : 5 cols Tools) ──
           final showFavTile = homeLayout.isEnabled(HomeWidgetId.favorites);
@@ -1820,7 +1867,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           final showQuickGenTile =
               homeLayout.isEnabled(HomeWidgetId.quickGenerator);
           final favCard = Container(
-            constraints: const BoxConstraints(minHeight: 300),
+            
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
               color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
@@ -1834,7 +1881,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ],
             ),
             child: Column(
-              mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                       Padding(
@@ -1891,7 +1937,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
                       // Swipeable 3-item pages (auto-sizes for large font scales)
                       ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 176),
+                        constraints: const BoxConstraints(minHeight: 0),
                         child: listItems.isEmpty
                             ? Center(
                                 child: Padding(
@@ -2054,6 +2100,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           ),
                         ),
 
+                      const Spacer(),
                       // Footer Link Row: Xem tất cả
                       Material(
                         color: ov.surfaceContainerLow.withValues(alpha: 0.55),
@@ -2402,7 +2449,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   !showTotpTile &&
                   !showQuickGenTile)
               ? null
-              : (() {
+              : OvEntrance(
+                  key: const ValueKey('home-entrance-bento'),
+                  index: 4,
+                  child: (() {
                   final rightTiles = <Widget>[
                     for (final id in homeLayout.order)
                       if (id == HomeWidgetId.liveTotp && showTotpTile)
@@ -2412,27 +2462,33 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         quickGenTile,
                   ];
                   if (showFavTile && rightTiles.isNotEmpty) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 7, child: favCard),
-                        const SizedBox(width: OvSpacing.gutterMd),
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            children: [
-                              for (var i = 0; i < rightTiles.length; i++) ...[
-                                if (i > 0)
-                                  const SizedBox(height: OvSpacing.gutterMd),
-                                rightTiles[i],
+                    return IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: 7, child: favCard),
+                          const SizedBox(width: OvSpacing.gutterMd),
+                          Expanded(
+                            flex: 5,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0;
+                                    i < rightTiles.length;
+                                    i++) ...[
+                                  if (i > 0)
+                                    const SizedBox(
+                                        height: OvSpacing.gutterMd),
+                                  Expanded(child: rightTiles[i]),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     );
                   }
-                  if (showFavTile) return favCard;
+                  if (showFavTile) return IntrinsicHeight(child: favCard);
                   return Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -2442,13 +2498,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       ],
                     ],
                   );
-                })();
+                })(),
+                );
 
           final frequentSection = !(cfg.showFrequent &&
-                  homeLayout.isEnabled(HomeWidgetId.frequent) &&
-                  frequentItems.isNotEmpty)
+                  homeLayout.isEnabled(HomeWidgetId.frequent))
               ? null
-              : Container(
+              : OvEntrance(
+                  key: const ValueKey('home-entrance-frequent'),
+                  index: 6,
+                  child: Container(
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
               decoration: BoxDecoration(
                 color: ov.surfaceContainerLowest.withValues(alpha: 0.78),
@@ -2478,7 +2537,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             const SizedBox(width: OvSpacing.gutterSm),
                             Flexible(
                               child: Text(
-                                isVi ? 'Thường dùng' : 'Frequent',
+                                isVi ? 'Thường dùng' : 'Frequently used',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.titleMedium,
@@ -2489,7 +2548,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       ),
                       const SizedBox(width: OvSpacing.gutterSm),
                       Text(
-                        isVi ? 'Hay truy cập' : 'Most used',
+                        isVi ? 'Mục trong kho' : 'From your vault',
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
@@ -2498,17 +2557,28 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     ],
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
-                  _buildFrequentGrid(frequentItems, ov, isVi),
+                  if (frequentItems.isEmpty)
+                    Text(
+                      isVi ? 'Chưa có mục thường dùng' : 'No frequent items yet',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                    )
+                  else
+                    _buildFrequentGrid(frequentItems, ov, isVi),
                 ],
               ),
-          );
+                  ),
+                );
 
-          final recentSection = !(homeLayout.isEnabled(
+          final recentSection = !homeLayout.isEnabled(
                     HomeWidgetId.recentActivity,
-                  ) &&
-                  topRecent.isNotEmpty)
+                  )
               ? null
-              : Container(
+              : OvEntrance(
+                  key: const ValueKey('home-entrance-recent'),
+                  index: 5,
+                  child: Container(
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: ov.surfaceContainerLowest.withValues(alpha: 0.78),
@@ -2567,6 +2637,21 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       ],
                     ),
                   ),
+                  if (topRecent.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        OvSpacing.gutterLg,
+                        0,
+                        OvSpacing.gutterLg,
+                        OvSpacing.gutterLg,
+                      ),
+                      child: Text(
+                        isVi ? 'Chưa có mục nào' : 'No items yet',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
                   for (var i = 0; i < topRecent.length; i++) ...[
                     if (i > 0)
                       Divider(
@@ -2577,7 +2662,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   ],
                 ],
               ),
-            );
+                  ),
+                );
 
             for (final id in homeLayout.order) {
               Widget? w;
@@ -2608,7 +2694,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
           // ── Centered Customize Home Text Link (HOME_BENTO.html L810-815) ──
           const SizedBox(height: OvSpacing.gutterLg),
-          Center(
+          OvEntrance(
+            key: const ValueKey('home-entrance-customize'),
+            index: 7,
+            child: Center(
             child: InkWell(
               borderRadius: BorderRadius.circular(OvRadius.full),
               onTap: () => showCustomizeHomeSheet(context),
@@ -2643,6 +2732,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 ),
               ),
             ),
+            ),
           ),
         ],
       ),
@@ -2667,7 +2757,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 BrandAvatar(
                   title: item.name,
                   customIconBase64: item.ovIcon,
+                  domain: item.primaryDomain,
                   fallbackIcon: item.kind.icon,
+                  preferKindIcon: item.kind != VaultItemKind.login,
                   size: 32,
                   tintColor: isAlertMode ? ov.errorContainer : null,
                 ),
@@ -2734,9 +2826,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     OpenVaultThemeTokens ov,
     bool isVi,
   ) {
-    final freqCounts = isVi
-        ? const ['18 lần/tuần', '12 lần/tuần', '9 lần/tuần', '6 lần/tuần']
-        : const ['18/week', '12/week', '9/week', '6/week'];
 
     Widget tileFor(int index) {
       final item = items[index];
@@ -2746,17 +2835,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         2 => ov.successSoft,
         _ => ov.primary,
       };
-      final badgeFg = switch (index) {
-        0 || 3 => ov.onPrimary,
-        1 => ov.error,
-        _ => ov.success,
-      };
-      final iconData = switch (item.kind) {
-        VaultItemKind.login => index == 1 ? Symbols.mail : Symbols.code,
-        VaultItemKind.paymentCard => Symbols.account_balance,
-        VaultItemKind.membershipCard => Symbols.loyalty,
-        _ => item.kind.icon,
-      };
+      final iconData = item.kind.icon;
 
       return Material(
         color: ov.surfaceContainerLow.withValues(alpha: 0.80),
@@ -2768,15 +2847,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             padding: const EdgeInsets.all(OvSpacing.gutterSm),
             child: Row(
               children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(OvRadius.sm),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(iconData, size: 17, color: badgeFg),
+                BrandAvatar(
+                  title: item.name,
+                  customIconBase64: item.ovIcon,
+                  domain: item.primaryDomain,
+                  fallbackIcon: iconData,
+                  preferKindIcon: item.kind != VaultItemKind.login,
+                  size: 32,
+                  tintColor: badgeBg,
                 ),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(
@@ -2790,7 +2868,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         style: Theme.of(context).textTheme.labelLarge,
                       ),
                       Text(
-                        freqCounts[index % freqCounts.length],
+                        item.subtitle(isVi),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context)
@@ -2841,11 +2919,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     OpenVaultThemeTokens ov,
     bool isVi,
   ) {
-    final tag = switch (item.kind) {
-      VaultItemKind.apiCredential => 'API',
-      VaultItemKind.paymentCard => isVi ? 'Thẻ' : 'Card',
-      _ => isVi ? 'Mới sửa' : 'Edited',
-    };
+    final tag = item.kind.label(isVi);
     return InkWell(
       onTap: () => _openRecentDetailModal(item, vault, isVi),
       child: Padding(
@@ -2858,7 +2932,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             BrandAvatar(
               title: item.name,
               customIconBase64: item.ovIcon,
+              domain: item.primaryDomain,
               fallbackIcon: item.kind.icon,
+              preferKindIcon: item.kind != VaultItemKind.login,
               size: 36,
             ),
             const SizedBox(width: OvSpacing.gutterMd),
@@ -3079,7 +3155,9 @@ class _MiniTotpRingPainter extends CustomPainter {
       oldDelegate.progress != progress || oldDelegate.arcColor != arcColor;
 }
 
-/// 6-layer multi-wave chart painter matching `HOME_BENTO.html` lines 460–494 1:1.
+/// Hero wave painter. Both lines are built from [points] (real
+/// per-category coverage from `_wavePointsFor`) and the dots are drawn at
+/// those same coordinates, so markers always sit exactly on the lines.
 class _HeroDualWavePainter extends CustomPainter {
   const _HeroDualWavePainter({
     required this.primaryColor,
@@ -3087,6 +3165,7 @@ class _HeroDualWavePainter extends CustomPainter {
     required this.riskColor,
     required this.gridColor,
     required this.haloStrokeColor,
+    required this.points,
     required this.activePoint,
   });
 
@@ -3095,16 +3174,52 @@ class _HeroDualWavePainter extends CustomPainter {
   final Color riskColor;
   final Color gridColor;
   final Color haloStrokeColor;
+  final List<_WavePoint> points;
   final _WavePoint activePoint;
+
+  /// Smooth (Catmull-Rom) path through [pts], extended flat to both edges
+  /// so the fill reaches the card sides. The curve passes through every
+  /// point in [pts] — exactly where the dots are drawn.
+  Path _smoothPath(List<Offset> pts, Size size) {
+    final all = <Offset>[
+      Offset(0, pts.first.dy),
+      ...pts,
+      Offset(size.width, pts.last.dy),
+    ];
+    double clampY(double y) => y.clamp(2.0, size.height - 2.0);
+    final path = Path()..moveTo(all.first.dx, all.first.dy);
+    for (var i = 0; i < all.length - 1; i++) {
+      final p0 = i == 0 ? all[i] : all[i - 1];
+      final p1 = all[i];
+      final p2 = all[i + 1];
+      final p3 = i + 2 < all.length ? all[i + 2] : all[i + 1];
+      path.cubicTo(
+        p1.dx + (p2.dx - p0.dx) / 6,
+        clampY(p1.dy + (p2.dy - p0.dy) / 6),
+        p2.dx - (p3.dx - p1.dx) / 6,
+        clampY(p2.dy - (p3.dy - p1.dy) / 6),
+        p2.dx,
+        p2.dy,
+      );
+    }
+    return path;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0) return;
+    if (size.width <= 0 || size.height <= 0 || points.isEmpty) return;
 
     final w = size.width;
     final h = size.height;
-    double sx(double x) => (x / 360.0) * w;
     double sy(double y) => (y / 96.0) * h;
+
+    // The exact data coordinates both lines and dots are drawn from.
+    final primaryPts = [
+      for (final p in points) Offset(p.xFrac * w, p.yFrac * h),
+    ];
+    final riskPts = [
+      for (final p in points) Offset(p.xFrac * w, p.riskYFrac * h),
+    ];
 
     // 1. Subtle Dashed Reference Lines (y = 22, 50, 78)
     final gridPaint = Paint()
@@ -3121,12 +3236,13 @@ class _HeroDualWavePainter extends CustomPainter {
       }
     }
 
-    // 2. Back Undulating Secondary Wave
-    final backPath = Path()
-      ..moveTo(0, sy(64))
-      ..cubicTo(sx(42), sy(46), sx(74), sy(72), sx(118), sy(54))
-      ..cubicTo(sx(162), sy(36), sx(198), sy(62), sx(246), sy(38))
-      ..cubicTo(sx(284), sy(20), sx(318), sy(34), w, sy(22))
+    // 2. Back secondary wave: the same real series shifted down, so the
+    // layered look never implies a second, invented trend.
+    final backPts = [
+      for (final pt in primaryPts)
+        Offset(pt.dx, math.min(h - 4, pt.dy + h * 0.14)),
+    ];
+    final backPath = _smoothPath(backPts, size)
       ..lineTo(w, h)
       ..lineTo(0, h)
       ..close();
@@ -3143,13 +3259,8 @@ class _HeroDualWavePainter extends CustomPainter {
         ).createShader(Offset.zero & size),
     );
 
-    // 3. Red Needs-Attention / Risk Wave (Descending)
-    final riskStrokePath = Path()
-      ..moveTo(0, sy(34))
-      ..cubicTo(sx(42), sy(36), sx(74), sy(48), sx(110), sy(50))
-      ..cubicTo(sx(148), sy(52), sx(184), sy(64), sx(224), sy(62))
-      ..cubicTo(sx(264), sy(60), sx(296), sy(74), sx(332), sy(76))
-      ..quadraticBezierTo(sx(346), sy(77), w, sy(78));
+    // 3. Red needs-attention / risk wave: per-category issue share.
+    final riskStrokePath = _smoothPath(riskPts, size);
     final riskFillPath = Path.from(riskStrokePath)
       ..lineTo(w, h)
       ..lineTo(0, h)
@@ -3175,13 +3286,8 @@ class _HeroDualWavePainter extends CustomPainter {
         ..color = riskColor.withValues(alpha: 0.82),
     );
 
-    // 4. Front Primary Royal Blue Wave + Crest Stroke
-    final primaryStrokePath = Path()
-      ..moveTo(0, sy(74))
-      ..cubicTo(sx(42), sy(74), sx(68), sy(50), sx(110), sy(54))
-      ..cubicTo(sx(152), sy(58), sx(180), sy(32), sx(224), sy(38))
-      ..cubicTo(sx(268), sy(44), sx(294), sy(18), sx(332), sy(16))
-      ..quadraticBezierTo(sx(346), sy(15), w, sy(18));
+    // 4. Front primary wave + crest stroke, through the data points.
+    final primaryStrokePath = _smoothPath(primaryPts, size);
     final primaryFillPath = Path.from(primaryStrokePath)
       ..lineTo(w, h)
       ..lineTo(0, h)
@@ -3209,15 +3315,15 @@ class _HeroDualWavePainter extends CustomPainter {
         ..color = primaryColor,
     );
 
-    // 5. Subtle Milestone Dots
+    // 5. Milestone dots at the exact data points both paths were built
+    // from, so each dot sits on its line.
     final dotPaint = Paint()..color = primaryColor.withValues(alpha: 0.35);
-    for (final pt in const [
-      Offset(42, 70),
-      Offset(110, 54),
-      Offset(186, 37),
-      Offset(260, 38),
-    ]) {
-      canvas.drawCircle(Offset(sx(pt.dx), sy(pt.dy)), 3.0, dotPaint);
+    for (final pt in primaryPts) {
+      canvas.drawCircle(pt, 3.0, dotPaint);
+    }
+    final riskDotPaint = Paint()..color = riskColor.withValues(alpha: 0.45);
+    for (final pt in riskPts) {
+      canvas.drawCircle(pt, 2.5, riskDotPaint);
     }
 
     // 6. Active Vertical Highlight Line + Risk & Security Glowing Points
@@ -3278,8 +3384,27 @@ class _HeroDualWavePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _HeroDualWavePainter oldDelegate) =>
-      oldDelegate.activePoint.xFrac != activePoint.xFrac ||
-      oldDelegate.primaryColor != primaryColor ||
-      oldDelegate.riskColor != riskColor;
+  bool shouldRepaint(covariant _HeroDualWavePainter oldDelegate) {
+    if (oldDelegate.primaryColor != primaryColor ||
+        oldDelegate.secondaryColor != secondaryColor ||
+        oldDelegate.riskColor != riskColor ||
+        oldDelegate.gridColor != gridColor ||
+        oldDelegate.haloStrokeColor != haloStrokeColor ||
+        oldDelegate.activePoint.xFrac != activePoint.xFrac ||
+        oldDelegate.activePoint.yFrac != activePoint.yFrac ||
+        oldDelegate.activePoint.riskYFrac != activePoint.riskYFrac ||
+        oldDelegate.points.length != points.length) {
+      return true;
+    }
+    for (var i = 0; i < points.length; i++) {
+      final a = oldDelegate.points[i];
+      final b = points[i];
+      if (a.xFrac != b.xFrac ||
+          a.yFrac != b.yFrac ||
+          a.riskYFrac != b.riskYFrac) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

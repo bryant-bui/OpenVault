@@ -121,14 +121,7 @@ class _MembershipCard3DState extends State<MembershipCard3D>
       padding: const EdgeInsets.all(OvSpacing.gutterXl),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            baseColor,
-            Color.lerp(baseColor, ov.primary, 0.45) ?? ov.primary,
-          ],
-        ),
+        color: baseColor,
         boxShadow: [
           BoxShadow(
             color: baseColor.withValues(alpha: 0.34),

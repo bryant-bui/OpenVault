@@ -84,6 +84,7 @@ Future<void> showCustomizeHomeSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: false,
     backgroundColor: Colors.transparent,
     barrierColor: context.ov.onSurface.withValues(alpha: 0.18),
     builder: (ctx) => const _CustomizeHomeSheetBody(),
@@ -173,7 +174,7 @@ class _CustomizeHomeSheetBodyState
           fg: ov.warning,
           title: isVi ? 'Tạo nhanh mật khẩu' : 'Quick Generator',
           subtitle: isVi
-              ? 'Sinh & sao chép ngay trên Bento'
+              ? 'Sinh & sao chép ngay tại đây'
               : 'Generate & copy right on Home',
         ),
       HomeWidgetId.recentActivity => (
@@ -193,8 +194,8 @@ class _CustomizeHomeSheetBodyState
           fg: ov.primary,
           title: isVi ? 'Thường dùng' : 'Frequent',
           subtitle: isVi
-              ? 'Tài khoản đăng nhập nhiều nhất'
-              : 'Most frequently accessed logins',
+              ? 'Mục truy cập nhanh trong kho'
+              : 'Quick-access items from your vault',
         ),
     };
   }
@@ -208,18 +209,14 @@ class _CustomizeHomeSheetBodyState
     final total = _draftOrder.length;
     final enabledCount = _draftEnabled.length;
 
-    return SafeArea(
-      top: false,
-      child: Container(
+    return Container(
+        width: double.infinity,
         constraints: BoxConstraints(
           maxHeight: MediaQuery.sizeOf(context).height * 0.88,
         ),
         decoration: BoxDecoration(
           color: ov.surface.withValues(alpha: 0.96),
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-          border: Border(
-            top: BorderSide(color: ov.outlineVariant.withValues(alpha: 0.45)),
-          ),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
           boxShadow: [
             BoxShadow(
               color: ov.secondary.withValues(alpha: 0.28),
@@ -229,7 +226,10 @@ class _CustomizeHomeSheetBodyState
           ],
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.only(bottom: OvSpacing.gutterLg),
+          padding: EdgeInsets.only(
+            bottom:
+                OvSpacing.gutterLg + MediaQuery.paddingOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -269,8 +269,8 @@ class _CustomizeHomeSheetBodyState
                         customBorder: const CircleBorder(),
                         onTap: () => Navigator.of(context).pop(),
                         child: Container(
-                          width: 36,
-                          height: 36,
+                          width: 40,
+                          height: 40,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             boxShadow: [
@@ -488,11 +488,6 @@ class _CustomizeHomeSheetBodyState
                                                   BorderRadius.circular(
                                                 OvRadius.sm,
                                               ),
-                                              border: checked
-                                                  ? null
-                                                  : Border.all(
-                                                      color: ov.outlineVariant,
-                                                    ),
                                             ),
                                             alignment: Alignment.center,
                                             child: checked
@@ -619,7 +614,6 @@ class _CustomizeHomeSheetBodyState
             ],
           ),
         ),
-      ),
     );
   }
 }
