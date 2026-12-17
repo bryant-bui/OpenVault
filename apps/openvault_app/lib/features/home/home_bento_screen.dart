@@ -1094,9 +1094,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         : (auth.email.isNotEmpty
             ? auth.email.split('@').first
             : (isVi ? 'Tài khoản' : 'Account'));
-    final profileInitial =
-        profileName.isNotEmpty ? profileName[0].toUpperCase() : 'U';
-
     final cfg = _buildContextConfig(vault, watchtower, ov, isVi);
     final wavePoints =
         _wavePointsFor(watchtower, vault, isVi, onlyItemIds: categoryIds);

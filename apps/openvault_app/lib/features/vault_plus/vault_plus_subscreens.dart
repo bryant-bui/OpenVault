@@ -877,7 +877,7 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                                               )
                                               .copySensitive(
                                                 label: 'Vault+ Recovery Key',
-                                                value: code!,
+                                                value: code,
                                               );
                                     ScaffoldMessenger.of(context)
                                       ..clearSnackBars()
@@ -1462,7 +1462,7 @@ class _OvFlatField extends StatelessWidget {
                   ),
                 ),
               ],
-              if (trailing != null) trailing!,
+              ?trailing,
             ],
           ),
         ),
@@ -1591,19 +1591,17 @@ class _OvCheckRow extends StatelessWidget {
     required this.value,
     required this.label,
     required this.onChanged,
-    this.enabled = true,
   });
 
   final bool value;
   final String label;
   final ValueChanged<bool> onChanged;
-  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     return InkWell(
-      onTap: enabled ? () => onChanged(!value) : null,
+      onTap: () => onChanged(!value),
       borderRadius: BorderRadius.circular(OvRadius.md),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
@@ -1624,9 +1622,7 @@ class _OvCheckRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: enabled ? null : ov.onSurfaceVariant,
-                    ),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
           ],

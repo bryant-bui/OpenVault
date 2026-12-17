@@ -700,7 +700,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                     .read(clipboardCountdownProvider.notifier)
                                     .copySensitive(
                                       label: 'Vault+ Recovery Key',
-                                      value: code!,
+                                      value: code,
                                     );
                                 ScaffoldMessenger.of(context)
                                   ..clearSnackBars()
@@ -2236,7 +2236,7 @@ class _OvFlatField extends StatelessWidget {
                   ),
                 ),
               ],
-              if (trailing != null) trailing!,
+              ?trailing,
             ],
           ),
         ),

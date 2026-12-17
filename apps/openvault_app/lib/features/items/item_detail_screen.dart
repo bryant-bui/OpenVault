@@ -295,7 +295,7 @@ String? _seedPhrase(VaultItem item) {
 }
 
 /// Stitch hero subtitle: real issuer/publisher/nationality/etc. when the
-/// item carries it, otherwise "<kind> · <folder>".
+/// item carries it, otherwise "`<kind> · <folder>`".
 String _heroSubtitle(VaultItem item, String folder, bool isVi) {
   String join(List<String?> parts) =>
       parts.where((e) => e != null && e.trim().isNotEmpty).join(' · ');
@@ -954,9 +954,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         final uris = item.uris.isNotEmpty
             ? item.uris
             : [
-                if (_aliasValue(item, ['website', 'url', 'uri', 'trang web'])
-                    case final u?)
-                  u,
+                ?_aliasValue(item, ['website', 'url', 'uri', 'trang web']),
               ];
         final strength =
             pw.isNotEmpty ? itemPasswordStrengthMeta(pw, ov, isVi) : null;

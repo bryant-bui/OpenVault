@@ -29,8 +29,6 @@ class SettingsAccountScreen extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
 
     final displayName = settingsAccountDisplayName(auth, isVi);
-    final initial =
-        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'O';
     final emailText = auth.email.trim().isNotEmpty ? auth.email.trim() : '—';
     final hasKey =
         auth.recoveryKitCode != null && auth.recoveryKitCode!.trim().isNotEmpty;
@@ -1549,20 +1547,18 @@ class _ModePill extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
-    this.onTap,
   });
 
   final IconData icon;
   final String label;
   final bool selected;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Expanded(
       child: InkWell(
-        onTap: onTap,
+        onTap: null,
         borderRadius: BorderRadius.circular(OvRadius.md),
         child: Container(
           padding: const EdgeInsets.symmetric(

@@ -1325,7 +1325,7 @@ class _OvSheetRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (trailing != null) trailing!,
+            ?trailing,
             if (showChevron)
               Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
           ],

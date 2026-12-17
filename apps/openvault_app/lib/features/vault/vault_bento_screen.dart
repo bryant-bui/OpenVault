@@ -685,25 +685,10 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
         )
         .toList();
     final totps = vault.totpItems;
-    final notesAndDocs = active
-        .where(
-          (i) =>
-              i.kind == VaultItemKind.secureNote ||
-              i.kind == VaultItemKind.wifi ||
-              i.kind == VaultItemKind.passport ||
-              i.kind == VaultItemKind.idCard,
-        )
-        .toList();
 
     final safeCard =
         cards.isNotEmpty ? cards[_cardIndex % cards.length] : null;
     final pinned = vault.pinnedKinds.take(4).toList();
-    final wideKind = pinned.length >= 4 ? pinned[3] : null;
-    final wideCount = wideKind == null
-        ? notesAndDocs.length
-        : active.where((i) => i.kind == wideKind).length;
-    final widePalette =
-        wideKind == null ? null : ovKindPalette(wideKind, ov);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -1149,90 +1134,6 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
         ),
         const SizedBox(height: OvSpacing.gutterMd),
 
-        // Ghi chú mật & Tài liệu row removed per Bùi (in Tất cả loại mục)
-        if (false)
-        OvEntrance(
-          index: 4,
-          child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-          onTap: () => context.push(
-              '/items/category/${wideKind?.wireId ?? 'secure_note'}'),
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          splashColor: Colors.transparent,
-          highlightColor: ov.primary.withValues(alpha: 0.04),
-          hoverColor: ov.primary.withValues(alpha: 0.04),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterXs,
-              vertical: OvSpacing.gutterMd,
-            ),
-            child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: widePalette?.bg ?? ov.warningSoft,
-                  borderRadius: BorderRadius.circular(OvRadius.lg),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  wideKind?.icon ?? Symbols.description,
-                  size: 20,
-                  color: widePalette?.fg ?? ov.warning,
-                ),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      wideKind == null
-                          ? (isVi
-                              ? 'Ghi chú mật & Tài liệu'
-                              : 'Secure Notes & Docs')
-                          : (isVi ? wideKind.labelVi : wideKind.labelEn), 
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          textTheme.titleMedium?.copyWith(color: ov.onSurface),
-                    ),
-                    Text(
-                      wideKind == null
-                          ? (isVi
-                              ? 'Khóa khôi phục, Wi-Fi, giấy tờ'
-                              : 'Recovery keys, Wi-Fi, documents')
-                          : (isVi ? '$wideCount mục' : '$wideCount items'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: OvSpacing.gutterSm),
-              Text(
-                '$wideCount',
-                style: OpenVaultTheme.monoStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: ov.onSurface,
-                ),
-              ),
-              Icon(
-                Symbols.chevron_right,
-                size: 22,
-                color: ov.onSurfaceVariant,
-              ),
-            ],
-            ),
-          ),
-          ),
-          ),
-        ),
         // All 16 Item Types Entry Strip (flat row)
         OvEntrance(
           index: 5,
