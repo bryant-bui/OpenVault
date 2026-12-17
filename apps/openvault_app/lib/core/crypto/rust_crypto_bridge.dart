@@ -25,15 +25,13 @@ class RustCryptoException implements Exception {
 }
 
 class RustCryptoBridge {
-  RustCryptoBridge._internal(
-    DynamicLibrary lib, {
-    this._explicitLibraryPath,
-  }) : _call = lib
-            .lookup<NativeFunction<_OvCoreCallNative>>('ov_core_call')
-            .asFunction(),
-        _free = lib
-            .lookup<NativeFunction<_OvCoreFreeNative>>('ov_core_free_string')
-            .asFunction();
+  RustCryptoBridge._internal(DynamicLibrary lib, {this._explicitLibraryPath})
+    : _call = lib
+          .lookup<NativeFunction<_OvCoreCallNative>>('ov_core_call')
+          .asFunction(),
+      _free = lib
+          .lookup<NativeFunction<_OvCoreFreeNative>>('ov_core_free_string')
+          .asFunction();
 
   factory RustCryptoBridge({String? explicitLibraryPath}) {
     if (explicitLibraryPath != null && explicitLibraryPath.isNotEmpty) {
@@ -78,7 +76,8 @@ class RustCryptoBridge {
 
   Map<String, dynamic> call(String op, [Map<String, dynamic>? payload]) {
     final opPtr = op.toNativeUtf8();
-    final jsonPtr = jsonEncode(payload ?? const <String, dynamic>{}).toNativeUtf8();
+    final jsonPtr = jsonEncode(payload ?? const <String, dynamic>{})
+        .toNativeUtf8();
     Pointer<Utf8> resPtr = nullptr;
     try {
       resPtr = _call(opPtr, jsonPtr);

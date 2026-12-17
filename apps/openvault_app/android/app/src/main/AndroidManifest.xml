@@ -79,14 +79,24 @@
                 android:resource="@xml/autofill_service_config" />
         </service>
 
+        <!-- Credential Manager / passkey provider (Android 14+).
+             The action is android.service.credentials.* (plural): the
+             singular form is never matched by the system, so the provider
+             was previously invisible in Settings. The meta-data XML
+             declares the supported credential types; without it the
+             system also skips this service. -->
         <service
             android:name=".passkey.OpenVaultCredentialProviderService"
             android:exported="true"
             android:label="OpenVault Passkeys"
+            android:icon="@mipmap/ic_launcher"
             android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE">
             <intent-filter>
-                <action android:name="android.service.credential.CredentialProviderService" />
+                <action android:name="android.service.credentials.CredentialProviderService" />
             </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/credential_provider" />
         </service>
 
         <receiver
@@ -101,6 +111,20 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Package-visibility (Android 11+): let the Settings intents
+             MainActivity fires resolve instead of throwing
+             ActivityNotFoundException on some OEM builds. -->
+        <intent>
+            <action android:name="android.settings.REQUEST_SET_AUTOFILL_SERVICE" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.CREDENTIAL_PROVIDER" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
         </intent>
     </queries>
 </manifest>

@@ -7,7 +7,7 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
-import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 
 /// 1:1 Stitch Onboarding Flow (`ONBOARDING_1..5.html` / `Onboarding 1–5 (Light)`).
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -45,14 +45,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final showSkip = _page >= 1 && _page <= 3;
 
     final primaryLabel = switch (_page) {
-      0 => isVi ? 'Bắt đầu' : 'Get Started',
-      4 => isVi ? 'Tạo tài khoản mới' : 'Create Account',
-      _ => isVi ? 'Tiếp theo' : 'Next',
+      0 => context.l10n.onboardingStartButton,
+      4 => context.l10n.authCreateAccountTitle,
+      _ => context.l10n.tourNext,
     };
 
     return Scaffold(
@@ -92,11 +91,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               vertical: OvSpacing.gutterXs,
                             ),
                             decoration: BoxDecoration(
-                              color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
-                              borderRadius: BorderRadius.circular(OvRadius.full),
+                              color: ov.surfaceContainerLowest.withValues(
+                                alpha: 0.80,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
                             ),
                             child: Text(
-                              isVi ? 'Bỏ qua' : 'Skip',
+                              context.l10n.tourSkip,
                               style: textTheme.labelSmall?.copyWith(
                                 color: ov.onSurfaceVariant,
                               ),
@@ -115,11 +118,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     controller: _pageController,
                     onPageChanged: (index) => setState(() => _page = index),
                     children: [
-                      _SlideContainer(child: _SlideWelcome(isVi: isVi)),
-                      _SlideContainer(child: _SlideFastLogin(isVi: isVi)),
-                      _SlideContainer(child: _SlideAccessAnywhere(isVi: isVi)),
-                      _SlideContainer(child: _SlideMoreThanPasswords(isVi: isVi)),
-                      _SlideContainer(child: _SlideSecureByDesign(isVi: isVi)),
+                      _SlideContainer(child: const _SlideWelcome()),
+                      _SlideContainer(child: const _SlideFastLogin()),
+                      _SlideContainer(child: const _SlideAccessAnywhere()),
+                      _SlideContainer(child: const _SlideMoreThanPasswords()),
+                      _SlideContainer(child: const _SlideSecureByDesign()),
                     ],
                   ),
                 ),
@@ -146,7 +149,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               color: active
                                   ? ov.primaryContainer
                                   : ov.outlineVariant,
-                              borderRadius: BorderRadius.circular(OvRadius.full),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
                             ),
                           );
                         }),
@@ -170,10 +175,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                               decoration: BoxDecoration(
                                 color: ov.primaryContainer,
-                                borderRadius: BorderRadius.circular(OvRadius.full),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: ov.primaryContainer.withValues(alpha: 0.44),
+                                    color: ov.primaryContainer.withValues(
+                                      alpha: 0.44,
+                                    ),
                                     blurRadius: 32,
                                     spreadRadius: -8,
                                     offset: const Offset(0, 16),
@@ -217,9 +226,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               vertical: OvSpacing.gutterXs,
                             ),
                             child: Text(
-                              isVi
-                                  ? 'Đã có tài khoản? Đăng nhập'
-                                  : 'Already have an account? Sign in',
+                              context.l10n.onboardingAlreadyHaveAccount,
                               style: textTheme.labelSmall?.copyWith(
                                 color: ov.primary,
                               ),
@@ -300,35 +307,27 @@ class _SlideCopy extends StatelessWidget {
 }
 
 class _SlideWelcome extends StatelessWidget {
-  const _SlideWelcome({required this.isVi});
-
-  final bool isVi;
+  const _SlideWelcome();
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final l10n = AppLocalizations.of(context);
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          isVi ? 'Chào mừng đến với' : 'Welcome to',
+          context.l10n.onboardingWelcomeTo,
           textAlign: TextAlign.center,
           style: textTheme.headlineMedium?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterXl),
-        Image.asset(
-          'assets/images/openvault_logo.png',
-          width: 96,
-          height: 96,
-        ),
+        Image.asset('assets/images/openvault_logo.png', width: 96, height: 96),
         const SizedBox(height: OvSpacing.gutterXl),
         _SlideCopy(
           title: l10n.appName,
-          body: isVi
-              ? 'Kho mật khẩu Zero-Knowledge chuẩn Bitwarden, an toàn và tối giản cho mọi thiết bị.'
-              : 'Bitwarden-compatible Zero-Knowledge password vault, secure and minimal across devices.',
+          body: context.l10n.onboardingWelcomeBody,
           isDisplayTitle: true,
         ),
       ],
@@ -337,9 +336,7 @@ class _SlideWelcome extends StatelessWidget {
 }
 
 class _SlideFastLogin extends StatelessWidget {
-  const _SlideFastLogin({required this.isVi});
-
-  final bool isVi;
+  const _SlideFastLogin();
 
   @override
   Widget build(BuildContext context) {
@@ -397,9 +394,11 @@ class _SlideFastLogin extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          isVi ? 'Tài khoản của bạn' : 'Your account',
+                          context.l10n.onboardingYourAccount,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall?.copyWith(color: ov.onSurface),
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurface,
+                          ),
                         ),
                       ),
                       Icon(
@@ -425,7 +424,9 @@ class _SlideFastLogin extends StatelessWidget {
                         height: 32,
                         decoration: BoxDecoration(
                           color: ov.primaryContainer,
-                          borderRadius: BorderRadius.circular(OvRadius.standard),
+                          borderRadius: BorderRadius.circular(
+                            OvRadius.standard,
+                          ),
                         ),
                         alignment: Alignment.center,
                         child: Icon(
@@ -441,7 +442,7 @@ class _SlideFastLogin extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi ? 'Tự động điền' : 'Autofill',
+                              context.l10n.onboardingAutofill,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.labelSmall?.copyWith(
                                 color: ov.primary,
@@ -459,11 +460,7 @@ class _SlideFastLogin extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Icon(
-                        Symbols.touch_app,
-                        size: 18,
-                        color: ov.primary,
-                      ),
+                      Icon(Symbols.touch_app, size: 18, color: ov.primary),
                     ],
                   ),
                 ),
@@ -473,10 +470,8 @@ class _SlideFastLogin extends StatelessWidget {
         ),
         const SizedBox(height: OvSpacing.gutterXl),
         _SlideCopy(
-          title: isVi ? 'Đăng nhập cực nhanh' : 'Effortless Sign-In',
-          body: isVi
-              ? 'Tạo mật khẩu mạnh tức thì và đăng nhập chỉ với một chạm.'
-              : 'Generate strong passwords instantly and sign in with a single tap.',
+          title: context.l10n.onboardingFastLoginTitle,
+          body: context.l10n.onboardingFastLoginBody,
         ),
       ],
     );
@@ -499,17 +494,15 @@ class _TrafficDot extends StatelessWidget {
 }
 
 class _SlideAccessAnywhere extends StatelessWidget {
-  const _SlideAccessAnywhere({required this.isVi});
-
-  final bool isVi;
+  const _SlideAccessAnywhere();
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final devices = [
-      (icon: Symbols.smartphone, label: isVi ? 'Di động' : 'Mobile'),
+      (icon: Symbols.smartphone, label: context.l10n.onboardingDeviceMobile),
       (icon: Symbols.tablet_mac, label: 'Tablet'),
-      (icon: Symbols.web, label: isVi ? 'Trình duyệt' : 'Browser'),
+      (icon: Symbols.web, label: context.l10n.onboardingDeviceBrowser),
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -561,15 +554,17 @@ class _SlideAccessAnywhere extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              Icon(devices[i].icon, size: 18, color: ov.primary),
+                              Icon(
+                                devices[i].icon,
+                                size: 18,
+                                color: ov.primary,
+                              ),
                               const SizedBox(height: OvSpacing.gutterXs),
                               Text(
                                 devices[i].label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
+                                style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(
                                       color: ov.onSurface,
                                       fontWeight: FontWeight.w500,
@@ -588,10 +583,8 @@ class _SlideAccessAnywhere extends StatelessWidget {
         ),
         const SizedBox(height: OvSpacing.gutterXl),
         _SlideCopy(
-          title: isVi ? 'Truy cập mọi nơi' : 'Access Anywhere',
-          body: isVi
-              ? 'Tự động đồng bộ mọi tài khoản trên điện thoại, máy tính bảng và trình duyệt.'
-              : 'Automatically sync your credentials across phone, tablet, and browser.',
+          title: context.l10n.onboardingAccessAnywhereTitle,
+          body: context.l10n.onboardingAccessAnywhereBody,
         ),
       ],
     );
@@ -599,9 +592,7 @@ class _SlideAccessAnywhere extends StatelessWidget {
 }
 
 class _SlideMoreThanPasswords extends StatelessWidget {
-  const _SlideMoreThanPasswords({required this.isVi});
-
-  final bool isVi;
+  const _SlideMoreThanPasswords();
 
   @override
   Widget build(BuildContext context) {
@@ -610,21 +601,21 @@ class _SlideMoreThanPasswords extends StatelessWidget {
     final tiles = [
       (
         icon: Symbols.credit_card,
-        title: isVi ? 'Thẻ thanh toán' : 'Payment Cards',
+        title: context.l10n.onboardingPaymentCards,
         sub: '•••• ••••',
         mono: true,
         accentSub: false,
       ),
       (
         icon: Symbols.badge,
-        title: isVi ? 'Danh tính' : 'Identities',
-        sub: isVi ? 'CCCD · Hộ chiếu' : 'ID · Passport',
+        title: context.l10n.onboardingIdentities,
+        sub: context.l10n.onboardingIdPassport,
         mono: false,
         accentSub: false,
       ),
       (
         icon: Symbols.verified_user,
-        title: isVi ? 'Mã 2FA TOTP' : '2FA TOTP Codes',
+        title: context.l10n.onboardingTotpCodes,
         sub: '••• •••',
         mono: true,
         accentSub: true,
@@ -632,13 +623,15 @@ class _SlideMoreThanPasswords extends StatelessWidget {
       (
         icon: Symbols.passkey,
         title: 'Passkey',
-        sub: isVi ? 'Sinh trắc học' : 'Biometrics',
+        sub: context.l10n.onboardingBiometrics,
         mono: false,
         accentSub: false,
       ),
     ];
 
-    Widget buildTile(({IconData icon, String title, String sub, bool mono, bool accentSub}) t) {
+    Widget buildTile(
+      ({IconData icon, String title, String sub, bool mono, bool accentSub}) t,
+    ) {
       return OvLiquidGlassSurface(
         style: OvGlassStyle.surface,
         showBorder: false,
@@ -709,10 +702,8 @@ class _SlideMoreThanPasswords extends StatelessWidget {
         ),
         const SizedBox(height: OvSpacing.gutterXl),
         _SlideCopy(
-          title: isVi ? 'Không chỉ là mật khẩu' : 'More Than Passwords',
-          body: isVi
-              ? 'Lưu trữ an toàn thẻ tín dụng, danh tính, mã 2FA, passkey và ghi chú bảo mật.'
-              : 'Safely store payment cards, IDs, 2FA codes, passkeys, and secure notes.',
+          title: context.l10n.onboardingMoreThanPasswordsTitle,
+          body: context.l10n.onboardingMoreThanPasswordsBody,
         ),
       ],
     );
@@ -720,9 +711,7 @@ class _SlideMoreThanPasswords extends StatelessWidget {
 }
 
 class _SlideSecureByDesign extends StatelessWidget {
-  const _SlideSecureByDesign({required this.isVi});
-
-  final bool isVi;
+  const _SlideSecureByDesign();
 
   @override
   Widget build(BuildContext context) {
@@ -810,10 +799,8 @@ class _SlideSecureByDesign extends StatelessWidget {
         ),
         const SizedBox(height: OvSpacing.gutterXl),
         _SlideCopy(
-          title: isVi ? 'Bảo mật ngay từ thiết kế' : 'Secure by Design',
-          body: isVi
-              ? 'Mã hóa Zero-Knowledge đầu cuối AES-256 & Argon2id giữ bí mật luôn an toàn.'
-              : 'End-to-end Zero-Knowledge AES-256 & Argon2id encryption keeps your secrets safe.',
+          title: context.l10n.onboardingSecureByDesignTitle,
+          body: context.l10n.onboardingSecureByDesignBody,
         ),
       ],
     );

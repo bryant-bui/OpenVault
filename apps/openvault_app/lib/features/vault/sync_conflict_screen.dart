@@ -7,8 +7,8 @@ import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 
 /// 1:1 Stitch Sync Conflict Resolution Screen (`SYNC_CONFLICT.html`).
 class SyncConflictScreen extends ConsumerStatefulWidget {
@@ -30,13 +30,12 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final vault = ref.watch(vaultStateProvider);
     final conflicts = vault.pendingConflicts;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      backgroundColor: ov.surface,
+      backgroundColor: ov.background,
       body: DotWaveBackground(
         mode: ref.watch(dynamicBackgroundProvider),
         enabled: ref.watch(dynamicBgEnabledProvider),
@@ -57,15 +56,14 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                     Expanded(
                       child: Row(
                         children: [
-                          SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: OvLiquidGlassSurface(
-                              style: OvGlassStyle.pill,
-                              showBorder: false,
-                              isCircle: true,
-                              tintColor: ov.surfaceContainerLowest
-                                  .withValues(alpha: 0.85),
+                          Material(
+                            color: ov.surfaceContainerLowest,
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              hoverColor: ov.surfaceContainerLow.withValues(
+                                alpha: 0.55,
+                              ),
                               onTap: () {
                                 if (context.canPop()) {
                                   context.pop();
@@ -73,11 +71,15 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                                   context.go('/items');
                                 }
                               },
-                              child: Center(
-                                child: Icon(
-                                  Symbols.arrow_back,
-                                  size: 20,
-                                  color: ov.onSurface,
+                              child: SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: Center(
+                                  child: Icon(
+                                    Symbols.arrow_back,
+                                    size: 20,
+                                    color: ov.onSurface,
+                                  ),
                                 ),
                               ),
                             ),
@@ -85,13 +87,12 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                           const SizedBox(width: OvSpacing.gutterMd),
                           Flexible(
                             child: Text(
-                              isVi
-                                  ? 'Xung đột đồng bộ'
-                                  : l10n.vaultConflictTitle,
+                              l10n.syncConflictTitleShort,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: textTheme.headlineMedium
-                                  ?.copyWith(color: ov.onSurface),
+                              style: textTheme.headlineMedium?.copyWith(
+                                color: ov.onSurface,
+                              ),
                             ),
                           ),
                         ],
@@ -110,9 +111,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                         borderRadius: BorderRadius.circular(OvRadius.full),
                       ),
                       child: Text(
-                        isVi
-                            ? '${conflicts.length} mục'
-                            : '${conflicts.length} items',
+                        l10n.favoritesCountItems(conflicts.length),
                         style: textTheme.labelSmall?.copyWith(
                           color: conflicts.isEmpty
                               ? ov.onSurfaceVariant
@@ -133,12 +132,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                           OvSpacing.section,
                         ),
                         children: [
-                          OvLiquidGlassSurface(
-                            style: OvGlassStyle.surface,
-                            showBorder: false,
-                            borderRadius: BorderRadius.circular(OvRadius.xl),
-                            tintColor: ov.surfaceContainerLowest
-                                .withValues(alpha: 0.90),
+                          _FlatCard(
                             padding: const EdgeInsets.all(OvSpacing.gutterXl),
                             child: Column(
                               children: [
@@ -149,12 +143,11 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                                 ),
                                 const SizedBox(height: OvSpacing.gutterSm),
                                 Text(
-                                  isVi
-                                      ? 'Không có xung đột đồng bộ nào đang chờ.'
-                                      : 'No pending sync conflicts.',
+                                  l10n.syncNoPendingSyncConflicts,
                                   textAlign: TextAlign.center,
-                                  style: textTheme.titleMedium
-                                      ?.copyWith(color: ov.onSurface),
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: ov.onSurface,
+                                  ),
                                 ),
                                 const SizedBox(height: OvSpacing.gutterXs),
                                 Text(
@@ -164,31 +157,12 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                                     color: ov.onSurfaceVariant,
                                   ),
                                 ),
-                                const SizedBox(height: OvSpacing.gutterLg),
-                                OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    side: BorderSide.none,
-                                  ),
-                                  onPressed: () => ref
-                                      .read(vaultStateProvider.notifier)
-                                      .simulateDemoConflict(),
-                                  child: Text(
-                                    isVi
-                                        ? 'Mô phỏng xung đột 409'
-                                        : 'Simulate 409 Conflict',
-                                  ),
-                                ),
                               ],
                             ),
                           ),
                         ],
                       )
-                    : _buildConflictResolver(
-                        context,
-                        ov,
-                        isVi,
-                        conflicts.first,
-                      ),
+                    : _buildConflictResolver(context, ov, conflicts.first),
               ),
             ],
           ),
@@ -197,22 +171,25 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
     );
   }
 
-  String _formatRevisionTime(String? raw, bool isVi) {
+  String _formatRevisionTime(String? raw, AppLocalizations l10n) {
     final parsed = DateTime.tryParse(raw ?? '')?.toLocal();
     if (parsed == null) {
-      return isVi ? 'Không rõ thời gian' : 'Unknown time';
+      return l10n.syncUnknownTime;
     }
     final hh = parsed.hour.toString().padLeft(2, '0');
     final mm = parsed.minute.toString().padLeft(2, '0');
-    return isVi
-        ? '${parsed.day}/${parsed.month}/${parsed.year} · $hh:$mm'
-        : '${parsed.month}/${parsed.day}/${parsed.year} · $hh:$mm';
+    return l10n.syncDayMonthYearHourMinute(
+      parsed.day,
+      parsed.month,
+      parsed.year,
+      hh,
+      mm,
+    );
   }
 
   Widget _buildConflictResolver(
     BuildContext context,
     OpenVaultThemeTokens ov,
-    bool isVi,
     VaultConflict conflict,
   ) {
     final textTheme = Theme.of(context).textTheme;
@@ -225,11 +202,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
       ),
       children: [
         // Target Item Summary
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          showBorder: false,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+        _FlatCard(
           padding: const EdgeInsets.all(OvSpacing.gutterLg),
           child: Row(
             children: [
@@ -239,14 +212,6 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                 decoration: BoxDecoration(
                   color: ov.primaryContainer,
                   shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: ov.primaryContainer.withValues(alpha: 0.44),
-                      blurRadius: 32,
-                      spreadRadius: -8,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
                 ),
                 alignment: Alignment.center,
                 child: Icon(
@@ -264,15 +229,15 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                       conflict.localVersion.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          textTheme.titleMedium?.copyWith(color: ov.onSurface),
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
                     ),
                     Text(
-                      isVi
-                          ? 'Mục này đã được chỉnh sửa trên 2 thiết bị khi ngoại tuyến.'
-                          : 'This item was modified on 2 devices while offline.',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      context.l10n.syncThisItemWasModifiedOn,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -285,18 +250,17 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
         // Version 1: Local Device
         _VersionCard(
           icon: Symbols.smartphone,
-          title: isVi ? 'Bản trên thiết bị này' : 'Version on This Device',
-          deviceLabel: isVi ? 'Android · OpenVault Mobile' : 'Android · Mobile',
+          title: context.l10n.syncVersionOnThisDevice,
+          deviceLabel: context.l10n.syncAndroidMobile,
           timeLabel: _formatRevisionTime(
             conflict.localVersion.revisionDate,
-            isVi,
+            context.l10n,
           ),
           passwordPreview: _maskPreview(conflict.localVersion.password),
           notesPreview: conflict.localVersion.notes?.trim().isNotEmpty == true
               ? conflict.localVersion.notes!
-              : conflict.localVersion.subtitle(isVi),
+              : conflict.localVersion.subtitleL10n(context.l10n),
           selected: _selectedLocal,
-          isVi: isVi,
           onTap: () => setState(() => _selectedLocal = true),
         ),
         const SizedBox(height: OvSpacing.gutterLg),
@@ -304,15 +268,17 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
         // Version 2: Cloud
         _VersionCard(
           icon: Symbols.cloud,
-          title: isVi ? 'Bản từ Đám mây' : 'Cloud Version',
-          deviceLabel: isVi ? 'Máy chủ đồng bộ' : 'Cloud sync',
-          timeLabel: _formatRevisionTime(conflict.serverRevisionDate, isVi),
+          title: context.l10n.syncCloudVersion,
+          deviceLabel: context.l10n.syncCloudSync,
+          timeLabel: _formatRevisionTime(
+            conflict.serverRevisionDate,
+            context.l10n,
+          ),
           passwordPreview: _maskPreview(conflict.serverVersion.password),
           notesPreview: conflict.serverVersion.notes?.trim().isNotEmpty == true
               ? conflict.serverVersion.notes!
-              : conflict.serverVersion.subtitle(isVi),
+              : conflict.serverVersion.subtitleL10n(context.l10n),
           selected: !_selectedLocal,
-          isVi: isVi,
           onTap: () => setState(() => _selectedLocal = false),
         ),
         const SizedBox(height: OvSpacing.gutterLg),
@@ -326,11 +292,9 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
             child: InkWell(
               onTap: () => ref
                   .read(vaultStateProvider.notifier)
-                  .resolveConflict(
-                    conflict.itemId,
-                    keepLocal: _selectedLocal,
-                  ),
+                  .resolveConflict(conflict.itemId, keepLocal: _selectedLocal),
               borderRadius: BorderRadius.circular(OvRadius.full),
+              hoverColor: Colors.white.withValues(alpha: 0.08),
               child: Ink(
                 padding: const EdgeInsets.symmetric(
                   horizontal: OvSpacing.gutterMd,
@@ -339,17 +303,9 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                 decoration: BoxDecoration(
                   color: ov.primaryContainer,
                   borderRadius: BorderRadius.circular(OvRadius.full),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ov.primaryContainer.withValues(alpha: 0.44),
-                      blurRadius: 32,
-                      spreadRadius: -8,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
                 ),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 32),
+                  constraints: const BoxConstraints(minHeight: 48),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -357,12 +313,11 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                       const SizedBox(width: OvSpacing.gutterSm),
                       Flexible(
                         child: Text(
-                          isVi
-                              ? 'Áp dụng phiên bản đã chọn'
-                              : 'Apply Selected Version',
+                          context.l10n.syncApplySelectedVersion,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelLarge
-                              ?.copyWith(color: ov.onPrimary),
+                          style: textTheme.labelLarge?.copyWith(
+                            color: ov.onPrimary,
+                          ),
                         ),
                       ),
                     ],
@@ -384,6 +339,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                   .read(vaultStateProvider.notifier)
                   .resolveConflictKeepBoth(conflict.itemId),
               borderRadius: BorderRadius.circular(OvRadius.full),
+              hoverColor: ov.surfaceContainer,
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 44),
                 child: Padding(
@@ -393,12 +349,11 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                   ),
                   child: Center(
                     child: Text(
-                      isVi
-                          ? 'Giữ cả hai thành 2 mục riêng'
-                          : 'Keep Both as 2 Separate Items',
+                      context.l10n.syncKeepBothAs2Separate,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          textTheme.labelLarge?.copyWith(color: ov.onSurface),
+                      style: textTheme.labelLarge?.copyWith(
+                        color: ov.onSurface,
+                      ),
                     ),
                   ),
                 ),
@@ -420,7 +375,6 @@ class _VersionCard extends StatelessWidget {
     required this.passwordPreview,
     required this.notesPreview,
     required this.selected,
-    required this.isVi,
     required this.onTap,
   });
 
@@ -431,7 +385,6 @@ class _VersionCard extends StatelessWidget {
   final String passwordPreview;
   final String notesPreview;
   final bool selected;
-  final bool isVi;
   final VoidCallback onTap;
 
   @override
@@ -439,148 +392,191 @@ class _VersionCard extends StatelessWidget {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(OvRadius.xl),
-      child: OvLiquidGlassSurface(
-        style: OvGlassStyle.surface,
-        showBorder: false,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        tintColor: ov.surfaceContainerLowest
-            .withValues(alpha: selected ? 0.96 : 0.85),
-        padding: const EdgeInsets.all(OvSpacing.gutterLg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Row(
-                    children: [
-                      Icon(
-                        icon,
-                        size: 20,
-                        color: selected
-                            ? ov.primaryContainer
-                            : ov.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Flexible(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleMedium
-                              ?.copyWith(color: ov.onSurface),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: OvSpacing.gutterSm),
-                AnimatedContainer(
-                  duration: OvMotion.stateChange,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterSm,
-                    vertical: OvSpacing.gutterXs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? ov.primaryContainer
-                        : ov.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                  child: Text(
-                    selected
-                        ? (isVi ? 'Đã chọn' : 'Selected')
-                        : (isVi ? 'Chọn' : 'Select'),
-                    style: textTheme.labelSmall?.copyWith(
-                      color:
-                          selected ? ov.onPrimary : ov.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: Text(
-                    deviceLabel,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
-                  ),
-                ),
-                Text(
-                  timeLabel,
-                  style: OpenVaultTheme.monoStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w400,
-                    color: ov.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            Container(
-              padding: const EdgeInsets.all(OvSpacing.gutterMd),
-              decoration: BoxDecoration(
-                color: ov.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(OvRadius.lg),
-              ),
-              child: Column(
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+        child: _FlatCard(
+          tint: selected
+              ? ov.primaryContainer.withValues(alpha: 0.07)
+              : ov.surfaceContainerLowest,
+          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        isVi ? 'Mật khẩu' : 'Password',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Flexible(
-                        child: Text(
-                          passwordPreview,
-                          overflow: TextOverflow.ellipsis,
-                          style: OpenVaultTheme.monoStyle(
-                            fontSize: 13,
-                            color: ov.onSurface,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          icon,
+                          size: 20,
+                          color: selected
+                              ? ov.primaryContainer
+                              : ov.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleMedium?.copyWith(
+                              color: ov.onSurface,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: OvSpacing.gutterXs),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        isVi ? 'Ghi chú' : 'Notes',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  AnimatedContainer(
+                    duration: OvMotion.stateChange,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterSm,
+                      vertical: OvSpacing.gutterXs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: selected
+                          ? ov.primaryContainer
+                          : ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Text(
+                      selected
+                          ? (context.l10n.syncSelected)
+                          : (context.l10n.syncSelect),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: selected ? ov.onPrimary : ov.onSurfaceVariant,
                       ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Flexible(
-                        child: Text(
-                          notesPreview,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: textTheme.bodySmall
-                              ?.copyWith(color: ov.onSurface),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: OvSpacing.gutterMd),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Flexible(
+                    child: Text(
+                      deviceLabel,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    timeLabel,
+                    style: OpenVaultTheme.monoStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w400,
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: OvSpacing.gutterMd),
+              Container(
+                padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(OvRadius.lg),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          context.l10n.homePassword,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Flexible(
+                          child: Text(
+                            passwordPreview,
+                            overflow: TextOverflow.ellipsis,
+                            style: OpenVaultTheme.monoStyle(
+                              fontSize: 13,
+                              color: ov.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: OvSpacing.gutterXs),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          context.l10n.vaultPlusFilterNotes,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Flexible(
+                          child: Text(
+                            notesPreview,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.end,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurface,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// Flat white Stitch card: solid fill, no grey outline, no gradient.
+class _FlatCard extends StatelessWidget {
+  const _FlatCard({required this.child, this.padding, this.tint});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Container(
+      decoration: BoxDecoration(
+        color: tint ?? ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        boxShadow: [
+          BoxShadow(
+            color: ov.onSurface.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        child: Material(
+          color: Colors.transparent,
+          child: Padding(
+            padding: padding ?? const EdgeInsets.all(OvSpacing.gutterLg),
+            child: child,
+          ),
         ),
       ),
     );

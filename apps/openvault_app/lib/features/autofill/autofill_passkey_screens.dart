@@ -11,7 +11,7 @@ import '../../core/data/vault_repository.dart';
 import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
+import '../../l10n/l10n_ext.dart';
 
 /// Normalizes a raw URL or host string to lowercase host without scheme, path, port, or `www.`.
 String normalizeAutofillHost(String raw) {
@@ -67,7 +67,9 @@ String? detectLookalikeDomain(
   }
 
   if (current.startsWith('xn--')) {
-    return normalizedSaved.isNotEmpty ? normalizedSaved.first : 'punycode-domain';
+    return normalizedSaved.isNotEmpty
+        ? normalizedSaved.first
+        : 'punycode-domain';
   }
 
   for (final saved in normalizedSaved) {
@@ -108,25 +110,27 @@ List<VaultItem> matchAutofillLogins({
   }
 
   final logins = activeItems.where((i) => i.kind == VaultItemKind.login);
-  return logins.where((item) {
-    for (final rawUri in item.uris) {
-      final trimmedUri = rawUri.trim().toLowerCase();
-      if (pkg.isNotEmpty && trimmedUri == 'androidapp://$pkg') {
-        return true;
-      }
-      if (domain.isNotEmpty) {
-        final host = normalizeAutofillHost(rawUri);
-        if (host.isEmpty) continue;
-        if (host == domain) {
-          return true;
+  return logins
+      .where((item) {
+        for (final rawUri in item.uris) {
+          final trimmedUri = rawUri.trim().toLowerCase();
+          if (pkg.isNotEmpty && trimmedUri == 'androidapp://$pkg') {
+            return true;
+          }
+          if (domain.isNotEmpty) {
+            final host = normalizeAutofillHost(rawUri);
+            if (host.isEmpty) continue;
+            if (host == domain) {
+              return true;
+            }
+            if (item.allowSubdomain && domain.endsWith('.$host')) {
+              return true;
+            }
+          }
         }
-        if (item.allowSubdomain && domain.endsWith('.$host')) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }).toList(growable: false);
+        return false;
+      })
+      .toList(growable: false);
 }
 
 VaultItem? findExistingLoginForSave({
@@ -187,13 +191,12 @@ class AutofillPickerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
     final vault = ref.watch(vaultStateProvider);
     final normDomain = normalizeAutofillHost(targetDomain ?? '');
-    final spoofedFrom = (auth.isUnlocked &&
-            vault.antiPhishingEnabled &&
-            normDomain.isNotEmpty)
+    final spoofedFrom =
+        (auth.isUnlocked && vault.antiPhishingEnabled && normDomain.isNotEmpty)
         ? detectLookalikeDomain(
             normDomain,
             vault.activeItems
@@ -212,104 +215,77 @@ class AutofillPickerScreen extends ConsumerWidget {
         ? targetDomain!.trim()
         : (targetPackage?.trim() ?? '');
 
-    return Scaffold(
-      backgroundColor: ov.background,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
+    return _OvSheetScaffold(
+      title: l10n.autofillOpenVaultAutofill2,
+      headerExtra: targetLabel.isEmpty
+          ? null
+          : Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterMd,
+                vertical: OvSpacing.gutterSm,
+              ),
+              decoration: BoxDecoration(
+                color: ov.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(OvRadius.full),
+              ),
+              child: Row(
           children: [
-            _OvOverlayHeader(title: isVi ? 'Tự động điền OpenVault' : 'OpenVault Autofill'),
-            const SizedBox(height: OvSpacing.gutterLg),
-            if (targetLabel.isNotEmpty) ...[
-              OvLiquidGlassSurface(
-                style: OvGlassStyle.pill,
-                showBorder: false,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: OvSpacing.gutterMd,
-                  vertical: OvSpacing.gutterSm,
-                ),
-                child: Row(
-                  children: [
-                    Icon(Symbols.lock, size: 16, color: ov.success),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: Text(
-                        targetLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelMedium?.copyWith(
-                          color: ov.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Flexible(
-                      flex: 0,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterSm,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: ov.accentSoft,
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                        ),
-                        child: Text(
-                          isVi ? 'Tự động điền Android' : 'Android Autofill',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ov.primary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+            Icon(Symbols.lock, size: 16, color: ov.success),
+            const SizedBox(width: OvSpacing.gutterSm),
+            Expanded(
+              child: Text(
+                targetLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelMedium?.copyWith(
+                  color: ov.onSurface,
                 ),
               ),
-              const SizedBox(height: OvSpacing.gutterLg),
-            ],
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              showBorder: false,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: Column(
+            ),
+            const SizedBox(width: OvSpacing.gutterSm),
+            Flexible(
+              flex: 0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterSm,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: ov.accentSoft,
+                  borderRadius: BorderRadius.circular(OvRadius.full),
+                ),
+                child: Text(
+                  l10n.autofillAndroidAutofill,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: ov.primary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+            ),
+      child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: ov.accentSoft,
-                          borderRadius: BorderRadius.circular(OvRadius.standard),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Symbols.shield,
-                          size: 20,
-                          color: ov.primary,
-                        ),
-                      ),
+                      _OvIconBadge(icon: Symbols.shield),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi
-                                  ? 'Gợi ý từ OpenVault'
-                                  : 'OpenVault Suggestions',
+                              l10n.autofillOpenVaultSuggestions,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.titleSmall,
                             ),
                             Text(
-                              isVi
-                                  ? '${matches.length} mục khớp'
-                                  : '${matches.length} matching items',
+                              l10n.autofillMatchingItems(matches.length),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
@@ -331,16 +307,10 @@ class AutofillPickerScreen extends ConsumerWidget {
                       ),
                       child: Column(
                         children: [
-                          Icon(
-                            Symbols.lock,
-                            size: 28,
-                            color: ov.primary,
-                          ),
+                          Icon(Symbols.lock, size: 28, color: ov.primary),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
-                            isVi
-                                ? 'Kho đang khóa — hãy mở khóa để xem gợi ý tự động điền.'
-                                : 'Vault is locked — unlock to view autofill suggestions.',
+                            l10n.autofillVaultIsLockedUnlockToViewAutofillSuggestions,
                             textAlign: TextAlign.center,
                             style: textTheme.bodySmall?.copyWith(
                               color: ov.onSurfaceVariant,
@@ -348,6 +318,7 @@ class AutofillPickerScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           FilledButton.icon(
+                          style: _ovPrimaryButtonStyle(ov),
                             onPressed: () {
                               final q = normDomain.isNotEmpty
                                   ? '?domain=${Uri.encodeQueryComponent(normDomain)}'
@@ -356,9 +327,7 @@ class AutofillPickerScreen extends ConsumerWidget {
                             },
                             icon: const Icon(Symbols.fingerprint, size: 18),
                             label: Text(
-                              isVi
-                                  ? 'Mở khóa để tự động điền'
-                                  : 'Unlock to Autofill',
+                              l10n.autofillUnlockToAutofill,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -370,21 +339,18 @@ class AutofillPickerScreen extends ConsumerWidget {
                     Container(
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       decoration: BoxDecoration(
-                        color: ov.errorContainer.withValues(alpha: 0.65),
+                        color: ov.errorContainer,
                         borderRadius: BorderRadius.circular(OvRadius.md),
                       ),
                       child: Column(
                         children: [
-                          Icon(
-                            Symbols.gpp_maybe,
-                            size: 28,
-                            color: ov.error,
-                          ),
+                          Icon(Symbols.gpp_maybe, size: 28, color: ov.error),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
-                            isVi
-                                ? 'Tên miền lạ ($normDomain) gần giống $spoofedFrom — đã chặn gợi ý tự động điền.'
-                                : 'Suspicious domain ($normDomain) looks like $spoofedFrom — autofill suggestions blocked.',
+                            l10n.autofillSuspiciousDomainLooksLikeAutofillSuggestions(
+                              normDomain,
+                              spoofedFrom,
+                            ),
                             textAlign: TextAlign.center,
                             style: textTheme.bodySmall?.copyWith(
                               color: ov.error,
@@ -392,12 +358,13 @@ class AutofillPickerScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           FilledButton.icon(
+                          style: _ovPrimaryButtonStyle(ov),
                             onPressed: () => context.push(
                               '/autofill/phishing?suspicious=${Uri.encodeQueryComponent(normDomain)}&saved=${Uri.encodeQueryComponent(spoofedFrom)}',
                             ),
                             icon: const Icon(Symbols.shield, size: 18),
                             label: Text(
-                              isVi ? 'Xem cảnh báo bảo mật' : 'View Warning',
+                              l10n.autofillViewWarning,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -421,9 +388,7 @@ class AutofillPickerScreen extends ConsumerWidget {
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
-                            isVi
-                                ? 'Chưa có thông tin đăng nhập khớp với trang này.'
-                                : 'No saved logins match this app or domain yet.',
+                            l10n.autofillNoSavedLoginsMatchThisAppOrDomain,
                             textAlign: TextAlign.center,
                             style: textTheme.bodySmall?.copyWith(
                               color: ov.onSurfaceVariant,
@@ -437,7 +402,6 @@ class AutofillPickerScreen extends ConsumerWidget {
                       if (i > 0) const SizedBox(height: OvSpacing.gutterSm),
                       _AutofillMatchTile(
                         item: matches[i],
-                        isVi: isVi,
                         onTap: () {
                           if (onSelectItem != null) {
                             onSelectItem!(matches[i]);
@@ -453,20 +417,21 @@ class AutofillPickerScreen extends ConsumerWidget {
                       final scale = MediaQuery.textScalerOf(context).scale(1);
                       final stacked = constraints.maxWidth < 300 || scale > 1.3;
                       final openVaultBtn = OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(side: BorderSide.none),
+                        style: _ovSecondaryButtonStyle(ov),
                         onPressed: () => context.go('/items'),
                         icon: const Icon(Symbols.open_in_new, size: 18),
                         label: Text(
-                          isVi ? 'Mở kho OpenVault' : 'Open OpenVault',
+                          l10n.autofillOpenOpenVault,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       );
-                      final genBtn = FilledButton.tonalIcon(
+                      final genBtn = FilledButton.icon(
+                        style: _ovSecondaryButtonStyle(ov),
                         onPressed: () => context.push('/generator'),
                         icon: const Icon(Symbols.password, size: 18),
                         label: Text(
-                          isVi ? 'Tạo mật khẩu mới' : 'New Password',
+                          l10n.autofillNewPassword,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -491,29 +456,21 @@ class AutofillPickerScreen extends ConsumerWidget {
                     },
                   ),
                 ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
 }
 
 class _AutofillMatchTile extends StatelessWidget {
-  const _AutofillMatchTile({
-    required this.item,
-    required this.isVi,
-    required this.onTap,
-  });
+  const _AutofillMatchTile({required this.item, required this.onTap});
 
   final VaultItem item;
-  final bool isVi;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     return Material(
       color: ov.surfaceContainerLow,
@@ -544,7 +501,7 @@ class _AutofillMatchTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      item.subtitle(isVi),
+                      item.subtitleL10n(l10n),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.bodySmall?.copyWith(
@@ -564,7 +521,7 @@ class _AutofillMatchTile extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: ov.secondaryContainer.withValues(alpha: 0.72),
+                      color: ov.secondaryContainer,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                     ),
                     child: Text(
@@ -577,11 +534,7 @@ class _AutofillMatchTile extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: OvSpacing.gutterXs),
-              Icon(
-                Symbols.arrow_forward,
-                size: 18,
-                color: ov.onSurfaceVariant,
-              ),
+              Icon(Symbols.arrow_forward, size: 18, color: ov.onSurfaceVariant),
             ],
           ),
         ),
@@ -626,13 +579,11 @@ class _AutofillQuickUnlockScreenState
 
   Future<void> _unlockWithBiometric() async {
     if (_busy) return;
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final auth = ref.read(authStateProvider);
     if (!auth.biometricEnabled) {
       setState(() {
-        _error = isVi
-            ? 'Mở khóa sinh trắc học chưa được bật trong Cài đặt.'
-            : 'Biometric unlock is not enabled in Settings.';
+        _error = l10n.autofillBiometricUnlockIsNotEnabledInSettings;
       });
       return;
     }
@@ -642,9 +593,7 @@ class _AutofillQuickUnlockScreenState
       _error = null;
     });
 
-    final reason = isVi
-        ? 'Xác thực để tự động điền từ OpenVault'
-        : 'Authenticate to autofill from OpenVault';
+    final reason = l10n.autofillAuthenticateToAutofillFromOpenVault;
     bool passed = false;
     try {
       if (widget.biometricAuthenticator != null) {
@@ -664,21 +613,19 @@ class _AutofillQuickUnlockScreenState
     if (!passed) {
       setState(() {
         _busy = false;
-        _error = isVi
-            ? 'Xác thực sinh trắc học không thành công.'
-            : 'Biometric authentication failed.';
+        _error = l10n.autofillBiometricAuthenticationFailed;
       });
       return;
     }
 
-    final ok = await ref.read(authStateProvider.notifier).unlockWithBiometrics();
+    final ok = await ref
+        .read(authStateProvider.notifier)
+        .unlockWithBiometrics();
     if (!mounted) return;
     setState(() => _busy = false);
     if (!ok) {
       setState(() {
-        _error = isVi
-            ? 'Không thể mở khóa kho.'
-            : 'Unable to unlock vault.';
+        _error = l10n.autofillUnableToUnlockVault;
       });
       return;
     }
@@ -687,13 +634,11 @@ class _AutofillQuickUnlockScreenState
 
   Future<void> _unlockWithPassword() async {
     if (_busy) return;
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final pw = _pwCtrl.text;
     if (pw.isEmpty) {
       setState(() {
-        _error = isVi
-            ? 'Vui lòng nhập Mật khẩu chính.'
-            : 'Please enter your Master Password.';
+        _error = l10n.settingsPleaseEnterYourMasterPassword;
       });
       return;
     }
@@ -709,10 +654,9 @@ class _AutofillQuickUnlockScreenState
     setState(() => _busy = false);
     if (!ok) {
       setState(() {
-        _error = ref.read(authStateProvider).lastError ??
-            (isVi
-                ? 'Mật khẩu chính không chính xác.'
-                : 'Incorrect Master Password.');
+        _error =
+            ref.read(authStateProvider).lastError ??
+            (l10n.autofillIncorrectMasterPassword);
       });
       return;
     }
@@ -731,51 +675,25 @@ class _AutofillQuickUnlockScreenState
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
     final domain = widget.targetDomain?.trim() ?? '';
 
-    return Scaffold(
-      backgroundColor: ov.background,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          children: [
-            _OvOverlayHeader(title: isVi ? 'Mở khóa nhanh' : 'Quick Unlock'),
-            const SizedBox(height: OvSpacing.gutterLg),
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              showBorder: false,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              padding: const EdgeInsets.all(OvSpacing.gutterXl),
-              child: Column(
+    return _OvSheetScaffold(
+      title: l10n.autofillQuickUnlock,
+      child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: ov.accentSoft,
-                          borderRadius: BorderRadius.circular(OvRadius.standard),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Symbols.shield,
-                          size: 22,
-                          color: ov.primary,
-                        ),
-                      ),
+                      _OvIconBadge(icon: Symbols.shield),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi
-                                  ? 'OpenVault · Tự động điền'
-                                  : 'OpenVault · Autofill',
+                              l10n.autofillOpenVaultAutofill,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.titleSmall,
@@ -807,11 +725,7 @@ class _AutofillQuickUnlockScreenState
                       ),
                       child: Row(
                         children: [
-                          Icon(
-                            Symbols.public,
-                            size: 16,
-                            color: ov.primary,
-                          ),
+                          Icon(Symbols.public, size: 16, color: ov.primary),
                           const SizedBox(width: OvSpacing.gutterSm),
                           Expanded(
                             child: Text(
@@ -831,14 +745,22 @@ class _AutofillQuickUnlockScreenState
                       onTap: _busy ? null : _unlockWithBiometric,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       child: Container(
-                        width: 72,
-                        height: 72,
+                        width: 96,
+                        height: 96,
                         decoration: BoxDecoration(
-                          color: ov.primaryContainer,
+                          color: ov.surfaceContainerLow,
                           shape: BoxShape.circle,
                         ),
                         alignment: Alignment.center,
-                        child: _busy
+                        child: Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: ov.primary,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: _busy
                             ? SizedBox(
                                 width: 24,
                                 height: 24,
@@ -849,29 +771,28 @@ class _AutofillQuickUnlockScreenState
                               )
                             : Icon(
                                 Symbols.fingerprint,
-                                size: 36,
+                                size: 32,
                                 color: ov.onPrimary,
                               ),
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
                   Text(
-                    isVi
-                        ? 'Mở khóa để tự động điền'
-                        : 'Unlock to Autofill',
+                    l10n.autofillUnlockToAutofill,
                     textAlign: TextAlign.center,
                     style: textTheme.titleMedium,
                   ),
                   const SizedBox(height: OvSpacing.gutterXs),
                   Text(
                     domain.isNotEmpty
-                        ? (isVi
-                            ? 'Chạm cảm biến vân tay để mở khóa và điền vào $domain.'
-                            : 'Touch the fingerprint sensor to unlock and fill into $domain.')
-                        : (isVi
-                            ? 'Chạm cảm biến vân tay để mở khóa nhanh.'
-                            : 'Touch the fingerprint sensor for quick unlock.'),
+                        ? (l10n
+                              .autofillTouchTheFingerprintSensorToUnlockAndFill(
+                                domain,
+                              ))
+                        : (l10n
+                              .autofillTouchTheFingerprintSensorForQuickUnlock),
                     textAlign: TextAlign.center,
                     style: textTheme.bodySmall?.copyWith(
                       color: ov.onSurfaceVariant,
@@ -882,7 +803,7 @@ class _AutofillQuickUnlockScreenState
                     Container(
                       padding: const EdgeInsets.all(OvSpacing.gutterMd),
                       decoration: BoxDecoration(
-                        color: ov.errorContainer.withValues(alpha: 0.65),
+                        color: ov.errorContainer,
                         borderRadius: BorderRadius.circular(OvRadius.md),
                       ),
                       child: Text(
@@ -894,9 +815,7 @@ class _AutofillQuickUnlockScreenState
                   if (_showMasterPassword) ...[
                     const SizedBox(height: OvSpacing.gutterLg),
                     _OvFlatField(
-                      label: isVi
-                          ? 'Mật khẩu chính OpenVault'
-                          : 'OpenVault Master Password',
+                      label: l10n.autofillOpenVaultMasterPassword,
                       controller: _pwCtrl,
                       icon: Symbols.lock,
                       obscureText: true,
@@ -905,11 +824,10 @@ class _AutofillQuickUnlockScreenState
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
                     FilledButton.icon(
+                          style: _ovPrimaryButtonStyle(ov),
                       onPressed: _busy ? null : _unlockWithPassword,
                       icon: const Icon(Symbols.lock, size: 18),
-                      label: Text(
-                        isVi ? 'Mở khóa & Điền ngay' : 'Unlock & Fill',
-                      ),
+                      label: Text(l10n.autofillUnlockFill),
                     ),
                   ],
                   const SizedBox(height: OvSpacing.gutterMd),
@@ -918,26 +836,25 @@ class _AutofillQuickUnlockScreenState
                       final scale = MediaQuery.textScalerOf(context).scale(1);
                       final stacked = constraints.maxWidth < 300 || scale > 1.3;
                       final cancelBtn = OutlinedButton(
-                        style: OutlinedButton.styleFrom(side: BorderSide.none),
+                        style: _ovSecondaryButtonStyle(ov),
                         onPressed: _busy
                             ? null
                             : () => Navigator.of(context).maybePop(false),
-                        child: Text(isVi ? 'Hủy' : 'Cancel'),
+                        child: Text(l10n.vaultCancel),
                       );
                       final toggleBtn = TextButton.icon(
+                        style: _ovSecondaryButtonStyle(ov),
                         onPressed: _busy
                             ? null
                             : () => setState(() {
-                                  _showMasterPassword = !_showMasterPassword;
-                                  _error = null;
-                                }),
+                                _showMasterPassword = !_showMasterPassword;
+                                _error = null;
+                              }),
                         icon: const Icon(Symbols.password, size: 18),
                         label: Text(
                           _showMasterPassword
-                              ? (isVi ? 'Ẩn mật khẩu chính' : 'Hide password')
-                              : (isVi
-                                  ? 'Dùng Mật khẩu chính'
-                                  : 'Use Master Password'),
+                              ? (l10n.autofillHidePassword2)
+                              : (l10n.autofillUseMasterPassword),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -962,10 +879,6 @@ class _AutofillQuickUnlockScreenState
                     },
                   ),
                 ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1041,16 +954,14 @@ class _AutofillSavePasswordScreenState
   }
 
   Future<void> _saveToVault() async {
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final domain = _domainCtrl.text.trim();
     final username = _userCtrl.text.trim();
     final password = _pwCtrl.text;
 
     if (domain.isEmpty || password.isEmpty) {
       setState(() {
-        _error = isVi
-            ? 'Vui lòng nhập tên miền và mật khẩu.'
-            : 'Please enter both domain and password.';
+        _error = l10n.autofillPleaseEnterBothDomainAndPassword;
       });
       return;
     }
@@ -1110,65 +1021,38 @@ class _AutofillSavePasswordScreenState
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final vault = ref.watch(vaultStateProvider);
     final folders = vault.folders;
-    final isDuplicate = findExistingLoginForSave(
+    final isDuplicate =
+        findExistingLoginForSave(
           activeItems: vault.activeItems,
           domain: _domainCtrl.text,
           username: _userCtrl.text,
         ) !=
         null;
 
-    return Scaffold(
-      backgroundColor: ov.background,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          children: [
-            _OvOverlayHeader(title: isVi ? 'Lưu mật khẩu mới' : 'Save New Password'),
-            const SizedBox(height: OvSpacing.gutterLg),
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              showBorder: false,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: Column(
+    return _OvSheetScaffold(
+      title: l10n.autofillSaveNewPassword,
+      child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: ov.accentSoft,
-                          borderRadius: BorderRadius.circular(OvRadius.standard),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Symbols.shield,
-                          size: 20,
-                          color: ov.primary,
-                        ),
-                      ),
+                      _OvIconBadge(icon: Symbols.shield),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi
-                                  ? 'Lưu vào OpenVault?'
-                                  : 'Save to OpenVault?',
+                              l10n.autofillSaveToOpenVault2,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.titleSmall,
                             ),
                             Text(
-                              isVi
-                                  ? 'Mã hóa đầu cuối trước khi đồng bộ'
-                                  : 'End-to-end encrypted before sync',
+                              l10n.autofillEndToEndEncryptedBeforeSync,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
@@ -1192,8 +1076,8 @@ class _AutofillSavePasswordScreenState
                           ),
                           child: Text(
                             isDuplicate
-                                ? (isVi ? 'Cập nhật' : 'Update')
-                                : (isVi ? 'Mục mới' : 'New item'),
+                                ? (l10n.autofillUpdate)
+                                : (l10n.autofillNewItem),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: textTheme.labelSmall?.copyWith(
@@ -1203,7 +1087,7 @@ class _AutofillSavePasswordScreenState
                         ),
                       ),
                       IconButton(
-                        tooltip: isVi ? 'Đóng' : 'Close',
+                        tooltip: l10n.settingsClose,
                         onPressed: () => Navigator.of(context).maybePop(false),
                         icon: const Icon(Symbols.close),
                       ),
@@ -1211,30 +1095,29 @@ class _AutofillSavePasswordScreenState
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
                   _OvFlatField(
-                    label: isVi ? 'Trang web / Ứng dụng' : 'Site / App',
+                    label: l10n.autofillSiteApp,
                     controller: _domainCtrl,
                     icon: Symbols.public,
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
                   _OvFlatField(
-                    label: isVi ? 'Tài khoản' : 'Username',
+                    label: l10n.autofillUsername,
                     controller: _userCtrl,
                     icon: Symbols.person,
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
                   _OvFlatField(
-                    label: isVi ? 'Mật khẩu' : 'Password',
+                    label: l10n.autofillPassword,
                     controller: _pwCtrl,
                     icon: Symbols.password,
                     obscureText: _obscurePw,
                     trailing: IconButton(
                       tooltip: _obscurePw
-                          ? (isVi ? 'Hiện mật khẩu' : 'Show password')
-                          : (isVi ? 'Ẩn mật khẩu' : 'Hide password'),
-                      onPressed: () =>
-                          setState(() => _obscurePw = !_obscurePw),
+                          ? (l10n.autofillShowPassword)
+                          : (l10n.autofillHidePassword),
+                      onPressed: () => setState(() => _obscurePw = !_obscurePw),
                       icon: Icon(
                         _obscurePw
                             ? Symbols.visibility
@@ -1246,9 +1129,8 @@ class _AutofillSavePasswordScreenState
                   Align(
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      isVi ? 'Thư mục lưu trữ' : 'Folder',
-                      style: textTheme.labelSmall
-                          ?.copyWith(color: ov.primary),
+                      l10n.autofillFolder,
+                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterXs),
@@ -1258,18 +1140,16 @@ class _AutofillSavePasswordScreenState
                     children: [
                       _OvSelectPill(
                         icon: Symbols.folder_off,
-                        label: isVi ? 'Không có thư mục' : 'No folder',
+                        label: l10n.autofillNoFolder,
                         selected: _selectedFolderId == null,
-                        onTap: () =>
-                            setState(() => _selectedFolderId = null),
+                        onTap: () => setState(() => _selectedFolderId = null),
                       ),
                       for (final f in folders)
                         _OvSelectPill(
                           icon: Symbols.folder,
                           label: f.name,
                           selected: _selectedFolderId == f.id,
-                          onTap: () =>
-                              setState(() => _selectedFolderId = f.id),
+                          onTap: () => setState(() => _selectedFolderId = f.id),
                         ),
                     ],
                   ),
@@ -1282,14 +1162,13 @@ class _AutofillSavePasswordScreenState
                   ],
                   const SizedBox(height: OvSpacing.gutterLg),
                   FilledButton.icon(
+                          style: _ovPrimaryButtonStyle(ov),
                     onPressed: _saveToVault,
                     icon: const Icon(Symbols.check_circle, size: 18),
                     label: Text(
                       isDuplicate
-                          ? (isVi
-                              ? 'Cập nhật trong OpenVault'
-                              : 'Update in OpenVault')
-                          : (isVi ? 'Lưu vào OpenVault' : 'Save to OpenVault'),
+                          ? (l10n.autofillUpdateInOpenVault)
+                          : (l10n.autofillSaveToOpenVault),
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
@@ -1298,18 +1177,19 @@ class _AutofillSavePasswordScreenState
                       final scale = MediaQuery.textScalerOf(context).scale(1);
                       final stacked = constraints.maxWidth < 300 || scale > 1.3;
                       final notNowBtn = OutlinedButton(
-                        style: OutlinedButton.styleFrom(side: BorderSide.none),
+                        style: _ovSecondaryButtonStyle(ov),
                         onPressed: () => Navigator.of(context).maybePop(false),
                         child: Text(
-                          isVi ? 'Không phải lúc này' : 'Not now',
+                          l10n.autofillNotNow,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       );
                       final neverBtn = TextButton(
+                        style: _ovSecondaryButtonStyle(ov),
                         onPressed: _neverSave,
                         child: Text(
-                          isVi ? 'Không bao giờ lưu' : 'Never save',
+                          l10n.autofillNeverSave,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -1334,10 +1214,6 @@ class _AutofillSavePasswordScreenState
                     },
                   ),
                 ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1360,14 +1236,13 @@ class _PasskeyProviderEntryScreenState
   int _tabIndex = 0;
   String? _statusMessage;
 
-  Future<void> _openCredentialSettings(bool isVi) async {
+  Future<void> _openCredentialSettings() async {
+    final l10n = context.l10n;
     final opened = await NativeAndroidBridge.openCredentialProviderSettings();
     if (!mounted) return;
     if (!opened) {
       setState(() {
-        _statusMessage = isVi
-            ? 'Không thể mở Trình quản lý thông tin xác thực hệ thống trên thiết bị này. Vào Cài đặt Android → Mật khẩu, khóa truy cập & tài khoản để chọn OpenVault.'
-            : 'System Credential Manager settings could not be opened on this device. Open Android Settings → Passwords, passkeys & accounts to select OpenVault.';
+        _statusMessage = l10n.autofillSystemCredentialManagerSettingsCouldNotBe;
       });
     } else {
       setState(() => _statusMessage = null);
@@ -1378,63 +1253,37 @@ class _PasskeyProviderEntryScreenState
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
-    final isUnlocked = ref.watch(
-      authStateProvider.select((a) => a.isUnlocked),
-    );
+    final l10n = context.l10n;
+    final isUnlocked = ref.watch(authStateProvider.select((a) => a.isUnlocked));
     final passkeyItems = isUnlocked
         ? ref
-            .watch(vaultStateProvider)
-            .activeItems
-            .where((i) => i.hasPasskey)
-            .toList(growable: false)
+              .watch(vaultStateProvider)
+              .activeItems
+              .where((i) => i.hasPasskey)
+              .toList(growable: false)
         : const <VaultItem>[];
 
-    return Scaffold(
-      backgroundColor: ov.background,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          children: [
-            _OvOverlayHeader(title: isVi ? 'Trình cung cấp Passkey' : 'Passkey Provider'),
-            const SizedBox(height: OvSpacing.gutterLg),
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              showBorder: false,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: Column(
+    return _OvSheetScaffold(
+      title: l10n.settingsPasskeyProvider,
+      child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: ov.accentSoft,
-                          borderRadius: BorderRadius.circular(OvRadius.standard),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(Symbols.key, size: 22, color: ov.primary),
-                      ),
+                      _OvIconBadge(icon: Symbols.key),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi
-                                  ? 'Đăng nhập bằng Passkey'
-                                  : 'Sign in with Passkey',
+                              l10n.autofillSignInWithPasskey,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.titleSmall,
                             ),
                             Text(
-                              isVi
-                                  ? 'OpenVault · Trình cung cấp Android 14+'
-                                  : 'OpenVault · Android 14+ Provider',
+                              l10n.autofillPasskeyNotYetAvailableTitle,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
@@ -1447,11 +1296,40 @@ class _PasskeyProviderEntryScreenState
                     ],
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
-                  Row(
+                  Container(
+                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.md),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Symbols.info, size: 20, color: ov.primary),
+                        const SizedBox(width: OvSpacing.gutterMd),
+                        Expanded(
+                          child: Text(
+                            l10n.autofillPasskeyNotYetAvailableBody,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterMd),
+                  Container(
+                    padding: const EdgeInsets.all(OvSpacing.gutterXs),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Row(
                     children: [
                       Expanded(
                         child: _PasskeyTabPill(
-                          label: isVi ? 'Passkey đã lưu' : 'Saved Passkeys',
+                          label: l10n.autofillSavedPasskeys,
                           selected: _tabIndex == 0,
                           onTap: () => setState(() => _tabIndex = 0),
                         ),
@@ -1459,12 +1337,13 @@ class _PasskeyProviderEntryScreenState
                       const SizedBox(width: OvSpacing.gutterSm),
                       Expanded(
                         child: _PasskeyTabPill(
-                          label: isVi ? 'Cài đặt hệ thống' : 'System Setup',
+                          label: l10n.autofillSystemSetup,
                           selected: _tabIndex == 1,
                           onTap: () => setState(() => _tabIndex = 1),
                         ),
                       ),
                     ],
+                    ),
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
                   if (_tabIndex == 0) ...[
@@ -1477,16 +1356,10 @@ class _PasskeyProviderEntryScreenState
                         ),
                         child: Column(
                           children: [
-                            Icon(
-                              Symbols.lock,
-                              size: 28,
-                              color: ov.primary,
-                            ),
+                            Icon(Symbols.lock, size: 28, color: ov.primary),
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              isVi
-                                  ? 'Kho đang khóa — mở khóa để xem Passkey đã lưu.'
-                                  : 'Vault is locked — unlock to view saved passkeys.',
+                              l10n.autofillVaultIsLockedUnlockToViewSavedPasskeys,
                               textAlign: TextAlign.center,
                               style: textTheme.bodySmall?.copyWith(
                                 color: ov.onSurfaceVariant,
@@ -1494,10 +1367,11 @@ class _PasskeyProviderEntryScreenState
                             ),
                             const SizedBox(height: OvSpacing.gutterMd),
                             FilledButton.icon(
+                          style: _ovPrimaryButtonStyle(ov),
                               onPressed: () => context.push('/autofill/unlock'),
                               icon: const Icon(Symbols.fingerprint, size: 18),
                               label: Text(
-                                isVi ? 'Mở khóa để xem Passkey' : 'Unlock Vault',
+                                l10n.autofillUnlockVault,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -1521,9 +1395,7 @@ class _PasskeyProviderEntryScreenState
                             ),
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              isVi
-                                  ? 'Chưa có Passkey nào trong kho.'
-                                  : 'No saved passkeys in your vault yet.',
+                              l10n.autofillNoSavedPasskeysInYourVaultYet,
                               textAlign: TextAlign.center,
                               style: textTheme.bodySmall?.copyWith(
                                 color: ov.onSurfaceVariant,
@@ -1543,10 +1415,11 @@ class _PasskeyProviderEntryScreenState
                           ),
                           child: Row(
                             children: [
-                              Icon(
-                                Symbols.verified_user,
-                                size: 20,
-                                color: ov.primary,
+                              BrandAvatar(
+                                title: passkeyItems[i].name,
+                                customIconBase64: passkeyItems[i].ovIcon,
+                                domain: passkeyItems[i].primaryDomain,
+                                size: 40,
                               ),
                               const SizedBox(width: OvSpacing.gutterMd),
                               Expanded(
@@ -1561,7 +1434,7 @@ class _PasskeyProviderEntryScreenState
                                     ),
                                     Text(
                                       passkeyItems[i].primaryDomain ??
-                                          passkeyItems[i].subtitle(isVi),
+                                          passkeyItems[i].subtitleL10n(l10n),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: textTheme.bodySmall?.copyWith(
@@ -1590,34 +1463,31 @@ class _PasskeyProviderEntryScreenState
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Symbols.shield,
-                                size: 18,
-                                color: ov.primary,
-                              ),
-                              const SizedBox(width: OvSpacing.gutterSm),
-                              Expanded(
-                                child: Text(
-                                  isVi
-                                      ? 'Bảo vệ khóa trong OpenVault'
-                                      : 'Key protection in OpenVault',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleSmall,
-                                ),
-                              ),
-                            ],
+                          Text(
+                            l10n.settingsAutofillSetup,
+                            style: textTheme.titleSmall,
                           ),
                           const SizedBox(height: OvSpacing.gutterXs),
                           Text(
-                            isVi
-                                ? 'Hộp thoại xác thực Passkey do hệ điều hành Android Credential Manager vẽ. Khóa riêng tư được lưu mã hóa đầu cuối trong OpenVault.'
-                                : 'Passkey prompts are rendered by Android Credential Manager. Private keys stay end-to-end encrypted inside OpenVault.',
+                            l10n.settingsOpenVaultAutofillsUsernamesPasswordsAnd2FA,
                             style: textTheme.bodySmall?.copyWith(
                               color: ov.onSurfaceVariant,
                             ),
+                          ),
+                          const SizedBox(height: OvSpacing.gutterMd),
+                          _OvSetupStep(
+                            number: 1,
+                            label: l10n.autofillSetupStep1,
+                          ),
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          _OvSetupStep(
+                            number: 2,
+                            label: l10n.autofillSetupStep2,
+                          ),
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          _OvSetupStep(
+                            number: 3,
+                            label: l10n.autofillSetupStep3,
                           ),
                         ],
                       ),
@@ -1641,21 +1511,16 @@ class _PasskeyProviderEntryScreenState
                   ],
                   const SizedBox(height: OvSpacing.gutterLg),
                   FilledButton.icon(
-                    onPressed: () => _openCredentialSettings(isVi),
+                          style: _ovPrimaryButtonStyle(ov),
+                    onPressed: () => _openCredentialSettings(),
                     icon: const Icon(Symbols.settings, size: 18),
                     label: Text(
-                      isVi
-                          ? 'Mở Cài đặt Credential Manager'
-                          : 'Open Credential Manager Settings',
+                      l10n.autofillOpenCredentialManagerSettings,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1677,24 +1542,23 @@ class _PasskeyTabPill extends StatelessWidget {
     final ov = context.ov;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(OvRadius.md),
+      borderRadius: BorderRadius.circular(OvRadius.full),
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: OvSpacing.gutterSm,
           vertical: OvSpacing.gutterSm,
         ),
         decoration: BoxDecoration(
-          color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(OvRadius.md),
+          color: selected ? ov.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(OvRadius.full),
         ),
         alignment: Alignment.center,
         child: Text(
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: selected ? ov.onPrimary : ov.onSurfaceVariant),
         ),
       ),
     );
@@ -1728,24 +1592,13 @@ class _AntiPhishingWarningScreenState
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final suspicious = widget.suspiciousDomain?.trim() ?? '';
     final saved = widget.savedDomain?.trim() ?? '';
 
-    return Scaffold(
-      backgroundColor: ov.background,
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          children: [
-            _OvOverlayHeader(title: isVi ? 'Cảnh báo bảo mật' : 'Security Warning'),
-            const SizedBox(height: OvSpacing.gutterLg),
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.sheet,
-              showBorder: false,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              padding: const EdgeInsets.all(OvSpacing.gutterXl),
-              child: Column(
+    return _OvSheetScaffold(
+      title: l10n.autofillSecurityWarning,
+      child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Center(
@@ -1757,75 +1610,79 @@ class _AntiPhishingWarningScreenState
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
-                        Symbols.gpp_maybe,
-                        size: 32,
-                        color: ov.error,
-                      ),
+                      child: Icon(Symbols.gpp_maybe, size: 32, color: ov.error),
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
                   Text(
-                    isVi ? 'Cảnh báo bảo mật' : 'Security Warning',
+                    l10n.autofillSecurityWarning,
                     textAlign: TextAlign.center,
                     style: textTheme.labelLarge?.copyWith(color: ov.error),
                   ),
                   const SizedBox(height: OvSpacing.gutterXs),
                   Text(
-                    isVi
-                        ? 'Tên miền lạ — Ngăn tự động điền'
-                        : 'Suspicious Domain — Autofill Blocked',
+                    l10n.autofillSuspiciousDomainAutofillBlocked,
                     textAlign: TextAlign.center,
                     style: textTheme.titleLarge,
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
                   Text(
                     _blocked
-                        ? (isVi
-                            ? 'OpenVault đã khóa điền mật khẩu và Passkey trên trang này.'
-                            : 'OpenVault has blocked password and passkey autofill on this page.')
-                        : (isVi
-                            ? 'Trang đang mở có dấu hiệu giả mạo và không khớp với tên miền đã lưu trong OpenVault.'
-                            : 'The current page looks like a lookalike and does not match your saved domain in OpenVault.'),
+                        ? (l10n
+                              .autofillOpenVaultHasBlockedPasswordAndPasskeyAutofill)
+                        : (l10n.autofillTheCurrentPageLooksLikeALookalikeAnd),
                     textAlign: TextAlign.center,
                     style: textTheme.bodySmall?.copyWith(
                       color: ov.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
+                  Container(
+                    padding: const EdgeInsets.all(OvSpacing.gutterSm),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.xl),
+                    ),
+                    child: Column(
+                      children: [
                   _DomainComparisonCard(
                     icon: Symbols.warning,
                     iconColor: ov.error,
-                    label: isVi ? 'Trang đang mở' : 'Current page',
+                    label: l10n.autofillCurrentPage,
                     domain: suspicious.isNotEmpty
                         ? suspicious
-                        : (isVi
-                            ? 'Tên miền không xác định'
-                            : 'Unverified domain'),
-                    badge: isVi ? 'Đáng ngờ' : 'Suspicious',
+                        : (l10n.autofillUnverifiedDomain),
+                    badge: l10n.autofillSuspicious,
                     badgeBg: ov.errorContainer,
                     badgeFg: ov.error,
                   ),
-                  const SizedBox(height: OvSpacing.gutterSm),
+                  Divider(
+                    height: OvSpacing.gutterMd,
+                    color: ov.surfaceContainerHigh,
+                  ),
                   _DomainComparisonCard(
                     icon: Symbols.verified_user,
                     iconColor: ov.success,
-                    label: isVi ? 'Tên miền đã lưu' : 'Saved domain',
+                    label: l10n.autofillSavedDomain,
                     domain: saved.isNotEmpty
                         ? saved
-                        : (isVi
-                            ? 'Chưa xác định tên miền đã lưu'
-                            : 'Saved domain not identified'),
+                        : (l10n.autofillSavedDomainNotIdentified),
                     badge: saved.isNotEmpty
-                        ? (isVi ? 'An toàn' : 'Trusted')
-                        : (isVi ? 'Chưa xác minh' : 'Unverified'),
-                    badgeBg:
-                        saved.isNotEmpty ? ov.accentSoft : ov.surfaceContainerHigh,
-                    badgeFg:
-                        saved.isNotEmpty ? ov.success : ov.onSurfaceVariant,
+                        ? (l10n.autofillTrusted)
+                        : (l10n.autofillUnverified),
+                    badgeBg: saved.isNotEmpty
+                        ? ov.accentSoft
+                        : ov.surfaceContainerHigh,
+                    badgeFg: saved.isNotEmpty
+                        ? ov.success
+                        : ov.onSurfaceVariant,
+                  ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
                   FilledButton.icon(
+                          style: _ovPrimaryButtonStyle(ov),
                     onPressed: () {
                       if (suspicious.isNotEmpty) {
                         ref
@@ -1839,33 +1696,23 @@ class _AntiPhishingWarningScreenState
                     icon: const Icon(Symbols.shield, size: 18),
                     label: Text(
                       _blocked
-                          ? (isVi
-                              ? 'Đã chặn tự động điền'
-                              : 'Autofill Blocked')
-                          : (isVi
-                              ? 'Đóng & Giữ an toàn'
-                              : 'Close & Stay Safe'),
+                          ? (l10n.autofillAutofillBlocked)
+                          : (l10n.autofillCloseStaySafe),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
                   OutlinedButton(
-                    style: OutlinedButton.styleFrom(side: BorderSide.none),
+                    style: _ovSecondaryButtonStyle(ov),
                     onPressed: () => context.go('/items'),
                     child: Text(
-                      isVi
-                          ? 'Mở kho để tự kiểm tra'
-                          : 'Open Vault to Inspect',
+                      l10n.autofillOpenVaultToInspect,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1897,7 +1744,7 @@ class _DomainComparisonCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(OvSpacing.gutterMd),
       decoration: BoxDecoration(
-        color: ov.surfaceContainerLow,
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(OvRadius.md),
       ),
       child: Row(
@@ -1951,6 +1798,203 @@ class _DomainComparisonCard extends StatelessWidget {
   }
 }
 
+/// Flat primary button (Stitch royal-blue pill, no gradient, no border).
+ButtonStyle _ovPrimaryButtonStyle(OpenVaultThemeTokens ov) {
+  return FilledButton.styleFrom(
+    backgroundColor: ov.primary,
+    foregroundColor: ov.onPrimary,
+    elevation: 0,
+    minimumSize: const Size(0, 52),
+    padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
+    shape: const StadiumBorder(),
+  );
+}
+
+/// Flat secondary button (Stitch surface-container-low pill, no border).
+ButtonStyle _ovSecondaryButtonStyle(OpenVaultThemeTokens ov) {
+  return FilledButton.styleFrom(
+    backgroundColor: ov.surfaceContainerLow,
+    foregroundColor: ov.onSurface,
+    elevation: 0,
+    minimumSize: const Size(0, 48),
+    padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
+    shape: const StadiumBorder(),
+    side: BorderSide.none,
+  );
+}
+
+/// Stitch circular royal-blue icon badge, flat (no gradient orb).
+class _OvIconBadge extends StatelessWidget {
+  const _OvIconBadge({required this.icon});
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(color: ov.primary, shape: BoxShape.circle),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 22, color: ov.onPrimary),
+    );
+  }
+}
+
+/// Numbered setup step (Stitch 010 settings autofill & passkeys).
+class _OvSetupStep extends StatelessWidget {
+  const _OvSetupStep({required this.number, required this.label});
+
+  final int number;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: ov.secondaryContainer,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            '$number',
+            style: Theme.of(
+              context,
+            ).textTheme.labelMedium?.copyWith(color: ov.primary),
+          ),
+        ),
+        const SizedBox(width: OvSpacing.gutterMd),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Page shell for Stitch 125-129 overlays: flat background, overlay header,
+/// and a white sheet flush to the screen edges and bottom (top radius only,
+/// drag handle). The sheet scrolls when its content is taller than the
+/// remaining space and otherwise hugs the bottom edge.
+class _OvSheetScaffold extends StatelessWidget {
+  const _OvSheetScaffold({
+    required this.title,
+    required this.child,
+    this.headerExtra,
+  });
+
+  final String title;
+  final Widget child;
+  final Widget? headerExtra;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Scaffold(
+      backgroundColor: ov.background,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterMd,
+                OvSpacing.pageMargin,
+                OvSpacing.gutterMd,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _OvOverlayHeader(title: title),
+                  if (headerExtra != null) ...[
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    headerExtra!,
+                  ],
+                ],
+              ),
+            ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [_OvFlushSheet(child: child)],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// White flat sheet flush to the left, right and bottom edges.
+class _OvFlushSheet extends StatelessWidget {
+  const _OvFlushSheet({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(OvRadius.xl),
+        ),
+      ),
+      padding: EdgeInsets.fromLTRB(
+        OvSpacing.pageMargin,
+        OvSpacing.gutterSm,
+        OvSpacing.pageMargin,
+        OvSpacing.gutterLg + bottomInset,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: ov.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(OvRadius.full),
+              ),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
 /// Overlay header replacing stock AppBar (Stitch 125–129 are sheets/overlays).
 class _OvOverlayHeader extends StatelessWidget {
   const _OvOverlayHeader({required this.title});
@@ -1962,7 +2006,7 @@ class _OvOverlayHeader extends StatelessWidget {
     return Row(
       children: [
         Material(
-          color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+          color: ov.surfaceContainerLowest,
           shape: const CircleBorder(),
           child: InkWell(
             customBorder: const CircleBorder(),
@@ -2030,7 +2074,7 @@ class _OvFlatField extends StatelessWidget {
             vertical: OvSpacing.gutterXs,
           ),
           decoration: BoxDecoration(
-            color: ov.surfaceContainerLow.withValues(alpha: 0.72),
+            color: ov.surfaceContainerLow,
             borderRadius: BorderRadius.circular(OvRadius.lg),
           ),
           child: Row(
@@ -2105,9 +2149,8 @@ class _OvSelectPill extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color:
-                            selected ? ov.onPrimary : ov.onSurfaceVariant,
-                      ),
+                    color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+                  ),
                 ),
               ),
             ],

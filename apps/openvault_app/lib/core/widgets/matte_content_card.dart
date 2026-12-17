@@ -22,8 +22,8 @@ class MatteContentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final radius = borderRadius ?? BorderRadius.circular(OvRadius.xl);
-    final fill = backgroundColor ??
-        ov.surfaceContainerLowest.withValues(alpha: 0.92);
+    final fill =
+        backgroundColor ?? ov.surfaceContainerLowest.withValues(alpha: 0.92);
 
     final box = DecoratedBox(
       decoration: BoxDecoration(
@@ -97,10 +97,7 @@ class PatternedRoyalHeroBanner extends StatelessWidget {
           ),
           child: SafeArea(
             bottom: false,
-            child: Padding(
-              padding: padding,
-              child: child,
-            ),
+            child: Padding(padding: padding, child: child),
           ),
         ),
       ),
@@ -109,10 +106,7 @@ class PatternedRoyalHeroBanner extends StatelessWidget {
 }
 
 class _HeroPatternPainter extends CustomPainter {
-  const _HeroPatternPainter({
-    required this.dotColor,
-    required this.gridColor,
-  });
+  const _HeroPatternPainter({required this.dotColor, required this.gridColor});
 
   final Color dotColor;
   final Color gridColor;

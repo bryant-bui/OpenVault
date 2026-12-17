@@ -26,7 +26,9 @@ class DotWaveBackground extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final effectiveMode =
-        mode ?? ref.watch(dynamicBackgroundProvider) ?? DynamicBackgroundMode.wave;
+        mode ??
+        ref.watch(dynamicBackgroundProvider) ??
+        DynamicBackgroundMode.wave;
     final effectiveEnabled =
         enabled ?? ref.watch(dynamicBgEnabledProvider) ?? true;
     final ov = context.ov;
@@ -74,13 +76,22 @@ class DotWaveBackground extends ConsumerWidget {
           ),
         ),
         if (effectiveEnabled)
-          RepaintBoundary(
-            child: CustomPaint(
-              painter: _DotFieldPainter(
-                mode: effectiveMode,
-                primaryColor: ov.primaryContainer,
-                deepColor: ov.primary,
-                secondaryColor: ov.secondaryContainer,
+          // Fixed to full screen height (MediaQuery.size ignores the
+          // keyboard inset) so opening the keyboard does not resize and
+          // repaint ~10k dots on every animation frame.
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: MediaQuery.sizeOf(context).height,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _DotFieldPainter(
+                  mode: effectiveMode,
+                  primaryColor: ov.primaryContainer,
+                  deepColor: ov.primary,
+                  secondaryColor: ov.secondaryContainer,
+                ),
               ),
             ),
           ),
@@ -175,10 +186,11 @@ class _DotFieldPainter extends CustomPainter {
         // Barely-there shoulders — undulation, not rival crests.
         final shoulders =
             0.07 * math.exp(-math.pow((u - 0.62) / 0.40, 2)) +
-                0.05 * math.exp(-math.pow((u + 0.82) / 0.44, 2));
+            0.05 * math.exp(-math.pow((u + 0.82) / 0.44, 2));
         // Faint fixed-phase ripple for texture, damped near the crest
         // so it never breaks the apex silhouette.
-        final ripple = (math.sin(u * 5.4 + v * 2.4 + time) * 0.55 +
+        final ripple =
+            (math.sin(u * 5.4 + v * 2.4 + time) * 0.55 +
                 math.sin(u * 9.1 - v * 3.6 + 0.6) * 0.30 +
                 math.cos((u * 1.8 + v) * 3.9) * 0.35) *
             (1.0 - peak * 0.75);
@@ -195,12 +207,17 @@ class _DotFieldPainter extends CustomPainter {
         }
         // Brightness/size follow the peak: apex dots get the deep royal
         // blue and full alpha, valleys stay faint.
-        final crest =
-            (peak * 0.94 + shoulders * 0.45 + ripple * 0.05).clamp(0.0, 1.0);
+        final crest = (peak * 0.94 + shoulders * 0.45 + ripple * 0.05).clamp(
+          0.0,
+          1.0,
+        );
         final crestCurve = crest * crest * crest;
-        final edgeFade =
-            (1.0 - (designX - cx).abs() / (designW * 0.62)).clamp(0.0, 1.0);
-        final alpha = (0.012675 + crestCurve * 0.0845) *
+        final edgeFade = (1.0 - (designX - cx).abs() / (designW * 0.62)).clamp(
+          0.0,
+          1.0,
+        );
+        final alpha =
+            (0.012675 + crestCurve * 0.0845) *
             topFade *
             bottomFade *
             (0.25 + 0.75 * edgeFade);
@@ -208,7 +225,7 @@ class _DotFieldPainter extends CustomPainter {
         final radius = (0.28 + v * 0.70 + crest * 0.28) * scale;
 
         final radiusQ = (radius * 4).round();
-        final alphaQ = (alpha * 100).round(); 
+        final alphaQ = (alpha * 100).round();
         final crestQ = (crest * 10).round();
         final key = (radiusQ << 12) | (alphaQ << 5) | crestQ;
         buckets.putIfAbsent(key, () => <Offset>[]).add(Offset(sx, sy));
@@ -218,7 +235,9 @@ class _DotFieldPainter extends CustomPainter {
               : Color.lerp(primaryColor, deepColor, (crest - 0.8) / 0.2 * 0.5)!;
           return Paint()
             ..color = hue.withValues(alpha: alphaQ / 100)
-            ..strokeWidth = radiusQ / 2 // diameter = radius * 2
+            ..strokeWidth =
+                radiusQ /
+                2 // diameter = radius * 2
             ..strokeCap = StrokeCap.round;
         });
       }
@@ -232,7 +251,6 @@ class _DotFieldPainter extends CustomPainter {
   void _paintGrid(Canvas canvas, Size size) {
     const step = 11.3;
 
-
     final offsetX = (size.width % step) * 0.5;
     final offsetY = (size.height % step) * 0.5;
     final paint = Paint()..style = PaintingStyle.fill;
@@ -242,7 +260,6 @@ class _DotFieldPainter extends CustomPainter {
         const r = 0.7;
         const a = 0.052;
         final col = primaryColor;
-
 
         paint.color = col.withValues(alpha: a);
         canvas.drawCircle(Offset(x, y), r, paint);

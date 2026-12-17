@@ -63,13 +63,15 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                       selectedIndex: MainTab.values.indexOf(widget.selectedTab),
                       onDestinationSelected: (idx) =>
                           widget.onSelectTab(MainTab.values[idx]),
-                      backgroundColor:
-                          ov.surfaceContainerLowest.withValues(alpha: 0.72),
+                      backgroundColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.72,
+                      ),
                       indicatorColor: ov.accentSoft,
                       labelType: NavigationRailLabelType.all,
                       leading: Padding(
-                        padding:
-                            const EdgeInsets.only(bottom: OvSpacing.gutterLg),
+                        padding: const EdgeInsets.only(
+                          bottom: OvSpacing.gutterLg,
+                        ),
                         child: FloatingActionButton.small(
                           onPressed: widget.onNewItem,
                           backgroundColor: ov.primaryContainer,
@@ -96,10 +98,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                     child: widget.body,
                   ),
                   if (widget.secondaryPane != null)
-                    Expanded(
-                      flex: 5,
-                      child: widget.secondaryPane!,
-                    ),
+                    Expanded(flex: 5, child: widget.secondaryPane!),
                 ],
               ),
               if (widget.tourOverlay != null) widget.tourOverlay!,

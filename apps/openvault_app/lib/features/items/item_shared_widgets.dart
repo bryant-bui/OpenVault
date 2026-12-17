@@ -4,6 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+import '../../l10n/app_localizations.dart';
 
 class ItemGlassCircleButton extends StatelessWidget {
   const ItemGlassCircleButton({
@@ -99,11 +100,7 @@ class ItemAccountFolderStrip extends StatelessWidget {
           ),
           if (onTapFolder != null) ...[
             const SizedBox(width: 2),
-            Icon(
-              Symbols.expand_more,
-              size: 14,
-              color: ov.onSurfaceVariant,
-            ),
+            Icon(Symbols.expand_more, size: 14, color: ov.onSurfaceVariant),
           ],
         ],
       ),
@@ -141,12 +138,12 @@ class ItemAccountFolderStrip extends StatelessWidget {
               ),
             ),
             Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: OvSpacing.gutterSm),
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterSm,
+              ),
               child: Text(
                 '|',
-                style:
-                    textTheme.bodyMedium?.copyWith(color: ov.outlineVariant),
+                style: textTheme.bodyMedium?.copyWith(color: ov.outlineVariant),
               ),
             ),
           ],
@@ -162,33 +159,41 @@ Future<T?> showItemGlassSheet<T>({
   required WidgetBuilder builder,
 }) {
   final ov = context.ov;
-  // Stitch sheet: scrim on-surface 35%, radius-t 32, surface-lowest 95%,
+  // Stitch sheet: scrim on-surface 35%, radius-t 32, white flat,
   // px20 pt12 pb24, grabber 40x4 outline-variant 70%.
+  // Flush to the screen edges: full width, no side/bottom margin
+  // (no SafeArea around the surface; the system bottom inset is
+  // added to the inner bottom padding instead).
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: false,
+    constraints: const BoxConstraints(maxWidth: double.infinity),
+    elevation: 0,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+    ),
     backgroundColor: Colors.transparent,
     barrierColor: ov.onSurface.withValues(alpha: 0.35),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
-          ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+        ),
+        child: SizedBox(
+          width: double.infinity,
           child: OvLiquidGlassSurface(
             style: OvGlassStyle.sheet,
             showBorder: false,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(32),
-            ),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.95),
-            padding: const EdgeInsets.fromLTRB(
+            showShadow: false,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            tintColor: ov.surfaceContainerLowest,
+            padding: EdgeInsets.fromLTRB(
               OvSpacing.pageMargin,
               OvSpacing.gutterMd,
               OvSpacing.pageMargin,
-              OvSpacing.gutterXl,
+              OvSpacing.gutterXl + MediaQuery.viewPaddingOf(ctx).bottom,
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -215,15 +220,15 @@ Future<T?> showItemGlassSheet<T>({
 }
 
 Widget itemHairlineDivider(OpenVaultThemeTokens ov) => Divider(
-      height: 1,
-      thickness: 1,
-      color: ov.outlineVariant.withValues(alpha: 0.40),
-    );
+  height: 1,
+  thickness: 1,
+  color: ov.outlineVariant.withValues(alpha: 0.40),
+);
 
 ({IconData icon, Color color, String label}) itemPasswordStrengthMeta(
   String password,
   OpenVaultThemeTokens ov,
-  bool isVi,
+  AppLocalizations l10n,
 ) {
   final len = password.length;
   final hasDigit = RegExp(r'\d').hasMatch(password);
@@ -232,20 +237,20 @@ Widget itemHairlineDivider(OpenVaultThemeTokens ov) => Divider(
     return (
       icon: Symbols.verified_user,
       color: ov.success,
-      label: isVi ? 'Xuất sắc' : 'Strong',
+      label: l10n.itemPasswordStrengthStrong,
     );
   }
   if (len >= 8) {
     return (
       icon: Symbols.shield,
       color: ov.warning,
-      label: isVi ? 'Trung bình' : 'Fair',
+      label: l10n.itemPasswordStrengthFair,
     );
   }
   return (
     icon: Symbols.warning,
     color: ov.error,
-    label: isVi ? 'Yếu' : 'Weak',
+    label: l10n.itemPasswordStrengthWeak,
   );
 }
 
@@ -272,7 +277,7 @@ DateTime? _tryParseDocDate(String? raw) {
 ({String label, Color bg, Color fg})? itemStatusBadge(
   VaultItem item,
   OpenVaultThemeTokens ov,
-  bool isVi, {
+  AppLocalizations l10n, {
   int index = 0,
   bool forCategoryList = false,
 }) {
@@ -284,9 +289,7 @@ DateTime? _tryParseDocDate(String? raw) {
         if (exp == null) return null;
         final expired = exp.isBefore(DateTime.now());
         return (
-          label: expired
-              ? (isVi ? 'Hết hạn' : 'Expired')
-              : (isVi ? 'Còn hạn' : 'Valid'),
+          label: expired ? (l10n.itemStatusExpired) : (l10n.itemStatusValid),
           bg: expired
               ? ov.errorContainer.withValues(alpha: 0.70)
               : ov.surfaceContainerLow,
@@ -294,8 +297,10 @@ DateTime? _tryParseDocDate(String? raw) {
         );
       case VaultItemKind.idCard:
         final idType = (item.fieldValue('id_type') ?? item.name).toLowerCase();
-        final digits =
-            (item.fieldValue('id_number') ?? '').replaceAll(RegExp(r'\D'), '');
+        final digits = (item.fieldValue('id_number') ?? '').replaceAll(
+          RegExp(r'\D'),
+          '',
+        );
         if (idType.contains('chip') ||
             idType.contains('cccd') ||
             digits.length == 12) {
@@ -316,7 +321,7 @@ DateTime? _tryParseDocDate(String? raw) {
         );
       case VaultItemKind.secureNote when item.favorite:
         return (
-          label: isVi ? 'Ghim' : 'Pinned',
+          label: l10n.itemStatusPinned,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
           fg: ov.primary,
         );
@@ -364,16 +369,14 @@ DateTime? _tryParseDocDate(String? raw) {
     final exp = _tryParseDocDate(item.fieldValue('expiry_date'));
     if (exp == null) {
       return (
-        label: item.kind.label(isVi),
+        label: item.kind.labelL10n(l10n),
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
         fg: ov.primary,
       );
     }
     final expired = exp.isBefore(DateTime.now());
     return (
-      label: expired
-          ? (isVi ? 'Hết hạn' : 'Expired')
-          : (isVi ? 'Còn hạn' : 'Valid'),
+      label: expired ? (l10n.itemStatusExpired) : (l10n.itemStatusValid),
       bg: expired
           ? ov.errorContainer.withValues(alpha: 0.70)
           : ov.surfaceContainerLow,
@@ -382,12 +385,16 @@ DateTime? _tryParseDocDate(String? raw) {
   }
   if (item.kind == VaultItemKind.idCard) {
     final idType = (item.fieldValue('id_type') ?? '').toLowerCase();
-    final digits =
-        (item.fieldValue('id_number') ?? '').replaceAll(RegExp(r'\D'), '');
+    final digits = (item.fieldValue('id_number') ?? '').replaceAll(
+      RegExp(r'\D'),
+      '',
+    );
     final hasChip =
-        idType.contains('chip') || idType.contains('cccd') || digits.length == 12;
+        idType.contains('chip') ||
+        idType.contains('cccd') ||
+        digits.length == 12;
     return (
-      label: hasChip ? 'Chip' : item.kind.label(isVi),
+      label: hasChip ? 'Chip' : item.kind.labelL10n(l10n),
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
       fg: ov.primary,
     );
@@ -395,97 +402,97 @@ DateTime? _tryParseDocDate(String? raw) {
 
   return switch (item.kind) {
     VaultItemKind.login => (
-        label: item.hasPasskey && item.hasTotp
-            ? 'Passkey + 2FA'
-            : item.hasPasskey
-                ? 'Passkey'
-                : item.hasTotp
-                    ? '2FA'
-                    : (isVi ? 'Đăng nhập' : 'Login'),
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: item.hasPasskey && item.hasTotp
+          ? 'Passkey + 2FA'
+          : item.hasPasskey
+          ? 'Passkey'
+          : item.hasTotp
+          ? '2FA'
+          : (l10n.itemBadgeLogin),
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.paymentCard => (
-        label: (item.cardBrand ?? '').isNotEmpty ? item.cardBrand! : 'Card',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.cardBrand ?? '').isNotEmpty ? item.cardBrand! : 'Card',
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.bankAccount => (
-        label: isVi ? 'Ngân hàng' : 'Bank',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: l10n.itemBadgeBank,
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.cryptoWallet => (
-        label: (item.fieldValue('token_standard')?.trim().isNotEmpty ?? false)
-            ? item.fieldValue('token_standard')!.trim()
-            : (isVi ? 'Ví crypto' : 'Crypto'),
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.fieldValue('token_standard')?.trim().isNotEmpty ?? false)
+          ? item.fieldValue('token_standard')!.trim()
+          : (l10n.itemBadgeCrypto),
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.membershipCard => (
-        label: (item.fieldValue('tier')?.trim().isNotEmpty ?? false)
-            ? item.fieldValue('tier')!.trim()
-            : (isVi ? 'Thành viên' : 'Member'),
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.fieldValue('tier')?.trim().isNotEmpty ?? false)
+          ? item.fieldValue('tier')!.trim()
+          : (l10n.itemBadgeMember),
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.passport || VaultItemKind.driverLicense => (
-        label: isVi ? 'Còn hạn' : 'Valid',
-        bg: ov.surfaceContainerLow,
-        fg: ov.success,
-      ),
+      label: l10n.itemStatusValid,
+      bg: ov.surfaceContainerLow,
+      fg: ov.success,
+    ),
     VaultItemKind.idCard => (
-        label: 'Chip',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: 'Chip',
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.medicalRecord => (
-        label: item.fieldValue('blood_type') ?? (isVi ? 'Y tế' : 'Medical'),
-        bg: ov.errorContainer.withValues(alpha: 0.70),
-        fg: ov.error,
-      ),
+      label: item.fieldValue('blood_type') ?? (l10n.itemBadgeMedical),
+      bg: ov.errorContainer.withValues(alpha: 0.70),
+      fg: ov.error,
+    ),
     VaultItemKind.secureNote => (
-        label: isVi ? 'Mã hóa' : 'Encrypted',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: l10n.itemBadgeEncrypted,
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.identity => (
-        label: isVi ? 'Danh tính' : 'Identity',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: l10n.itemBadgeIdentity,
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.softwareLicense => (
-        label: isVi ? 'Phần mềm' : 'Software',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: l10n.itemBadgeSoftware,
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.sshKey => (
-        label: (item.fieldValue('key_type')?.trim().isNotEmpty ?? false)
-            ? item.fieldValue('key_type')!.trim()
-            : 'SSH Key',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.fieldValue('key_type')?.trim().isNotEmpty ?? false)
+          ? item.fieldValue('key_type')!.trim()
+          : 'SSH Key',
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.apiCredential => (
-        label: (item.fieldValue('environment')?.trim().isNotEmpty ?? false)
-            ? item.fieldValue('environment')!.trim()
-            : 'API',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.fieldValue('environment')?.trim().isNotEmpty ?? false)
+          ? item.fieldValue('environment')!.trim()
+          : 'API',
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.server => (
-        label: (item.fieldValue('port')?.trim().isNotEmpty ?? false)
-            ? 'SSH :${item.fieldValue('port')!.trim()}'
-            : (isVi ? 'Máy chủ' : 'Server'),
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.fieldValue('port')?.trim().isNotEmpty ?? false)
+          ? 'SSH :${item.fieldValue('port')!.trim()}'
+          : (l10n.itemBadgeServer),
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
     VaultItemKind.wifi => (
-        label: (item.fieldValue('security_type')?.trim().isNotEmpty ?? false)
-            ? item.fieldValue('security_type')!.trim()
-            : 'Wi-Fi',
-        bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
-      ),
+      label: (item.fieldValue('security_type')?.trim().isNotEmpty ?? false)
+          ? item.fieldValue('security_type')!.trim()
+          : 'Wi-Fi',
+      bg: ov.secondaryContainer.withValues(alpha: 0.75),
+      fg: ov.primary,
+    ),
   };
 }

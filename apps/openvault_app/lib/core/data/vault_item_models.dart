@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../../l10n/app_localizations.dart';
+
 /// Top-level grouping matching `spec/vault-item-schema-v2.json`.
 enum VaultKindGroup {
   login,
@@ -8,11 +10,12 @@ enum VaultKindGroup {
   personal,
   developer;
 
-  String label(bool isVi) => switch (this) {
-    VaultKindGroup.login => isVi ? 'Đăng nhập' : 'Logins',
-    VaultKindGroup.financial => isVi ? 'Tài chính' : 'Financial',
-    VaultKindGroup.personal => isVi ? 'Giấy tờ & Cá nhân' : 'Personal & Documents',
-    VaultKindGroup.developer => isVi ? 'Kỹ thuật & Dev' : 'Developer & Technical',
+  /// Localized group label. Prefer this over [label].
+  String labelL10n(AppLocalizations l10n) => switch (this) {
+    VaultKindGroup.login => l10n.vaultKindGroupLogin,
+    VaultKindGroup.financial => l10n.vaultKindGroupFinancial,
+    VaultKindGroup.personal => l10n.vaultKindGroupPersonal,
+    VaultKindGroup.developer => l10n.vaultKindGroupDeveloper,
   };
 
   IconData get icon => switch (this) {
@@ -30,6 +33,7 @@ class VaultFieldSpec {
     required this.fieldType,
     required this.labelVi,
     required this.labelEn,
+    this.labelL10nKey,
     this.monospace = false,
     this.copyable = true,
     this.required = false,
@@ -41,6 +45,10 @@ class VaultFieldSpec {
   final int fieldType;
   final String labelVi;
   final String labelEn;
+
+  /// ARB key for the localized label, resolved by [labelL10n].
+  /// Null for ad-hoc specs, which fall back to [labelVi]/[labelEn].
+  final String? labelL10nKey;
   final bool monospace;
   final bool copyable;
   final bool required;
@@ -48,7 +56,89 @@ class VaultFieldSpec {
   bool get isSecret => fieldType == 1;
   bool get isBoolean => fieldType == 2;
 
-  String label(bool isVi) => isVi ? labelVi : labelEn;
+  /// Localized field label. Prefer this over [label].
+  String labelL10n(AppLocalizations l10n) => switch (labelL10nKey) {
+    'vaultFieldOvCardTheme' => l10n.vaultFieldOvCardTheme,
+    'vaultFieldOvPin' => l10n.vaultFieldOvPin,
+    'vaultFieldBankName' => l10n.vaultFieldBankName,
+    'vaultFieldAccountNumber' => l10n.vaultFieldAccountNumber,
+    'vaultFieldAccountHolder' => l10n.vaultFieldAccountHolder,
+    'vaultFieldBranch' => l10n.vaultFieldBranch,
+    'vaultFieldRoutingOrSwift' => l10n.vaultFieldRoutingOrSwift,
+    'vaultFieldIban' => l10n.vaultFieldIban,
+    'vaultFieldPin' => l10n.vaultFieldPin,
+    'vaultFieldNetwork' => l10n.vaultFieldNetwork,
+    'vaultFieldTokenStandard' => l10n.vaultFieldTokenStandard,
+    'vaultFieldWalletAddress' => l10n.vaultFieldWalletAddress,
+    'vaultFieldSeedPhrase' => l10n.vaultFieldSeedPhrase,
+    'vaultFieldCryptoPrivateKey' => l10n.vaultFieldCryptoPrivateKey,
+    'vaultFieldCryptoPassphrase' => l10n.vaultFieldCryptoPassphrase,
+    'vaultFieldIssuer' => l10n.vaultFieldIssuer,
+    'vaultFieldMemberId' => l10n.vaultFieldMemberId,
+    'vaultFieldTier' => l10n.vaultFieldTier,
+    'vaultFieldHolderName' => l10n.vaultFieldHolderName,
+    'vaultFieldExpiryDate' => l10n.vaultFieldExpiryDate,
+    'vaultFieldBarcodeValue' => l10n.vaultFieldBarcodeValue,
+    'vaultFieldBarcodeFormat' => l10n.vaultFieldBarcodeFormat,
+    'vaultFieldOvCardBrandColor' => l10n.vaultFieldOvCardBrandColor,
+    'vaultFieldPassportNumber' => l10n.vaultFieldPassportNumber,
+    'vaultFieldFullName' => l10n.vaultFieldFullName,
+    'vaultFieldNationality' => l10n.vaultFieldNationality,
+    'vaultFieldDateOfBirth' => l10n.vaultFieldDateOfBirth,
+    'vaultFieldGender' => l10n.vaultFieldGender,
+    'vaultFieldPlaceOfBirth' => l10n.vaultFieldPlaceOfBirth,
+    'vaultFieldIssuingAuthority' => l10n.vaultFieldIssuingAuthority,
+    'vaultFieldIssueDate' => l10n.vaultFieldIssueDate,
+    'vaultFieldMrz' => l10n.vaultFieldMrz,
+    'vaultFieldIdNumber' => l10n.vaultFieldIdNumber,
+    'vaultFieldCardType' => l10n.vaultFieldCardType,
+    'vaultFieldPlaceOfOrigin' => l10n.vaultFieldPlaceOfOrigin,
+    'vaultFieldAddressPermanent' => l10n.vaultFieldAddressPermanent,
+    'vaultFieldExpiryDateValidUntil' => l10n.vaultFieldExpiryDateValidUntil,
+    'vaultFieldLicenseNumber' => l10n.vaultFieldLicenseNumber,
+    'vaultFieldLicenseClass' => l10n.vaultFieldLicenseClass,
+    'vaultFieldAddress' => l10n.vaultFieldAddress,
+    'vaultFieldBloodType' => l10n.vaultFieldBloodType,
+    'vaultFieldHeightWeight' => l10n.vaultFieldHeightWeight,
+    'vaultFieldAllergies' => l10n.vaultFieldAllergies,
+    'vaultFieldMedications' => l10n.vaultFieldMedications,
+    'vaultFieldInsuranceNumber' => l10n.vaultFieldInsuranceNumber,
+    'vaultFieldPhysicianName' => l10n.vaultFieldPhysicianName,
+    'vaultFieldEmergencyContact' => l10n.vaultFieldEmergencyContact,
+    'vaultFieldLicenseKey' => l10n.vaultFieldLicenseKey,
+    'vaultFieldVersion' => l10n.vaultFieldVersion,
+    'vaultFieldRegisteredEmail' => l10n.vaultFieldRegisteredEmail,
+    'vaultFieldPublisher' => l10n.vaultFieldPublisher,
+    'vaultFieldPurchaseDate' => l10n.vaultFieldPurchaseDate,
+    'vaultFieldRenewalDate' => l10n.vaultFieldRenewalDate,
+    'vaultFieldKeyType' => l10n.vaultFieldKeyType,
+    'vaultFieldComment' => l10n.vaultFieldComment,
+    'vaultFieldPublicKey' => l10n.vaultFieldPublicKey,
+    'vaultFieldPrivateKey' => l10n.vaultFieldPrivateKey,
+    'vaultFieldPassphrase' => l10n.vaultFieldPassphrase,
+    'vaultFieldFingerprint' => l10n.vaultFieldFingerprint,
+    'vaultFieldProvider' => l10n.vaultFieldProvider,
+    'vaultFieldApiKey' => l10n.vaultFieldApiKey,
+    'vaultFieldApiSecret' => l10n.vaultFieldApiSecret,
+    'vaultFieldBaseUrl' => l10n.vaultFieldBaseUrl,
+    'vaultFieldScopes' => l10n.vaultFieldScopes,
+    'vaultFieldEnvironment' => l10n.vaultFieldEnvironment,
+    'vaultFieldHostname' => l10n.vaultFieldHostname,
+    'vaultFieldPort' => l10n.vaultFieldPort,
+    'vaultFieldUsername' => l10n.vaultFieldUsername,
+    'vaultFieldPassword' => l10n.vaultFieldPassword,
+    'vaultFieldSshKeyRef' => l10n.vaultFieldSshKeyRef,
+    'vaultFieldOs' => l10n.vaultFieldOs,
+    'vaultFieldRegion' => l10n.vaultFieldRegion,
+    'vaultFieldSsid' => l10n.vaultFieldSsid,
+    'vaultFieldWifiPassword' => l10n.vaultFieldWifiPassword,
+    'vaultFieldSecurityType' => l10n.vaultFieldSecurityType,
+    'vaultFieldRouterIp' => l10n.vaultFieldRouterIp,
+    'vaultFieldFrequencyBand' => l10n.vaultFieldFrequencyBand,
+    'vaultFieldRouterAdminPassword' => l10n.vaultFieldRouterAdminPassword,
+    'vaultFieldHiddenSsid' => l10n.vaultFieldHiddenSsid,
+    _ => l10n.localeName == 'vi' ? labelVi : labelEn,
+  };
 }
 
 /// All 16 canonical `_ov_kind` types backed by Bitwarden CipherType 1/2/3/4.
@@ -204,7 +294,25 @@ enum VaultItemKind {
   final String labelVi;
   final String labelEn;
 
-  String label(bool isVi) => isVi ? labelVi : labelEn;
+  /// Localized kind label. Prefer this over [label].
+  String labelL10n(AppLocalizations l10n) => switch (this) {
+    VaultItemKind.login => l10n.vaultKindLogin,
+    VaultItemKind.paymentCard => l10n.vaultKindPaymentCard,
+    VaultItemKind.bankAccount => l10n.vaultKindBankAccount,
+    VaultItemKind.cryptoWallet => l10n.vaultKindCryptoWallet,
+    VaultItemKind.membershipCard => l10n.vaultKindMembershipCard,
+    VaultItemKind.passport => l10n.vaultKindPassport,
+    VaultItemKind.idCard => l10n.vaultKindIdCard,
+    VaultItemKind.driverLicense => l10n.vaultKindDriverLicense,
+    VaultItemKind.medicalRecord => l10n.vaultKindMedicalRecord,
+    VaultItemKind.secureNote => l10n.vaultKindSecureNote,
+    VaultItemKind.identity => l10n.vaultKindIdentity,
+    VaultItemKind.softwareLicense => l10n.vaultKindSoftwareLicense,
+    VaultItemKind.sshKey => l10n.vaultKindSshKey,
+    VaultItemKind.apiCredential => l10n.vaultKindApiCredential,
+    VaultItemKind.server => l10n.vaultKindServer,
+    VaultItemKind.wifi => l10n.vaultKindWifi,
+  };
 
   static VaultItemKind fromWireId(String? wireId) {
     if (wireId == null) return VaultItemKind.login;
@@ -247,6 +355,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Giao diện thẻ',
         labelEn: 'Card Theme',
+        labelL10nKey: 'vaultFieldOvCardTheme',
         copyable: false,
       ),
       VaultFieldSpec(
@@ -254,6 +363,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Mã PIN thẻ',
         labelEn: 'Card PIN',
+        labelL10nKey: 'vaultFieldOvPin',
         monospace: true,
       ),
     ],
@@ -263,6 +373,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Tên ngân hàng',
         labelEn: 'Bank Name',
+        labelL10nKey: 'vaultFieldBankName',
         required: true,
       ),
       VaultFieldSpec(
@@ -270,6 +381,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Số tài khoản',
         labelEn: 'Account Number',
+        labelL10nKey: 'vaultFieldAccountNumber',
         monospace: true,
         required: true,
       ),
@@ -278,18 +390,21 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Tên chủ tài khoản',
         labelEn: 'Account Holder',
+        labelL10nKey: 'vaultFieldAccountHolder',
       ),
       VaultFieldSpec(
         key: 'branch',
         fieldType: 0,
         labelVi: 'Chi nhánh',
         labelEn: 'Branch',
+        labelL10nKey: 'vaultFieldBranch',
       ),
       VaultFieldSpec(
         key: 'routing_or_swift',
         fieldType: 0,
         labelVi: 'Mã SWIFT / Routing',
         labelEn: 'SWIFT / Routing Number',
+        labelL10nKey: 'vaultFieldRoutingOrSwift',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -297,6 +412,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Số IBAN',
         labelEn: 'IBAN',
+        labelL10nKey: 'vaultFieldIban',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -304,6 +420,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Mã PIN',
         labelEn: 'PIN',
+        labelL10nKey: 'vaultFieldPin',
         monospace: true,
       ),
     ],
@@ -313,12 +430,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Mạng lưới / Chuỗi',
         labelEn: 'Network / Chain',
+        labelL10nKey: 'vaultFieldNetwork',
       ),
       VaultFieldSpec(
         key: 'token_standard',
         fieldType: 0,
         labelVi: 'Chuẩn token',
         labelEn: 'Token Standard',
+        labelL10nKey: 'vaultFieldTokenStandard',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -326,6 +445,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Địa chỉ ví',
         labelEn: 'Wallet Address',
+        labelL10nKey: 'vaultFieldWalletAddress',
         monospace: true,
         required: true,
       ),
@@ -334,6 +454,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Cụm từ khôi phục (Seed Phrase)',
         labelEn: 'Seed Phrase',
+        labelL10nKey: 'vaultFieldSeedPhrase',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -341,6 +462,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Khóa riêng tư (Private Key)',
         labelEn: 'Private Key',
+        labelL10nKey: 'vaultFieldCryptoPrivateKey',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -348,6 +470,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Mật khẩu bổ sung (Passphrase)',
         labelEn: 'Passphrase',
+        labelL10nKey: 'vaultFieldCryptoPassphrase',
         monospace: true,
       ),
     ],
@@ -357,12 +480,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Đơn vị phát hành',
         labelEn: 'Issuer',
+        labelL10nKey: 'vaultFieldIssuer',
       ),
       VaultFieldSpec(
         key: 'member_id',
         fieldType: 0,
         labelVi: 'Mã thành viên',
         labelEn: 'Member ID',
+        labelL10nKey: 'vaultFieldMemberId',
         monospace: true,
         required: true,
       ),
@@ -371,18 +496,21 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Hạng thẻ',
         labelEn: 'Tier',
+        labelL10nKey: 'vaultFieldTier',
       ),
       VaultFieldSpec(
         key: 'holder_name',
         fieldType: 0,
         labelVi: 'Tên chủ thẻ',
         labelEn: 'Cardholder Name',
+        labelL10nKey: 'vaultFieldHolderName',
       ),
       VaultFieldSpec(
         key: 'expiry_date',
         fieldType: 0,
         labelVi: 'Ngày hết hạn',
         labelEn: 'Expiry Date',
+        labelL10nKey: 'vaultFieldExpiryDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -390,6 +518,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Giá trị mã vạch / QR',
         labelEn: 'Barcode / QR Value',
+        labelL10nKey: 'vaultFieldBarcodeValue',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -397,6 +526,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Định dạng mã',
         labelEn: 'Barcode Format',
+        labelL10nKey: 'vaultFieldBarcodeFormat',
         copyable: false,
       ),
       VaultFieldSpec(
@@ -404,6 +534,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Màu thương hiệu thẻ',
         labelEn: 'Card Brand Color',
+        labelL10nKey: 'vaultFieldOvCardBrandColor',
         monospace: true,
         copyable: false,
       ),
@@ -414,6 +545,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Số hộ chiếu',
         labelEn: 'Passport Number',
+        labelL10nKey: 'vaultFieldPassportNumber',
         monospace: true,
         required: true,
       ),
@@ -422,6 +554,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Họ và tên',
         labelEn: 'Full Name',
+        labelL10nKey: 'vaultFieldFullName',
         required: true,
       ),
       VaultFieldSpec(
@@ -429,12 +562,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Quốc tịch',
         labelEn: 'Nationality',
+        labelL10nKey: 'vaultFieldNationality',
       ),
       VaultFieldSpec(
         key: 'date_of_birth',
         fieldType: 0,
         labelVi: 'Ngày sinh',
         labelEn: 'Date of Birth',
+        labelL10nKey: 'vaultFieldDateOfBirth',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -442,24 +577,28 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Giới tính',
         labelEn: 'Gender',
+        labelL10nKey: 'vaultFieldGender',
       ),
       VaultFieldSpec(
         key: 'place_of_birth',
         fieldType: 0,
         labelVi: 'Nơi sinh',
         labelEn: 'Place of Birth',
+        labelL10nKey: 'vaultFieldPlaceOfBirth',
       ),
       VaultFieldSpec(
         key: 'issuing_authority',
         fieldType: 0,
         labelVi: 'Nơi cấp',
         labelEn: 'Issuing Authority',
+        labelL10nKey: 'vaultFieldIssuingAuthority',
       ),
       VaultFieldSpec(
         key: 'issue_date',
         fieldType: 0,
         labelVi: 'Ngày cấp',
         labelEn: 'Issue Date',
+        labelL10nKey: 'vaultFieldIssueDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -467,6 +606,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Ngày hết hạn',
         labelEn: 'Expiry Date',
+        labelL10nKey: 'vaultFieldExpiryDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -474,6 +614,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Mã MRZ',
         labelEn: 'MRZ',
+        labelL10nKey: 'vaultFieldMrz',
         monospace: true,
       ),
     ],
@@ -483,6 +624,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Số CCCD / Định danh',
         labelEn: 'ID Number',
+        labelL10nKey: 'vaultFieldIdNumber',
         monospace: true,
         required: true,
       ),
@@ -491,12 +633,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Loại thẻ',
         labelEn: 'Card Type',
+        labelL10nKey: 'vaultFieldCardType',
       ),
       VaultFieldSpec(
         key: 'full_name',
         fieldType: 0,
         labelVi: 'Họ và tên',
         labelEn: 'Full Name',
+        labelL10nKey: 'vaultFieldFullName',
         required: true,
       ),
       VaultFieldSpec(
@@ -504,6 +648,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Ngày sinh',
         labelEn: 'Date of Birth',
+        labelL10nKey: 'vaultFieldDateOfBirth',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -511,24 +656,28 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Giới tính',
         labelEn: 'Gender',
+        labelL10nKey: 'vaultFieldGender',
       ),
       VaultFieldSpec(
         key: 'place_of_origin',
         fieldType: 0,
         labelVi: 'Quê quán',
         labelEn: 'Place of Origin',
+        labelL10nKey: 'vaultFieldPlaceOfOrigin',
       ),
       VaultFieldSpec(
         key: 'address',
         fieldType: 0,
         labelVi: 'Nơi thường trú',
         labelEn: 'Permanent Address',
+        labelL10nKey: 'vaultFieldAddressPermanent',
       ),
       VaultFieldSpec(
         key: 'issue_date',
         fieldType: 0,
         labelVi: 'Ngày cấp',
         labelEn: 'Issue Date',
+        labelL10nKey: 'vaultFieldIssueDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -536,6 +685,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Có giá trị đến',
         labelEn: 'Expiry Date',
+        labelL10nKey: 'vaultFieldExpiryDateValidUntil',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -543,6 +693,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Nơi cấp',
         labelEn: 'Issuing Authority',
+        labelL10nKey: 'vaultFieldIssuingAuthority',
       ),
     ],
     VaultItemKind.driverLicense => const [
@@ -551,6 +702,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Số giấy phép',
         labelEn: 'License Number',
+        labelL10nKey: 'vaultFieldLicenseNumber',
         monospace: true,
         required: true,
       ),
@@ -559,6 +711,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Họ và tên',
         labelEn: 'Full Name',
+        labelL10nKey: 'vaultFieldFullName',
         required: true,
       ),
       VaultFieldSpec(
@@ -566,6 +719,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Hạng bằng',
         labelEn: 'License Class',
+        labelL10nKey: 'vaultFieldLicenseClass',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -573,6 +727,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Ngày sinh',
         labelEn: 'Date of Birth',
+        labelL10nKey: 'vaultFieldDateOfBirth',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -580,18 +735,21 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Quốc tịch',
         labelEn: 'Nationality',
+        labelL10nKey: 'vaultFieldNationality',
       ),
       VaultFieldSpec(
         key: 'address',
         fieldType: 0,
         labelVi: 'Nơi cư trú',
         labelEn: 'Address',
+        labelL10nKey: 'vaultFieldAddress',
       ),
       VaultFieldSpec(
         key: 'issue_date',
         fieldType: 0,
         labelVi: 'Ngày cấp',
         labelEn: 'Issue Date',
+        labelL10nKey: 'vaultFieldIssueDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -599,6 +757,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Ngày hết hạn',
         labelEn: 'Expiry Date',
+        labelL10nKey: 'vaultFieldExpiryDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -606,6 +765,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Nơi cấp',
         labelEn: 'Issuing Authority',
+        labelL10nKey: 'vaultFieldIssuingAuthority',
       ),
     ],
     VaultItemKind.medicalRecord => const [
@@ -614,6 +774,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Nhóm máu',
         labelEn: 'Blood Type',
+        labelL10nKey: 'vaultFieldBloodType',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -621,24 +782,28 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Chiều cao · Cân nặng',
         labelEn: 'Height & Weight',
+        labelL10nKey: 'vaultFieldHeightWeight',
       ),
       VaultFieldSpec(
         key: 'allergies',
         fieldType: 0,
         labelVi: 'Dị ứng',
         labelEn: 'Allergies',
+        labelL10nKey: 'vaultFieldAllergies',
       ),
       VaultFieldSpec(
         key: 'medications',
         fieldType: 0,
         labelVi: 'Thuốc đang dùng',
         labelEn: 'Medications',
+        labelL10nKey: 'vaultFieldMedications',
       ),
       VaultFieldSpec(
         key: 'insurance_number',
         fieldType: 1,
         labelVi: 'Số BHYT',
         labelEn: 'Insurance Number',
+        labelL10nKey: 'vaultFieldInsuranceNumber',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -646,12 +811,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Bác sĩ điều trị',
         labelEn: 'Physician',
+        labelL10nKey: 'vaultFieldPhysicianName',
       ),
       VaultFieldSpec(
         key: 'emergency_contact',
         fieldType: 0,
         labelVi: 'Liên hệ khẩn cấp',
         labelEn: 'Emergency Contact',
+        labelL10nKey: 'vaultFieldEmergencyContact',
         monospace: true,
       ),
     ],
@@ -663,6 +830,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Khóa bản quyền (License Key)',
         labelEn: 'License Key',
+        labelL10nKey: 'vaultFieldLicenseKey',
         monospace: true,
         required: true,
       ),
@@ -671,6 +839,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Phiên bản',
         labelEn: 'Version',
+        labelL10nKey: 'vaultFieldVersion',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -678,18 +847,21 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Email đăng ký',
         labelEn: 'Registered Email',
+        labelL10nKey: 'vaultFieldRegisteredEmail',
       ),
       VaultFieldSpec(
         key: 'publisher',
         fieldType: 0,
         labelVi: 'Nhà phát hành',
         labelEn: 'Publisher',
+        labelL10nKey: 'vaultFieldPublisher',
       ),
       VaultFieldSpec(
         key: 'purchase_date',
         fieldType: 0,
         labelVi: 'Ngày mua',
         labelEn: 'Purchase Date',
+        labelL10nKey: 'vaultFieldPurchaseDate',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -697,6 +869,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Ngày gia hạn',
         labelEn: 'Renewal Date',
+        labelL10nKey: 'vaultFieldRenewalDate',
         monospace: true,
       ),
     ],
@@ -706,6 +879,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Thuật toán',
         labelEn: 'Key Type',
+        labelL10nKey: 'vaultFieldKeyType',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -713,12 +887,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Nhãn (Comment)',
         labelEn: 'Comment',
+        labelL10nKey: 'vaultFieldComment',
       ),
       VaultFieldSpec(
         key: 'public_key',
         fieldType: 0,
         labelVi: 'Public Key',
         labelEn: 'Public Key',
+        labelL10nKey: 'vaultFieldPublicKey',
         monospace: true,
         required: true,
       ),
@@ -727,6 +903,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Private Key',
         labelEn: 'Private Key',
+        labelL10nKey: 'vaultFieldPrivateKey',
         monospace: true,
         required: true,
       ),
@@ -735,6 +912,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Passphrase',
         labelEn: 'Passphrase',
+        labelL10nKey: 'vaultFieldPassphrase',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -742,6 +920,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Dấu vân tay (Fingerprint)',
         labelEn: 'Fingerprint',
+        labelL10nKey: 'vaultFieldFingerprint',
         monospace: true,
       ),
     ],
@@ -751,12 +930,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Nhà cung cấp',
         labelEn: 'Provider',
+        labelL10nKey: 'vaultFieldProvider',
       ),
       VaultFieldSpec(
         key: 'api_key',
         fieldType: 1,
         labelVi: 'API Key / Client ID',
         labelEn: 'API Key / Client ID',
+        labelL10nKey: 'vaultFieldApiKey',
         monospace: true,
         required: true,
       ),
@@ -765,6 +946,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'API Secret / Token',
         labelEn: 'API Secret / Token',
+        labelL10nKey: 'vaultFieldApiSecret',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -772,6 +954,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Endpoint / Base URL',
         labelEn: 'Endpoint / Base URL',
+        labelL10nKey: 'vaultFieldBaseUrl',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -779,6 +962,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Phạm vi quyền (Scopes)',
         labelEn: 'Scopes',
+        labelL10nKey: 'vaultFieldScopes',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -786,12 +970,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Môi trường',
         labelEn: 'Environment',
+        labelL10nKey: 'vaultFieldEnvironment',
       ),
       VaultFieldSpec(
         key: 'expiry_date',
         fieldType: 0,
         labelVi: 'Ngày hết hạn',
         labelEn: 'Expiry Date',
+        labelL10nKey: 'vaultFieldExpiryDate',
         monospace: true,
       ),
     ],
@@ -801,6 +987,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Hostname / Địa chỉ IP',
         labelEn: 'Hostname / IP Address',
+        labelL10nKey: 'vaultFieldHostname',
         monospace: true,
         required: true,
       ),
@@ -809,6 +996,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Cổng (Port)',
         labelEn: 'Port',
+        labelL10nKey: 'vaultFieldPort',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -816,6 +1004,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Tên đăng nhập',
         labelEn: 'Username',
+        labelL10nKey: 'vaultFieldUsername',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -823,6 +1012,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Mật khẩu',
         labelEn: 'Password',
+        labelL10nKey: 'vaultFieldPassword',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -830,6 +1020,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'SSH Key liên kết',
         labelEn: 'Linked SSH Key',
+        labelL10nKey: 'vaultFieldSshKeyRef',
         monospace: true,
         copyable: false,
       ),
@@ -838,12 +1029,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Hệ điều hành',
         labelEn: 'Operating System',
+        labelL10nKey: 'vaultFieldOs',
       ),
       VaultFieldSpec(
         key: 'region',
         fieldType: 0,
         labelVi: 'Khu vực',
         labelEn: 'Region',
+        labelL10nKey: 'vaultFieldRegion',
       ),
     ],
     VaultItemKind.wifi => const [
@@ -852,6 +1045,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Tên mạng (SSID)',
         labelEn: 'Network Name (SSID)',
+        labelL10nKey: 'vaultFieldSsid',
         required: true,
       ),
       VaultFieldSpec(
@@ -859,6 +1053,7 @@ enum VaultItemKind {
         fieldType: 1,
         labelVi: 'Mật khẩu Wi-Fi',
         labelEn: 'Wi-Fi Password',
+        labelL10nKey: 'vaultFieldWifiPassword',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -866,6 +1061,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Chuẩn bảo mật',
         labelEn: 'Security Type',
+        labelL10nKey: 'vaultFieldSecurityType',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -873,6 +1069,7 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'IP Router',
         labelEn: 'Router IP',
+        labelL10nKey: 'vaultFieldRouterIp',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -880,12 +1077,14 @@ enum VaultItemKind {
         fieldType: 0,
         labelVi: 'Băng tần',
         labelEn: 'Frequency Band',
+        labelL10nKey: 'vaultFieldFrequencyBand',
       ),
       VaultFieldSpec(
         key: 'router_admin_password',
         fieldType: 1,
         labelVi: 'Mật khẩu Admin Router',
         labelEn: 'Router Admin Password',
+        labelL10nKey: 'vaultFieldRouterAdminPassword',
         monospace: true,
       ),
       VaultFieldSpec(
@@ -893,6 +1092,7 @@ enum VaultItemKind {
         fieldType: 2,
         labelVi: 'Mạng ẩn (Hidden SSID)',
         labelEn: 'Hidden Network',
+        labelL10nKey: 'vaultFieldHiddenSsid',
         copyable: false,
       ),
     ],
@@ -900,11 +1100,7 @@ enum VaultItemKind {
 }
 
 class VaultFolder {
-  const VaultFolder({
-    required this.id,
-    required this.name,
-    this.revisionDate,
-  });
+  const VaultFolder({required this.id, required this.name, this.revisionDate});
 
   final String id;
   final String name;
@@ -1066,25 +1262,45 @@ class VaultItem {
     return known[n];
   }
 
-  String subtitle(bool isVi) {
+  /// Localized subtitle (falls back to the kind label). Prefer this
+  /// over [subtitle].
+  String subtitleL10n(AppLocalizations l10n) {
     return switch (kind) {
-      VaultItemKind.login => username?.isNotEmpty == true ? username! : (primaryDomain ?? kind.label(isVi)),
-      VaultItemKind.paymentCard => cardNumber != null && cardNumber!.length >= 4
-          ? '${cardBrand ?? "Card"} •••• ${cardNumber!.substring(cardNumber!.length - 4)}'
-          : (cardHolderName ?? kind.label(isVi)),
-      VaultItemKind.identity => identityEmail ?? '${identityFirstName ?? ''} ${identityLastName ?? ''}'.trim(),
-      VaultItemKind.membershipCard => fieldValue('issuer') ?? fieldValue('member_id') ?? kind.label(isVi),
-      VaultItemKind.bankAccount => fieldValue('bank_name') ?? kind.label(isVi),
-      VaultItemKind.cryptoWallet => fieldValue('network') ?? fieldValue('wallet_address') ?? kind.label(isVi),
-      VaultItemKind.wifi => fieldValue('ssid') ?? kind.label(isVi),
-      VaultItemKind.server => fieldValue('hostname') ?? kind.label(isVi),
-      VaultItemKind.apiCredential => fieldValue('provider') ?? kind.label(isVi),
-      VaultItemKind.passport || VaultItemKind.idCard || VaultItemKind.driverLicense =>
-        fieldValue('full_name') ?? kind.label(isVi),
-      VaultItemKind.softwareLicense => fieldValue('publisher') ?? kind.label(isVi),
-      VaultItemKind.sshKey => fieldValue('key_type') ?? fieldValue('comment') ?? kind.label(isVi),
-      VaultItemKind.medicalRecord => fieldValue('blood_type') ?? kind.label(isVi),
-      VaultItemKind.secureNote => notes?.trim().split('\n').firstOrNull ?? kind.label(isVi),
+      VaultItemKind.login =>
+        username?.isNotEmpty == true
+            ? username!
+            : (primaryDomain ?? kind.labelL10n(l10n)),
+      VaultItemKind.paymentCard =>
+        cardNumber != null && cardNumber!.length >= 4
+            ? '${cardBrand ?? "Card"} •••• ${cardNumber!.substring(cardNumber!.length - 4)}'
+            : (cardHolderName ?? kind.labelL10n(l10n)),
+      VaultItemKind.identity =>
+        identityEmail ??
+            '${identityFirstName ?? ''} ${identityLastName ?? ''}'.trim(),
+      VaultItemKind.membershipCard =>
+        fieldValue('issuer') ?? fieldValue('member_id') ?? kind.labelL10n(l10n),
+      VaultItemKind.bankAccount =>
+        fieldValue('bank_name') ?? kind.labelL10n(l10n),
+      VaultItemKind.cryptoWallet =>
+        fieldValue('network') ??
+            fieldValue('wallet_address') ??
+            kind.labelL10n(l10n),
+      VaultItemKind.wifi => fieldValue('ssid') ?? kind.labelL10n(l10n),
+      VaultItemKind.server => fieldValue('hostname') ?? kind.labelL10n(l10n),
+      VaultItemKind.apiCredential =>
+        fieldValue('provider') ?? kind.labelL10n(l10n),
+      VaultItemKind.passport ||
+      VaultItemKind.idCard ||
+      VaultItemKind.driverLicense =>
+        fieldValue('full_name') ?? kind.labelL10n(l10n),
+      VaultItemKind.softwareLicense =>
+        fieldValue('publisher') ?? kind.labelL10n(l10n),
+      VaultItemKind.sshKey =>
+        fieldValue('key_type') ?? fieldValue('comment') ?? kind.labelL10n(l10n),
+      VaultItemKind.medicalRecord =>
+        fieldValue('blood_type') ?? kind.labelL10n(l10n),
+      VaultItemKind.secureNote =>
+        notes?.trim().split('\n').firstOrNull ?? kind.labelL10n(l10n),
     };
   }
 
@@ -1184,13 +1400,7 @@ class DeviceSession {
   final bool isCurrent;
 }
 
-enum SafeStorageFilter {
-  all,
-  favorites,
-  documents,
-  photos,
-  notes,
-}
+enum SafeStorageFilter { all, favorites, documents, photos, notes }
 
 class SafeDocumentItem {
   const SafeDocumentItem({

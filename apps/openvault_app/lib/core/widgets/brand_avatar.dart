@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
+import '../data/item_avatar_customization.dart';
 import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
 
@@ -18,6 +19,8 @@ class BrandAvatar extends StatelessWidget {
     this.size = 44,
     this.tintColor,
     this.preferKindIcon = false,
+    this.avatarColor,
+    this.avatarIcon,
   });
 
   final String title;
@@ -35,13 +38,20 @@ class BrandAvatar extends StatelessWidget {
   /// instead of a favicon/letter avatar.
   final bool preferKindIcon;
 
+  /// Explicit avatar customization overrides. When null, the values
+  /// encoded in [customIconBase64] (`_ov_icon`, see
+  /// [ItemAvatarCustomization]) are used, so existing call sites that
+  /// already pass the item's `ovIcon` show the customized avatar.
+  final Color? avatarColor;
+  final IconData? avatarIcon;
+
   /// Google favicon service URL for [domain], or null when the domain is
   /// missing or not a plausible public hostname (no dot, spaces, IP, …).
   String? get _faviconUrl {
     final host = domain?.trim().toLowerCase().replaceFirst(
-          RegExp(r'^www\.'),
-          '',
-        );
+      RegExp(r'^www\.'),
+      '',
+    );
     if (host == null || host.isEmpty) return null;
     final valid = RegExp(
       r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$',
@@ -52,8 +62,11 @@ class BrandAvatar extends StatelessWidget {
         '?domain=${Uri.encodeQueryComponent(host)}&sz=128';
   }
 
+  ItemAvatarCustomization get _customization =>
+      ItemAvatarCustomization.parse(customIconBase64);
+
   Uint8List? _decodeBase64Icon() {
-    final raw = customIconBase64?.trim();
+    final raw = _customization.imageBase64?.trim();
     if (raw == null || raw.isEmpty) return null;
     try {
       final clean = raw.contains(',') ? raw.split(',').last : raw;
@@ -87,9 +100,14 @@ class BrandAvatar extends StatelessWidget {
 
   Widget _build(BuildContext context, {required bool showFavicons}) {
     final ov = context.ov;
-    final bytes = showFavicons ? _decodeBase64Icon() : null;
-    final radius = BorderRadius.circular(size >= 48 ? OvRadius.md : OvRadius.standard);
-    final bgColor = tintColor ?? ov.accentSoft;
+    // A user-uploaded logo is not a website favicon: it always shows,
+    // even when "Show website icons" is off.
+    final bytes = _decodeBase64Icon();
+    final radius = BorderRadius.circular(
+      size >= 48 ? OvRadius.md : OvRadius.standard,
+    );
+    final customColor = avatarColor ?? _customization.color;
+    final bgColor = customColor ?? tintColor ?? ov.accentSoft;
 
     if (bytes != null && bytes.isNotEmpty) {
       return ClipRRect(
@@ -104,8 +122,14 @@ class BrandAvatar extends StatelessWidget {
       );
     }
 
-    final faviconUrl =
-        (showFavicons && !preferKindIcon) ? _faviconUrl : null;
+    // A chosen color/icon overrides the fetched favicon.
+    final hasCustomStyle =
+        customColor != null ||
+        avatarIcon != null ||
+        _customization.icon != null;
+    final faviconUrl = (showFavicons && !preferKindIcon && !hasCustomStyle)
+        ? _faviconUrl
+        : null;
     if (faviconUrl != null) {
       return ClipRRect(
         borderRadius: radius,
@@ -121,9 +145,8 @@ class BrandAvatar extends StatelessWidget {
             fit: BoxFit.contain,
             // Letter avatar while loading and if the fetch/decode fails
             // (offline, unknown domain, non-image response).
-            loadingBuilder: (_, child, progress) => progress == null
-                ? child
-                : _buildFallback(ov, radius, bgColor),
+            loadingBuilder: (_, child, progress) =>
+                progress == null ? child : _buildFallback(ov, radius, bgColor),
             errorBuilder: (_, _, _) => _buildFallback(ov, radius, bgColor),
           ),
         ),
@@ -148,12 +171,15 @@ class BrandAvatar extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: radius,
-      ),
+      decoration: BoxDecoration(color: bgColor, borderRadius: radius),
       alignment: Alignment.center,
-      child: (!preferKindIcon && initial != null)
+      child: (avatarIcon ?? _customization.icon) != null
+          ? Icon(
+              avatarIcon ?? _customization.icon,
+              size: size * 0.52,
+              color: fgColor,
+            )
+          : (!preferKindIcon && initial != null)
           ? Text(
               initial,
               style: TextStyle(
@@ -163,11 +189,7 @@ class BrandAvatar extends StatelessWidget {
                 color: fgColor,
               ),
             )
-          : Icon(
-              fallbackIcon,
-              size: size * 0.52,
-              color: fgColor,
-            ),
+          : Icon(fallbackIcon, size: size * 0.52, color: fgColor),
     );
   }
 }

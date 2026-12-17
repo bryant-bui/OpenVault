@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- supportsInlineSuggestions stays false: OpenVaultAutofillService does
+     not build inline presentations yet, and claiming support can make
+     keyboards wait for inline datasets that never arrive. -->
 <autofill-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="io.openvault.app.MainActivity"
-    android:supportsInlineSuggestions="true" />
+    android:supportsInlineSuggestions="false" />

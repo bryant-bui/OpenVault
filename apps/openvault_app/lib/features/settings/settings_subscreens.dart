@@ -4,1101 +4,425 @@ import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/data/api_client.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
-import '../../core/widgets/account_avatar.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
-import '../items/item_shared_widgets.dart';
+import '../../l10n/l10n_ext.dart';
 import 'settings_screens.dart';
 
 // ---------------------------------------------------------------------------
-// Screen 2 — Account & Devices (`Tài Khoản Opt A — Khóa Khôi Phục & Thiết Bị`)
+// Screen 3 — Security (`Cài Đặt · Bảo Mật`, Stitch 005)
 // ---------------------------------------------------------------------------
 
-class SettingsAccountScreen extends ConsumerWidget {
-  const SettingsAccountScreen({super.key});
+/// Stitch 005–007 row icon: 36px tinted circle, 20px glyph in the hue.
+class _BIconBadge extends StatelessWidget {
+  const _BIconBadge({required this.icon, required this.color});
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
-    final auth = ref.watch(authStateProvider);
-    final vault = ref.watch(vaultStateProvider);
-    final textTheme = Theme.of(context).textTheme;
-
-    final displayName = settingsAccountDisplayName(auth, isVi);
-    final emailText = auth.email.trim().isNotEmpty ? auth.email.trim() : '—';
-    final hasKey =
-        auth.recoveryKitCode != null && auth.recoveryKitCode!.trim().isNotEmpty;
-
-    return SettingsPageScaffold(
-      title: isVi ? 'Thông tin tài khoản' : 'Account',
-      trailing: ItemGlassCircleButton(
-        icon: Symbols.edit,
-        iconSize: 19,
-        onTap: () => _openEditNameDialog(context, ref, auth.displayName, isVi),
-      ),
-      children: [
-        // Profile Hero Card (no Pro badge)
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          showBorder: false,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  AccountAvatar(
-                    email: auth.email,
-                    displayName: displayName,
-                    avatarBase64: auth.avatarBase64,
-                    size: 56,
-                  ),
-                  const SizedBox(width: OvSpacing.gutterMd),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleLarge?.copyWith(
-                            color: ov.onSurface,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          emailText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: ov.onSurfaceVariant,
-                          ),
-                        ),
-                        if (auth.email.trim().isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Symbols.sync, size: 14, color: ov.success),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                vault.syncStatus,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: ov.success,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              Row(
-                children: [
-                  _AccountStatTile(
-                    value: '${vault.activeItems.length}',
-                    label: isVi ? 'Mục đã lưu' : 'Saved items',
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  const _AccountStatTile(
-                    value: 'Argon2id',
-                    label: '64 MiB',
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  _AccountStatTile(
-                    value: '${vault.devices.length}',
-                    label: isVi ? 'Thiết bị' : 'Devices',
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        SettingsSectionLabel(isVi ? 'Thông tin cơ bản' : 'Basic info'),
-        SettingsGlassGroup(
-          children: [
-            SettingsNavRow(
-              icon: Symbols.person,
-              title: isVi ? 'Tên hiển thị' : 'Display name',
-              subtitle: displayName,
-              onTap: () =>
-                  _openEditNameDialog(context, ref, auth.displayName, isVi),
-            ),
-            SettingsNavRow(
-              icon: Symbols.mail,
-              title: 'Email',
-              subtitle: emailText,
-              showChevron: false,
-            ),
-            SettingsNavRow(
-              icon: Symbols.dns,
-              title: isVi ? 'Máy chủ đồng bộ' : 'Sync server',
-              subtitle: auth.serverUrl.isNotEmpty ? auth.serverUrl : '—',
-              showChevron: false,
-            ),
-          ],
-        ),
-
-        SettingsSectionLabel(isVi ? 'Bảo mật & Riêng tư' : 'Security & Keys'),
-        SettingsGlassGroup(
-          children: [
-            SettingsNavRow(
-              icon: Symbols.key,
-              title: isVi ? 'Đổi mật khẩu chính' : 'Change Master Password',
-              subtitle: isVi
-                  ? 'Mã hóa lại cục bộ bằng Argon2id'
-                  : 'Re-encrypt locally with Argon2id',
-              onTap: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (_) => _ChangeMasterPasswordSheet(isVi: isVi),
-              ),
-            ),
-            SettingsNavRow(
-              icon: Symbols.verified_user,
-              title: isVi ? 'Khóa khôi phục' : 'Recovery Key',
-              badge: hasKey
-                  ? (isVi ? '256-bit' : '256-bit')
-                  : (isVi ? 'Chưa có' : 'Not set'),
-              onTap: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (_) => _RecoveryKeySheet(isVi: isVi),
-              ),
-            ),
-            SettingsNavRow(
-              icon: Symbols.devices,
-              title: isVi ? 'Thiết bị đã đăng nhập' : 'Signed-in devices',
-              badge: '${vault.devices.length}',
-              onTap: () => showModalBottomSheet<void>(
-                context: context,
-                isScrollControlled: true,
-                useSafeArea: true,
-                builder: (_) => _DevicesSheet(isVi: isVi),
-              ),
-            ),
-            SettingsNavRow(
-              icon: Symbols.enhanced_encryption,
-              title: isVi ? 'Mã hóa đầu cuối' : 'End-to-end encryption',
-              subtitle: 'Zero-Knowledge',
-              showChevron: false,
-            ),
-          ],
-        ),
-
-        const SizedBox(height: OvSpacing.gutterLg),
-        SettingsGlassGroup(
-          children: [
-            SettingsNavRow(
-              icon: Symbols.lock,
-              title: isVi ? 'Khóa kho' : 'Lock Vault',
-              showChevron: false,
-              onTap: () {
-                ref.read(authStateProvider.notifier).lockVault();
-                context.go('/auth/unlock');
-              },
-            ),
-            SettingsNavRow(
-              icon: Symbols.logout,
-              title: isVi ? 'Đăng xuất' : 'Sign Out',
-              iconBg: ov.errorContainer.withValues(alpha: 0.65),
-              iconColor: ov.error,
-              titleColor: ov.error,
-              showChevron: false,
-              onTap: () async {
-                final ok = await confirmSettingsAction(
-                  context,
-                  isVi: isVi,
-                  title: isVi ? 'Đăng xuất tài khoản?' : 'Sign out?',
-                  message: isVi
-                      ? 'Khóa giải mã trong RAM sẽ bị xóa. Bạn sẽ cần Mật khẩu chính để đăng nhập lại.'
-                      : 'In-memory decryption keys will be wiped. You will need your Master Password to sign back in.',
-                  confirmLabel: isVi ? 'Đăng xuất' : 'Sign Out',
-                );
-                if (!ok || !context.mounted) return;
-                await ref.read(authStateProvider.notifier).signOut();
-                if (context.mounted) {
-                  context.go('/auth/login');
-                }
-              },
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Future<void> _openEditNameDialog(
-    BuildContext context,
-    WidgetRef ref,
-    String initial,
-    bool isVi,
-  ) async {
-    final result = await showDialog<String>(
-      context: context,
-      builder: (_) => _SingleFieldDialog(
-        title: isVi ? 'Đổi tên hiển thị' : 'Edit display name',
-        label: isVi ? 'Tên hiển thị' : 'Display name',
-        initialValue: initial,
-        confirmLabel: isVi ? 'Lưu' : 'Save',
-        cancelLabel: isVi ? 'Hủy' : 'Cancel',
-      ),
-    );
-    if (result != null) {
-      await ref.read(authStateProvider.notifier).setDisplayName(result);
-    }
-  }
-}
-
-class _AccountStatTile extends StatelessWidget {
-  const _AccountStatTile({required this.value, required this.label});
-
-  final String value;
-  final String label;
+  final IconData icon;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterSm,
-          vertical: OvSpacing.gutterSm,
-        ),
-        decoration: BoxDecoration(
-          color: ov.surfaceContainerLow.withValues(alpha: 0.78),
-          borderRadius: BorderRadius.circular(OvRadius.md),
-        ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleSmall?.copyWith(color: ov.primary),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                color: ov.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        shape: BoxShape.circle,
       ),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 20, color: color),
     );
   }
 }
 
-class _SingleFieldDialog extends StatefulWidget {
-  const _SingleFieldDialog({
+/// Stitch switch row: px-16 py-12, title-md, optional body-sm subtitle,
+/// 44x24 ov-switch. Flat, borderless, hover highlight.
+class _BSwitchRow extends StatelessWidget {
+  const _BSwitchRow({
+    required this.icon,
+    required this.iconColor,
     required this.title,
-    required this.label,
-    required this.initialValue,
-    required this.confirmLabel,
-    required this.cancelLabel,
+    this.subtitle,
+    required this.value,
+    required this.onChanged,
   });
 
+  final IconData icon;
+  final Color iconColor;
   final String title;
-  final String label;
-  final String initialValue;
-  final String confirmLabel;
-  final String cancelLabel;
-
-  @override
-  State<_SingleFieldDialog> createState() => _SingleFieldDialogState();
-}
-
-class _SingleFieldDialogState extends State<_SingleFieldDialog> {
-  late final TextEditingController _ctrl;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(text: widget.initialValue);
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(widget.title),
-      content: TextField(
-        controller: _ctrl,
-        autofocus: true,
-        decoration: ovSettingsInputDecoration(context, labelText: widget.label),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(widget.cancelLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
-          child: Text(widget.confirmLabel),
-        ),
-      ],
-    );
-  }
-}
-
-class _ChangeMasterPasswordSheet extends ConsumerStatefulWidget {
-  const _ChangeMasterPasswordSheet({required this.isVi});
-
-  final bool isVi;
-
-  @override
-  ConsumerState<_ChangeMasterPasswordSheet> createState() =>
-      _ChangeMasterPasswordSheetState();
-}
-
-class _ChangeMasterPasswordSheetState
-    extends ConsumerState<_ChangeMasterPasswordSheet> {
-  final _curCtrl = TextEditingController();
-  final _newCtrl = TextEditingController();
-  final _confirmCtrl = TextEditingController();
-  bool _busy = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _curCtrl.dispose();
-    _newCtrl.dispose();
-    _confirmCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final isVi = widget.isVi;
-    if (_newCtrl.text.length < 8) {
-      setState(() {
-        _error = isVi
-            ? 'Mật khẩu mới cần tối thiểu 8 ký tự.'
-            : 'New password must be at least 8 characters.';
-      });
-      return;
-    }
-    if (_newCtrl.text != _confirmCtrl.text) {
-      setState(() {
-        _error = isVi
-            ? 'Mật khẩu xác nhận không khớp.'
-            : 'Confirmation password does not match.';
-      });
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final ok = await ref.read(authStateProvider.notifier).changeMasterPassword(
-          currentPassword: _curCtrl.text,
-          newPassword: _newCtrl.text,
-        );
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (ok) {
-      Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isVi
-                ? 'Đã cập nhật mật khẩu chính.'
-                : 'Master password updated.',
-          ),
-        ),
-      );
-    } else {
-      setState(() {
-        _error = ref.read(authStateProvider).lastError ??
-            (isVi ? 'Không thể đổi mật khẩu.' : 'Unable to change password.');
-      });
-    }
-  }
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = widget.isVi;
-    final strength = itemPasswordStrengthMeta(_newCtrl.text, ov, isVi);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
-        OvSpacing.gutterLg,
-        OvSpacing.pageMargin,
-        OvSpacing.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              _BIconBadge(icon: icon, color: iconColor),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty)
+                      Text(
+                        subtitle!,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              OvSettingsSwitch(value: value, onChanged: onChanged),
+            ],
+          ),
+        ),
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              isVi ? 'Đổi mật khẩu chính' : 'Change Master Password',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            TextField(
-              controller: _curCtrl,
-              obscureText: true,
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: isVi ? 'Mật khẩu hiện tại' : 'Current password',
+    );
+  }
+}
+
+enum _BPickerMenu { inlineList, floating }
+
+/// Stitch dropdown row: tinted-circle icon, title-md, value pill with
+/// expand_more. Security (005) expands a full-width tinted option list;
+/// General (007) expands a right-aligned floating-look menu. The menu
+/// expands inline (no overlay) so it scrolls with the page.
+class _BPickerRow<T> extends StatefulWidget {
+  const _BPickerRow({
+    super.key,
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.selectedValue,
+    required this.options,
+    required this.onSelected,
+    this.menu = _BPickerMenu.inlineList,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final T selectedValue;
+  final List<({T value, String label})> options;
+  final ValueChanged<T> onSelected;
+  final _BPickerMenu menu;
+
+  @override
+  State<_BPickerRow<T>> createState() => _BPickerRowState<T>();
+}
+
+class _BPickerRowState<T> extends State<_BPickerRow<T>> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final currentLabel = widget.options
+        .firstWhere(
+          (o) => o.value == widget.selectedValue,
+          orElse: () => widget.options.first,
+        )
+        .label;
+    final floating = widget.menu == _BPickerMenu.floating;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterLg,
+                vertical: OvSpacing.gutterMd,
               ),
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            TextField(
-              controller: _newCtrl,
-              obscureText: true,
-              onChanged: (_) => setState(() {}),
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: isVi ? 'Mật khẩu mới' : 'New password',
-              ),
-            ),
-            if (_newCtrl.text.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Row(
+              child: Row(
                 children: [
-                  Icon(strength.icon, size: 15, color: strength.color),
-                  const SizedBox(width: 6),
-                  Text(
-                    strength.label,
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: strength.color),
+                  _BIconBadge(icon: widget.icon, color: widget.iconColor),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Container(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: floating
+                          ? OvSpacing.gutterSm
+                          : OvSpacing.gutterMd,
+                      vertical: OvSpacing.gutterXs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(
+                        floating ? OvRadius.standard : OvRadius.full,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            currentLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ov.primary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterXs),
+                        AnimatedRotation(
+                          turns: _expanded ? 0.5 : 0,
+                          duration: OvMotion.stateChange,
+                          curve: OvMotion.stateChangeCurve,
+                          child: Icon(
+                            Symbols.expand_more,
+                            size: 18,
+                            color: ov.primary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ],
-            const SizedBox(height: OvSpacing.gutterMd),
-            TextField(
-              controller: _confirmCtrl,
-              obscureText: true,
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText:
-                    isVi ? 'Xác nhận mật khẩu mới' : 'Confirm new password',
-              ),
             ),
-            const SizedBox(height: OvSpacing.gutterSm),
-            Text(
-              isVi
-                  ? 'Kho dữ liệu sẽ được mã hóa lại cục bộ bằng Argon2id trước khi đồng bộ.'
-                  : 'Your vault is re-encrypted locally with Argon2id before syncing.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: ov.onSurfaceVariant),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: OvSpacing.gutterSm),
-              Text(
-                _error!,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: ov.error),
-              ),
-            ],
-            const SizedBox(height: OvSpacing.gutterLg),
-            FilledButton(
-              onPressed: _busy ? null : _submit,
-              child: Text(
-                isVi ? 'Cập nhật mật khẩu chính' : 'Update Master Password',
-              ),
-            ),
-          ],
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class _RecoveryKeySheet extends ConsumerStatefulWidget {
-  const _RecoveryKeySheet({required this.isVi});
-
-  final bool isVi;
-
-  @override
-  ConsumerState<_RecoveryKeySheet> createState() => _RecoveryKeySheetState();
-}
-
-class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
-  bool _revealed = false;
-  bool _copied = false;
-
-  String _maskKey(String raw) {
-    final parts = raw.split('-');
-    if (parts.length < 4) return '••••-••••-••••-••••';
-    return '${parts.first}-${parts[1]}-••••-••••-${parts.last}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    final isVi = widget.isVi;
-    final code = ref.watch(authStateProvider).recoveryKitCode?.trim() ?? '';
-    final hasKey = code.isNotEmpty;
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
-        OvSpacing.gutterLg,
-        OvSpacing.pageMargin,
-        OvSpacing.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              isVi ? 'Khóa khôi phục' : 'Recovery Key',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: OvSpacing.gutterSm),
-            Text(
-              isVi
-                  ? 'Dùng khóa này để mở lại kho nếu bạn quên mật khẩu chính. Không chia sẻ cho bất kỳ ai.'
-                  : 'Use this key to recover your vault if you forget your Master Password. Never share it.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: ov.onSurfaceVariant),
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            if (!hasKey)
-              Container(
-                padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                decoration: BoxDecoration(
-                  color: ov.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(OvRadius.md),
-                ),
-                child: Text(
-                  isVi
-                      ? 'Chưa có khóa khôi phục nào được tạo trên phiên này.'
-                      : 'No recovery key has been generated in this session yet.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: ov.onSurfaceVariant),
-                ),
-              )
-            else ...[
-              Container(
-                padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                decoration: BoxDecoration(
-                  color: ov.accentSoft,
-                  borderRadius: BorderRadius.circular(OvRadius.md),
-                ),
-                child: SelectableText(
-                  _revealed ? code : _maskKey(code),
-                  style: OpenVaultTheme.monoStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: ov.primaryContainer,
+        if (_expanded && !floating)
+          Container(
+            color: ov.surfaceContainerLow.withValues(alpha: 0.6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < widget.options.length; i++) ...[
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: ov.outlineVariant.withValues(alpha: 0.3),
                   ),
+                  _optionRow(widget.options[i], floating: false),
+                ],
+              ],
+            ),
+          ),
+        if (_expanded && floating)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterLg,
+              0,
+              OvSpacing.gutterLg,
+              OvSpacing.gutterMd,
+            ),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                width: 176,
+                padding: const EdgeInsets.all(OvSpacing.gutterXs),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(OvRadius.standard),
+                  boxShadow: [
+                    BoxShadow(
+                      color: ov.onSurface.withValues(alpha: 0.12),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final opt in widget.options)
+                      _optionRow(opt, floating: true),
+                  ],
                 ),
               ),
-              const SizedBox(height: OvSpacing.gutterMd),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final scale = MediaQuery.textScalerOf(context).scale(1);
-                  final stacked = constraints.maxWidth < 340 || scale > 1.3;
-                  final revealBtn = OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide.none,
-                      backgroundColor: ov.surfaceContainerLow,
-                    ),
-                    onPressed: () => setState(() => _revealed = !_revealed),
-                    icon: Icon(
-                      _revealed ? Symbols.visibility_off : Symbols.visibility,
-                      size: 18,
-                    ),
-                    label: Text(
-                      _revealed
-                          ? (isVi ? 'Ẩn' : 'Hide')
-                          : (isVi ? 'Hiện' : 'Reveal'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-                  final copyBtn = FilledButton.icon(
-                    onPressed: () {
-                      ref
-                          .read(clipboardCountdownProvider.notifier)
-                          .copySensitive(
-                            label: isVi ? 'Khóa khôi phục' : 'Recovery Key',
-                            value: code,
-                          );
-                      setState(() => _copied = true);
-                    },
-                    icon: Icon(
-                      _copied ? Symbols.check : Symbols.content_copy,
-                      size: 18,
-                    ),
-                    label: Text(
-                      _copied
-                          ? (isVi ? 'Đã chép' : 'Copied')
-                          : (isVi ? 'Sao chép' : 'Copy'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  );
-                  if (stacked) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        revealBtn,
-                        const SizedBox(height: OvSpacing.gutterSm),
-                        copyBtn,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: revealBtn),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Expanded(child: copyBtn),
-                    ],
-                  );
-                },
-              ),
-            ],
-            const SizedBox(height: OvSpacing.gutterMd),
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                side: BorderSide.none,
-                backgroundColor: ov.surfaceContainerLow,
-              ),
-              onPressed: () async {
-                if (hasKey) {
-                  final ok = await confirmSettingsAction(
-                    context,
-                    isVi: isVi,
-                    title: isVi
-                        ? 'Tạo khóa khôi phục mới?'
-                        : 'Generate new recovery key?',
-                    message: isVi
-                        ? 'Khóa khôi phục cũ sẽ không còn hiệu lực.'
-                        : 'Your previous recovery key will no longer work.',
-                    confirmLabel: isVi ? 'Tạo khóa mới' : 'Regenerate',
-                  );
-                  if (!ok || !mounted) return;
-                }
-                String? masterPw;
-                if (isRemoteServerUrl(ref.read(authStateProvider).serverUrl)) {
-                  if (!context.mounted) return;
-                  masterPw = await _promptMasterPasswordForAction(
-                    context,
-                    isVi: isVi,
-                    title: isVi
-                        ? 'Xác nhận mật khẩu chính'
-                        : 'Confirm master password',
-                  );
-                  if (masterPw == null || masterPw.isEmpty || !mounted) return;
-                }
-                final next = await ref
-                    .read(authStateProvider.notifier)
-                    .regenerateRecoveryKey(masterPassword: masterPw);
-                if (!context.mounted) return;
-                if (next == null) {
-                  final err = ref.read(authStateProvider).lastError;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        err ??
-                            (isVi
-                                ? 'Không thể tạo khóa khôi phục.'
-                                : 'Unable to generate recovery key.'),
-                      ),
-                    ),
-                  );
-                } else {
-                  setState(() {
-                    _revealed = true;
-                    _copied = false;
-                  });
-                }
-              },
-              icon: const Icon(Symbols.refresh, size: 18),
-              label: Text(isVi ? 'Tạo khóa mới' : 'Generate New Key'),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-Future<String?> _promptMasterPasswordForAction(
-  BuildContext context, {
-  required bool isVi,
-  required String title,
-}) {
-  final ctrl = TextEditingController();
-  return showDialog<String>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(title),
-      content: TextField(
-        controller: ctrl,
-        obscureText: true,
-        autofocus: true,
-        decoration: ovSettingsInputDecoration(
-          context,
-          labelText: isVi ? 'Mật khẩu chính' : 'Master password',
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(isVi ? 'Hủy' : 'Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-          child: Text(isVi ? 'Xác nhận' : 'Confirm'),
-        ),
+          ),
       ],
-    ),
-  ).whenComplete(ctrl.dispose);
-}
-
-class _DevicesSheet extends ConsumerStatefulWidget {
-  const _DevicesSheet({required this.isVi});
-
-  final bool isVi;
-
-  @override
-  ConsumerState<_DevicesSheet> createState() => _DevicesSheetState();
-}
-
-class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(_load);
+    );
   }
 
-  Future<void> _load() async {
-    final ok = await ref.read(vaultStateProvider.notifier).refreshDevices();
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _error = ok ? null : ref.read(vaultStateProvider).syncStatus;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isVi = widget.isVi;
+  Widget _optionRow(({T value, String label}) opt, {required bool floating}) {
     final ov = context.ov;
-    final devices = ref.watch(vaultStateProvider.select((s) => s.devices));
-    final hasOthers = devices.any((d) => !d.isCurrent);
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
-        OvSpacing.gutterLg,
-        OvSpacing.pageMargin,
-        OvSpacing.gutterXl + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              isVi ? 'Thiết bị đã đăng nhập' : 'Signed-in Devices',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_error != null && devices.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
+    final textTheme = Theme.of(context).textTheme;
+    final selected = opt.value == widget.selectedValue;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () {
+          widget.onSelected(opt.value);
+          setState(() => _expanded = false);
+        },
+        hoverColor: floating
+            ? ov.surfaceContainerLow
+            : ov.surfaceContainerLowest.withValues(alpha: 0.7),
+        borderRadius: floating ? BorderRadius.circular(OvRadius.sm) : null,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: floating ? OvSpacing.gutterMd : OvSpacing.gutterLg,
+            vertical: floating ? OvSpacing.gutterXs : OvSpacing.gutterSm,
+          ),
+          decoration: floating && selected
+              ? BoxDecoration(
+                  color: ov.secondaryContainer.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(OvRadius.sm),
+                )
+              : (!floating && selected
+                    ? BoxDecoration(
+                        color: ov.surfaceContainerLowest.withValues(alpha: 0.7),
+                      )
+                    : null),
+          child: Row(
+            children: [
+              Expanded(
                 child: Text(
-                  _error!,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: ov.error),
-                ),
-              )
-            else if (devices.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
-                child: Text(
-                  isVi
-                      ? 'Chưa có thiết bị nào được ghi nhận.'
-                      : 'No active devices recorded.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: ov.onSurfaceVariant),
-                ),
-              )
-            else
-              for (final dev in devices)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
-                  child: Container(
-                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.md),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          dev.isCurrent
-                              ? Symbols.smartphone
-                              : Symbols.laptop_windows,
-                          color: ov.primary,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterMd),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                dev.deviceLabel,
-                                style: Theme.of(context).textTheme.titleSmall,
-                              ),
-                              Text(
-                                dev.isCurrent
-                                    ? (isVi
-                                        ? 'Thiết bị này · Đang hoạt động'
-                                        : 'This device · Active')
-                                    : '${dev.lastUsedAt} · ${dev.createdAt}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: ov.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!dev.isCurrent)
-                          TextButton(
-                            onPressed: () async {
-                              final ok = await confirmSettingsAction(
-                                context,
-                                isVi: isVi,
-                                title: isVi
-                                    ? 'Thu hồi thiết bị?'
-                                    : 'Revoke device?',
-                                message: dev.deviceLabel,
-                                confirmLabel: isVi ? 'Thu hồi' : 'Revoke',
-                              );
-                              if (!ok || !context.mounted) return;
-                              final revoked = await ref
-                                  .read(vaultStateProvider.notifier)
-                                  .syncRevokeDevice(dev.id);
-                              if (!revoked && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      ref.read(vaultStateProvider).syncStatus,
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                            child: Text(isVi ? 'Thu hồi' : 'Revoke'),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            if (hasOthers) ...[
-              const SizedBox(height: OvSpacing.gutterSm),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide.none,
-                  backgroundColor: ov.surfaceContainerLow,
-                ),
-                onPressed: () async {
-                  final ok = await confirmSettingsAction(
-                    context,
-                    isVi: isVi,
-                    title: isVi
-                        ? 'Đăng xuất khỏi tất cả thiết bị khác?'
-                        : 'Sign out of all other devices?',
-                    message: isVi
-                        ? 'Chỉ phiên trên thiết bị hiện tại được giữ lại.'
-                        : 'Only your current device session will remain active.',
-                    confirmLabel: isVi ? 'Thu hồi tất cả' : 'Revoke All',
-                  );
-                  if (!ok || !context.mounted) return;
-                  final revokedAll = await ref
-                      .read(vaultStateProvider.notifier)
-                      .syncRevokeAllOtherDevices();
-                  if (!revokedAll && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          ref.read(vaultStateProvider).syncStatus,
-                        ),
-                      ),
-                    );
-                  }
-                },
-                child: Text(
-                  isVi
-                      ? 'Đăng xuất khỏi tất cả thiết bị khác'
-                      : 'Sign out all other devices',
+                  opt.label,
+                  style: floating
+                      ? textTheme.labelSmall?.copyWith(
+                          color: selected ? ov.primary : ov.onSurface,
+                        )
+                      : (selected
+                            ? textTheme.labelLarge?.copyWith(color: ov.primary)
+                            : textTheme.bodyMedium?.copyWith(
+                                color: ov.onSurface,
+                              )),
                 ),
               ),
+              Icon(
+                Symbols.check,
+                size: 18,
+                color: selected ? ov.primary : Colors.transparent,
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Screen 3 — Security (`Cài Đặt · Bảo Mật`)
-// ---------------------------------------------------------------------------
 
 class SettingsSecurityScreen extends ConsumerWidget {
   const SettingsSecurityScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
     final settings = ref.watch(appSettingsProvider);
 
     return SettingsPageScaffold(
-      title: isVi ? 'Bảo mật' : 'Security',
+      title: l10n.settingsSecurity2,
       children: [
-        SettingsSectionLabel(isVi ? 'Mở khóa' : 'Unlock'),
+        SettingsSectionLabel(l10n.settingsUnlock),
         SettingsGlassGroup(
           children: [
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.fingerprint,
-              title: isVi ? 'Mở khóa sinh trắc học' : 'Biometric Unlock',
-              subtitle: isVi
-                  ? 'Mở khóa bằng vân tay hoặc khuôn mặt'
-                  : 'Unlock with fingerprint or face',
+              iconColor: const Color(0xFF059669),
+              title: l10n.settingsBiometricUnlock,
               value: auth.biometricEnabled,
               onChanged: (v) =>
                   ref.read(authStateProvider.notifier).setBiometricEnabled(v),
             ),
           ],
         ),
-
-        SettingsSectionLabel(isVi ? 'Tự động khóa' : 'Auto-Lock'),
+        SettingsSectionLabel(l10n.settingsAutoLock),
         SettingsGlassGroup(
           children: [
-            SettingsExpandablePicker<int>(
+            _BPickerRow<int>(
               icon: Symbols.timer,
-              title: isVi ? 'Khóa khi thoát' : 'Auto-lock timeout',
+              iconColor: const Color(0xFF4F46E5),
+              title: l10n.settingsAutoLockTimeout,
               selectedValue: auth.autoLockMinutes,
               options: [
-                (value: 0, label: isVi ? 'Ngay lập tức' : 'Immediately'),
-                (value: 1, label: isVi ? '1 phút' : '1 min'),
-                (value: 5, label: isVi ? '5 phút' : '5 min'),
-                (value: 15, label: isVi ? '15 phút' : '15 min'),
-                (value: 30, label: isVi ? '30 phút' : '30 min'),
+                (value: 0, label: l10n.settingsImmediately),
+                (value: 1, label: l10n.settings1Min),
+                (value: 5, label: l10n.settings5Min),
+                (value: 15, label: l10n.settings15Min),
+                // Stitch 005 stops at 15; keep a stored 30 selectable
+                // instead of mislabelling it as another value.
+                if (auth.autoLockMinutes == 30)
+                  (value: 30, label: l10n.settings30Min),
               ],
               onSelected: (m) =>
                   ref.read(authStateProvider.notifier).setAutoLockMinutes(m),
             ),
           ],
         ),
-
-        SettingsSectionLabel(isVi ? 'Bộ nhớ tạm' : 'Clipboard'),
+        SettingsSectionLabel(l10n.settingsClipboard),
         SettingsGlassGroup(
           children: [
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.content_paste_off,
-              title: isVi ? 'Xóa bộ nhớ tạm' : 'Clear Clipboard',
-              subtitle: isVi
-                  ? 'Tự xóa dữ liệu nhạy cảm sau ${settings.clipboardClearSeconds}s'
-                  : 'Auto-clear sensitive data after ${settings.clipboardClearSeconds}s',
+              iconColor: const Color(0xFF0D9488),
+              title: l10n.settingsClearClipboard,
+              subtitle: l10n.settingsAutoClearSensitiveDataAfterS(
+                settings.clipboardClearSeconds,
+              ),
               value: settings.clipboardAutoClearEnabled,
               onChanged: (v) => ref
                   .read(appSettingsProvider.notifier)
                   .setClipboardAutoClear(v),
             ),
-            SettingsExpandablePicker<int>(
+            _BPickerRow<int>(
               icon: Symbols.hourglass_bottom,
-              title: isVi ? 'Xóa sau' : 'Clear after',
+              iconColor: const Color(0xFFD97706),
+              title: l10n.settingsClearAfter,
               selectedValue: settings.clipboardClearSeconds,
               options: [
-                (value: 15, label: isVi ? '15 giây' : '15 sec'),
-                (value: 30, label: isVi ? '30 giây' : '30 sec'),
-                (value: 60, label: isVi ? '1 phút' : '1 min'),
-                (value: 120, label: isVi ? '2 phút' : '2 min'),
+                (value: 15, label: l10n.settings15Sec),
+                (value: 30, label: l10n.settings30Sec),
+                (value: 60, label: l10n.settings1Min),
+                (value: 120, label: l10n.settings2Min),
               ],
               onSelected: (s) => ref
                   .read(appSettingsProvider.notifier)
                   .setClipboardClearSeconds(s),
             ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.notifications_active,
-              title: isVi ? 'Thông báo bộ nhớ tạm' : 'Clipboard notification',
-              subtitle: isVi
-                  ? 'Đếm ngược trực tiếp trên thanh trạng thái'
-                  : 'Live countdown in the status bar',
+              iconColor: const Color(0xFF0284C7),
+              title: l10n.settingsClipboardNotification,
+              subtitle: l10n.settingsLiveCountdownInTheStatusBar,
               value: settings.clipboardBannerEnabled,
               onChanged: (v) =>
                   ref.read(appSettingsProvider.notifier).setClipboardBanner(v),
             ),
           ],
-        ),
-
-        const SizedBox(height: OvSpacing.gutterLg),
-        FilledButton.icon(
-          onPressed: () {
-            ref.read(authStateProvider.notifier).lockVault();
-            context.go('/auth/unlock');
-          },
-          icon: const Icon(Symbols.lock),
-          label: Text(isVi ? 'Khóa kho ngay' : 'Lock Vault Now'),
         ),
       ],
     );
@@ -1106,7 +430,7 @@ class SettingsSecurityScreen extends ConsumerWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 4 — Privacy (`Cài Đặt · Quyền Riêng Tư`)
+// Screen 4 — Privacy (`Cài Đặt · Quyền Riêng Tư`, Stitch 006)
 // ---------------------------------------------------------------------------
 
 class SettingsPrivacyScreen extends ConsumerWidget {
@@ -1115,49 +439,50 @@ class SettingsPrivacyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final settings = ref.watch(appSettingsProvider);
 
     return SettingsPageScaffold(
-      title: isVi ? 'Quyền riêng tư' : 'Privacy',
+      title: l10n.settingsPrivacy,
       children: [
         SettingsGlassGroup(
           children: [
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.language,
-              title: isVi ? 'Hiển thị biểu tượng web' : 'Show website icons',
-              subtitle: isVi
-                  ? 'Tải favicon cho các mục đăng nhập đã lưu'
-                  : 'Fetch favicons for saved login items',
+              iconColor: const Color(0xFF0284C7),
+              title: l10n.settingsShowWebsiteIcons,
+              subtitle: l10n.settingsFetchFaviconsForSavedLoginItems,
               value: settings.showFavicons,
               onChanged: (v) =>
                   ref.read(appSettingsProvider.notifier).setShowFavicons(v),
             ),
           ],
         ),
-
         SettingsSectionLabel('Watchtower'),
         SettingsGlassGroup(
           children: [
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.password,
-              title: isVi ? 'Cảnh báo mật khẩu yếu' : 'Weak password alerts',
+              iconColor: const Color(0xFFE11D48),
+              title: l10n.settingsWeakPasswordAlerts,
               value: settings.watchtowerWeakAlerts,
               onChanged: (v) => ref
                   .read(appSettingsProvider.notifier)
                   .setWatchtowerWeakAlerts(v),
             ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.content_copy,
-              title: isVi ? 'Cảnh báo mật khẩu trùng' : 'Reused password alerts',
+              iconColor: const Color(0xFFD97706),
+              title: l10n.settingsReusedPasswordAlerts,
               value: settings.watchtowerReuseAlerts,
               onChanged: (v) => ref
                   .read(appSettingsProvider.notifier)
                   .setWatchtowerReuseAlerts(v),
             ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.verified_user,
-              title: isVi ? 'Cảnh báo xác thực 2 bước' : 'Missing 2FA alerts',
+              iconColor: const Color(0xFF0D9488),
+              title: l10n.settingsMissing2FAAlerts,
               value: settings.watchtower2faAlerts,
               onChanged: (v) => ref
                   .read(appSettingsProvider.notifier)
@@ -1165,26 +490,28 @@ class SettingsPrivacyScreen extends ConsumerWidget {
             ),
           ],
         ),
-
         const SizedBox(height: OvSpacing.gutterLg),
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          showBorder: false,
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+        // Stitch 006: plain note, no card.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Symbols.shield, color: ov.primary),
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLow,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(Symbols.shield, size: 20, color: ov.success),
+              ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
                 child: Text(
-                  isVi
-                      ? 'Mọi kiểm tra mật khẩu và độ mạnh Watchtower đều chạy 100% cục bộ trên thiết bị của bạn.'
-                      : 'All Watchtower password and strength checks run 100% locally on your device.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
+                  l10n.settingsAllWatchtowerPasswordAndStrengthChecksRun100,
+                  style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(color: ov.onSurfaceVariant),
                 ),
               ),
@@ -1197,7 +524,7 @@ class SettingsPrivacyScreen extends ConsumerWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 5 — General & Appearance (`Cài Đặt · Chung & Giao Diện`)
+// Screen 5 — General & Appearance (`Cài Đặt · Chung & Giao Diện`, Stitch 007)
 // ---------------------------------------------------------------------------
 
 class SettingsGeneralScreen extends ConsumerWidget {
@@ -1206,20 +533,31 @@ class SettingsGeneralScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
+    // Kept for accent-preset labelVi/labelEn data fields (core/theme).
     final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final preset = ref.watch(accentPresetProvider);
     final auth = ref.watch(authStateProvider);
     final bgMode = ref.watch(dynamicBackgroundProvider);
     final bgEnabled = ref.watch(dynamicBgEnabledProvider);
     final settings = ref.watch(appSettingsProvider);
-    final textTheme = Theme.of(context).textTheme;
+
+    String appIconLabel(OpenVaultAppIcon ic) => switch (ic) {
+      OpenVaultAppIcon.classicRoyal => l10n.settingsDefault,
+      OpenVaultAppIcon.stealthMonochrome => l10n.settingsMinimal,
+      OpenVaultAppIcon.auroraGlass => 'Titan',
+    };
 
     return SettingsPageScaffold(
-      title: isVi ? 'Chung & Giao diện' : 'General & Appearance',
+      title: l10n.settingsGeneral,
       children: [
-        SettingsSectionLabel(isVi ? 'Giao diện & Màu sắc' : 'Theme & Colors'),
+        SettingsSectionLabel(l10n.settingsThemeColors),
         SettingsGlassGroup(
           children: [
+            // Chế độ hiển thị — only Light exists in the theme today, so
+            // Dark/System render as Stitch pills but stay disabled
+            // rather than pretending to switch.
             Padding(
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
               child: Column(
@@ -1229,56 +567,89 @@ class SettingsGeneralScreen extends ConsumerWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          isVi ? 'Chế độ hiển thị' : 'Appearance',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall,
-                        ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Flexible(
-                        flex: 0,
-                        child: Text(
-                          isVi ? 'Sáng' : 'Light',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ov.primary,
+                          l10n.settingsAppearance,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  Row(
-                    children: [
-                      _ModePill(
-                        icon: Symbols.light_mode,
-                        label: isVi ? 'Sáng' : 'Light',
-                        selected: true,
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 28),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          isVi ? 'Màu nhấn chủ đạo' : 'Accent color',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleSmall,
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Text(
+                        l10n.settingsLight,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
                         ),
                       ),
-                      const SizedBox(width: OvSpacing.gutterSm),
+                    ],
+                  ),
+                  const SizedBox(height: OvSpacing.gutterMd),
+                  Container(
+                    padding: const EdgeInsets.all(OvSpacing.gutterXs),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow.withValues(alpha: 0.9),
+                      borderRadius: BorderRadius.circular(OvRadius.md),
+                    ),
+                    child: Row(
+                      children: [
+                        _ModePill(
+                          icon: Symbols.light_mode,
+                          label: l10n.settingsLight,
+                          selected: true,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterXs),
+                        _ModePill(
+                          icon: Symbols.dark_mode,
+                          label: l10n.settingsDark,
+                          selected: false,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterXs),
+                        _ModePill(
+                          icon: Symbols.contrast,
+                          label: l10n.settingsSystemMode,
+                          selected: false,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Màu nhấn chủ đạo — Stitch swatches are the preset primary
+            // hues, 36px circles, white check, no ring/border.
+            Padding(
+              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _BIconBadge(
+                        icon: Symbols.palette,
+                        color: const Color(0xFFE11D48),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(
+                        child: Text(
+                          l10n.settingsAccentColor,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: preset.primary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterXs),
                       Flexible(
                         flex: 0,
                         child: Text(
-                          isVi
-                              ? (preset.labelVi == 'Blue Royal'
-                                  ? 'Xanh Royal'
-                                  : preset.labelVi)
-                              : preset.labelEn,
+                          isVi ? preset.labelVi : preset.labelEn,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.labelSmall?.copyWith(
@@ -1289,41 +660,32 @@ class SettingsGeneralScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: OvSpacing.gutterMd),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = OvSpacing.gutterSm;
-                      final count = OpenVaultAccentPreset.values.length;
-                      final size = ((constraints.maxWidth - gap * (count - 1)) /
-                              count)
-                          .clamp(28.0, 38.0);
-                      return Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: OpenVaultAccentPreset.values.map((p) {
-                          final active = p == preset;
-                          final label = isVi
-                              ? (p.labelVi == 'Blue Royal'
-                                  ? 'Xanh Royal'
-                                  : p.labelVi)
-                              : p.labelEn;
-                          return Semantics(
-                            label: label,
-                            selected: active,
-                            button: true,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: OvSpacing.gutterXs,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: OpenVaultAccentPreset.values.map((p) {
+                        final active = p == preset;
+                        return Semantics(
+                          label: isVi ? p.labelVi : p.labelEn,
+                          selected: active,
+                          button: true,
+                          child: Material(
+                            color: Colors.transparent,
                             child: InkWell(
                               onTap: () => ref
                                   .read(accentPresetProvider.notifier)
                                   .select(p),
-                              borderRadius: BorderRadius.circular(OvRadius.full),
+                              customBorder: const CircleBorder(),
+                              hoverColor: p.primary.withValues(alpha: 0.18),
                               child: Container(
-                                width: size,
-                                height: size,
+                                width: 36,
+                                height: 36,
                                 decoration: BoxDecoration(
-                                  color: p.container,
+                                  color: p.primary,
                                   shape: BoxShape.circle,
-                                  border: active
-                                      ? Border.all(
-                                          color: ov.onSurface, width: 2.5)
-                                      : null,
                                 ),
                                 alignment: Alignment.center,
                                 child: active
@@ -1335,66 +697,90 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                     : null,
                               ),
                             ),
-                          );
-                        }).toList(),
-                      );
-                    },
+                          ),
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ],
               ),
             ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.grain,
-              title: isVi ? 'Họa tiết nền' : 'Background pattern',
-              subtitle: isVi
-                  ? 'Họa tiết sóng hoặc lưới tĩnh'
-                  : 'Static wave or grid pattern',
+              iconColor: ov.primaryContainer,
+              title: l10n.settingsBackgroundPattern,
+              subtitle: l10n.settingsStaticWaveOrGridPattern,
               value: bgEnabled,
               onChanged: (v) =>
                   ref.read(dynamicBgEnabledProvider.notifier).setEnabled(v),
             ),
+            // Chủ đề nền — Stitch vertical radio list with dot previews.
             Padding(
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: _BgChoiceCard(
-                      title: isVi ? 'Sóng' : 'Wave',
-                      subtitle: isVi
-                          ? 'Sóng hạt nổi 3D'
-                          : '3D floating wave',
-                      selected: bgMode == DynamicBackgroundMode.wave,
-                      onTap: () => ref
-                          .read(dynamicBackgroundProvider.notifier)
-                          .select(DynamicBackgroundMode.wave),
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.settingsBgTheme,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Text(
+                        bgMode == DynamicBackgroundMode.wave
+                            ? l10n.settingsWave
+                            : l10n.settingsGrid,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  Expanded(
-                    child: _BgChoiceCard(
-                      title: isVi ? 'Lưới' : 'Grid',
-                      subtitle: isVi
-                          ? 'Lưới chấm hắt sáng'
-                          : 'Interactive dot grid',
-                      selected: bgMode == DynamicBackgroundMode.grid,
-                      onTap: () => ref
-                          .read(dynamicBackgroundProvider.notifier)
-                          .select(DynamicBackgroundMode.grid),
-                    ),
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  _BgChoiceRow(
+                    mode: DynamicBackgroundMode.wave,
+                    title: l10n.settingsWave,
+                    subtitle: l10n.settings3DFloatingWave,
+                    selected: bgMode == DynamicBackgroundMode.wave,
+                    onTap: () => ref
+                        .read(dynamicBackgroundProvider.notifier)
+                        .select(DynamicBackgroundMode.wave),
+                  ),
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: ov.outlineVariant.withValues(alpha: 0.3),
+                  ),
+                  _BgChoiceRow(
+                    mode: DynamicBackgroundMode.grid,
+                    title: l10n.settingsGrid,
+                    subtitle: l10n.settingsInteractiveDotGrid,
+                    selected: bgMode == DynamicBackgroundMode.grid,
+                    onTap: () => ref
+                        .read(dynamicBackgroundProvider.notifier)
+                        .select(DynamicBackgroundMode.grid),
                   ),
                 ],
               ),
             ),
           ],
         ),
-
-        SettingsSectionLabel(isVi ? 'Ngôn ngữ & Trải nghiệm' : 'Language & App'),
+        SettingsSectionLabel(l10n.settingsLanguageApp),
         SettingsGlassGroup(
           children: [
-            SettingsExpandablePicker<String>(
+            _BPickerRow<String>(
               icon: Symbols.translate,
-              title: isVi ? 'Ngôn ngữ' : 'Language',
-              selectedValue: isVi ? 'vi' : 'en',
+              iconColor: const Color(0xFF4F46E5),
+              title: l10n.settingsLanguage,
+              selectedValue: l10n.settingsEn,
+              menu: _BPickerMenu.floating,
+              // Stitch also lists 日本語/한국어; the app only ships
+              // vi/en translations, so those stay out (no fake locales).
               options: const [
                 (value: 'vi', label: 'Tiếng Việt'),
                 (value: 'en', label: 'English'),
@@ -1402,35 +788,51 @@ class SettingsGeneralScreen extends ConsumerWidget {
               onSelected: (code) =>
                   ref.read(appLocaleProvider.notifier).select(Locale(code)),
             ),
+            // Biểu tượng ứng dụng — header badge + current value, then
+            // three flat tiles (selected: container-low tint, no border).
             Padding(
               padding: const EdgeInsets.all(OvSpacing.gutterLg),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    isVi ? 'Biểu tượng ứng dụng' : 'App Icon',
-                    style: textTheme.titleSmall,
+                  Row(
+                    children: [
+                      _BIconBadge(
+                        icon: Symbols.apps,
+                        color: const Color(0xFF7C3AED),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(
+                        child: Text(
+                          l10n.settingsAppIcon2,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Text(
+                        appIconLabel(auth.appIcon),
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: OvSpacing.gutterSm),
+                  const SizedBox(height: OvSpacing.gutterMd),
                   Row(
                     children: OpenVaultAppIcon.values.map((ic) {
                       final active = auth.appIcon == ic;
-                      final shortLabel = switch (ic) {
-                        OpenVaultAppIcon.classicRoyal =>
-                          isVi ? 'Mặc định' : 'Default',
-                        OpenVaultAppIcon.stealthMonochrome =>
-                          isVi ? 'Tối giản' : 'Minimal',
-                        OpenVaultAppIcon.auroraGlass => 'Titan',
-                      };
                       final tileBg = switch (ic) {
                         OpenVaultAppIcon.classicRoyal => ov.primaryContainer,
-                        OpenVaultAppIcon.stealthMonochrome => ov.onSurface,
-                        OpenVaultAppIcon.auroraGlass => ov.surfaceContainerLow,
+                        OpenVaultAppIcon.stealthMonochrome =>
+                          ov.surfaceContainer,
+                        OpenVaultAppIcon.auroraGlass => ov.inverseSurface,
                       };
                       final tileFg = switch (ic) {
                         OpenVaultAppIcon.classicRoyal => ov.onPrimary,
-                        OpenVaultAppIcon.stealthMonochrome => ov.surface,
-                        OpenVaultAppIcon.auroraGlass => ov.primaryContainer,
+                        OpenVaultAppIcon.stealthMonochrome => ov.primary,
+                        OpenVaultAppIcon.auroraGlass => ov.inverseOnSurface,
                       };
                       return Expanded(
                         child: Padding(
@@ -1440,68 +842,67 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                 : OvSpacing.gutterSm,
                           ),
                           child: Semantics(
-                            label: ic.label(isVi),
+                            label: isVi ? ic.labelVi : ic.labelEn,
                             selected: active,
                             button: true,
-                            child: InkWell(
-                              onTap: () => ref
-                                  .read(authStateProvider.notifier)
-                                  .setAppIcon(ic),
-                              borderRadius: BorderRadius.circular(OvRadius.md),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: OvSpacing.gutterSm,
-                                  vertical: OvSpacing.gutterMd,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () => ref
+                                    .read(authStateProvider.notifier)
+                                    .setAppIcon(ic),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.md,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: active
-                                      ? ov.secondaryContainer.withValues(
-                                          alpha: 0.72,
-                                        )
-                                      : ov.surfaceContainerLow,
-                                  borderRadius:
-                                      BorderRadius.circular(OvRadius.md),
-                                  border: active
-                                      ? Border.all(
-                                          color: ov.primary,
-                                          width: 1.5,
-                                        )
-                                      : null,
-                                ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 40,
-                                      height: 40,
-                                      decoration: BoxDecoration(
-                                        color: tileBg,
-                                        borderRadius: BorderRadius.circular(
-                                          OvRadius.standard,
+                                hoverColor: ov.surfaceContainerLow,
+                                child: Container(
+                                  padding: const EdgeInsets.all(
+                                    OvSpacing.gutterSm,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: active
+                                        ? ov.surfaceContainerLow.withValues(
+                                            alpha: 0.7,
+                                          )
+                                        : ov.surfaceContainerLowest,
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.md,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 40,
+                                        height: 40,
+                                        decoration: BoxDecoration(
+                                          color: tileBg,
+                                          borderRadius: BorderRadius.circular(
+                                            OvRadius.md,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          Symbols.shield,
+                                          size: 20,
+                                          color: tileFg,
                                         ),
                                       ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        Symbols.shield_lock,
-                                        size: 22,
-                                        color: tileFg,
+                                      const SizedBox(
+                                        height: OvSpacing.gutterXs,
                                       ),
-                                    ),
-                                    const SizedBox(height: OvSpacing.gutterXs),
-                                    Text(
-                                      shortLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: active
-                                            ? ov.primary
-                                            : ov.onSurface,
-                                        fontWeight: active
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
+                                      Text(
+                                        appIconLabel(ic),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: active
+                                              ? ov.onSurface
+                                              : ov.onSurfaceVariant,
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -1513,24 +914,25 @@ class SettingsGeneralScreen extends ConsumerWidget {
                 ],
               ),
             ),
-            SettingsExpandablePicker<String>(
+            _BPickerRow<String>(
               icon: Symbols.home,
-              title: isVi ? 'Màn hình khởi đầu' : 'Start Screen',
+              iconColor: const Color(0xFF059669),
+              title: l10n.settingsStartScreen,
               selectedValue: settings.startTab,
+              menu: _BPickerMenu.floating,
               options: [
-                (value: 'home', label: isVi ? 'Trang chủ' : 'Home'),
+                (value: 'home', label: l10n.tabHome),
                 (value: 'vault_plus', label: 'Vault+'),
-                (value: 'items', label: isVi ? 'Kho lưu trữ' : 'Vault'),
+                (value: 'items', label: l10n.settingsVault),
               ],
               onSelected: (t) =>
                   ref.read(appSettingsProvider.notifier).setStartTab(t),
             ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.vibration,
-              title: isVi ? 'Phản hồi xúc giác' : 'Haptic feedback',
-              subtitle: isVi
-                  ? 'Rung nhẹ khi sao chép hoặc mở khóa'
-                  : 'Subtle vibration on copy or unlock',
+              iconColor: const Color(0xFFD97706),
+              title: l10n.settingsHapticFeedback,
+              subtitle: l10n.settingsSubtleVibrationOnCopyOrUnlock,
               value: settings.hapticsEnabled,
               onChanged: (v) =>
                   ref.read(appSettingsProvider.notifier).setHapticsEnabled(v),
@@ -1542,6 +944,8 @@ class SettingsGeneralScreen extends ConsumerWidget {
   }
 }
 
+/// Stitch theme pill inside the segmented track. No onTap: Light is the
+/// only real mode, Dark/System are disabled placeholders.
 class _ModePill extends StatelessWidget {
   const _ModePill({
     required this.icon,
@@ -1557,37 +961,129 @@ class _ModePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterXs,
+          vertical: OvSpacing.gutterSm,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? ov.primaryContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(OvRadius.sm),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+            ),
+            const SizedBox(width: OvSpacing.gutterXs),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch background-theme radio row: 56x36 dot preview, title/subtitle,
+/// 20px check circle; selected row gets a faint royal tint, no border.
+class _BgChoiceRow extends StatelessWidget {
+  const _BgChoiceRow({
+    required this.mode,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final DynamicBackgroundMode mode;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
-        onTap: null,
+        onTap: onTap,
         borderRadius: BorderRadius.circular(OvRadius.md),
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
         child: Container(
           padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterSm,
+            horizontal: OvSpacing.gutterXs,
             vertical: OvSpacing.gutterSm,
           ),
           decoration: BoxDecoration(
             color: selected
-                ? ov.primaryContainer
-                : ov.surfaceContainerLow.withValues(alpha: 0.70),
+                ? ov.primaryContainer.withValues(alpha: 0.08)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(OvRadius.md),
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+              SizedBox(
+                width: 56,
+                height: 36,
+                child: CustomPaint(
+                  painter: _BgPreviewPainter(
+                    mode: mode,
+                    color: ov.primaryContainer,
+                  ),
+                ),
               ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelLarge?.copyWith(
+                        color: ov.onSurface,
                       ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: selected ? ov.primaryContainer : ov.surfaceContainer,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  Symbols.check,
+                  size: 14,
+                  color: selected ? ov.onPrimary : Colors.transparent,
                 ),
               ),
             ],
@@ -1598,62 +1094,224 @@ class _ModePill extends StatelessWidget {
   }
 }
 
-class _BgChoiceCard extends StatelessWidget {
-  const _BgChoiceCard({
+/// Static dot preview matching the Stitch SVG thumbnails (no animation,
+/// the real background pattern is static too).
+class _BgPreviewPainter extends CustomPainter {
+  const _BgPreviewPainter({required this.mode, required this.color});
+
+  final DynamicBackgroundMode mode;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..style = PaintingStyle.fill;
+    if (mode == DynamicBackgroundMode.wave) {
+      const cols = 9;
+      const rows = 3;
+      // Sine-shaped offsets, one wave period across the thumbnail.
+      const offsets = [0.0, -0.7, -1.0, -0.7, 0.0, 0.7, 1.0, 0.7, 0.0];
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          final x = size.width * (c + 0.5) / cols;
+          final y =
+              size.height * (0.3 + 0.2 * r) + offsets[c] * (2.0 + r * 1.5);
+          paint.color = color.withValues(alpha: 0.25 + 0.2 * r);
+          canvas.drawCircle(
+            Offset(x, y.clamp(3.0, size.height - 3)),
+            1.8,
+            paint,
+          );
+        }
+      }
+    } else {
+      const cols = 7;
+      const rows = 4;
+      for (var r = 0; r < rows; r++) {
+        for (var c = 0; c < cols; c++) {
+          final x = size.width * (c + 0.5) / cols;
+          final y = size.height * (r + 0.5) / rows;
+          final dx = (c - (cols - 1) / 2).abs();
+          final dy = (r - (rows - 1) / 2).abs();
+          final glow = dx + dy < 1.5;
+          paint.color = color.withValues(alpha: glow ? 0.85 : 0.3);
+          canvas.drawCircle(Offset(x, y), glow ? 2.6 : 1.6, paint);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BgPreviewPainter old) =>
+      old.mode != mode || old.color != color;
+}
+
+// ---------------------------------------------------------------------------
+// Cluster C shared rows (Stitch 008–011): flat white cards, tinted-circle
+// icons, no grey outline border, no gradient, hover highlight.
+// ---------------------------------------------------------------------------
+
+/// Flat white Stitch card (same fill/shadow as SettingsGlassGroup).
+class _CCard extends StatelessWidget {
+  const _CCard({required this.child, this.padding, this.onTap});
+
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final content = Padding(
+      padding: padding ?? const EdgeInsets.all(OvSpacing.gutterLg),
+      child: child,
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        boxShadow: [
+          BoxShadow(
+            color: ov.onSurface.withValues(alpha: 0.04),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        child: Material(
+          color: Colors.transparent,
+          child: onTap == null
+              ? content
+              : InkWell(
+                  onTap: onTap,
+                  hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+                  child: content,
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch nav row: 36px tinted-circle icon, title-md, body-sm subtitle,
+/// chevron_right (or a custom trailing widget).
+class _CNavRow extends StatelessWidget {
+  const _CNavRow({
+    required this.icon,
+    required this.iconColor,
     required this.title,
-    required this.subtitle,
-    required this.selected,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              _BIconBadge(icon: icon, color: iconColor),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                    if (subtitle != null && subtitle!.isNotEmpty)
+                      Text(
+                        subtitle!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              trailing ??
+                  Icon(
+                    Symbols.chevron_right,
+                    size: 20,
+                    color: ov.onSurfaceVariant,
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch text-only row (About legal/support group): title + chevron.
+class _CTextRow extends StatelessWidget {
+  const _CTextRow({
+    required this.title,
+    this.chevronColor,
     required this.onTap,
   });
 
   final String title;
-  final String subtitle;
-  final bool selected;
+  final Color? chevronColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(OvRadius.md),
-      child: Container(
-        padding: const EdgeInsets.all(OvSpacing.gutterMd),
-        decoration: BoxDecoration(
-          color: selected
-              ? ov.secondaryContainer.withValues(alpha: 0.75)
-              : ov.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(OvRadius.md),
-          border: selected ? Border.all(color: ov.primary) : null,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
                 ),
-                if (selected) ...[
-                  const SizedBox(width: OvSpacing.gutterXs),
-                  Icon(Symbols.check_circle, size: 16, color: ov.primary),
-                ],
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              subtitle,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: ov.onSurfaceVariant),
-            ),
-          ],
+              ),
+              Icon(
+                Symbols.chevron_right,
+                size: 20,
+                color: chevronColor ?? ov.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1661,7 +1319,7 @@ class _BgChoiceCard extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 6 — Autofill & Passkey (`Cài Đặt · Tự Động Điền & Passkey`)
+// Screen 6 — Autofill & Passkey (`Cài Đặt · Tự Động Điền & Passkey`, 010)
 // ---------------------------------------------------------------------------
 
 class SettingsAutofillScreen extends ConsumerStatefulWidget {
@@ -1683,7 +1341,8 @@ class _SettingsAutofillScreenState
     super.dispose();
   }
 
-  void _addDomain(bool isVi) {
+  void _addDomain() {
+    final l10n = context.l10n;
     final added = ref
         .read(vaultStateProvider.notifier)
         .addNeverSaveDomain(_domainCtrl.text);
@@ -1692,120 +1351,167 @@ class _SettingsAutofillScreenState
       setState(() => _domainError = null);
     } else {
       setState(() {
-        _domainError = isVi
-            ? 'Nhập tên miền hợp lệ (ví dụ: example.com) chưa có trong danh sách.'
-            : 'Enter a valid domain (e.g. example.com) not already listed.';
+        _domainError = l10n.settingsEnterAValidDomainEGExampleCom;
       });
     }
   }
 
   @override
-  Widget build(BuildContext context, ) {
+  Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
     final vault = ref.watch(vaultStateProvider);
     final passkeyCount = vault.activeItems.where((i) => i.hasPasskey).length;
 
     return SettingsPageScaffold(
-      title: isVi ? 'Tự động điền & Passkey' : 'Autofill & Passkey',
+      title: l10n.settingsAutofillTitle,
       children: [
-        // Hero Setup Card (3 numbered steps)
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          showBorder: false,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+        // Setup card: centred orb, 3 numbered steps, Open Settings CTA.
+        _CCard(
+          padding: const EdgeInsets.all(OvSpacing.gutterXl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
+              Center(
+                child: Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    color: ov.surfaceContainerLow,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Container(
+                    width: 56,
+                    height: 56,
                     decoration: BoxDecoration(
-                      color: ov.secondaryContainer.withValues(alpha: 0.8),
-                      borderRadius: BorderRadius.circular(OvRadius.md),
+                      color: ov.primaryContainer,
+                      shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(Symbols.password, color: ov.primary),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterMd),
-                  Expanded(
-                    child: Text(
-                      isVi ? 'Thiết lập Tự động điền' : 'Autofill Setup',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    child: Icon(
+                      Symbols.password,
+                      size: 28,
+                      color: ov.onPrimary,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              Text(
-                isVi
-                    ? 'OpenVault tự động điền tên đăng nhập, mật khẩu và mã 2FA mượt mà trên mọi ứng dụng Android và Chrome.'
-                    : 'OpenVault autofills usernames, passwords, and 2FA codes across Android apps and Chrome.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: ov.onSurfaceVariant),
+                ),
               ),
               const SizedBox(height: OvSpacing.gutterMd),
+              Text(
+                l10n.settingsAutofillSetup,
+                textAlign: TextAlign.center,
+                style: textTheme.titleLarge?.copyWith(color: ov.onSurface),
+              ),
+              const SizedBox(height: OvSpacing.gutterXs),
+              Text(
+                l10n.settingsOpenVaultAutofillsUsernamesPasswordsAnd2FA,
+                textAlign: TextAlign.center,
+                style: textTheme.bodySmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: ov.outlineVariant.withValues(alpha: 0.35),
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
               _NumberedStep(
                 number: '1',
-                text: isVi
-                    ? 'Chạm Mở Cài đặt ở bên dưới'
-                    : 'Tap Open Settings below',
-              ),
-              const SizedBox(height: OvSpacing.gutterXs),
-              _NumberedStep(
-                number: '2',
-                text: isVi
-                    ? 'Chọn OpenVault trong Android Passwords, passkeys & accounts'
-                    : 'Select OpenVault in Android Passwords, passkeys & accounts',
-              ),
-              const SizedBox(height: OvSpacing.gutterXs),
-              _NumberedStep(
-                number: '3',
-                text: isVi
-                    ? 'Bật Chrome Autofill using another service nếu dùng Chrome'
-                    : 'Enable Chrome "Autofill using another service" if using Chrome',
+                text: l10n.settingsTapOpenSettingsBelow,
               ),
               const SizedBox(height: OvSpacing.gutterMd),
+              _NumberedStep(
+                number: '2',
+                text: l10n.settingsSelectOpenVaultAsAutofillService,
+              ),
+              const SizedBox(height: OvSpacing.gutterMd),
+              _NumberedStep(
+                number: '3',
+                text: l10n.settingsConfirmSystemAutofillPermission,
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: ov.primaryContainer,
+                  foregroundColor: ov.onPrimary,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: OvSpacing.gutterMd,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(OvRadius.xl),
+                  ),
+                ),
                 onPressed: () async {
                   final opened =
                       await NativeAndroidBridge.openAutofillSettings();
                   if (!opened && context.mounted) {
-                    _showVerificationGuide(context, isVi);
+                    _showVerificationGuide(context);
                   }
                 },
-                icon: const Icon(Symbols.settings, size: 18),
-                label: Text(isVi ? 'Mở Cài đặt' : 'Open Settings'),
+                icon: const Icon(Symbols.settings, size: 20),
+                label: Text(l10n.settingsOpenSettings),
               ),
             ],
           ),
         ),
+        const SizedBox(height: OvSpacing.gutterLg),
 
-        SettingsSectionLabel('Passkeys & Anti-Phishing'),
+        // Passkey provider card (real saved-passkey count, taps through).
+        _CCard(
+          onTap: () => context.push('/autofill/passkey'),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: ov.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(Symbols.key, size: 20, color: ov.onPrimary),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      l10n.settingsPasskeyProvider,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                    Text(
+                      l10n.settingsAndroid14CredentialManagerSavedPasskeys(
+                        passkeyCount,
+                      ),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Symbols.chevron_right, size: 20, color: ov.onSurfaceVariant),
+            ],
+          ),
+        ),
+
+        // Real extra controls Stitch 010 does not draw; kept below.
+        SettingsSectionLabel(l10n.settingsAntiPhishingProtection),
         SettingsGlassGroup(
           children: [
-            SettingsNavRow(
-              icon: Symbols.key,
-              title: isVi ? 'Trình cung cấp Passkey' : 'Passkey Provider',
-              subtitle: isVi
-                  ? 'Android 14+ Credential Manager · $passkeyCount passkey đã lưu'
-                  : 'Android 14+ Credential Manager · $passkeyCount saved passkeys',
-              onTap: () => context.push('/autofill/passkey'),
-            ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.phishing,
-              title: isVi
-                  ? 'Cảnh báo giả mạo (Anti-Phishing)'
-                  : 'Anti-Phishing Protection',
-              subtitle: isVi
-                  ? 'Cảnh báo tên miền tương tự trước khi tự động điền'
-                  : 'Warn on lookalike domains before autofilling',
+              iconColor: const Color(0xFFD97706),
+              title: l10n.settingsAntiPhishingProtection,
+              subtitle: l10n.settingsWarnOnLookalikeDomainsBeforeAutofilling,
               value: vault.antiPhishingEnabled,
               onChanged: (v) => ref
                   .read(vaultStateProvider.notifier)
@@ -1814,15 +1520,8 @@ class _SettingsAutofillScreenState
           ],
         ),
 
-        SettingsSectionLabel(
-          isVi ? 'Danh sách "Không bao giờ lưu"' : '"Never Save" Domains',
-        ),
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          showBorder: false,
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.88),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+        SettingsSectionLabel(l10n.settingsNeverSaveDomains2),
+        _CCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1832,7 +1531,7 @@ class _SettingsAutofillScreenState
                     child: TextField(
                       controller: _domainCtrl,
                       keyboardType: TextInputType.url,
-                      onSubmitted: (_) => _addDomain(isVi),
+                      onSubmitted: (_) => _addDomain(),
                       decoration: ovSettingsInputDecoration(
                         context,
                         hintText: 'example.com',
@@ -1842,7 +1541,7 @@ class _SettingsAutofillScreenState
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
                   IconButton.filled(
-                    onPressed: () => _addDomain(isVi),
+                    onPressed: () => _addDomain(),
                     icon: const Icon(Symbols.add),
                   ),
                 ],
@@ -1850,11 +1549,10 @@ class _SettingsAutofillScreenState
               const SizedBox(height: OvSpacing.gutterSm),
               if (vault.neverSaveDomains.isEmpty)
                 Text(
-                  isVi ? 'Chưa có tên miền loại trừ.' : 'No excluded domains.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: ov.onSurfaceVariant),
+                  l10n.settingsNoExcludedDomains,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
                 )
               else
                 Wrap(
@@ -1880,7 +1578,7 @@ class _SettingsAutofillScreenState
                               d,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelSmall,
+                              style: textTheme.labelSmall,
                             ),
                           ),
                           const SizedBox(width: OvSpacing.gutterXs),
@@ -1888,8 +1586,7 @@ class _SettingsAutofillScreenState
                             onTap: () => ref
                                 .read(vaultStateProvider.notifier)
                                 .removeNeverSaveDomain(d),
-                            borderRadius:
-                                BorderRadius.circular(OvRadius.full),
+                            borderRadius: BorderRadius.circular(OvRadius.full),
                             child: Icon(
                               Symbols.close,
                               size: 14,
@@ -1908,25 +1605,22 @@ class _SettingsAutofillScreenState
     );
   }
 
-  void _showVerificationGuide(BuildContext context, bool isVi) {
+  void _showVerificationGuide(BuildContext context) {
+    final l10n = context.l10n;
+    final ov = context.ov;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
+        backgroundColor: ov.surfaceContainerLowest,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(OvRadius.xl),
         ),
-        title: Text(
-          isVi ? 'Kiểm tra Dịch vụ Tự động điền' : 'Verify Autofill Service',
-        ),
-        content: Text(
-          isVi
-              ? '1. Cài đặt Android -> Mật khẩu, khóa truy cập & tài khoản -> Chọn OpenVault.\n2. Chrome -> Cài đặt -> Dịch vụ tự động điền -> Tự động điền bằng dịch vụ khác.'
-              : '1. Android Settings -> Passwords, passkeys & accounts -> Select OpenVault.\n2. Chrome -> Settings -> Autofill Services -> Autofill using another service.',
-        ),
+        title: Text(l10n.settingsVerifyAutofillService),
+        content: Text(l10n.settings1AndroidSettingsPasswordsPasskeysAccounts),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(isVi ? 'Đã hiểu' : 'Got it'),
+            child: Text(l10n.settingsGotIt),
           ),
         ],
       ),
@@ -1944,29 +1638,28 @@ class _NumberedStep extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Container(
-          width: 22,
-          height: 22,
+          width: 28,
+          height: 28,
           decoration: BoxDecoration(
-            color: ov.primaryContainer,
+            color: ov.secondaryContainer.withValues(alpha: 0.7),
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Text(
             number,
-            style: Theme.of(context)
-                .textTheme
-                .labelSmall
-                ?.copyWith(color: ov.onPrimary),
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: ov.primary),
           ),
         ),
-        const SizedBox(width: OvSpacing.gutterSm),
+        const SizedBox(width: OvSpacing.gutterMd),
         Expanded(
           child: Text(
             text,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: ov.onSurface),
           ),
         ),
       ],
@@ -1975,184 +1668,36 @@ class _NumberedStep extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 7 — Reminders & Notifications (`Cài Đặt · Nhắc Nhở & Thông Báo`)
-// ---------------------------------------------------------------------------
-
-class SettingsRemindersScreen extends ConsumerWidget {
-  const SettingsRemindersScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
-    final settings = ref.watch(appSettingsProvider);
-    final notifier = ref.read(appSettingsProvider.notifier);
-
-    final enabled = settings.notificationsEnabled;
-    return SettingsPageScaffold(
-      title: isVi ? 'Nhắc nhở & Thông báo' : 'Reminders & Notifications',
-      children: [
-        SettingsGlassGroup(
-          children: [
-            SettingsSwitchRow(
-              icon: Symbols.notifications_active,
-              title: isVi ? 'Cho phép thông báo' : 'Enable Notifications',
-              subtitle: enabled
-                  ? (isVi
-                      ? 'Đang bật cảnh báo & nhắc hạn'
-                      : 'Security & expiry reminders active')
-                  : (isVi ? 'Đã tạm tắt thông báo' : 'Notifications paused'),
-              value: enabled,
-              onChanged: notifier.setNotificationsEnabled,
-            ),
-          ],
-        ),
-
-        SettingsSectionLabel(isVi ? 'Cảnh báo bảo mật' : 'Security Alerts'),
-        IgnorePointer(
-          ignoring: !enabled,
-          child: Opacity(
-            opacity: enabled ? 1.0 : 0.48,
-            child: SettingsGlassGroup(
-              children: [
-                SettingsSwitchRow(
-                  icon: Symbols.gpp_maybe,
-                  title: isVi ? 'Rò rỉ mật khẩu' : 'Password breach alerts',
-                  subtitle: isVi
-                      ? 'Báo ngay khi Watchtower phát hiện lộ'
-                      : 'Alert immediately when Watchtower detects exposure',
-                  value: settings.breachAlertsEnabled,
-                  onChanged: enabled ? notifier.setBreachAlertsEnabled : null,
-                ),
-                SettingsSwitchRow(
-                  icon: Symbols.devices,
-                  title: isVi
-                      ? 'Thiết bị lạ đăng nhập'
-                      : 'Unrecognized sign-ins',
-                  subtitle: isVi
-                      ? 'Khi có phiên truy cập hoặc đồng bộ mới'
-                      : 'Notify on new device login or sync session',
-                  value: settings.newDeviceAlertsEnabled,
-                  onChanged: enabled ? notifier.setNewDeviceAlertsEnabled : null,
-                ),
-                SettingsExpandablePicker<String>(
-                  icon: Symbols.event_repeat,
-                  title: isVi ? 'Kiểm tra định kỳ' : 'Periodic checkup',
-                  selectedValue: settings.auditCadence,
-                  options: [
-                    (value: 'weekly', label: isVi ? 'Hàng tuần' : 'Weekly'),
-                    (value: 'monthly', label: isVi ? 'Hàng tháng' : 'Monthly'),
-                    (value: 'off', label: isVi ? 'Tắt' : 'Off'),
-                  ],
-                  onSelected: notifier.setAuditCadence,
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        SettingsSectionLabel(isVi ? 'Nhắc nhở hết hạn' : 'Expiry Reminders'),
-        IgnorePointer(
-          ignoring: !enabled,
-          child: Opacity(
-            opacity: enabled ? 1.0 : 0.48,
-            child: SettingsGlassGroup(
-              children: [
-                SettingsSwitchRow(
-                  icon: Symbols.badge,
-                  title: isVi
-                      ? 'Thẻ & Giấy tờ tùy thân'
-                      : 'Cards & Documents',
-                  subtitle: isVi
-                      ? 'Passport, GPLX, thẻ thanh toán'
-                      : 'Passports, driver licenses, payment cards',
-                  value: settings.expiryAlertsEnabled,
-                  onChanged: enabled ? notifier.setExpiryAlertsEnabled : null,
-                ),
-                SettingsExpandablePicker<int>(
-                  icon: Symbols.schedule,
-                  title: isVi ? 'Nhắc trước hạn' : 'Remind before expiry',
-                  selectedValue: settings.expiryLeadDays,
-                  options: [
-                    (value: 30, label: isVi ? '30 ngày' : '30 days'),
-                    (value: 60, label: isVi ? '60 ngày' : '60 days'),
-                    (value: 180, label: isVi ? '6 tháng' : '6 months'),
-                  ],
-                  onSelected: notifier.setExpiryLeadDays,
-                ),
-                SettingsSwitchRow(
-                  icon: Symbols.delete_history,
-                  title: isVi
-                      ? 'Mục đã xóa gần đây'
-                      : 'Recently deleted items',
-                  subtitle: isVi
-                      ? 'Báo trước 3 ngày khi sắp xóa vĩnh viễn'
-                      : 'Notify 3 days before permanent purge',
-                  value: settings.trashPurgeReminder,
-                  onChanged: enabled ? notifier.setTrashPurgeReminder : null,
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        SettingsSectionLabel(
-          isVi ? 'Hiển thị & Thời gian' : 'Display & Quiet Hours',
-        ),
-        IgnorePointer(
-          ignoring: !enabled,
-          child: Opacity(
-            opacity: enabled ? 1.0 : 0.48,
-            child: SettingsGlassGroup(
-              children: [
-                SettingsSwitchRow(
-                  icon: Symbols.visibility_off,
-                  title: isVi
-                      ? 'Ẩn nội dung nhạy cảm'
-                      : 'Hide sensitive details',
-                  subtitle: isVi
-                      ? 'Che tên tài khoản trên màn hình khóa'
-                      : 'Redact account names on the lock screen',
-                  value: settings.hideSensitiveLockScreen,
-                  onChanged:
-                      enabled ? notifier.setHideSensitiveLockScreen : null,
-                ),
-                SettingsSwitchRow(
-                  icon: Symbols.bedtime,
-                  title: isVi ? 'Giờ yên tĩnh' : 'Quiet hours',
-                  subtitle: isVi
-                      ? 'Tạm dừng từ 22:00 – 07:00'
-                      : 'Pause alerts from 22:00 – 07:00',
-                  value: settings.quietHoursEnabled,
-                  onChanged: enabled ? notifier.setQuietHoursEnabled : null,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Screen 8 — Backup & Import/Export (`Cài Đặt · Sao Lưu & Nhập/Xuất`)
+// Screen 8 — Backup & Import/Export (`Cài Đặt · Sao Lưu & Nhập/Xuất`, 008)
 // ---------------------------------------------------------------------------
 
 class SettingsBackupScreen extends ConsumerWidget {
   const SettingsBackupScreen({super.key});
 
+  String _backupDateLabel(String iso) {
+    final parsed = DateTime.tryParse(iso)?.toLocal();
+    if (parsed == null) return '';
+    final dd = parsed.day.toString().padLeft(2, '0');
+    final mm = parsed.month.toString().padLeft(2, '0');
+    final hh = parsed.hour.toString().padLeft(2, '0');
+    final min = parsed.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/${parsed.year} · $hh:$min';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
     final vault = ref.watch(vaultStateProvider);
     final settings = ref.watch(appSettingsProvider);
     final auth = ref.watch(authStateProvider);
+    final signedIn = auth.email.trim().isNotEmpty;
 
     return SettingsPageScaffold(
-      title: isVi ? 'Sao lưu & Nhập/Xuất' : 'Backup & Import/Export',
+      title: l10n.settingsBackupImportExport,
       children: [
-        SettingsSectionLabel(isVi ? 'Đồng bộ đám mây' : 'Cloud Sync'),
+        SettingsSectionLabel(l10n.settingsCloudSync),
         SettingsGlassGroup(
           children: [
             Padding(
@@ -2164,32 +1709,32 @@ class SettingsBackupScreen extends ConsumerWidget {
                 builder: (context, constraints) {
                   final scale = MediaQuery.textScalerOf(context).scale(1);
                   final stacked = constraints.maxWidth < 330 || scale > 1.3;
-                  final syncButton = FilledButton.tonalIcon(
+                  final syncButton = FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ov.primaryContainer,
+                      foregroundColor: ov.onPrimary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OvSpacing.gutterMd,
+                        vertical: OvSpacing.gutterXs,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                    ),
                     onPressed: () =>
                         ref.read(vaultStateProvider.notifier).triggerSyncNow(),
                     icon: const Icon(Symbols.sync, size: 16),
                     label: Text(
-                      isVi ? 'Đồng bộ' : 'Sync',
+                      l10n.settingsSync2,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                   );
                   final headerRow = Row(
                     children: [
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: ov.secondaryContainer.withValues(alpha: 0.72),
-                          borderRadius:
-                              BorderRadius.circular(OvRadius.standard),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Symbols.cloud_done,
-                          size: 19,
-                          color: ov.primary,
-                        ),
+                      const _BIconBadge(
+                        icon: Symbols.cloud_done,
+                        color: Color(0xFF0284C7),
                       ),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
@@ -2200,20 +1745,21 @@ class SettingsBackupScreen extends ConsumerWidget {
                               'Cloudflare Sync',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: ov.onSurface,
+                              ),
                             ),
                             Text(
-                              auth.email.trim().isEmpty
-                                  ? (isVi
-                                      ? 'Chưa đăng nhập'
-                                      : 'Not signed in')
-                                  : '${vault.syncStatus} · ${vault.activeItems.length} ${isVi ? 'mục' : 'items'}',
+                              signedIn
+                                  ? '${vault.syncStatus} · ${vault.activeItems.length} ${l10n.settingsItems}'
+                                  : l10n.settingsNotSignedIn,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: ov.onSurfaceVariant),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: signedIn
+                                    ? ov.success
+                                    : ov.onSurfaceVariant,
+                              ),
                             ),
                           ],
                         ),
@@ -2239,176 +1785,118 @@ class SettingsBackupScreen extends ConsumerWidget {
                 },
               ),
             ),
-            SettingsSwitchRow(
+            _BSwitchRow(
               icon: Symbols.wifi,
-              title: isVi ? 'Chỉ đồng bộ qua Wi-Fi' : 'Wi-Fi only sync',
-              subtitle: isVi
-                  ? 'Tiết kiệm dữ liệu di động'
-                  : 'Save mobile data',
+              iconColor: const Color(0xFF0D9488),
+              title: l10n.settingsWiFiOnlySync,
+              subtitle: l10n.settingsSaveMobileData,
               value: settings.wifiOnlySync,
               onChanged: (v) =>
                   ref.read(appSettingsProvider.notifier).setWifiOnlySync(v),
             ),
             if (vault.pendingConflicts.isNotEmpty)
-              SettingsNavRow(
+              _CNavRow(
                 icon: Symbols.sync_problem,
-                title: isVi ? 'Xung đột đồng bộ' : 'Sync conflicts',
-                badge: '${vault.pendingConflicts.length}',
                 iconColor: ov.error,
+                title: l10n.settingsSyncConflicts,
+                trailing: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterSm,
+                    vertical: OvSpacing.gutterXs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ov.errorContainer,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                  child: Text(
+                    '${vault.pendingConflicts.length}',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onErrorContainer,
+                    ),
+                  ),
+                ),
                 onTap: () => context.push('/conflicts'),
               ),
           ],
         ),
 
-        SettingsSectionLabel(isVi ? 'Sao lưu ngoại tuyến' : 'Offline Backup'),
+        SettingsSectionLabel(l10n.settingsOfflineBackup),
         SettingsGlassGroup(
           children: [
-            SettingsNavRow(
+            _CNavRow(
               icon: Symbols.encrypted,
-              title: isVi
-                  ? 'Tạo bản sao lưu mã hóa'
-                  : 'Create encrypted backup',
-              subtitle: isVi
-                  ? 'Định dạng OVBK v1 · Bảo vệ mật khẩu sao lưu'
-                  : 'OVBK v1 format · Password protected',
-              onTap: () => _openExportWithReauth(context, ref, isVi),
+              iconColor: const Color(0xFF059669),
+              title: l10n.settingsCreateEncryptedBackup2,
+              subtitle: l10n.settingsOVBKV1FormatPasswordProtected,
+              onTap: () => _openExportWithReauth(context, ref),
             ),
-            SettingsNavRow(
+            _CNavRow(
               icon: Symbols.restore,
-              title: isVi
-                  ? 'Khôi phục từ tệp .ovbk'
-                  : 'Restore from .ovbk backup',
+              iconColor: const Color(0xFFD97706),
+              title: l10n.settingsRestoreFromOvbkBackup,
               onTap: () => showDialog<void>(
                 context: context,
-                builder: (_) => _ImportBackupDialog(isVi: isVi),
+                builder: (_) => const _ImportBackupDialog(),
               ),
             ),
           ],
         ),
 
-        SettingsSectionLabel(
-          isVi
-              ? 'Bản sao lưu phiên này (chưa lưu ra tệp)'
-              : 'Session Exports (not saved to disk)',
-        ),
+        SettingsSectionLabel(l10n.settingsBackupList),
         SettingsGlassGroup(
           children: [
             if (settings.localBackups.isEmpty)
               Padding(
-                padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterLg,
+                  vertical: OvSpacing.gutterMd,
+                ),
                 child: Text(
-                  isVi
-                      ? 'Chưa có bản sao lưu nào được tạo trong phiên này.'
-                      : 'No backups exported in this session yet.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: ov.onSurfaceVariant),
+                  l10n.settingsNoBackupsExportedInThisSessionYet,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
                 ),
               )
             else
-              for (final bk in settings.localBackups)
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterLg,
-                    vertical: OvSpacing.gutterMd,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Symbols.folder_zip, color: ov.primary),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              bk.fileName,
-                              style: Theme.of(context).textTheme.titleSmall,
-                            ),
-                            Text(
-                              '${(bk.sizeBytes / 1024).toStringAsFixed(1)} KB',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: ov.onSurfaceVariant),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: isVi ? 'Sao chép' : 'Copy',
-                        onPressed: () async {
-                          final verified = await confirmMasterPasswordReauth(
-                            context,
-                            ref,
-                            isVi: isVi,
-                          );
-                          if (!verified || !context.mounted) return;
-                          await ref
-                              .read(clipboardCountdownProvider.notifier)
-                              .copySensitive(
-                                label: bk.fileName,
-                                value: bk.payload,
-                              );
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                isVi
-                                    ? 'Đã sao chép ${bk.fileName}'
-                                    : 'Copied ${bk.fileName}',
-                              ),
-                            ),
-                          );
-                        },
-                        icon: Icon(Symbols.content_copy, color: ov.primary),
-                      ),
-                      IconButton(
-                        tooltip: isVi ? 'Xóa' : 'Delete',
-                        onPressed: () async {
-                          final ok = await confirmSettingsAction(
-                            context,
-                            isVi: isVi,
-                            title: isVi
-                                ? 'Xóa bản sao lưu?'
-                                : 'Delete backup?',
-                            message: bk.fileName,
-                            confirmLabel: isVi ? 'Xóa' : 'Delete',
-                          );
-                          if (!ok) return;
-                          ref
-                              .read(appSettingsProvider.notifier)
-                              .deleteLocalBackup(bk.id);
-                        },
-                        icon: Icon(Symbols.delete, color: ov.error),
-                      ),
-                    ],
-                  ),
-                ),
+              for (var i = 0; i < settings.localBackups.length; i++)
+                _backupRow(context, ref, settings.localBackups[i], i),
           ],
         ),
+        if (settings.localBackups.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterXs,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterXs,
+              0,
+            ),
+            child: Text(
+              '${l10n.settingsSessionExportsNotSavedToDisk} · '
+              '${l10n.settingsSwipeToDelete}',
+              style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+            ),
+          ),
 
-        SettingsSectionLabel(isVi ? 'Nhập & Xuất dữ liệu' : 'Import & Export'),
+        SettingsSectionLabel(l10n.settingsImportExport),
         SettingsGlassGroup(
           children: [
-            SettingsNavRow(
+            _CNavRow(
               icon: Symbols.upload_file,
-              title: isVi
-                  ? 'Nhập từ ứng dụng khác'
-                  : 'Import from other apps',
+              iconColor: ov.primary,
+              title: l10n.settingsImportFromOtherApps,
               subtitle: 'Bitwarden JSON, Chrome, Proton Pass',
               onTap: () => showDialog<void>(
                 context: context,
-                builder: (_) => _ImportBackupDialog(isVi: isVi),
+                builder: (_) => const _ImportBackupDialog(),
               ),
             ),
-            SettingsNavRow(
+            _CNavRow(
               icon: Symbols.file_export,
-              title: isVi ? 'Xuất kho mật khẩu' : 'Export vault',
-              subtitle: isVi
-                  ? 'JSON mã hóa OVBK v1'
-                  : 'OVBK v1 encrypted JSON',
-              onTap: () => _openExportWithReauth(context, ref, isVi),
+              iconColor: const Color(0xFF0284C7),
+              title: l10n.settingsExportVault,
+              subtitle: l10n.settingsOVBKV1EncryptedJSON,
+              onTap: () => _openExportWithReauth(context, ref),
             ),
           ],
         ),
@@ -2416,40 +1904,157 @@ class SettingsBackupScreen extends ConsumerWidget {
     );
   }
 
+  /// Swipe-left-to-delete backup row (Stitch 008); copy stays a button
+  /// because the payload only exists in this session.
+  Widget _backupRow(
+    BuildContext context,
+    WidgetRef ref,
+    LocalBackupRecord bk,
+    int index,
+  ) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
+    final dateLabel = _backupDateLabel(bk.createdAtIso);
+    final sizeLabel = '${(bk.sizeBytes / 1024).toStringAsFixed(1)} KB';
+    return Dismissible(
+      key: ValueKey(bk.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: ov.error,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Symbols.delete, size: 20, color: Colors.white),
+            Text(
+              l10n.settingsDelete,
+              style: textTheme.labelSmall?.copyWith(color: Colors.white),
+            ),
+          ],
+        ),
+      ),
+      confirmDismiss: (_) => confirmSettingsAction(
+        context,
+        title: l10n.settingsDeleteBackup,
+        message: bk.fileName,
+        confirmLabel: l10n.settingsDelete,
+      ),
+      onDismissed: (_) =>
+          ref.read(appSettingsProvider.notifier).deleteLocalBackup(bk.id),
+      child: Material(
+        color: ov.surfaceContainerLowest,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              _BIconBadge(
+                icon: Symbols.folder_zip,
+                color: index.isEven
+                    ? const Color(0xFF4F46E5)
+                    : const Color(0xFF7C3AED),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      bk.fileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                    Text(
+                      dateLabel.isEmpty ? sizeLabel : '$dateLabel · $sizeLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.settingsCopy,
+                onPressed: () async {
+                  final verified = await confirmMasterPasswordReauth(
+                    context,
+                    ref,
+                  );
+                  if (!verified || !context.mounted) return;
+                  await ref
+                      .read(clipboardCountdownProvider.notifier)
+                      .copySensitive(label: bk.fileName, value: bk.payload);
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(l10n.settingsCopied(bk.fileName))),
+                  );
+                },
+                icon: Icon(Symbols.content_copy, size: 20, color: ov.primary),
+              ),
+              if (index == 0)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterSm,
+                    vertical: OvSpacing.gutterXs,
+                  ),
+                  decoration: BoxDecoration(
+                    color: ov.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                  child: Text(
+                    l10n.settingsLatestBackup,
+                    style: textTheme.labelSmall?.copyWith(color: ov.success),
+                  ),
+                )
+              else
+                Icon(
+                  Symbols.chevron_left,
+                  size: 20,
+                  color: ov.onSurfaceVariant,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openExportWithReauth(
     BuildContext context,
     WidgetRef ref,
-    bool isVi,
   ) async {
-    final verified = await confirmMasterPasswordReauth(
-      context,
-      ref,
-      isVi: isVi,
-    );
+    final verified = await confirmMasterPasswordReauth(context, ref);
     if (!verified || !context.mounted) return;
     await showDialog<void>(
       context: context,
-      builder: (_) => _ExportBackupDialog(isVi: isVi),
+      builder: (_) => const _ExportBackupDialog(),
     );
   }
 }
 
 Future<bool> confirmMasterPasswordReauth(
   BuildContext context,
-  WidgetRef ref, {
-  required bool isVi,
-}) async {
+  WidgetRef ref,
+) async {
   final res = await showDialog<bool>(
     context: context,
-    builder: (_) => _MasterPasswordReauthDialog(isVi: isVi),
+    builder: (_) => const _MasterPasswordReauthDialog(),
   );
   return res == true;
 }
 
 class _MasterPasswordReauthDialog extends ConsumerStatefulWidget {
-  const _MasterPasswordReauthDialog({required this.isVi});
-
-  final bool isVi;
+  const _MasterPasswordReauthDialog();
 
   @override
   ConsumerState<_MasterPasswordReauthDialog> createState() =>
@@ -2469,13 +2074,12 @@ class _MasterPasswordReauthDialogState
   }
 
   Future<void> _verify() async {
+    final l10n = context.l10n;
     if (_busy) return;
     final pw = _pwCtrl.text;
     if (pw.isEmpty) {
       setState(() {
-        _error = widget.isVi
-            ? 'Vui lòng nhập Mật khẩu chính.'
-            : 'Please enter your Master Password.';
+        _error = l10n.settingsPleaseEnterYourMasterPassword;
       });
       return;
     }
@@ -2490,9 +2094,7 @@ class _MasterPasswordReauthDialogState
     if (!ok) {
       setState(() {
         _busy = false;
-        _error = widget.isVi
-            ? 'Mật khẩu chính không đúng.'
-            : 'Incorrect Master Password.';
+        _error = l10n.settingsIncorrectMasterPassword;
       });
       return;
     }
@@ -2501,12 +2103,13 @@ class _MasterPasswordReauthDialogState
 
   @override
   Widget build(BuildContext context) {
-    final isVi = widget.isVi;
+    final l10n = context.l10n;
     return AlertDialog(
+      backgroundColor: context.ov.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(OvRadius.xl),
       ),
-      title: Text(isVi ? 'Xác minh Mật khẩu chính' : 'Verify Master Password'),
+      title: Text(l10n.settingsVerifyMasterPassword),
       content: TextField(
         controller: _pwCtrl,
         obscureText: true,
@@ -2515,14 +2118,14 @@ class _MasterPasswordReauthDialogState
         onSubmitted: (_) => _verify(),
         decoration: ovSettingsInputDecoration(
           context,
-          labelText: isVi ? 'Mật khẩu chính' : 'Master Password',
+          labelText: l10n.masterPassword,
           errorText: _error,
         ),
       ),
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: Text(isVi ? 'Hủy' : 'Cancel'),
+          child: Text(l10n.vaultCancel),
         ),
         FilledButton(
           onPressed: _busy ? null : _verify,
@@ -2532,7 +2135,7 @@ class _MasterPasswordReauthDialogState
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(isVi ? 'Xác nhận' : 'Verify'),
+              : Text(l10n.settingsVerify),
         ),
       ],
     );
@@ -2540,9 +2143,7 @@ class _MasterPasswordReauthDialogState
 }
 
 class _ExportBackupDialog extends ConsumerStatefulWidget {
-  const _ExportBackupDialog({required this.isVi});
-
-  final bool isVi;
+  const _ExportBackupDialog();
 
   @override
   ConsumerState<_ExportBackupDialog> createState() =>
@@ -2562,13 +2163,11 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
 
   Future<void> _export() async {
     if (_busy) return;
-    final isVi = widget.isVi;
+    final l10n = context.l10n;
     final pw = _pwCtrl.text.trim();
     if (pw.length < 8) {
       setState(() {
-        _error = isVi
-            ? 'Mật khẩu sao lưu cần tối thiểu 8 ký tự.'
-            : 'Backup password must be at least 8 characters.';
+        _error = l10n.settingsBackupPasswordMustBeAtLeast8Characters;
       });
       return;
     }
@@ -2584,13 +2183,7 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
       ref.read(appSettingsProvider.notifier).addLocalBackup(payload);
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isVi
-                ? 'Đã tạo bản sao lưu mã hóa OVBK v1.'
-                : 'Created OVBK v1 encrypted backup.',
-          ),
-        ),
+        SnackBar(content: Text(l10n.settingsCreatedOVBKV1EncryptedBackup)),
       );
     } catch (e) {
       if (!mounted) return;
@@ -2603,14 +2196,13 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isVi = widget.isVi;
+    final l10n = context.l10n;
     return AlertDialog(
+      backgroundColor: context.ov.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(OvRadius.xl),
       ),
-      title: Text(
-        isVi ? 'Tạo bản sao lưu mã hóa' : 'Create Encrypted Backup',
-      ),
+      title: Text(l10n.settingsCreateEncryptedBackup),
       content: TextField(
         controller: _pwCtrl,
         obscureText: true,
@@ -2619,15 +2211,14 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
         onSubmitted: (_) => _export(),
         decoration: ovSettingsInputDecoration(
           context,
-          labelText:
-              isVi ? 'Mật khẩu mã hóa (≥ 8 ký tự)' : 'Backup password (≥ 8 chars)',
+          labelText: l10n.settingsBackupPassword8Chars,
           errorText: _error,
         ),
       ),
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(isVi ? 'Hủy' : 'Cancel'),
+          child: Text(l10n.vaultCancel),
         ),
         FilledButton(
           onPressed: _busy ? null : _export,
@@ -2637,7 +2228,7 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(isVi ? 'Xuất OVBK' : 'Export OVBK'),
+              : Text(l10n.settingsExportOVBK),
         ),
       ],
     );
@@ -2645,9 +2236,7 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
 }
 
 class _ImportBackupDialog extends ConsumerStatefulWidget {
-  const _ImportBackupDialog({required this.isVi});
-
-  final bool isVi;
+  const _ImportBackupDialog();
 
   @override
   ConsumerState<_ImportBackupDialog> createState() =>
@@ -2669,13 +2258,11 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
 
   Future<void> _import() async {
     if (_busy) return;
-    final isVi = widget.isVi;
+    final l10n = context.l10n;
     final raw = _jsonCtrl.text.trim();
     if (raw.isEmpty) {
       setState(() {
-        _error = isVi
-            ? 'Vui lòng dán nội dung JSON / OVBK.'
-            : 'Please paste JSON / OVBK backup content.';
+        _error = l10n.settingsPleasePasteJSONOVBKBackupContent;
       });
       return;
     }
@@ -2690,30 +2277,27 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
     if (!res.ok) {
       setState(() {
         _busy = false;
-        _error = res.error ?? (isVi ? 'Không thể nhập dữ liệu.' : 'Import failed.');
+        _error = res.error ?? (l10n.settingsImportFailed);
       });
       return;
     }
     Navigator.of(context).pop();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          isVi
-              ? 'Đã nhập ${res.importedCount} mục vào kho.'
-              : 'Imported ${res.importedCount} items into vault.',
-        ),
+        content: Text(l10n.settingsImportedItemsIntoVault(res.importedCount)),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isVi = widget.isVi;
+    final l10n = context.l10n;
     return AlertDialog(
+      backgroundColor: context.ov.surfaceContainerLowest,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(OvRadius.xl),
       ),
-      title: Text(isVi ? 'Nhập & Khôi phục dữ liệu' : 'Import & Restore'),
+      title: Text(l10n.settingsImportRestore),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2724,7 +2308,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
               enabled: !_busy,
               decoration: ovSettingsInputDecoration(
                 context,
-                labelText: isVi ? 'Nội dung JSON / .ovbk' : 'JSON / .ovbk payload',
+                labelText: l10n.settingsJSONOvbkPayload,
               ),
             ),
             const SizedBox(height: OvSpacing.gutterSm),
@@ -2735,8 +2319,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
               onSubmitted: (_) => _import(),
               decoration: ovSettingsInputDecoration(
                 context,
-                labelText:
-                    isVi ? 'Mật khẩu sao lưu (≥ 8 ký tự)' : 'Backup password',
+                labelText: l10n.settingsBackupPassword,
                 errorText: _error,
               ),
             ),
@@ -2746,7 +2329,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(isVi ? 'Hủy' : 'Cancel'),
+          child: Text(l10n.vaultCancel),
         ),
         FilledButton(
           onPressed: _busy ? null : _import,
@@ -2756,7 +2339,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(isVi ? 'Khôi phục' : 'Restore'),
+              : Text(l10n.vaultRestore),
         ),
       ],
     );
@@ -2764,7 +2347,7 @@ class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 9 — Advanced (`Cài Đặt · Nâng Cao`)
+// Screen 9 — Advanced (`Cài Đặt · Nâng Cao`, Stitch 009)
 // ---------------------------------------------------------------------------
 
 class SettingsAdvancedScreen extends ConsumerWidget {
@@ -2773,35 +2356,66 @@ class SettingsAdvancedScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
     final settings = ref.watch(appSettingsProvider);
 
     return SettingsPageScaffold(
-      title: isVi ? 'Nâng cao' : 'Advanced',
+      title: l10n.settingsAdvanced,
       children: [
-        SettingsGlassGroup(
-          children: [
-            SettingsSwitchRow(
-              icon: Symbols.screenshot_monitor,
-              title: isVi ? 'Cho phép chụp màn hình' : 'Allow screenshots',
-              subtitle: isVi
-                  ? 'Nên tắt để tránh lộ ảnh chụp màn hình và ảnh thu nhỏ.'
-                  : 'Keep off to protect secrets from screenshots.',
-              value: settings.allowScreenshots,
-              onChanged: (v) =>
-                  ref.read(appSettingsProvider.notifier).setAllowScreenshots(v),
-            ),
-          ],
+        // Screenshot protection card: switch row + explanation below.
+        _CCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const _BIconBadge(
+                    icon: Symbols.screenshot_monitor,
+                    color: Color(0xFFD97706),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Expanded(
+                    child: Text(
+                      l10n.settingsAllowScreenshots,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  OvSettingsSwitch(
+                    value: settings.allowScreenshots,
+                    onChanged: (v) => ref
+                        .read(appSettingsProvider.notifier)
+                        .setAllowScreenshots(v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: OvSpacing.gutterMd),
+              Text(
+                l10n.settingsKeepOffToProtectSecretsFromScreenshots,
+                style: textTheme.bodySmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
 
-        SettingsSectionLabel(isVi ? 'Mã hóa & Bộ nhớ' : 'Crypto & Storage'),
+        SettingsSectionLabel(l10n.settingsCryptoStorage),
         SettingsGlassGroup(
           children: [
-            SettingsNavRow(
+            _CNavRow(
               icon: Symbols.memory,
+              iconColor: const Color(0xFF4F46E5),
               title: 'Argon2id',
-              subtitle: isVi ? '64 MiB · 3 lượt' : '64 MiB · 3 iterations',
-              showChevron: false,
+              trailing: Text(
+                l10n.settings64MiB3Iterations,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.symmetric(
@@ -2810,56 +2424,55 @@ class SettingsAdvancedScreen extends ConsumerWidget {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: ov.secondaryContainer.withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(OvRadius.standard),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Symbols.cleaning_services,
-                      size: 19,
-                      color: ov.primary,
-                    ),
+                  const _BIconBadge(
+                    icon: Symbols.cleaning_services,
+                    color: Color(0xFF0D9488),
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          isVi ? 'Dọn bộ nhớ đệm' : 'Clear in-memory cache',
-                          style: Theme.of(context).textTheme.titleSmall,
+                          l10n.settingsCache,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
                         ),
                         Text(
-                          isVi
-                              ? 'Xóa bộ nhớ đệm ảnh và lịch sử tìm kiếm'
-                              : 'Clear image cache and recent search history',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: ov.onSurfaceVariant),
+                          l10n.settingsClearImageCacheAndRecentSearchHistory,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
                   FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ov.surfaceContainerLow,
+                      foregroundColor: ov.primary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OvSpacing.gutterMd,
+                        vertical: OvSpacing.gutterXs,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                    ),
                     onPressed: () {
                       PaintingBinding.instance.imageCache.clear();
-                      ref.read(vaultStateProvider.notifier).clearRecentSearches();
+                      ref
+                          .read(vaultStateProvider.notifier)
+                          .clearRecentSearches();
                       ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            isVi ? 'Đã dọn bộ nhớ đệm.' : 'Cache cleared.',
-                          ),
-                        ),
+                        SnackBar(content: Text(l10n.settingsCacheCleared)),
                       );
                     },
                     child: Text(
-                      isVi ? 'Dọn dẹp' : 'Clear',
+                      l10n.settingsClear,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2867,54 +2480,63 @@ class SettingsAdvancedScreen extends ConsumerWidget {
                 ],
               ),
             ),
-            SettingsNavRow(
-              icon: Symbols.restart_alt,
-              title: isVi
-                  ? 'Đặt lại cài đặt mặc định'
-                  : 'Reset settings to defaults',
-              iconBg: ov.errorContainer.withValues(alpha: 0.65),
-              iconColor: ov.error,
-              titleColor: ov.error,
-              showChevron: false,
-              onTap: () async {
-                final ok = await confirmSettingsAction(
-                  context,
-                  isVi: isVi,
-                  title: isVi
-                      ? 'Đặt lại cài đặt mặc định?'
-                      : 'Reset all settings?',
-                  message: isVi
-                      ? 'Tất cả tùy chọn giao diện, bảo mật và thông báo sẽ về mặc định. Dữ liệu kho vẫn giữ nguyên.'
-                      : 'All appearance, security, and notification preferences will reset. Vault items stay intact.',
-                  confirmLabel: isVi ? 'Đặt lại' : 'Reset',
-                );
-                if (!ok || !context.mounted) return;
-                await ref.read(appSettingsProvider.notifier).resetDefaults();
-                ref
-                    .read(accentPresetProvider.notifier)
-                    .select(OpenVaultAccentPreset.royalBlue);
-                ref.read(dynamicBgEnabledProvider.notifier).setEnabled(true);
-                ref
-                    .read(dynamicBackgroundProvider.notifier)
-                    .select(DynamicBackgroundMode.wave);
-                ref.read(appLocaleProvider.notifier).select(const Locale('vi'));
-                await ref
-                    .read(authStateProvider.notifier)
-                    .setAutoLockMinutes(5);
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        isVi
-                            ? 'Đã khôi phục cài đặt mặc định.'
-                            : 'Settings reset to defaults.',
-                      ),
-                    ),
-                  );
-                }
-              },
-            ),
           ],
+        ),
+
+        const SizedBox(height: OvSpacing.gutterLg),
+        // Bottom destructive action (Stitch 009).
+        Material(
+          color: ov.errorContainer.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(OvRadius.xl),
+            hoverColor: ov.errorContainer.withValues(alpha: 0.35),
+            onTap: () async {
+              final ok = await confirmSettingsAction(
+                context,
+                title: l10n.settingsResetAllSettings,
+                message: l10n.settingsAllAppearanceSecurityAndNotification,
+                confirmLabel: l10n.settingsReset,
+              );
+              if (!ok || !context.mounted) return;
+              await ref.read(appSettingsProvider.notifier).resetDefaults();
+              ref
+                  .read(accentPresetProvider.notifier)
+                  .select(OpenVaultAccentPreset.royalBlue);
+              ref.read(dynamicBgEnabledProvider.notifier).setEnabled(true);
+              ref
+                  .read(dynamicBackgroundProvider.notifier)
+                  .select(DynamicBackgroundMode.wave);
+              ref.read(appLocaleProvider.notifier).select(const Locale('vi'));
+              await ref.read(authStateProvider.notifier).setAutoLockMinutes(5);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(l10n.settingsSettingsResetToDefaults)),
+                );
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterLg,
+                vertical: OvSpacing.gutterMd,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(Symbols.restart_alt, size: 20, color: ov.error),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Flexible(
+                    child: Text(
+                      l10n.settingsResetSettingsToDefaults,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelLarge?.copyWith(color: ov.error),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );
@@ -2922,7 +2544,7 @@ class SettingsAdvancedScreen extends ConsumerWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 10 — About (`Cài Đặt · Giới Thiệu`)
+// Screen 10 — About (`Cài Đặt · Giới Thiệu`, Stitch 011)
 // ---------------------------------------------------------------------------
 
 class SettingsAboutScreen extends ConsumerWidget {
@@ -2934,20 +2556,39 @@ class SettingsAboutScreen extends ConsumerWidget {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
+  void _showInfoDialog(BuildContext context, String title, String body) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ov.surfaceContainerLowest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+        ),
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(l10n.settingsClose),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
 
     return SettingsPageScaffold(
-      title: isVi ? 'Giới thiệu' : 'About',
+      title: l10n.settingsAbout2,
       children: [
-        OvLiquidGlassSurface(
-          style: OvGlassStyle.surface,
-          showBorder: false,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+        // Brand hero (flat white card; Stitch banner gradient dropped).
+        _CCard(
           padding: const EdgeInsets.all(OvSpacing.gutterXl),
           child: Column(
             children: [
@@ -2959,24 +2600,23 @@ class SettingsAboutScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(OvRadius.xl),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  Symbols.shield_lock,
-                  size: 32,
-                  color: ov.onPrimary,
-                ),
+                child: Icon(Symbols.shield_lock, size: 32, color: ov.onPrimary),
               ),
               const SizedBox(height: OvSpacing.gutterMd),
-              Text('OpenVault', style: textTheme.headlineMedium),
-              const SizedBox(height: 4),
               Text(
-                isVi
-                    ? 'OpenVault cho Android $kOpenVaultAppVersion'
-                    : 'OpenVault for Android $kOpenVaultAppVersion',
-                style: textTheme.bodyMedium?.copyWith(color: ov.onSurfaceVariant),
+                'OpenVault',
+                style: textTheme.headlineMedium?.copyWith(color: ov.onSurface),
+              ),
+              const SizedBox(height: OvSpacing.gutterXs),
+              Text(
+                l10n.settingsOpenVaultForAndroid(kOpenVaultAppVersion),
+                style: textTheme.bodyMedium?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
-                'Build $kOpenVaultBuildNumber · Zero-Knowledge E2EE',
+                l10n.settingsBuildZeroKnowledge(kOpenVaultBuildNumber),
                 style: OpenVaultTheme.monoStyle(
                   fontSize: 11.5,
                   color: ov.primary,
@@ -2985,64 +2625,68 @@ class SettingsAboutScreen extends ConsumerWidget {
             ],
           ),
         ),
-
         const SizedBox(height: OvSpacing.gutterLg),
+
         SettingsGlassGroup(
           children: [
-            SettingsNavRow(
-              icon: Symbols.code,
-              title: isVi
-                  ? 'Phát triển bởi cộng đồng OpenVault'
-                  : 'Built by OpenVault community',
-              subtitle: 'github.com/bryant-bui/OpenVault',
-              onTap: () => _launchHttps('https://github.com/bryant-bui/OpenVault'),
-            ),
-            SettingsNavRow(
-              icon: Symbols.gavel,
-              title: isVi ? 'Điều khoản & Chính sách' : 'Terms & Privacy',
-              subtitle: 'Zero-Knowledge',
-              onTap: () => showDialog<void>(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(OvRadius.xl),
-                  ),
-                  title: Text(isVi ? 'Chính sách Zero-Knowledge' : 'Zero-Knowledge Policy'),
-                  content: Text(
-                    isVi
-                        ? 'Mọi mật khẩu chính, khóa giải mã và dữ liệu kho đều được mã hóa trên thiết bị trước khi rời máy.'
-                        : 'Master passwords, decryption keys, and vault records are encrypted locally before leaving your device.',
-                  ),
-                  actions: [
-                    FilledButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: Text(isVi ? 'Đóng' : 'Close'),
-                    ),
-                  ],
-                ),
+            _CNavRow(
+              icon: Symbols.new_releases,
+              iconColor: const Color(0xFF059669),
+              title: l10n.settingsVersionLabel(kOpenVaultAppVersion),
+              trailing: Text(
+                l10n.settingsReleaseNotes,
+                style: textTheme.bodyMedium?.copyWith(color: ov.primary),
+              ),
+              onTap: () => _launchHttps(
+                'https://github.com/bryant-bui/OpenVault/releases',
               ),
             ),
-            SettingsNavRow(
-              icon: Symbols.description,
-              title: isVi ? 'Ghi nhận & Giấy phép mở' : 'Open-source licenses',
+            _CNavRow(
+              icon: Symbols.code,
+              iconColor: const Color(0xFF4F46E5),
+              title: l10n.settingsBuiltByOpenVaultCommunity,
+              subtitle: 'github.com/bryant-bui/OpenVault',
+              trailing: Icon(
+                Symbols.open_in_new,
+                size: 20,
+                color: ov.onSurfaceVariant,
+              ),
+              onTap: () =>
+                  _launchHttps('https://github.com/bryant-bui/OpenVault'),
+            ),
+          ],
+        ),
+        const SizedBox(height: OvSpacing.gutterLg),
+
+        SettingsGlassGroup(
+          children: [
+            _CTextRow(
+              title: l10n.settingsTermsOfService,
+              onTap: () => _showInfoDialog(
+                context,
+                l10n.settingsTermsOfService,
+                l10n.settingsTermsBody,
+              ),
+            ),
+            _CTextRow(
+              title: l10n.settingsPrivacyPolicy,
+              onTap: () => _showInfoDialog(
+                context,
+                l10n.settingsPrivacyPolicy,
+                l10n.settingsMasterPasswordsDecryptionKeysAndVaultRecords,
+              ),
+            ),
+            _CTextRow(
+              title: l10n.settingsOpenSourceLicenses,
               onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'OpenVault',
                 applicationVersion: kOpenVaultAppVersion,
               ),
             ),
-          ],
-        ),
-
-        SettingsSectionLabel(isVi ? 'Hướng dẫn' : 'Guides'),
-        SettingsGlassGroup(
-          children: [
-            SettingsNavRow(
-              icon: Symbols.play_circle,
-              title: isVi ? 'Xem lại hướng dẫn nhanh' : 'Replay Quick Tour',
-              subtitle: isVi
-                  ? 'Đặt lại hướng dẫn 9 bước Mobile & 4 bước Vault+'
-                  : 'Resets 9-step Mobile & 4-step Vault+ tours',
+            _CTextRow(
+              title: l10n.settingsReplayQuickTour,
+              chevronColor: ov.primary,
               onTap: () async {
                 final notifier = ref.read(authStateProvider.notifier);
                 await notifier.markMobileTourSeen(false);
@@ -3052,11 +2696,9 @@ class SettingsAboutScreen extends ConsumerWidget {
                 }
               },
             ),
-            SettingsNavRow(
-              icon: Symbols.waving_hand,
-              title: isVi
-                  ? 'Xem lại hướng dẫn chào mừng'
-                  : 'Replay Welcome Onboarding',
+            _CTextRow(
+              title: l10n.settingsReplayWelcomeOnboarding,
+              chevronColor: ov.primary,
               onTap: () => context.go('/onboarding'),
             ),
           ],
@@ -3065,7 +2707,7 @@ class SettingsAboutScreen extends ConsumerWidget {
         const SizedBox(height: OvSpacing.gutterLg),
         Center(
           child: Text(
-            '© 2026 OpenVault · MIT License',
+            l10n.settingsCopyrightMit,
             style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
           ),
         ),

@@ -222,9 +222,10 @@ class _MembershipCard3DState extends State<MembershipCard3D>
     Color baseColor,
   ) {
     final qrPayload =
-        (widget.card.barcodeValue != null && widget.card.barcodeValue!.isNotEmpty)
-            ? widget.card.barcodeValue!
-            : widget.card.memberId;
+        (widget.card.barcodeValue != null &&
+            widget.card.barcodeValue!.isNotEmpty)
+        ? widget.card.barcodeValue!
+        : widget.card.memberId;
 
     return Container(
       height: widget.height,
@@ -301,9 +302,8 @@ class _MembershipCard3DState extends State<MembershipCard3D>
                     const SizedBox(width: OvSpacing.gutterXs),
                     Text(
                       l10n.flipCard,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: ov.primaryContainer,
-                          ),
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: ov.primaryContainer),
                     ),
                   ],
                 ),
@@ -388,10 +388,12 @@ class _MembershipWalletStackState extends State<MembershipWalletStack> {
                                 vertical: OvSpacing.gutterMd,
                               ),
                               decoration: BoxDecoration(
-                                color: widget.cards[i].brandColor ??
+                                color:
+                                    widget.cards[i].brandColor ??
                                     ov.primaryContainer,
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.xl),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.xl,
+                                ),
                               ),
                               child: Text(
                                 widget.cards[i].title,

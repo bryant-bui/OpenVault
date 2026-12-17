@@ -87,8 +87,8 @@ class _AccountAvatarState extends State<AccountAvatar> {
     final initial = name.isNotEmpty
         ? name[0].toUpperCase()
         : (widget.email.trim().isNotEmpty
-            ? widget.email.trim()[0].toUpperCase()
-            : 'O');
+              ? widget.email.trim()[0].toUpperCase()
+              : 'O');
     final fallback = Container(
       width: size,
       height: size,

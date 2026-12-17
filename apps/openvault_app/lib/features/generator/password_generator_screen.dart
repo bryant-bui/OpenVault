@@ -10,25 +10,78 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/syntax_password_text.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 
 enum _GeneratorMode { passphrase, random, memorable, pin }
 
-enum _SymbolPreset {
-  full('!@#\$%&*?', 'Đầy đủ !@#\$%&*?', 'Full !@#\$%&*?'),
-  urlSafe('-_.~', 'An toàn URL', 'URL-safe -_.~'),
-  basic('!@#\$', 'Cơ bản !@#', 'Basic !@#\$');
+/// Single source of truth for the strength pill label, its color and the
+/// 4-segment bar, so the three can never disagree.
+///
+/// The Rust core serializes its `PasswordStrength` enum as PascalCase
+/// ("Weak" / "Fair" / "Good" / "Strong"). Matching those values against
+/// lowercase literals made every generated password fall through to the
+/// weak/red branch; [parse] therefore normalizes case first.
+enum _StrengthLevel {
+  weak(1),
+  fair(2),
+  good(3),
+  strong(4);
 
-  const _SymbolPreset(this.pool, this.labelVi, this.labelEn);
-  final String pool;
-  final String labelVi;
-  final String labelEn;
-  String label(bool isVi) => isVi ? labelVi : labelEn;
+  const _StrengthLevel(this.segments);
+
+  /// Filled segments in the 4-segment bar.
+  final int segments;
+
+  static _StrengthLevel parse(
+    Object? raw, {
+    required String password,
+    required num? entropyBits,
+  }) {
+    switch (raw?.toString().trim().toLowerCase()) {
+      case 'weak':
+        return _StrengthLevel.weak;
+      case 'fair':
+        return _StrengthLevel.fair;
+      case 'good':
+        return _StrengthLevel.good;
+      case 'strong':
+        return _StrengthLevel.strong;
+    }
+    // Unknown/missing level: derive it from the entropy the core reported
+    // for this exact password, using the core's own thresholds, instead of
+    // defaulting to weak (or strong).
+    final bits = entropyBits?.toDouble() ?? 0;
+    if (password.runes.length < 8 || bits < 40) return _StrengthLevel.weak;
+    if (bits < 60) return _StrengthLevel.fair;
+    if (bits < 80) return _StrengthLevel.good;
+    return _StrengthLevel.strong;
+  }
 }
 
-/// 054 | Tạo Mật Khẩu Opt A — Bảng Điều Khiển Bento (Light)
+enum _SymbolPreset {
+  full('!@#\$%&*?'),
+  urlSafe('-_.~'),
+  basic('!@#\$');
+
+  const _SymbolPreset(this.pool);
+  final String pool;
+  String label(AppLocalizations l10n) => switch (this) {
+    _SymbolPreset.full => l10n.generatorSymbolPresetFullLabel,
+    _SymbolPreset.urlSafe => l10n.generatorSymbolPresetUrlSafe,
+    _SymbolPreset.basic => l10n.generatorSymbolPresetBasicLabel,
+  };
+  String shortLabel(AppLocalizations l10n) => switch (this) {
+    _SymbolPreset.full => l10n.generatorSymbolPresetFullShortLabel,
+    _SymbolPreset.urlSafe => l10n.generatorSymbolPresetUrlSafe,
+    _SymbolPreset.basic => l10n.generatorSymbolPresetBasicShortLabel,
+  };
+}
+
+/// 053 | Tạo Mật Khẩu — Bảng Điều Khiển Nhanh (Light)
 class PasswordGeneratorScreen extends ConsumerStatefulWidget {
   const PasswordGeneratorScreen({super.key});
 
@@ -40,10 +93,10 @@ class PasswordGeneratorScreen extends ConsumerStatefulWidget {
 class _PasswordGeneratorScreenState
     extends ConsumerState<PasswordGeneratorScreen> {
   final _rng = Random.secure();
-  _GeneratorMode _mode = _GeneratorMode.passphrase;
+  _GeneratorMode _mode = _GeneratorMode.random;
 
   // Passphrase options
-  int _words = 5;
+  int _words = 4;
   bool _capitalize = true;
   bool _includeNumber = true;
   String _separator = '-';
@@ -55,13 +108,13 @@ class _PasswordGeneratorScreenState
   bool _lower = true;
   bool _digits = true;
   bool _symbols = true;
-  bool _avoidAmbiguous = true;
+  bool _avoidAmbiguous = false;
   bool _startWithLetter = false;
-  bool _noAdjacentDuplicates = false;
+  bool _noAdjacentDuplicates = true;
   _SymbolPreset _symbolPreset = _SymbolPreset.full;
 
   String _output = '';
-  int _score = 100;
+  _StrengthLevel _strengthLevel = _StrengthLevel.weak;
 
   @override
   void initState() {
@@ -72,14 +125,18 @@ class _PasswordGeneratorScreenState
   String _letterPool() {
     final buf = StringBuffer();
     if (_upper) {
-      buf.write(_avoidAmbiguous
-          ? 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-          : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+      buf.write(
+        _avoidAmbiguous
+            ? 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+            : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
+      );
     }
     if (_lower) {
-      buf.write(_avoidAmbiguous
-          ? 'abcdefghijkmnpqrstuvwxyz'
-          : 'abcdefghijklmnopqrstuvwxyz');
+      buf.write(
+        _avoidAmbiguous
+            ? 'abcdefghijkmnpqrstuvwxyz'
+            : 'abcdefghijklmnopqrstuvwxyz',
+      );
     }
     return buf.toString();
   }
@@ -96,8 +153,12 @@ class _PasswordGeneratorScreenState
   }
 
   void _toggleCharset(bool current, VoidCallback flip) {
-    final activeCount =
-        [_upper, _lower, _digits, _symbols].where((v) => v).length;
+    final activeCount = [
+      _upper,
+      _lower,
+      _digits,
+      _symbols,
+    ].where((v) => v).length;
     if (current && activeCount <= 1) return;
     setState(flip);
     _generate();
@@ -158,7 +219,18 @@ class _PasswordGeneratorScreenState
         generated = chars.join();
       case _GeneratorMode.memorable:
         const syllables = [
-          'ba', 'ke', 'lo', 'mi', 'na', 'po', 'ra', 'su', 'ti', 'va', 'xo', 'ze',
+          'ba',
+          'ke',
+          'lo',
+          'mi',
+          'na',
+          'po',
+          'ra',
+          'su',
+          'ti',
+          'va',
+          'xo',
+          'ze',
         ];
         final count = (_length / 2).round().clamp(3, 12);
         final parts = List.generate(count, (i) {
@@ -167,42 +239,44 @@ class _PasswordGeneratorScreenState
         });
         generated = '${parts.join()}${_rng.nextInt(90) + 10}!';
       case _GeneratorMode.pin:
-        generated = List.generate(_pinLength, (_) => '${_rng.nextInt(10)}').join();
+        generated = List.generate(
+          _pinLength,
+          (_) => '${_rng.nextInt(10)}',
+        ).join();
     }
 
+    // Recomputed for the exact password just generated. Every option
+    // change routes through _generate(), so the label, color and segments
+    // (all derived from _strengthLevel in build) stay in sync.
     final strength = bridge.call('classify_password_strength', {
       'password': generated,
     });
-    final strengthLevel = strength['strength']?.toString() ?? 'strong';
-    final computedScore = switch (strengthLevel) {
-      'strong' => 100,
-      'good' => 78,
-      'fair' => 56,
-      _ => 25,
-    };
+    final level = _StrengthLevel.parse(
+      strength['strength'],
+      password: generated,
+      entropyBits: strength['entropyBits'] as num?,
+    );
     setState(() {
       _output = generated;
-      _score = computedScore;
+      _strengthLevel = level;
     });
   }
 
   int _estimatedBits() => switch (_mode) {
-        _GeneratorMode.passphrase =>
-          (_words * 12.92 + (_includeNumber ? 6.5 : 0)).round(),
-        _GeneratorMode.random =>
-          (_length * (log(_allowedPool().length.clamp(2, 128)) / ln2)).round(),
-        _GeneratorMode.memorable =>
-          (((_length / 2).round().clamp(3, 12)) * (log(12) / ln2) +
-                  (log(90) / ln2))
-              .round(),
-        _GeneratorMode.pin => (_pinLength * (log(10) / ln2)).round(),
-      };
+    _GeneratorMode.passphrase =>
+      (_words * 12.92 + (_includeNumber ? 6.5 : 0)).round(),
+    _GeneratorMode.random =>
+      (_length * (log(_allowedPool().length.clamp(2, 128)) / ln2)).round(),
+    _GeneratorMode.memorable =>
+      (((_length / 2).round().clamp(3, 12)) * (log(12) / ln2) + (log(90) / ln2))
+          .round(),
+    _GeneratorMode.pin => (_pinLength * (log(10) / ln2)).round(),
+  };
 
-  void _copyAndNotify(bool isVi, AppLocalizations l10n) {
-    ref.read(clipboardCountdownProvider.notifier).copySensitive(
-          label: isVi ? 'Mật khẩu' : 'Password',
-          value: _output,
-        );
+  void _copyAndNotify(AppLocalizations l10n) {
+    ref
+        .read(clipboardCountdownProvider.notifier)
+        .copySensitive(label: l10n.generatorPassword, value: _output);
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
@@ -215,9 +289,7 @@ class _PasswordGeneratorScreenState
               const SizedBox(width: OvSpacing.gutterSm),
               Text(
                 l10n.copied,
-                style: Theme.of(context)
-                    .textTheme
-                    .labelMedium
+                style: Theme.of(context).textTheme.labelMedium
                     ?.copyWith(color: context.ov.surfaceContainerLowest),
               ),
             ],
@@ -230,32 +302,42 @@ class _PasswordGeneratorScreenState
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
-    final strengthMeta = _score >= 80
-        ? (color: ov.success, label: isVi ? 'Xuất sắc' : 'Strong')
-        : (_score >= 55
-            ? (color: ov.warning, label: isVi ? 'Trung bình' : 'Fair')
-            : (color: ov.error, label: isVi ? 'Yếu' : 'Weak'));
+    final strengthMeta = switch (_strengthLevel) {
+      _StrengthLevel.weak => (
+        color: ov.error,
+        label: context.l10n.vaultPlusWeak,
+      ),
+      _StrengthLevel.fair => (
+        color: ov.warning,
+        label: context.l10n.vaultPlusFair,
+      ),
+      _StrengthLevel.good => (
+        color: ov.success,
+        label: context.l10n.vaultPlusGood,
+      ),
+      _StrengthLevel.strong => (
+        color: ov.success,
+        label: context.l10n.generatorStrong,
+      ),
+    };
     final bits = _estimatedBits();
-    final charCount =
-        _mode == _GeneratorMode.memorable ? _output.length : _length;
 
     return Scaffold(
-      backgroundColor: ov.surface,
+      backgroundColor: ov.background,
       body: DotWaveBackground(
         mode: ref.watch(dynamicBackgroundProvider),
         enabled: ref.watch(dynamicBgEnabledProvider),
         child: SafeArea(
           child: Column(
             children: [
-              // Stitch Header
+              // Stitch 053 header: close · title/subtitle · refresh.
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   OvSpacing.pageMargin,
                   OvSpacing.gutterXl,
                   OvSpacing.pageMargin,
-                  OvSpacing.gutterMd,
+                  OvSpacing.gutterSm,
                 ),
                 child: Row(
                   children: [
@@ -265,28 +347,29 @@ class _PasswordGeneratorScreenState
                           ? context.pop()
                           : context.go('/home'),
                     ),
-                    const SizedBox(width: OvSpacing.gutterSm),
+                    const SizedBox(width: OvSpacing.gutterMd),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            l10n.quickGenerator,
+                            context.l10n.generatorPasswordGenerator,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: textTheme.headlineMedium
-                                ?.copyWith(color: ov.onSurface),
+                            style: textTheme.headlineMedium?.copyWith(
+                              color: ov.onSurface,
+                            ),
                           ),
                           Text(
-                            isVi
-                                ? 'Bảng điều khiển nhanh'
-                                : 'Quick dashboard',
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            context.l10n.generatorQuickDashboard,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: OvSpacing.gutterMd),
                     ItemGlassCircleButton(
                       icon: Symbols.refresh,
                       iconColor: ov.primary,
@@ -305,209 +388,53 @@ class _PasswordGeneratorScreenState
                     OvSpacing.gutterXl,
                   ),
                   children: [
-                    // Hero Output Bento Card
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor:
-                          ov.surfaceContainerLowest.withValues(alpha: 0.94),
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: OvSpacing.gutterSm,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: strengthMeta.color
-                                      .withValues(alpha: 0.14),
-                                  borderRadius:
-                                      BorderRadius.circular(OvRadius.full),
-                                ),
-                                child: Text(
-                                  '${strengthMeta.label} · $bits bits',
-                                  style: textTheme.labelSmall
-                                      ?.copyWith(color: strengthMeta.color),
-                                ),
-                              ),
-                              Text(
-                                _mode == _GeneratorMode.passphrase
-                                    ? (isVi ? '$_words từ' : '$_words words')
-                                    : (_mode == _GeneratorMode.pin
-                                        ? (isVi
-                                            ? '$_pinLength số'
-                                            : '$_pinLength digits')
-                                        : (isVi
-                                            ? '$charCount ký tự'
-                                            : '$charCount chars')),
-                                style: textTheme.labelSmall
-                                    ?.copyWith(color: ov.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: OvSpacing.gutterMd),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: SyntaxColoredPasswordText(
-                                  password: _output,
-                                  fontSize: 20,
-                                  maxLines: 3,
-                                ),
-                              ),
-                              Material(
-                                color: ov.surfaceContainerLow,
-                                shape: const CircleBorder(),
-                                child: InkWell(
-                                  customBorder: const CircleBorder(),
-                                  onTap: () => _copyAndNotify(isVi, l10n),
-                                  child: SizedBox(
-                                    width: 36,
-                                    height: 36,
-                                    child: Icon(
-                                      Symbols.content_copy,
-                                      size: 18,
-                                      color: ov.primary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: OvSpacing.gutterMd),
-                          Row(
-                            children: [
-                              for (var i = 0; i < 4; i++) ...[
-                                if (i > 0)
-                                  const SizedBox(width: OvSpacing.gutterXs + 2),
-                                Expanded(
-                                  child: Container(
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: _score > i * 25
-                                          ? strengthMeta.color
-                                          : ov.surfaceContainerHigh,
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: OvSpacing.gutterMd),
-                          OutlinedButton.icon(
-                            onPressed: _generate,
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: ov.surfaceContainerLow,
-                              foregroundColor: ov.primary,
-                              side: BorderSide.none,
-                              minimumSize: const Size.fromHeight(40),
-                              shape: const StadiumBorder(),
-                            ),
-                            icon: const Icon(Symbols.autorenew),
-                            label: Text(l10n.generatorRegenerate),
-                          ),
-                        ],
+                    OvEntrance(
+                      index: 0,
+                      child: _buildHeroCard(
+                        ov,
+                        l10n,
+                        textTheme,
+                        strengthMeta,
+                        bits,
                       ),
                     ),
-
                     const SizedBox(height: OvSpacing.gutterMd),
-
-                    // 4-Mode segmented strip (Stitch 053)
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Row(
-                        children: [
-                          for (final entry in [
-                            (
-                              _GeneratorMode.passphrase,
-                              l10n.generatorPassphraseTab
+                    OvEntrance(
+                      index: 1,
+                      child: _mode == _GeneratorMode.passphrase
+                          ? _buildPassphraseControls(ov, l10n, textTheme)
+                          : _mode == _GeneratorMode.pin
+                          ? _buildPinControls(ov, textTheme)
+                          : _buildRandomOrMemorableControls(
+                              ov,
+                              l10n,
+                              textTheme,
                             ),
-                            (_GeneratorMode.random, l10n.generatorPasswordTab),
-                            (
-                              _GeneratorMode.memorable,
-                              isVi ? 'Dễ đọc' : 'Memorable'
-                            ),
-                            (_GeneratorMode.pin, isVi ? 'Mã PIN' : 'PIN'),
-                          ])
-                            Expanded(
-                              child: Material(
-                                color: _mode == entry.$1
-                                    ? ov.primaryContainer
-                                    : Colors.transparent,
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.full),
-                                child: InkWell(
-                                  borderRadius:
-                                      BorderRadius.circular(OvRadius.full),
-                                  onTap: () {
-                                    setState(() => _mode = entry.$1);
-                                    _generate();
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 6,
-                                    ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        entry.$2,
-                                        maxLines: 1,
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: _mode == entry.$1
-                                              ? ov.onPrimary
-                                              : ov.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
                     ),
-
-                    const SizedBox(height: OvSpacing.gutterMd),
-
-                    // Mode Controls Bento Card
-                    if (_mode == _GeneratorMode.passphrase)
-                      _buildPassphraseControls(ov, l10n, isVi, textTheme)
-                    else if (_mode == _GeneratorMode.pin)
-                      _buildPinControls(ov, isVi, textTheme)
-                    else
-                      _buildRandomOrMemorableControls(ov, l10n, isVi, textTheme),
-
                     const SizedBox(height: OvSpacing.gutterLg),
-
-                    FilledButton.icon(
-                      onPressed: () => _copyAndNotify(isVi, l10n),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ov.primaryContainer,
-                        foregroundColor: ov.onPrimary,
-                        minimumSize: const Size.fromHeight(52),
-                        shape: const StadiumBorder(),
-                      ),
-                      icon: const Icon(Symbols.check_circle),
-                      label: Text(
-                        isVi
-                            ? 'Sao chép & Dùng mật khẩu'
-                            : 'Copy & Use Password',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    OvEntrance(
+                      index: 2,
+                      child: FilledButton.icon(
+                        onPressed: () => _copyAndNotify(l10n),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ov.primaryContainer,
+                          foregroundColor: ov.onPrimary,
+                          overlayColor: ov.onPrimary.withValues(alpha: 0.08),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterLg,
+                            vertical: OvSpacing.gutterMd,
+                          ),
+                          shape: const StadiumBorder(),
+                        ),
+                        icon: const Icon(Symbols.check_circle, size: 20),
+                        label: Text(
+                          context.l10n.generatorCopyUsePassword,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: ov.onPrimary,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -520,26 +447,235 @@ class _PasswordGeneratorScreenState
     );
   }
 
+  /// Stitch 053 hero: strength pill + length badge, output box with inline
+  /// copy, 4-segment strength bar, mode segmented strip inside the card.
+  Widget _buildHeroCard(
+    OpenVaultThemeTokens ov,
+    AppLocalizations l10n,
+    TextTheme textTheme,
+    ({Color color, String label}) strengthMeta,
+    int bits,
+  ) {
+    return OvLiquidGlassSurface(
+      style: OvGlassStyle.surface,
+      showBorder: false,
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterMd,
+                  vertical: OvSpacing.gutterXs,
+                ),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(OvRadius.full),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: strengthMeta.color,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterXs),
+                    Text(
+                      '${strengthMeta.label} · $bits bits',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: strengthMeta.color,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(
+                _mode == _GeneratorMode.passphrase
+                    ? (l10n.generatorWords(_words))
+                    : (_mode == _GeneratorMode.pin
+                          ? (l10n.generatorDigits(_pinLength))
+                          : (l10n.generatorChars(_output.length))),
+                style: OpenVaultTheme.monoStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: ov.primary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          Container(
+            padding: const EdgeInsets.all(OvSpacing.gutterMd),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(OvRadius.lg),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  // One line, never wrapped or ellipsized: shrink the mono
+                  // font to fit down to a readable 13px floor, then scroll
+                  // horizontally instead of shrinking further. The copy
+                  // button stays outside the scroll view.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final length = _output.runes.length.clamp(1, 1 << 20);
+                      // Red Hat Mono advance is ~0.6em per character.
+                      final fitSize = constraints.maxWidth / (length * 0.62);
+                      final fontSize = fitSize.clamp(13.0, 20.0);
+                      return SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minWidth: constraints.maxWidth,
+                          ),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: SyntaxColoredPasswordText(
+                              password: _output,
+                              fontSize: fontSize,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: OvSpacing.gutterSm),
+                _InlineCopyButton(onTap: () => _copyAndNotify(l10n)),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          Row(
+            children: [
+              for (var i = 0; i < 4; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: OvMotion.stateChange,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: i < _strengthLevel.segments
+                          ? strengthMeta.color
+                          : ov.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(OvRadius.full),
+            ),
+            child: Row(
+              children: [
+                for (final entry in [
+                  (_GeneratorMode.random, l10n.generatorRandomPassword, 5),
+                  (_GeneratorMode.passphrase, l10n.generatorEFFPassphrase, 4),
+                  (_GeneratorMode.memorable, l10n.generatorMemorable, 4),
+                  (_GeneratorMode.pin, l10n.generatorPIN, 4),
+                ])
+                  Expanded(
+                    flex: entry.$3,
+                    child: AnimatedContainer(
+                      duration: OvMotion.stateChange,
+                      decoration: BoxDecoration(
+                        color: _mode == entry.$1
+                            ? ov.primaryContainer
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                        boxShadow: _mode == entry.$1
+                            ? [
+                                BoxShadow(
+                                  color: ov.primaryContainer.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ]
+                            : const [],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                          hoverColor: ov.primaryContainer.withValues(
+                            alpha: 0.08,
+                          ),
+                          onTap: () {
+                            setState(() => _mode = entry.$1);
+                            _generate();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 6,
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                entry.$2,
+                                maxLines: 1,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: _mode == entry.$1
+                                      ? ov.onPrimary
+                                      : ov.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPassphraseControls(
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
-    bool isVi,
     TextTheme textTheme,
   ) {
     return OvLiquidGlassSurface(
       style: OvGlassStyle.surface,
       showBorder: false,
       borderRadius: BorderRadius.circular(OvRadius.xl),
-      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+      padding: const EdgeInsets.all(OvSpacing.gutterMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(l10n.generatorWordsCount, style: textTheme.titleSmall),
-              Text('$_words', style: textTheme.titleSmall),
+              Text(
+                l10n.generatorWORDS,
+                style: _sectionLabelStyle(ov, textTheme),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              _ValuePill(l10n.generatorWords(_words)),
             ],
           ),
           _OvSlider(
@@ -555,11 +691,12 @@ class _PasswordGeneratorScreenState
           const SizedBox(height: OvSpacing.gutterXs),
           Wrap(
             spacing: OvSpacing.gutterSm,
+            runSpacing: OvSpacing.gutterSm,
             children: [
               for (final sep in const ['-', '_', '.', ' '])
                 _ModeChip(
                   selected: _separator == sep,
-                  label: sep == ' ' ? (isVi ? 'Khoảng trắng' : 'Space') : sep,
+                  label: sep == ' ' ? (l10n.generatorSpace) : sep,
                   onTap: () {
                     setState(() => _separator = sep);
                     _generate();
@@ -567,18 +704,22 @@ class _PasswordGeneratorScreenState
                 ),
             ],
           ),
+          const SizedBox(height: OvSpacing.gutterSm),
           itemHairlineDivider(ov),
           _OvSwitchRow(
-            title: isVi ? 'Viết hoa chữ cái đầu' : 'Capitalize words',
+            title: l10n.generatorCapitalizeWords,
             value: _capitalize,
+            horizontalPadding: 0,
             onChanged: (v) {
               setState(() => _capitalize = v);
               _generate();
             },
           ),
+          itemHairlineDivider(ov),
           _OvSwitchRow(
-            title: isVi ? 'Chèn kèm chữ số' : 'Include number',
+            title: l10n.generatorIncludeNumber,
             value: _includeNumber,
+            horizontalPadding: 0,
             onChanged: (v) {
               setState(() => _includeNumber = v);
               _generate();
@@ -589,28 +730,24 @@ class _PasswordGeneratorScreenState
     );
   }
 
-  Widget _buildPinControls(
-    OpenVaultThemeTokens ov,
-    bool isVi,
-    TextTheme textTheme,
-  ) {
+  Widget _buildPinControls(OpenVaultThemeTokens ov, TextTheme textTheme) {
     return OvLiquidGlassSurface(
       style: OvGlassStyle.surface,
       showBorder: false,
       borderRadius: BorderRadius.circular(OvRadius.xl),
-      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+      padding: const EdgeInsets.all(OvSpacing.gutterMd),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                isVi ? 'Độ dài mã PIN' : 'PIN Length',
-                style: textTheme.titleSmall,
+                context.l10n.generatorLENGTH,
+                style: _sectionLabelStyle(ov, textTheme),
               ),
-              Text('$_pinLength', style: textTheme.titleSmall),
+              const SizedBox(width: OvSpacing.gutterSm),
+              _ValuePill(context.l10n.generatorDigits(_pinLength)),
             ],
           ),
           _OvSlider(
@@ -623,18 +760,30 @@ class _PasswordGeneratorScreenState
               _generate();
             },
           ),
-          Wrap(
-            spacing: OvSpacing.gutterSm,
+          const SizedBox(height: OvSpacing.gutterSm),
+          itemHairlineDivider(ov),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Text(
+            context.l10n.generatorQUICKPRESETS,
+            style: _sectionLabelStyle(ov, textTheme),
+          ),
+          const SizedBox(height: OvSpacing.gutterXs),
+          Row(
             children: [
-              for (final preset in const [4, 6, 8])
-                _ModeChip(
-                  selected: _pinLength == preset,
-                  label: isVi ? 'PIN $preset số' : '$preset digits',
-                  onTap: () {
-                    setState(() => _pinLength = preset);
-                    _generate();
-                  },
+              for (final preset in const [4, 6, 8]) ...[
+                if (preset != 4) const SizedBox(width: OvSpacing.gutterXs),
+                Expanded(
+                  child: _PresetChip(
+                    label: 'PIN',
+                    value: context.l10n.generatorDigits(preset),
+                    selected: _pinLength == preset,
+                    onTap: () {
+                      setState(() => _pinLength = preset);
+                      _generate();
+                    },
+                  ),
                 ),
+              ],
             ],
           ),
         ],
@@ -645,87 +794,128 @@ class _PasswordGeneratorScreenState
   Widget _buildRandomOrMemorableControls(
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
-    bool isVi,
     TextTheme textTheme,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Length & Presets Bento Card
+        // Stitch 053: length + quick presets in one white card.
         OvLiquidGlassSurface(
           style: OvGlassStyle.surface,
           showBorder: false,
           borderRadius: BorderRadius.circular(OvRadius.xl),
-          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-          padding: const EdgeInsets.all(OvSpacing.gutterLg),
+          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+          padding: const EdgeInsets.all(OvSpacing.gutterMd),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  Expanded(
-                    child: Text(
-                      l10n.generatorLength,
-                      style: textTheme.titleSmall,
-                    ),
+                  Text(
+                    l10n.generatorLENGTH,
+                    style: _sectionLabelStyle(ov, textTheme),
                   ),
-                  IconButton(
-                    onPressed: _length > 8
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  _ValuePill(l10n.generatorChars(_length)),
+                  const Spacer(),
+                  _StepButton(
+                    icon: Symbols.remove,
+                    onTap: _length > 8
                         ? () {
                             setState(() => _length--);
                             _generate();
                           }
                         : null,
-                    icon: const Icon(Symbols.remove),
                   ),
-                  Text('$_length', style: textTheme.titleMedium),
-                  IconButton(
-                    onPressed: _length < 48
+                  const SizedBox(width: 6),
+                  _StepButton(
+                    icon: Symbols.add,
+                    onTap: _length < 32
                         ? () {
                             setState(() => _length++);
                             _generate();
                           }
                         : null,
-                    icon: const Icon(Symbols.add),
                   ),
                 ],
               ),
               _OvSlider(
                 value: _length.toDouble(),
                 min: 8,
-                max: 48,
-                divisions: 40,
+                max: 32,
+                divisions: 24,
                 onChanged: (v) {
                   setState(() => _length = v.round());
                   _generate();
                 },
               ),
-              const Row(
+              Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('8'),
-                  Text('16'),
-                  Text('32'),
-                  Text('48'),
+                  for (final mark in const ['8', '16', '24', '32'])
+                    Text(
+                      mark,
+                      style: OpenVaultTheme.monoStyle(
+                        fontSize: 12,
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
               const SizedBox(height: OvSpacing.gutterSm),
-              Wrap(
-                spacing: OvSpacing.gutterSm,
+              itemHairlineDivider(ov),
+              const SizedBox(height: OvSpacing.gutterSm),
+              Text(
+                l10n.generatorQUICKPRESETS,
+                style: _sectionLabelStyle(ov, textTheme),
+              ),
+              const SizedBox(height: OvSpacing.gutterXs),
+              Row(
                 children: [
-                  for (final preset in const [16, 20, 24, 32])
-                    _ModeChip(
-                      selected: _length == preset,
-                      label: preset == 20
-                          ? (isVi ? 'Chuẩn 20' : 'Standard 20')
-                          : (preset == 32
-                              ? (isVi ? 'Tối đa 32' : 'Max 32')
-                              : '$preset'),
+                  Expanded(
+                    child: _PresetChip(
+                      label: l10n.generatorStandard,
+                      value: '20',
+                      selected: _length == 20,
                       onTap: () {
-                        setState(() => _length = preset);
+                        setState(() {
+                          _mode = _GeneratorMode.random;
+                          _length = 20;
+                        });
                         _generate();
                       },
                     ),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterXs),
+                  Expanded(
+                    child: _PresetChip(
+                      label: l10n.generatorMax,
+                      value: '32',
+                      selected: _length == 32,
+                      onTap: () {
+                        setState(() {
+                          _mode = _GeneratorMode.random;
+                          _length = 32;
+                        });
+                        _generate();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterXs),
+                  Expanded(
+                    child: _PresetChip(
+                      label: 'PIN',
+                      value: l10n.generator6Digits,
+                      selected: false,
+                      onTap: () {
+                        setState(() {
+                          _mode = _GeneratorMode.pin;
+                          _pinLength = 6;
+                        });
+                        _generate();
+                      },
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -734,7 +924,8 @@ class _PasswordGeneratorScreenState
 
         if (_mode == _GeneratorMode.random) ...[
           const SizedBox(height: OvSpacing.gutterMd),
-          // 2x2 Character Component Tiles (natural IntrinsicHeight)
+          _SectionLabel(l10n.generatorCHARACTERSETS),
+          const SizedBox(height: OvSpacing.gutterXs),
           Column(
             children: [
               IntrinsicHeight(
@@ -744,7 +935,7 @@ class _PasswordGeneratorScreenState
                     Expanded(
                       child: _CharToggleTile(
                         badge: 'AB',
-                        title: isVi ? 'Chữ hoa' : 'Uppercase',
+                        title: l10n.generatorUppercase,
                         subtitle: 'A–Z',
                         active: _upper,
                         onTap: () =>
@@ -755,7 +946,7 @@ class _PasswordGeneratorScreenState
                     Expanded(
                       child: _CharToggleTile(
                         badge: 'ab',
-                        title: isVi ? 'Chữ thường' : 'Lowercase',
+                        title: l10n.generatorLowercase,
                         subtitle: 'a–z',
                         active: _lower,
                         onTap: () =>
@@ -773,7 +964,7 @@ class _PasswordGeneratorScreenState
                     Expanded(
                       child: _CharToggleTile(
                         badge: '09',
-                        title: isVi ? 'Chữ số' : 'Digits',
+                        title: l10n.generatorDigits2,
                         subtitle: '0–9',
                         active: _digits,
                         onTap: () =>
@@ -784,11 +975,14 @@ class _PasswordGeneratorScreenState
                     Expanded(
                       child: _CharToggleTile(
                         badge: '#@',
-                        title: isVi ? 'Ký tự' : 'Symbols',
-                        subtitle: _symbolPreset.pool,
+                        title: l10n.generatorSymbols,
+                        subtitle: '!@#\$',
                         active: _symbols,
-                        onTap: () =>
-                            _toggleCharset(_symbols, () => _symbols = !_symbols),
+                        accentTertiary: true,
+                        onTap: () => _toggleCharset(
+                          _symbols,
+                          () => _symbols = !_symbols,
+                        ),
                       ),
                     ),
                   ],
@@ -797,96 +991,299 @@ class _PasswordGeneratorScreenState
             ],
           ),
 
+          const SizedBox(height: OvSpacing.gutterLg),
+          // Stitch 053: advanced rules have no outer card, hairlines only.
+          _SectionLabel(l10n.generatorADVANCEDRULES),
+          const SizedBox(height: OvSpacing.gutterXs),
           if (_symbols) ...[
-            const SizedBox(height: OvSpacing.gutterMd),
-            OvLiquidGlassSurface(
-              style: OvGlassStyle.surface,
-              showBorder: false,
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-              tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterXs,
+                vertical: OvSpacing.gutterMd,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    isVi ? 'Nhóm ký tự đặc biệt' : 'Symbol character set',
-                    style: textTheme.titleSmall,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          l10n.generatorSymbolCharacterSet,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Text(
+                        _symbolPreset.shortLabel(l10n),
+                        style: OpenVaultTheme.monoStyle(
+                          fontSize: 12,
+                          color: ov.primary,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
-                  Wrap(
-                    spacing: OvSpacing.gutterSm,
-                    runSpacing: OvSpacing.gutterSm,
+                  Row(
                     children: [
-                      for (final preset in _SymbolPreset.values)
-                        _ModeChip(
-                          label: preset.label(isVi),
-                          selected: _symbolPreset == preset,
-                          onTap: () {
-                            setState(() => _symbolPreset = preset);
-                            _generate();
-                          },
+                      for (final preset in _SymbolPreset.values) ...[
+                        if (preset != _SymbolPreset.values.first)
+                          const SizedBox(width: OvSpacing.gutterXs),
+                        Expanded(
+                          child: _ModeChip(
+                            label: preset.label(l10n),
+                            selected: _symbolPreset == preset,
+                            onTap: () {
+                              setState(() => _symbolPreset = preset);
+                              _generate();
+                            },
+                          ),
                         ),
+                      ],
                     ],
                   ),
                 ],
               ),
             ),
+            itemHairlineDivider(ov),
           ],
+          _OvSwitchRow(
+            title: l10n.generatorAvoidAmbiguousCharacters,
+            subtitle: l10n.generatorExclude0O1LI,
+            value: _avoidAmbiguous,
+            onChanged: (v) {
+              setState(() => _avoidAmbiguous = v);
+              _generate();
+            },
+          ),
+          itemHairlineDivider(ov),
+          _OvSwitchRow(
+            title: l10n.generatorStartWithLetter,
+            subtitle: l10n.generatorLegacySystemCompatibility,
+            value: _startWithLetter && (_upper || _lower),
+            onChanged: (_upper || _lower)
+                ? (v) {
+                    setState(() => _startWithLetter = v);
+                    _generate();
+                  }
+                : null,
+          ),
+          itemHairlineDivider(ov),
+          _OvSwitchRow(
+            title: l10n.generatorNoAdjacentDuplicates,
+            subtitle: l10n.generatorAvoidAa11InARow,
+            value: _noAdjacentDuplicates,
+            onChanged: (v) {
+              setState(() => _noAdjacentDuplicates = v);
+              _generate();
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
 
-          const SizedBox(height: OvSpacing.gutterMd),
-          OvLiquidGlassSurface(
-            style: OvGlassStyle.surface,
-            showBorder: false,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-            padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
-            child: Column(
+TextStyle? _sectionLabelStyle(OpenVaultThemeTokens ov, TextTheme textTheme) =>
+    textTheme.labelSmall?.copyWith(
+      color: ov.onSurfaceVariant,
+      letterSpacing: 0.8,
+    );
+
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
+      child: Text(
+        text,
+        style: _sectionLabelStyle(ov, Theme.of(context).textTheme),
+      ),
+    );
+  }
+}
+
+/// Stitch 053 value pill next to the length label.
+class _ValuePill extends StatelessWidget {
+  const _ValuePill(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: OvSpacing.gutterSm,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        color: ov.primaryContainer.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(OvRadius.full),
+      ),
+      child: Text(
+        text,
+        style: OpenVaultTheme.monoStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: ov.primary,
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch 053 inline copy: white circle, royal icon; royal on hover.
+class _InlineCopyButton extends StatefulWidget {
+  const _InlineCopyButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  State<_InlineCopyButton> createState() => _InlineCopyButtonState();
+}
+
+class _InlineCopyButtonState extends State<_InlineCopyButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Material(
+        color: _hovered ? ov.primaryContainer : ov.surfaceContainerLowest,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          hoverColor: Colors.transparent,
+          onTap: widget.onTap,
+          child: SizedBox(
+            width: 36,
+            height: 36,
+            child: Icon(
+              Symbols.content_copy,
+              size: 18,
+              color: _hovered ? ov.onPrimary : ov.primary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch 053 length stepper: 32px circle on surface-container-low.
+class _StepButton extends StatelessWidget {
+  const _StepButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Opacity(
+      opacity: onTap == null ? 0.4 : 1,
+      child: Material(
+        color: ov.surfaceContainerLow,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
+          onTap: onTap,
+          child: SizedBox(
+            width: 32,
+            height: 32,
+            child: Icon(icon, size: 18, color: ov.onSurface),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch 053 quick-preset pill: label + mono value.
+class _PresetChip extends StatelessWidget {
+  const _PresetChip({
+    required this.label,
+    required this.value,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final String value;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return AnimatedContainer(
+      duration: OvMotion.stateChange,
+      decoration: BoxDecoration(
+        color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: ov.primaryContainer.withValues(alpha: 0.35),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ]
+            : const [],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(OvRadius.full),
+          hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _OvSwitchRow(
-                  title: isVi
-                      ? 'Tránh ký tự dễ nhầm'
-                      : 'Avoid ambiguous characters',
-                  subtitle:
-                      isVi ? 'Loại bỏ 0, O, 1, l, I' : 'Exclude 0, O, 1, l, I',
-                  value: _avoidAmbiguous,
-                  onChanged: (v) {
-                    setState(() => _avoidAmbiguous = v);
-                    _generate();
-                  },
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: selected ? ov.onPrimary : ov.onSurface,
+                    ),
+                  ),
                 ),
-                itemHairlineDivider(ov),
-                _OvSwitchRow(
-                  title: isVi ? 'Bắt đầu bằng chữ cái' : 'Start with letter',
-                  subtitle: isVi
-                      ? 'Tương thích hệ thống cũ'
-                      : 'Legacy system compatibility',
-                  value: _startWithLetter && (_upper || _lower),
-                  onChanged: (_upper || _lower)
-                      ? (v) {
-                          setState(() => _startWithLetter = v);
-                          _generate();
-                        }
-                      : null,
-                ),
-                itemHairlineDivider(ov),
-                _OvSwitchRow(
-                  title: isVi
-                      ? 'Không lặp ký tự liền kề'
-                      : 'No adjacent duplicates',
-                  subtitle: isVi
-                      ? 'Tránh aa, 11, ## liên tiếp'
-                      : 'Avoid aa, 11, ## in a row',
-                  value: _noAdjacentDuplicates,
-                  onChanged: (v) {
-                    setState(() => _noAdjacentDuplicates = v);
-                    _generate();
-                  },
+                const SizedBox(width: 4),
+                Text(
+                  value,
+                  maxLines: 1,
+                  style: OpenVaultTheme.monoStyle(
+                    fontSize: 12,
+                    color: selected
+                        ? ov.onPrimary.withValues(alpha: 0.9)
+                        : ov.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
@@ -906,25 +1303,25 @@ class _ModeChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Material(
-      color: selected
-          ? ov.primaryContainer
-          : ov.surfaceContainerLow,
+      color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
       borderRadius: BorderRadius.circular(OvRadius.full),
       child: InkWell(
         borderRadius: BorderRadius.circular(OvRadius.full),
+        hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterMd,
+            horizontal: OvSpacing.gutterSm,
             vertical: 6,
           ),
           child: Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-                ),
+              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -957,7 +1354,7 @@ class _OvSlider extends StatelessWidget {
         activeTrackColor: ov.primaryContainer,
         inactiveTrackColor: ov.surfaceContainerHigh,
         thumbColor: ov.surfaceContainerLowest,
-        overlayColor: Colors.transparent,
+        overlayColor: ov.primaryContainer.withValues(alpha: 0.08),
         activeTickMarkColor: Colors.transparent,
         inactiveTickMarkColor: Colors.transparent,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 11),
@@ -1025,12 +1422,14 @@ class _OvSwitchRow extends StatelessWidget {
     this.subtitle,
     required this.value,
     required this.onChanged,
+    this.horizontalPadding = OvSpacing.gutterXs,
   });
 
   final String title;
   final String? subtitle;
   final bool value;
   final ValueChanged<bool>? onChanged;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -1039,9 +1438,14 @@ class _OvSwitchRow extends StatelessWidget {
     return Opacity(
       opacity: onChanged == null ? 0.45 : 1,
       child: InkWell(
+        borderRadius: BorderRadius.circular(OvRadius.lg),
+        hoverColor: ov.primaryContainer.withValues(alpha: 0.05),
         onTap: onChanged == null ? null : () => onChanged!(!value),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterMd),
+          padding: EdgeInsets.symmetric(
+            horizontal: horizontalPadding,
+            vertical: OvSpacing.gutterMd,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -1052,16 +1456,18 @@ class _OvSwitchRow extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleMedium
-                          ?.copyWith(color: ov.onSurface),
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
                     ),
                     if (subtitle != null)
                       Text(
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
                   ],
                 ),
@@ -1076,13 +1482,14 @@ class _OvSwitchRow extends StatelessWidget {
   }
 }
 
-class _CharToggleTile extends StatelessWidget {
+class _CharToggleTile extends StatefulWidget {
   const _CharToggleTile({
     required this.badge,
     required this.title,
     required this.subtitle,
     required this.active,
     required this.onTap,
+    this.accentTertiary = false,
   });
 
   final String badge;
@@ -1090,73 +1497,89 @@ class _CharToggleTile extends StatelessWidget {
   final String subtitle;
   final bool active;
   final VoidCallback onTap;
+  final bool accentTertiary;
+
+  @override
+  State<_CharToggleTile> createState() => _CharToggleTileState();
+}
+
+class _CharToggleTileState extends State<_CharToggleTile> {
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return OvLiquidGlassSurface(
-      style: OvGlassStyle.surface,
-      showBorder: false,
-      borderRadius: BorderRadius.circular(OvRadius.lg),
-      tintColor: active
-          ? ov.secondaryContainer.withValues(alpha: 0.45)
-          : ov.surfaceContainerLowest.withValues(alpha: 0.85),
-      padding: const EdgeInsets.symmetric(
-        horizontal: OvSpacing.gutterSm,
-        vertical: OvSpacing.gutterSm,
-      ),
-      onTap: onTap,
-      child: Row(
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: active
-                  ? ov.primaryContainer.withValues(alpha: 0.10)
-                  : ov.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(OvRadius.sm),
-            ),
-            child: Center(
-              child: Text(
-                badge,
-                style: OpenVaultTheme.monoStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: active ? ov.primary : ov.onSurfaceVariant,
-                ),
-              ),
-            ),
+    final badgeColor = widget.accentTertiary ? ov.tertiary : ov.primary;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedOpacity(
+        duration: OvMotion.stateChange,
+        opacity: widget.active ? 1 : 0.7,
+        child: OvLiquidGlassSurface(
+          style: OvGlassStyle.surface,
+          showBorder: false,
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          tintColor: _hovered
+              ? ov.surfaceContainerLow.withValues(alpha: 0.95)
+              : ov.surfaceContainerLowest.withValues(alpha: 0.90),
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterSm,
+            vertical: OvSpacing.gutterSm,
           ),
-          const SizedBox(width: OvSpacing.gutterSm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall
-                      ?.copyWith(color: ov.onSurface),
+          onTap: widget.onTap,
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(OvRadius.sm),
                 ),
-                Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: OpenVaultTheme.monoStyle(
-                    fontSize: 11,
-                    color: ov.onSurfaceVariant,
+                child: Center(
+                  child: Text(
+                    widget.badge,
+                    style: OpenVaultTheme.monoStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: badgeColor,
+                    ),
                   ),
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                    Text(
+                      widget.subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: OpenVaultTheme.monoStyle(
+                        fontSize: 12,
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterXs),
+              _OvMiniSwitch(value: widget.active, small: true),
+            ],
           ),
-          const SizedBox(width: OvSpacing.gutterXs),
-          _OvMiniSwitch(value: active, small: true),
-        ],
+        ),
       ),
     );
   }

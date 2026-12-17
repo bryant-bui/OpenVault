@@ -32,16 +32,17 @@ class OvLiquidGlassSurface extends StatelessWidget {
   final bool showShadow;
 
   OvGlassSpec get _spec => switch (style) {
-        OvGlassStyle.pill => OvGlassParams.pill,
-        OvGlassStyle.surface => OvGlassParams.surface,
-        OvGlassStyle.sheet => OvGlassParams.sheet,
-      };
+    OvGlassStyle.pill => OvGlassParams.pill,
+    OvGlassStyle.surface => OvGlassParams.surface,
+    OvGlassStyle.sheet => OvGlassParams.sheet,
+  };
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final spec = _spec;
-    final resolvedTint = tintColor ??
+    final resolvedTint =
+        tintColor ??
         ov.surfaceContainerLowest.withValues(
           alpha: style == OvGlassStyle.pill ? 0.62 : 0.78,
         );
@@ -92,10 +93,7 @@ class OvLiquidGlassSurface extends StatelessWidget {
               isDark: ov.isDark,
               showBorder: showBorder,
             ),
-            child: Padding(
-              padding: padding,
-              child: child,
-            ),
+            child: Padding(padding: padding, child: child),
           ),
         ),
       ),
@@ -104,11 +102,7 @@ class OvLiquidGlassSurface extends StatelessWidget {
     if (onTap == null) return inner;
     return Material(
       color: Colors.transparent,
-      child: InkWell(
-        borderRadius: shapeRadius,
-        onTap: onTap,
-        child: inner,
-      ),
+      child: InkWell(borderRadius: shapeRadius, onTap: onTap, child: inner),
     );
   }
 }

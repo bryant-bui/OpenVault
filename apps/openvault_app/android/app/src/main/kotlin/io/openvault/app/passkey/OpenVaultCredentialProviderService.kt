@@ -1,7 +1,5 @@
 package io.openvault.app.passkey
 
-import android.app.PendingIntent
-import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.OutcomeReceiver
@@ -11,16 +9,26 @@ import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.provider.BeginCreateCredentialRequest
 import androidx.credentials.provider.BeginCreateCredentialResponse
-import androidx.credentials.provider.BeginCreatePublicKeyCredentialRequest
 import androidx.credentials.provider.BeginGetCredentialRequest
 import androidx.credentials.provider.BeginGetCredentialResponse
-import androidx.credentials.provider.BeginGetPublicKeyCredentialOption
-import androidx.credentials.provider.CreateEntry
 import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
-import androidx.credentials.provider.PublicKeyCredentialEntry
-import io.openvault.app.MainActivity
 
+/**
+ * Credential Manager provider registration (Android 14+).
+ *
+ * Honest limit: real passkey support is NOT implemented yet. There is no
+ * FIDO2/WebAuthn create/get signing here, no access to the decrypted
+ * vault from this service, and MainActivity does not set a credential
+ * result. The previous implementation returned a fake
+ * "OpenVault Passkey" entry whose PendingIntent just opened the app, so
+ * selecting it could never complete a sign-in.
+ *
+ * Until signing is implemented, both begin-phase callbacks return an
+ * empty response: the provider is discoverable and can be enabled in
+ * Settings (see res/xml/credential_provider.xml), but it offers no
+ * entries instead of pretending to hold passkeys it cannot use.
+ */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class OpenVaultCredentialProviderService : CredentialProviderService() {
 
@@ -29,32 +37,11 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
     ) {
-        val responseBuilder = BeginGetCredentialResponse.Builder()
-        val hasPasskeyOption = request.beginGetCredentialOptions
-            .any { it is BeginGetPublicKeyCredentialOption }
-
-        if (hasPasskeyOption) {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                putExtra("passkey_action", "get")
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                1001,
-                intent,
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            val option = request.beginGetCredentialOptions
-                .filterIsInstance<BeginGetPublicKeyCredentialOption>()
-                .first()
-            val entry = PublicKeyCredentialEntry.Builder(
-                context = this,
-                username = "OpenVault Passkey",
-                pendingIntent = pendingIntent,
-                beginGetPublicKeyCredentialOption = option,
-            ).build()
-            responseBuilder.addCredentialEntry(entry)
-        }
-        callback.onResult(responseBuilder.build())
+        // TODO(passkey): when FIDO2 get-assertion signing exists, return
+        // one PublicKeyCredentialEntry per stored passkey matching the
+        // request's RP ID, with a PendingIntent to an unlock activity
+        // that sets the signed response as its result.
+        runCatching { callback.onResult(BeginGetCredentialResponse.Builder().build()) }
     }
 
     override fun onBeginCreateCredentialRequest(
@@ -62,25 +49,10 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
     ) {
-        val responseBuilder = BeginCreateCredentialResponse.Builder()
-        if (request is BeginCreatePublicKeyCredentialRequest) {
-            val intent = Intent(this, MainActivity::class.java).apply {
-                putExtra("passkey_action", "create")
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                1002,
-                intent,
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-            responseBuilder.addCreateEntry(
-                CreateEntry.Builder(
-                    accountName = "OpenVault Zero-Knowledge",
-                    pendingIntent = pendingIntent,
-                ).build(),
-            )
-        }
-        callback.onResult(responseBuilder.build())
+        // TODO(passkey): when FIDO2 create/attestation exists, return a
+        // CreateEntry whose activity generates and stores the key pair
+        // in the encrypted vault and sets the attestation as its result.
+        runCatching { callback.onResult(BeginCreateCredentialResponse.Builder().build()) }
     }
 
     override fun onClearCredentialStateRequest(
@@ -88,6 +60,6 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<Void?, ClearCredentialException>,
     ) {
-        callback.onResult(null)
+        runCatching { callback.onResult(null) }
     }
 }

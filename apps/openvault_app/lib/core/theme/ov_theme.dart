@@ -17,16 +17,34 @@ class AccentPresetNotifier extends Notifier<OpenVaultAccentPreset> {
 
 final accentPresetProvider =
     NotifierProvider<AccentPresetNotifier, OpenVaultAccentPreset>(
-  AccentPresetNotifier.new,
-);
+      AccentPresetNotifier.new,
+    );
 
 class AppLocaleNotifier extends Notifier<Locale> {
+  static const _key = 'ov_locale';
+
   @override
-  Locale build() => const Locale('vi');
+  Locale build() {
+    _load();
+    return const Locale('vi');
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final code = prefs.getString(_key);
+      if (code == 'vi' || code == 'en') {
+        state = Locale(code!);
+      }
+    } catch (_) {}
+  }
 
   void select(Locale locale) {
     if (locale.languageCode == 'vi' || locale.languageCode == 'en') {
       state = Locale(locale.languageCode);
+      SharedPreferences.getInstance()
+          .then((p) => p.setString(_key, locale.languageCode))
+          .catchError((_) => false);
     }
   }
 }
@@ -63,8 +81,8 @@ class DynamicBackgroundNotifier extends Notifier<DynamicBackgroundMode> {
 
 final dynamicBackgroundProvider =
     NotifierProvider<DynamicBackgroundNotifier, DynamicBackgroundMode>(
-  DynamicBackgroundNotifier.new,
-);
+      DynamicBackgroundNotifier.new,
+    );
 
 class DynamicBgEnabledNotifier extends Notifier<bool> {
   static const _key = 'ov_bg_enabled';
@@ -91,9 +109,10 @@ class DynamicBgEnabledNotifier extends Notifier<bool> {
   }
 }
 
-final dynamicBgEnabledProvider = NotifierProvider<DynamicBgEnabledNotifier, bool>(
-  DynamicBgEnabledNotifier.new,
-);
+final dynamicBgEnabledProvider =
+    NotifierProvider<DynamicBgEnabledNotifier, bool>(
+      DynamicBgEnabledNotifier.new,
+    );
 
 extension OvThemeContext on BuildContext {
   OpenVaultThemeTokens get ov =>
@@ -255,7 +274,9 @@ abstract final class OpenVaultTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       colorScheme: colorScheme,
+      // Background token (#EFF3FB, pale blue-grey) everywhere, incl. canvas.
       scaffoldBackgroundColor: tokens.background,
+      canvasColor: tokens.background,
       fontFamily: sansFontFamily,
       textTheme: textTheme,
       extensions: [tokens],
@@ -278,6 +299,22 @@ abstract final class OpenVaultTheme {
         disabledBorder: InputBorder.none,
         contentPadding: EdgeInsets.zero,
         isDense: true,
+      ),
+      // All bottom sheets flush to the screen edges: full width, no
+      // side/bottom margin, only the top corners rounded, white flat
+      // with no grey border. Individual sheets inherit this unless
+      // they draw their own surface (transparent background + same
+      // top-only radius).
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: tokens.surfaceContainerLowest,
+        modalBackgroundColor: tokens.surfaceContainerLowest,
+        elevation: 0,
+        modalElevation: 0,
+        clipBehavior: Clip.antiAlias,
+        constraints: const BoxConstraints(maxWidth: double.infinity),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
       ),
       dividerTheme: DividerThemeData(
         color: tokens.outlineVariant.withValues(alpha: 0.4),

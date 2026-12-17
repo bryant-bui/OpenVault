@@ -72,8 +72,9 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                               height: 36,
                               decoration: BoxDecoration(
                                 color: ov.accentSoft,
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.sm),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.sm,
+                                ),
                               ),
                               child: Icon(
                                 step.icon,
@@ -84,10 +85,11 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                             const SizedBox(width: OvSpacing.gutterSm),
                             Expanded(
                               child: Text(
-                                l10n.tourStepOf(_index + 1, widget.steps.length),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
+                                l10n.tourStepOf(
+                                  _index + 1,
+                                  widget.steps.length,
+                                ),
+                                style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(color: ov.primaryContainer),
                               ),
                             ),
@@ -105,10 +107,8 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                         const SizedBox(height: OvSpacing.gutterXs),
                         Text(
                           step.description,
-                          style:
-                              Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: ov.onSurfaceVariant,
-                                  ),
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(color: ov.onSurfaceVariant),
                         ),
                         const SizedBox(height: OvSpacing.gutterLg),
                         Wrap(
@@ -123,8 +123,9 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                                   color: i == _index
                                       ? ov.primaryContainer
                                       : ov.outlineVariant,
-                                  borderRadius:
-                                      BorderRadius.circular(OvRadius.full),
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.full,
+                                  ),
                                 ),
                               ),
                           ],
@@ -147,7 +148,9 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                                   setState(() => _index++);
                                 }
                               },
-                              child: Text(isLast ? l10n.tourDone : l10n.tourNext),
+                              child: Text(
+                                isLast ? l10n.tourDone : l10n.tourNext,
+                              ),
                             ),
                           ],
                         ),

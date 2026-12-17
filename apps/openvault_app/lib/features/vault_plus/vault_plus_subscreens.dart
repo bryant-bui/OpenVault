@@ -8,6 +8,7 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 import 'vault_plus_sheets.dart';
 
@@ -21,7 +22,6 @@ class VaultPlusCameraScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       backgroundColor: ov.surface,
@@ -57,13 +57,12 @@ class VaultPlusCameraScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(OvRadius.full),
                       ),
                       child: Text(
-                        isVi
-                            ? 'Không ghi đĩa · Chỉ lưu RAM'
-                            : 'No disk write · RAM only',
+                        context.l10n.vaultPlusNoDiskWriteRAMOnly,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style:
-                            textTheme.labelSmall?.copyWith(color: ov.success),
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.success,
+                        ),
                       ),
                     ),
                   ),
@@ -89,12 +88,11 @@ class VaultPlusCameraScreen extends ConsumerWidget {
                       ),
                     ),
                     Text(
-                      isVi
-                          ? 'Căn chỉnh tài liệu vào khung — không bao giờ lưu vào Thư viện ảnh'
-                          : 'Align document inside frame — never saved to Photos',
+                      context.l10n.vaultPlusAlignDocumentInsideFrameNeverSaved,
                       textAlign: TextAlign.center,
-                      style: textTheme.bodyMedium
-                          ?.copyWith(color: ov.surfaceContainerLowest),
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: ov.surfaceContainerLowest,
+                      ),
                     ),
                   ],
                 ),
@@ -112,9 +110,7 @@ class VaultPlusCameraScreen extends ConsumerWidget {
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Text(
-                        isVi
-                            ? 'Camera hệ thống chưa được nối trong bản này nên chưa thể chụp. OpenVault không tạo ảnh giả thay thế.'
-                            : 'The system camera is not connected in this build yet, so capture is unavailable. OpenVault does not substitute a fake photo.',
+                        context.l10n.vaultPlusTheSystemCameraIsNotConnected,
                         style: textTheme.bodySmall,
                       ),
                     ),
@@ -129,7 +125,7 @@ class VaultPlusCameraScreen extends ConsumerWidget {
                   shape: const StadiumBorder(),
                 ),
                 icon: const Icon(Symbols.photo_camera),
-                label: Text(isVi ? 'Chụp vào RAM' : 'Capture to RAM'),
+                label: Text(context.l10n.vaultPlusCaptureToRAM),
               ),
             ],
           ),
@@ -150,7 +146,6 @@ class VaultPlusMediaPickerScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final isPdfMode = mode == 'pdf';
     return Scaffold(
@@ -182,16 +177,17 @@ class VaultPlusMediaPickerScreen extends ConsumerWidget {
                       children: [
                         Text(
                           isPdfMode
-                              ? (isVi ? 'Tệp PDF gần đây' : 'Recent PDFs')
-                              : (isVi ? 'Chọn ảnh' : 'Choose photos'),
+                              ? (context.l10n.vaultPlusRecentPDFs)
+                              : (context.l10n.vaultPlusChoosePhotos),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: textTheme.headlineMedium,
                         ),
                         Text(
-                          isVi ? 'Tệp hệ thống' : 'System files',
-                          style: textTheme.bodySmall
-                              ?.copyWith(color: ov.onSurfaceVariant),
+                          context.l10n.vaultPlusSystemFiles,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
                         ),
                       ],
                     ),
@@ -216,20 +212,17 @@ class VaultPlusMediaPickerScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: OvSpacing.gutterSm),
                     Text(
-                      isVi
-                          ? 'Trình chọn tệp hệ thống chưa được nối'
-                          : 'System file picker is not connected yet',
+                      context.l10n.vaultPlusSystemFilePickerIsNotConnected,
                       textAlign: TextAlign.center,
                       style: textTheme.titleSmall,
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isVi
-                          ? 'Bản này chưa đọc được ảnh/PDF từ thiết bị nên không hiển thị tệp mẫu và không nhập tệp giả vào Vault+.'
-                          : 'This build cannot read photos/PDFs from the device yet, so no sample files are shown and nothing fake is imported into Vault+.',
+                      context.l10n.vaultPlusThisBuildCannotReadPhotosPDFs,
                       textAlign: TextAlign.center,
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -246,10 +239,8 @@ class VaultPlusMediaPickerScreen extends ConsumerWidget {
                 ),
                 label: Text(
                   isPdfMode
-                      ? (isVi
-                          ? 'Duyệt tệp hệ thống (SAF)'
-                          : 'Browse system files (SAF)')
-                      : (isVi ? 'Tiếp tục' : 'Continue'),
+                      ? (context.l10n.vaultPlusBrowseSystemFilesSAF)
+                      : (context.l10n.vaultPlusContinue),
                 ),
               ),
             ],
@@ -267,13 +258,14 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final safe = ref.watch(vaultPlusStateProvider);
     final notifier = ref.read(vaultPlusStateProvider.notifier);
 
-    final totalBytes =
-        safe.documents.fold<int>(0, (acc, d) => acc + d.byteLength);
+    final totalBytes = safe.documents.fold<int>(
+      0,
+      (acc, d) => acc + d.byteLength,
+    );
     final usedText = totalBytes >= 1024 * 1024
         ? '${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
         : '${(totalBytes / 1024).toStringAsFixed(1)} KB';
@@ -307,15 +299,14 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isVi ? 'Cài đặt Vault+' : 'Vault+ Settings',
+                            context.l10n.vaultPlusVaultSettings,
                             style: textTheme.headlineMedium,
                           ),
                           Text(
-                            isVi
-                                ? 'Tùy chọn bảo mật & mật khẩu'
-                                : 'Security & passphrase preferences',
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            context.l10n.vaultPlusSecurityPassphrasePreferences,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
@@ -336,7 +327,9 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                       style: OvGlassStyle.surface,
                       showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                      tintColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.90,
+                      ),
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Row(
                         children: [
@@ -344,9 +337,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           const SizedBox(width: OvSpacing.gutterMd),
                           Expanded(
                             child: Text(
-                              isVi
-                                  ? 'Đã dùng $usedText'
-                                  : 'Used $usedText',
+                              context.l10n.vaultPlusUsed(usedText),
                               style: textTheme.titleSmall,
                             ),
                           ),
@@ -362,18 +353,19 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: OvSpacing.gutterLg),
                     Text(
-                      isVi
-                          ? 'Bảo mật & Tự động khóa'
-                          : 'Security & Auto-lock',
-                      style: textTheme.titleSmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      context.l10n.vaultPlusSecurityAutoLock,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: OvSpacing.gutterSm),
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
                       showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                      tintColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.90,
+                      ),
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -383,7 +375,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                               Icon(Symbols.timer, color: ov.primary),
                               const SizedBox(width: OvSpacing.gutterSm),
                               Text(
-                                isVi ? 'Tự động khóa sau' : 'Auto-lock after',
+                                context.l10n.vaultPlusAutoLockAfter,
                                 style: textTheme.titleSmall,
                               ),
                             ],
@@ -395,7 +387,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                             children: [
                               for (final mins in const [1, 3, 5, 10])
                                 _OvSelectPill(
-                                  label: isVi ? '$mins phút' : '$mins min',
+                                  label: context.l10n.vaultPlusMin(mins),
                                   selected: safe.autoLockMinutes == mins,
                                   onTap: () => notifier.updateSettings(
                                     autoLockMinutes: mins,
@@ -407,10 +399,10 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
                           _OvSwitchRow(
                             icon: Symbols.lock,
-                            title: isVi ? 'Khóa khi thoát' : 'Lock on exit',
-                            subtitle: isVi
-                                ? 'Tự khóa ngay khi rời khỏi Vault+'
-                                : 'Lock immediately when leaving Vault+',
+                            title: context.l10n.vaultPlusLockOnExit,
+                            subtitle: context
+                                .l10n
+                                .vaultPlusLockImmediatelyWhenLeavingVault,
                             value: safe.lockOnExit,
                             onChanged: (v) =>
                                 notifier.updateSettings(lockOnExit: v),
@@ -419,12 +411,11 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
                           _OvSwitchRow(
                             icon: Symbols.visibility_off,
-                            title: isVi
-                                ? 'Chống chụp màn hình'
-                                : 'Screen capture protection',
-                            subtitle: isVi
-                                ? 'Chặn chụp & quay màn hình trong Vault+'
-                                : 'Block screenshots & recording in Vault+',
+                            title:
+                                context.l10n.vaultPlusScreenCaptureProtection,
+                            subtitle: context
+                                .l10n
+                                .vaultPlusBlockScreenshotsRecordingInVault,
                             value: safe.antiScreenshot,
                             onChanged: (v) =>
                                 notifier.updateSettings(antiScreenshot: v),
@@ -434,12 +425,11 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           _OvSwitchRow(
                             icon: Symbols.gpp_maybe,
                             iconColor: ov.warning,
-                            title: isVi
-                                ? 'Tạm khóa khi nhập sai'
-                                : 'Lockout on failed attempts',
-                            subtitle: isVi
-                                ? 'Khóa 15 phút sau 5 lần thử sai liên tiếp'
-                                : '15-minute cooldown after 5 wrong attempts',
+                            title:
+                                context.l10n.vaultPlusLockoutOnFailedAttempts,
+                            subtitle: context
+                                .l10n
+                                .vaultPlus15MinuteCooldownAfter5Wrong,
                             value: safe.lockOnFailedAttempts,
                             onChanged: (v) => notifier.updateSettings(
                               lockOnFailedAttempts: v,
@@ -450,18 +440,19 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: OvSpacing.gutterLg),
                     Text(
-                      isVi
-                          ? 'Xác thực & Mật khẩu'
-                          : 'Authentication & Passphrase',
-                      style: textTheme.titleSmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      context.l10n.vaultPlusAuthenticationPassphrase,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: OvSpacing.gutterSm),
                     OvLiquidGlassSurface(
                       style: OvGlassStyle.surface,
                       showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                      tintColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.90,
+                      ),
                       child: Column(
                         children: [
                           Padding(
@@ -470,12 +461,10 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                             ),
                             child: _OvSwitchRow(
                               icon: Symbols.fingerprint,
-                              title: isVi
-                                  ? 'Mở khóa bằng vân tay'
-                                  : 'Biometric unlock',
-                              subtitle: isVi
-                                  ? 'Dùng sinh trắc học thay mật khẩu'
-                                  : 'Use biometrics instead of typing passphrase',
+                              title: context.l10n.vaultPlusBiometricUnlock,
+                              subtitle: context
+                                  .l10n
+                                  .vaultPlusUseBiometricsInsteadOfTypingPassphrase,
                               value: safe.biometricFetchEnabled,
                               onChanged: (v) => notifier.updateSettings(
                                 biometricFetchEnabled: v,
@@ -485,24 +474,19 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           itemHairlineDivider(ov),
                           _OvNavRow(
                             icon: Symbols.key,
-                            title: isVi
-                                ? 'Đổi mật khẩu chính'
-                                : 'Change master passphrase',
-                            subtitle: isVi
-                                ? 'Bọc lại SafeKey bằng mật khẩu mới'
-                                : 'Re-wrap SafeKey with a new passphrase',
+                            title: context.l10n.vaultPlusChangeMasterPassphrase,
+                            subtitle:
+                                context.l10n.vaultPlusReWrapSafeKeyWithANew,
                             onTap: () =>
                                 context.push('/vault-plus/change-passphrase'),
                           ),
                           itemHairlineDivider(ov),
                           _OvNavRow(
                             icon: Symbols.vpn_key,
-                            title: isVi
-                                ? 'Khóa Khôi Phục Khẩn Cấp'
-                                : 'Emergency Recovery Key',
-                            subtitle: isVi
-                                ? 'Xem hoặc tạo lại mã dự phòng 32 ký tự'
-                                : 'View or regenerate 32-char backup key',
+                            title: context.l10n.vaultPlusEmergencyRecoveryKey,
+                            subtitle: context
+                                .l10n
+                                .vaultPlusViewOrRegenerate32CharBackup,
                             onTap: () =>
                                 context.push('/vault-plus/recovery-key'),
                           ),
@@ -511,7 +495,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: OvSpacing.gutterLg),
                     Text(
-                      isVi ? 'Vùng nguy hiểm' : 'Danger zone',
+                      context.l10n.vaultPlusDangerZone,
                       style: textTheme.titleSmall?.copyWith(color: ov.error),
                     ),
                     const SizedBox(height: OvSpacing.gutterSm),
@@ -531,18 +515,18 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  isVi
-                                      ? 'Xóa vĩnh viễn Vault+'
-                                      : 'Permanently delete Vault+',
-                                  style: textTheme.titleSmall
-                                      ?.copyWith(color: ov.error),
+                                  context.l10n.vaultPlusPermanentlyDeleteVault,
+                                  style: textTheme.titleSmall?.copyWith(
+                                    color: ov.error,
+                                  ),
                                 ),
                                 Text(
-                                  isVi
-                                      ? 'Xóa toàn bộ tệp, thư mục & khóa'
-                                      : 'Erase all files, folders & keys',
-                                  style: textTheme.bodySmall
-                                      ?.copyWith(color: ov.onSurfaceVariant),
+                                  context
+                                      .l10n
+                                      .vaultPlusEraseAllFilesFoldersKeys,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
                                 ),
                               ],
                             ),
@@ -595,14 +579,10 @@ class _VaultPlusChangePassphraseScreenState
     super.dispose();
   }
 
-  Future<void> _submit(bool isVi) async {
+  Future<void> _submit() async {
     if (ref.read(vaultPlusStateProvider).isBusy) return;
     if (_newCtrl.text != _confirmCtrl.text) {
-      setState(
-        () => _localError = isVi
-            ? 'Mật khẩu xác nhận không khớp'
-            : 'Passphrases do not match',
-      );
+      setState(() => _localError = context.l10n.vaultPlusPassphrasesDoNotMatch);
       return;
     }
     setState(() => _localError = null);
@@ -621,16 +601,14 @@ class _VaultPlusChangePassphraseScreenState
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final safe = ref.watch(vaultPlusStateProvider);
     final strengthLevel = _newCtrl.text.isEmpty
         ? ''
-        : (RustCryptoBridge.instance
-                .call('classify_password_strength', {'password': _newCtrl.text})[
-                    'strength']
-                ?.toString() ??
-            '');
+        : (RustCryptoBridge.instance.call('classify_password_strength', {
+                'password': _newCtrl.text,
+              })['strength']?.toString() ??
+              '');
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -658,7 +636,7 @@ class _VaultPlusChangePassphraseScreenState
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Text(
-                        isVi ? 'Đổi mật khẩu Vault+' : 'Change Vault+ Passphrase',
+                        context.l10n.vaultPlusChangeVaultPassphrase,
                         style: textTheme.headlineMedium,
                       ),
                     ),
@@ -679,17 +657,20 @@ class _VaultPlusChangePassphraseScreenState
                       style: OvGlassStyle.surface,
                       showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
+                      tintColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.92,
+                      ),
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            isVi
-                                ? 'Cập nhật mật khẩu chính của két. SafeKey sẽ được mã hóa lại cục bộ ngay trên thiết bị.'
-                                : 'Update your safe passphrase. SafeKey is re-wrapped locally on device.',
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            context
+                                .l10n
+                                .vaultPlusUpdateYourSafePassphraseSafeKeyIs,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Wrap(
@@ -697,64 +678,61 @@ class _VaultPlusChangePassphraseScreenState
                             runSpacing: OvSpacing.gutterXs,
                             children: [
                               _OvInfoPill(
-                                label: isVi
-                                    ? 'Tiêu chuẩn mật khẩu'
-                                    : 'Passphrase standard',
+                                label: context.l10n.vaultPlusPassphraseStandard,
                               ),
                               _OvInfoPill(
-                                label: isVi
-                                    ? 'Khuyến nghị 12+ ký tự'
-                                    : '12+ chars recommended',
+                                label: context.l10n.vaultPlus12CharsRecommended,
                               ),
                               _OvInfoPill(
-                                label: isVi
-                                    ? 'AES-256 Cục bộ'
-                                    : 'Local AES-256',
+                                label: context.l10n.vaultPlusLocalAES256,
                               ),
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi
-                                ? 'Mật khẩu hiện tại'
-                                : 'Current passphrase',
+                            label: context.l10n.vaultPlusCurrentPassphrase,
                             controller: _currentCtrl,
                             icon: Symbols.lock,
                             obscureText: _obscure,
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi ? 'Mật khẩu mới' : 'New passphrase',
+                            label: context.l10n.vaultPlusNewPassphrase,
                             controller: _newCtrl,
                             icon: Symbols.key,
                             obscureText: _obscure,
                             badgeText: strengthLevel.isNotEmpty
-                                ? localizeStrengthLevel(strengthLevel, isVi)
+                                ? localizeStrengthLevel(
+                                    strengthLevel,
+                                    context.l10n,
+                                  )
                                 : null,
                             onChanged: (_) => setState(() {}),
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi
-                                ? 'Xác nhận mật khẩu mới'
-                                : 'Confirm new passphrase',
+                            label: context.l10n.vaultPlusConfirmNewPassphrase,
                             controller: _confirmCtrl,
                             icon: Symbols.check_circle,
                             obscureText: _obscure,
-                            onSubmitted: (_) => _submit(isVi),
+                            onSubmitted: (_) => _submit(),
                           ),
                           if ((_localError ?? safe.lastError) != null) ...[
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
                               _localError ??
-                                  localizeVaultPlusError(safe.lastError!, isVi),
-                              style:
-                                  textTheme.bodySmall?.copyWith(color: ov.error),
+                                  localizeVaultPlusError(
+                                    safe.lastError!,
+                                    context.l10n,
+                                  ),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.error,
+                              ),
                             ),
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           FilledButton.icon(
-                            onPressed: safe.isBusy ? null : () => _submit(isVi),
+                            onPressed: safe.isBusy ? null : () => _submit(),
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
@@ -771,9 +749,7 @@ class _VaultPlusChangePassphraseScreenState
                                     ),
                                   )
                                 : const Icon(Symbols.arrow_forward),
-                            label: Text(
-                              isVi ? 'Cập nhật mật khẩu' : 'Update passphrase',
-                            ),
+                            label: Text(context.l10n.vaultPlusUpdatePassphrase),
                           ),
                         ],
                       ),
@@ -796,7 +772,6 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final safe = ref.watch(vaultPlusStateProvider);
     final code = safe.safeRecoveryCode?.trim();
@@ -828,9 +803,7 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Text(
-                        isVi
-                            ? 'Khóa Khôi Phục Khẩn Cấp'
-                            : 'Emergency Recovery Key',
+                        context.l10n.vaultPlusEmergencyRecoveryKey,
                         style: textTheme.headlineMedium,
                       ),
                     ),
@@ -845,23 +818,21 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                       style: OvGlassStyle.surface,
                       showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
+                      tintColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.92,
+                      ),
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            isVi
-                                ? 'Mã khôi phục 32 ký tự'
-                                : '32-character recovery key',
-                            style: textTheme.labelSmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            context.l10n.vaultPlus32CharacterRecoveryKey,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
-                          _OvRecoveryKeyStrip(
-                            code: hasCode ? code : null,
-                            isVi: isVi,
-                          ),
+                          _OvRecoveryKeyStrip(code: hasCode ? code : null),
                           const SizedBox(height: OvSpacing.gutterMd),
                           Row(
                             children: [
@@ -879,33 +850,33 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                                                 label: 'Vault+ Recovery Key',
                                                 value: code,
                                               );
-                                    ScaffoldMessenger.of(context)
-                                      ..clearSnackBars()
-                                      ..showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            isVi
-                                                ? 'Đã sao chép Khóa Khôi Phục'
-                                                : 'Copied recovery key',
-                                          ),
-                                        ),
-                                      );
-                                  },
+                                          ScaffoldMessenger.of(context)
+                                            ..clearSnackBars()
+                                            ..showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  context
+                                                      .l10n
+                                                      .vaultPlusCopiedRecoveryKey,
+                                                ),
+                                              ),
+                                            );
+                                        },
                                   icon: const Icon(Symbols.content_copy),
-                                  label: Text(
-                                    isVi ? 'Sao chép khóa' : 'Copy key',
-                                  ),
+                                  label: Text(context.l10n.vaultPlusCopyKey),
                                 ),
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
                                 child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(side: BorderSide.none),
+                                  style: OutlinedButton.styleFrom(
+                                    side: BorderSide.none,
+                                  ),
                                   // No print/PDF pipeline wired yet.
                                   onPressed: null,
                                   icon: const Icon(Symbols.print),
                                   label: Text(
-                                    isVi ? 'Lưu / In PDF' : 'Save / Print PDF',
+                                    context.l10n.vaultPlusSavePrintPDF,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -918,8 +889,8 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                             onPressed: safe.isBusy
                                 ? null
                                 : () => ref
-                                    .read(vaultPlusStateProvider.notifier)
-                                    .regenerateRecoveryKey(),
+                                      .read(vaultPlusStateProvider.notifier)
+                                      .regenerateRecoveryKey(),
                             style: OutlinedButton.styleFrom(
                               side: BorderSide.none,
                               minimumSize: const Size.fromHeight(48),
@@ -934,22 +905,25 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                                     ),
                                   )
                                 : const Icon(Symbols.refresh),
-                            label: Text(
-                              isVi ? 'Tạo lại khóa' : 'Regenerate key',
-                            ),
+                            label: Text(context.l10n.vaultPlusRegenerateKey),
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           Row(
                             children: [
-                              Icon(Symbols.warning, color: ov.warning, size: 18),
+                              Icon(
+                                Symbols.warning,
+                                color: ov.warning,
+                                size: 18,
+                              ),
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  isVi
-                                      ? 'Không chia sẻ khóa này với bất kỳ ai. OpenVault không thể đặt lại khóa giúp bạn.'
-                                      : 'Never share this key. OpenVault cannot reset it for you.',
-                                  style: textTheme.bodySmall
-                                      ?.copyWith(color: ov.onSurfaceVariant),
+                                  context
+                                      .l10n
+                                      .vaultPlusNeverShareThisKeyOpenVaultCannot,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ],
@@ -1002,18 +976,16 @@ class _VaultPlusRecoverScreenState
     super.dispose();
   }
 
-  Future<void> _submit(bool isVi) async {
+  Future<void> _submit() async {
     if (ref.read(vaultPlusStateProvider).isBusy) return;
     if (_newCtrl.text != _confirmCtrl.text) {
-      setState(
-        () => _localError = isVi
-            ? 'Mật khẩu xác nhận không khớp'
-            : 'Passphrases do not match',
-      );
+      setState(() => _localError = context.l10n.vaultPlusPassphrasesDoNotMatch);
       return;
     }
     setState(() => _localError = null);
-    final ok = await ref.read(vaultPlusStateProvider.notifier).recoverWithKey(
+    final ok = await ref
+        .read(vaultPlusStateProvider.notifier)
+        .recoverWithKey(
           recoveryKey: _keyCtrl.text,
           newPassphrase: _newCtrl.text,
           regenerateKey: _regenerate,
@@ -1026,7 +998,6 @@ class _VaultPlusRecoverScreenState
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final safe = ref.watch(vaultPlusStateProvider);
 
@@ -1056,7 +1027,7 @@ class _VaultPlusRecoverScreenState
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Text(
-                        isVi ? 'Khôi phục bằng Khóa' : 'Recover with Key',
+                        context.l10n.vaultPlusRecoverWithKey,
                         style: textTheme.headlineMedium,
                       ),
                     ),
@@ -1077,23 +1048,22 @@ class _VaultPlusRecoverScreenState
                       style: OvGlassStyle.surface,
                       showBorder: false,
                       borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
+                      tintColor: ov.surfaceContainerLowest.withValues(
+                        alpha: 0.92,
+                      ),
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            isVi
-                                ? 'Nhập Khóa Khôi Phục 32 ký tự để mở khóa và thiết lập mật khẩu chính mới cho Vault+.'
-                                : 'Enter your 32-char recovery key to unlock and set a new Vault+ passphrase.',
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            context.l10n.vaultPlusEnterYour32CharRecoveryKey,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi
-                                ? 'Nhập khóa khôi phục'
-                                : 'Enter recovery key',
+                            label: context.l10n.vaultPlusEnterRecoveryKey,
                             controller: _keyCtrl,
                             icon: Symbols.history,
                             mono: true,
@@ -1101,44 +1071,43 @@ class _VaultPlusRecoverScreenState
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi
-                                ? 'Mật khẩu chính mới'
-                                : 'New master passphrase',
+                            label: context.l10n.vaultPlusNewMasterPassphrase,
                             controller: _newCtrl,
                             icon: Symbols.lock,
                             obscureText: _obscure,
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi
-                                ? 'Xác nhận mật khẩu mới'
-                                : 'Confirm new passphrase',
+                            label: context.l10n.vaultPlusConfirmNewPassphrase,
                             controller: _confirmCtrl,
                             icon: Symbols.check,
                             obscureText: _obscure,
-                            onSubmitted: (_) => _submit(isVi),
+                            onSubmitted: (_) => _submit(),
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           _OvCheckRow(
                             value: _regenerate,
-                            label: isVi
-                                ? 'Tạo Khóa Khôi Phục mới sau khi khôi phục'
-                                : 'Generate new recovery key after recovery',
-                            onChanged: (v) =>
-                                setState(() => _regenerate = v),
+                            label: context
+                                .l10n
+                                .vaultPlusGenerateNewRecoveryKeyAfterRecovery,
+                            onChanged: (v) => setState(() => _regenerate = v),
                           ),
                           if ((_localError ?? safe.lastError) != null) ...[
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
                               _localError ??
-                                  localizeVaultPlusError(safe.lastError!, isVi),
-                              style:
-                                  textTheme.bodySmall?.copyWith(color: ov.error),
+                                  localizeVaultPlusError(
+                                    safe.lastError!,
+                                    context.l10n,
+                                  ),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.error,
+                              ),
                             ),
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           FilledButton.icon(
-                            onPressed: safe.isBusy ? null : () => _submit(isVi),
+                            onPressed: safe.isBusy ? null : () => _submit(),
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
@@ -1155,9 +1124,7 @@ class _VaultPlusRecoverScreenState
                                     ),
                                   )
                                 : const Icon(Symbols.arrow_forward),
-                            label: Text(
-                              isVi ? 'Khôi phục Vault+' : 'Recover Vault+',
-                            ),
+                            label: Text(context.l10n.vaultPlusRecoverVault),
                           ),
                         ],
                       ),
@@ -1212,7 +1179,6 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final textTheme = Theme.of(context).textTheme;
     final safe = ref.watch(vaultPlusStateProvider);
 
@@ -1242,9 +1208,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Text(
-                        isVi
-                            ? 'Xóa vĩnh viễn Vault+'
-                            : 'Permanently delete Vault+',
+                        context.l10n.vaultPlusPermanentlyDeleteVault,
                         style: textTheme.headlineMedium,
                       ),
                     ),
@@ -1270,22 +1234,20 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                               const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
                                 child: Text(
-                                  isVi
-                                      ? 'Không thể hoàn tác'
-                                      : 'Cannot be undone',
-                                  style: textTheme.titleMedium
-                                      ?.copyWith(color: ov.error),
+                                  context.l10n.vaultPlusCannotBeUndone,
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: ov.error,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
-                            isVi
-                                ? 'Thao tác này sẽ xóa sạch toàn bộ dữ liệu được lưu trong Vault+ khỏi bộ nhớ đám mây và không thể khôi phục.'
-                                : 'This erases all files, folders, and SafeKey from device and cloud storage.',
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            context.l10n.vaultPlusThisErasesAllFilesFoldersAnd,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           Wrap(
@@ -1293,18 +1255,16 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                             runSpacing: OvSpacing.gutterSm,
                             children: [
                               for (final scope in [
-                                isVi ? 'Tệp & Thư mục' : 'Files & Folders',
-                                isVi ? 'Khóa SafeKey' : 'SafeKey',
-                                isVi ? 'Dữ liệu R2 & D1' : 'R2 & D1 data',
+                                context.l10n.vaultPlusFilesFolders2,
+                                context.l10n.vaultPlusSafeKey,
+                                context.l10n.vaultPlusR2D1Data,
                               ])
                                 _OvInfoPill(label: scope),
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _OvFlatField(
-                            label: isVi
-                                ? 'Mật khẩu chính (Master Password)'
-                                : 'Master Password',
+                            label: context.l10n.vaultPlusMasterPassword,
                             controller: _passCtrl,
                             icon: Symbols.lock,
                             obscureText: _obscure,
@@ -1322,9 +1282,13 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                           if (safe.lastError != null) ...[
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
-                              localizeVaultPlusError(safe.lastError!, isVi),
-                              style:
-                                  textTheme.bodySmall?.copyWith(color: ov.error),
+                              localizeVaultPlusError(
+                                safe.lastError!,
+                                context.l10n,
+                              ),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.error,
+                              ),
                             ),
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
@@ -1339,7 +1303,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                                     side: BorderSide.none,
                                     shape: const StadiumBorder(),
                                   ),
-                                  child: Text(isVi ? 'Hủy' : 'Cancel'),
+                                  child: Text(context.l10n.vaultCancel),
                                 ),
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
@@ -1353,9 +1317,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                                   ),
                                   icon: const Icon(Symbols.delete_forever),
                                   label: Text(
-                                    isVi
-                                        ? 'Xóa vĩnh viễn'
-                                        : 'Delete forever',
+                                    context.l10n.vaultPlusDeleteForever,
                                   ),
                                 ),
                               ),
@@ -1450,8 +1412,10 @@ class _OvFlatField extends StatelessWidget {
               if (badgeText != null) ...[
                 const SizedBox(width: OvSpacing.gutterSm),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: ov.successSoft,
                     borderRadius: BorderRadius.circular(OvRadius.full),
@@ -1489,9 +1453,7 @@ class _OvInfoPill extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: Theme.of(context)
-            .textTheme
-            .labelSmall
+        style: Theme.of(context).textTheme.labelSmall
             ?.copyWith(color: ov.onSurfaceVariant),
       ),
     );
@@ -1535,8 +1497,9 @@ class _OvSwitchRow extends StatelessWidget {
                   Text(title, style: textTheme.titleSmall),
                   Text(
                     subtitle,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -1620,10 +1583,7 @@ class _OvCheckRow extends StatelessWidget {
             ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
-              child: Text(
-                label,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
             ),
           ],
         ),
@@ -1635,9 +1595,8 @@ class _OvCheckRow extends StatelessWidget {
 /// Stitch 036: recovery key in a dark slate strip, two centred mono lines
 /// split on a group boundary so no 4-char group wraps mid-group.
 class _OvRecoveryKeyStrip extends StatelessWidget {
-  const _OvRecoveryKeyStrip({required this.code, required this.isVi});
+  const _OvRecoveryKeyStrip({required this.code});
   final String? code;
-  final bool isVi;
 
   @override
   Widget build(BuildContext context) {
@@ -1665,11 +1624,11 @@ class _OvRecoveryKeyStrip extends StatelessWidget {
       ),
       child: lines.isEmpty
           ? Text(
-              isVi
-                  ? 'Khóa khôi phục chưa sẵn sàng trên phiên này. Không thể tiếp tục cho tới khi khóa thật được tạo.'
-                  : 'Recovery key is not available in this session. You cannot continue until a real key is generated.',
+              context.l10n.vaultPlusRecoveryKeyIsNotAvailableIn,
               textAlign: TextAlign.center,
-              style: textTheme.bodySmall?.copyWith(color: ov.surfaceContainerLowest),
+              style: textTheme.bodySmall?.copyWith(
+                color: ov.surfaceContainerLowest,
+              ),
             )
           : Column(
               children: [
@@ -1691,7 +1650,6 @@ class _OvRecoveryKeyStrip extends StatelessWidget {
     );
   }
 }
-
 
 class _OvSelectPill extends StatelessWidget {
   const _OvSelectPill({
@@ -1720,8 +1678,8 @@ class _OvSelectPill extends StatelessWidget {
           child: Text(
             label,
             style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-                ),
+              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+            ),
           ),
         ),
       ),
@@ -1763,8 +1721,9 @@ class _OvNavRow extends StatelessWidget {
                   Text(title, style: textTheme.titleSmall),
                   Text(
                     subtitle,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),

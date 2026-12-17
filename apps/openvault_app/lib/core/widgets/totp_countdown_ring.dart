@@ -8,6 +8,18 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
 
+/// How [TotpCountdownRing] arranges the code and the countdown.
+///
+/// - [ringFirst]: ring then code (item detail and other existing callers).
+/// - [codeFirst]: code then ring, as in the Stitch 2FA hub list rows
+///   (017: mono headline code, 36px ring with `9s`/`27s` inside).
+/// - [ringOnly]: just the ring (Stitch 017 pinned hero header, 44px white
+///   ring); the code is rendered by the caller and refreshed through
+///   [TotpCountdownRing.onRefresh] when the period rolls over.
+/// - [codeWithRemaining]: code with `Còn 22s` underneath and no ring
+///   (Stitch 054 decoded-token preview card).
+enum TotpRingLayout { ringFirst, codeFirst, ringOnly, codeWithRemaining }
+
 class TotpCountdownRing extends StatefulWidget {
   const TotpCountdownRing({
     super.key,
@@ -18,6 +30,13 @@ class TotpCountdownRing extends StatefulWidget {
     this.showCopyIcon = true,
     this.onRefresh,
     this.onCopied,
+    this.layout = TotpRingLayout.ringFirst,
+    this.ringSize,
+    this.codeFontSize,
+    this.codeColor,
+    this.ringColor,
+    this.trackColor,
+    this.remainingLabel,
   });
 
   final String code;
@@ -27,6 +46,27 @@ class TotpCountdownRing extends StatefulWidget {
   final bool showCopyIcon;
   final VoidCallback? onRefresh;
   final VoidCallback? onCopied;
+  final TotpRingLayout layout;
+
+  /// Overrides the ring diameter (Stitch: 44 hero, 36 list rows).
+  final double? ringSize;
+
+  /// Overrides the mono code size (Stitch: 20 list rows, 16 link preview).
+  final double? codeFontSize;
+
+  /// Overrides the code colour; urgency red still wins at <= 5s unless the
+  /// caller also pins [ringColor] (e.g. the white hero ring).
+  final Color? codeColor;
+
+  /// Pins ring + countdown text colour (e.g. white on the royal hero card).
+  final Color? ringColor;
+
+  /// Pins the ring track colour (e.g. white at 22% on the hero card).
+  final Color? trackColor;
+
+  /// Prefix for the remaining-seconds line in
+  /// [TotpRingLayout.codeWithRemaining] (`Còn` / `Expires in`).
+  final String? remainingLabel;
 
   @override
   State<TotpCountdownRing> createState() => _TotpCountdownRingState();
@@ -40,13 +80,31 @@ class _TotpCountdownRingState extends State<TotpCountdownRing> {
   void initState() {
     super.initState();
     _remaining = widget.remainingSeconds ?? _computeRemaining();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _scheduleTick();
+  }
+
+  @override
+  void didUpdateWidget(TotpCountdownRing oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.periodSeconds != widget.periodSeconds ||
+        oldWidget.remainingSeconds != widget.remainingSeconds) {
+      _remaining = widget.remainingSeconds ?? _computeRemaining();
+    }
+  }
+
+  /// Tick on the next wall-clock second boundary so the countdown and the
+  /// code rollover stay in step with the real TOTP period.
+  void _scheduleTick() {
+    _timer?.cancel();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final delayMs = 1000 - (nowMs % 1000);
+    _timer = Timer(Duration(milliseconds: delayMs), () {
       if (!mounted) return;
       final next = _computeRemaining();
+      final rolledOver = next > _remaining;
       setState(() => _remaining = next);
-      if (next == widget.periodSeconds) {
-        widget.onRefresh?.call();
-      }
+      if (rolledOver) widget.onRefresh?.call();
+      _scheduleTick();
     });
   }
 
@@ -73,81 +131,147 @@ class _TotpCountdownRingState extends State<TotpCountdownRing> {
     return clean;
   }
 
+  void _handleTap() {
+    // Never copy a placeholder (`------`) for an unparseable secret.
+    if (!RegExp(r'^\d+$').hasMatch(widget.code.trim())) return;
+    HapticFeedback.selectionClick();
+    if (widget.onCopied != null) {
+      // Caller copies through the sensitive-clipboard countdown.
+      widget.onCopied!.call();
+    } else {
+      Clipboard.setData(ClipboardData(text: widget.code));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final progress = (_remaining / widget.periodSeconds).clamp(0.0, 1.0);
     final isUrgent = _remaining <= 5;
-    final ringColor = isUrgent ? ov.error : ov.primaryContainer;
-    final ringSize = widget.compact ? 28.0 : 40.0;
+    final isWarning = !isUrgent && _remaining <= 10;
+
+    // Stitch 017 urgency colours: success normally, tertiary at <= 10s,
+    // error at <= 5s (code turns error too). A pinned ringColor (hero)
+    // keeps the whole ring that colour regardless of urgency.
+    final urgencyColor = isUrgent
+        ? ov.error
+        : isWarning
+        ? ov.tertiary
+        : ov.success;
+    final ringColor =
+        widget.ringColor ??
+        (widget.layout == TotpRingLayout.ringFirst && !isUrgent
+            ? ov.primaryContainer
+            : urgencyColor);
+    final trackColor =
+        widget.trackColor ??
+        (isUrgent && widget.ringColor == null
+            ? ov.errorContainer.withValues(alpha: 0.8)
+            : ov.outlineVariant.withValues(alpha: 0.5));
+    final codeColor = isUrgent && widget.ringColor == null
+        ? ov.error
+        : (widget.codeColor ?? ov.onSurface);
+    final ringSize = widget.ringSize ?? (widget.compact ? 36.0 : 40.0);
+    final codeFontSize = widget.codeFontSize ?? (widget.compact ? 20.0 : 22.0);
+
+    final ring = SizedBox(
+      width: ringSize,
+      height: ringSize,
+      child: CustomPaint(
+        painter: _TotpRingPainter(
+          progress: progress,
+          trackColor: trackColor,
+          activeColor: ringColor,
+          strokeWidth: 3,
+        ),
+        child: Center(
+          child: Text(
+            widget.layout == TotpRingLayout.ringFirst
+                ? '$_remaining'
+                : '${_remaining}s',
+            style: OpenVaultTheme.monoStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: ringColor,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final code = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        _formatGroupedCode(widget.code),
+        style: OpenVaultTheme.monoStyle(
+          fontSize: codeFontSize,
+          fontWeight: FontWeight.w600,
+          color: codeColor,
+        ).copyWith(letterSpacing: 0.5),
+      ),
+    );
+
+    final Widget content = switch (widget.layout) {
+      TotpRingLayout.ringOnly => ring,
+      TotpRingLayout.codeWithRemaining => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          code,
+          Text(
+            '${widget.remainingLabel ?? 'Còn'} ${_remaining}s',
+            style: OpenVaultTheme.monoStyle(
+              fontSize: 12,
+              color: isUrgent ? ov.error : ov.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+      TotpRingLayout.codeFirst => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: code),
+          const SizedBox(width: OvSpacing.gutterLg),
+          ring,
+        ],
+      ),
+      TotpRingLayout.ringFirst => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ring,
+          const SizedBox(width: OvSpacing.gutterMd),
+          Flexible(child: code),
+          if (!widget.compact && widget.showCopyIcon) ...[
+            const SizedBox(width: OvSpacing.gutterSm),
+            Tooltip(
+              message: l10n.copyCode,
+              child: Icon(
+                Symbols.content_copy,
+                size: 18,
+                color: ov.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    };
 
     return InkWell(
       borderRadius: BorderRadius.circular(OvRadius.md),
-      onTap: () {
-        Clipboard.setData(ClipboardData(text: widget.code));
-        HapticFeedback.selectionClick();
-        widget.onCopied?.call();
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterSm,
-          vertical: OvSpacing.gutterXs,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox(
-              width: ringSize,
-              height: ringSize,
-              child: CustomPaint(
-                painter: _TotpRingPainter(
-                  progress: progress,
-                  trackColor: ov.surfaceContainerHighest,
-                  activeColor: ringColor,
-                  strokeWidth: widget.compact ? 2.5 : 3.5,
-                ),
-                child: Center(
-                  child: Text(
-                    '$_remaining',
-                    style: OpenVaultTheme.monoStyle(
-                      fontSize: widget.compact ? 10 : 12,
-                      fontWeight: FontWeight.w600,
-                      color: ringColor,
-                    ),
-                  ),
-                ),
+      hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.6),
+      onTap: _handleTap,
+      // Existing ringFirst callers (item detail) relied on this inset.
+      child: widget.layout == TotpRingLayout.ringFirst
+          ? Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterSm,
+                vertical: OvSpacing.gutterXs,
               ),
-            ),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  _formatGroupedCode(widget.code),
-                  style: OpenVaultTheme.monoStyle(
-                    fontSize: widget.compact ? 16 : 22,
-                    fontWeight: FontWeight.w600,
-                    color: isUrgent ? ov.error : ov.onSurface,
-                  ),
-                ),
-              ),
-            ),
-            if (!widget.compact && widget.showCopyIcon) ...[
-              const SizedBox(width: OvSpacing.gutterSm),
-              Tooltip(
-                message: l10n.copyCode,
-                child: Icon(
-                  Symbols.content_copy,
-                  size: 18,
-                  color: ov.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+              child: content,
+            )
+          : content,
     );
   }
 }
@@ -191,5 +315,8 @@ class _TotpRingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TotpRingPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.activeColor != activeColor;
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.strokeWidth != strokeWidth;
 }

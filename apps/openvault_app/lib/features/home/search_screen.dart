@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../l10n/l10n_ext.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -74,12 +76,15 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
     }
   }
 
-  void _copyWithFeedback(String key, String label, String value, {int seconds = 30}) {
-    ref.read(clipboardCountdownProvider.notifier).copySensitive(
-          label: label,
-          value: value,
-          seconds: seconds,
-        );
+  void _copyWithFeedback(
+    String key,
+    String label,
+    String value, {
+    int seconds = 30,
+  }) {
+    ref
+        .read(clipboardCountdownProvider.notifier)
+        .copySensitive(label: label, value: value, seconds: seconds);
     _copyTimer?.cancel();
     setState(() => _copiedKey = key);
     _copyTimer = Timer(const Duration(milliseconds: 1400), () {
@@ -87,16 +92,17 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
     });
   }
 
-  List<VaultItem> _matchVaultItems(List<VaultItem> active, String q, bool isVi) {
+  List<VaultItem> _matchVaultItems(List<VaultItem> active, String q) {
     final scored = <({VaultItem item, int rank})>[];
     for (final item in active) {
       final nameL = item.name.toLowerCase();
       final userL = (item.username ?? '').toLowerCase();
       final notesL = (item.notes ?? '').toLowerCase();
-      final kindL = item.kind.label(isVi).toLowerCase();
+      final kindL = item.kind.labelL10n(context.l10n).toLowerCase();
       final uriHit = item.uris.any((u) => u.toLowerCase().contains(q));
-      final fieldHit =
-          item.customFields.any((f) => f.value.toLowerCase().contains(q));
+      final fieldHit = item.customFields.any(
+        (f) => f.value.toLowerCase().contains(q),
+      );
 
       int rank = -1;
       if (nameL.startsWith(q)) {
@@ -128,15 +134,15 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final vault = ref.watch(vaultStateProvider);
     final safe = ref.watch(vaultPlusStateProvider);
     // Cache: computeWatchtower() calls the Rust bridge per login; running it
     // on every rebuild (1s TOTP ticker, typing) janks/ANRs the search screen.
     WatchtowerSummary watchtower;
     try {
-      watchtower = _watchtowerCache ??=
-          ref.read(vaultStateProvider.notifier).computeWatchtower();
+      watchtower = _watchtowerCache ??= ref
+          .read(vaultStateProvider.notifier)
+          .computeWatchtower();
     } catch (_) {
       watchtower = const WatchtowerSummary(
         score: 100,
@@ -155,19 +161,22 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
 
     final matchedVault = q.isEmpty
         ? const <VaultItem>[]
-        : _matchVaultItems(vault.activeItems, q, isVi);
+        : _matchVaultItems(vault.activeItems, q);
     final matchedSafe = (q.isEmpty || !safe.isUnlocked)
         ? const <SafeDocumentItem>[]
         : safe.documents
-            .where(
-              (d) =>
-                  d.title.toLowerCase().contains(q) ||
-                  (d.folderId ?? '').toLowerCase().contains(q) ||
-                  (d.noteContent ?? '').toLowerCase().contains(q),
-            )
-            .toList(growable: false);
+              .where(
+                (d) =>
+                    d.title.toLowerCase().contains(q) ||
+                    (d.folderId ?? '').toLowerCase().contains(q) ||
+                    (d.noteContent ?? '').toLowerCase().contains(q),
+              )
+              .toList(growable: false);
 
     return Scaffold(
+      // Keyboard overlays instead of resizing: resizing repainted the
+      // dense dot-wave + whole list every keyboard-animation frame.
+      resizeToAvoidBottomInset: false,
       backgroundColor: ov.background,
       body: DotWaveBackground(
         mode: ref.watch(dynamicBackgroundProvider),
@@ -224,6 +233,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         child: TextField(
                           controller: _ctrl,
                           autofocus: false,
+                          autofillHints: const [],
+                          enableSuggestions: false,
+                          autocorrect: false,
                           onChanged: (val) => setState(() => _query = val),
                           onSubmitted: (val) => ref
                               .read(vaultStateProvider.notifier)
@@ -238,12 +250,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                             border: InputBorder.none,
                             enabledBorder: InputBorder.none,
                             focusedBorder: InputBorder.none,
-                            hintText: isVi
-                                ? 'Tìm mật khẩu, 2FA, thẻ, ghi chú...'
-                                : 'Search passwords, 2FA, cards, notes...',
-                            hintStyle: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
+                            hintText: l10n.searchSearchPasswordsTwoFaCardsNotes,
+                            hintStyle: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(color: ov.onSurfaceVariant),
                           ),
                         ),
@@ -279,7 +287,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                     ? _buildIdleBody(
                         context: context,
                         ov: ov,
-                        isVi: isVi,
+                        l10n: l10n,
                         vault: vault,
                         safe: safe,
                         watchtower: watchtower,
@@ -289,7 +297,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         context: context,
                         ov: ov,
                         l10n: l10n,
-                        isVi: isVi,
                         query: q,
                         matchedVault: matchedVault,
                         matchedSafe: matchedSafe,
@@ -305,16 +312,19 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
   Widget _buildIdleBody({
     required BuildContext context,
     required OpenVaultThemeTokens ov,
-    required bool isVi,
+    required AppLocalizations l10n,
     required VaultState vault,
     required VaultPlusState safe,
     required WatchtowerSummary watchtower,
     required List<String> recentChips,
   }) {
     final active = vault.activeItems;
-    final loginCount = active.where((i) => i.kind == VaultItemKind.login).length;
-    final bankCount =
-        active.where((i) => i.kind == VaultItemKind.bankAccount).length;
+    final loginCount = active
+        .where((i) => i.kind == VaultItemKind.login)
+        .length;
+    final bankCount = active
+        .where((i) => i.kind == VaultItemKind.bankAccount)
+        .length;
     final cardCount = active
         .where(
           (i) =>
@@ -322,8 +332,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               i.kind == VaultItemKind.membershipCard,
         )
         .length;
-    final cryptoCount =
-        active.where((i) => i.kind == VaultItemKind.cryptoWallet).length;
+    final cryptoCount = active
+        .where((i) => i.kind == VaultItemKind.cryptoWallet)
+        .length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -344,7 +355,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                   const SizedBox(width: OvSpacing.gutterXs),
                   Flexible(
                     child: Text(
-                      isVi ? 'Tìm kiếm gần đây' : 'Recent Searches',
+                      l10n.searchRecent,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium,
@@ -364,10 +375,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                     vertical: 2,
                   ),
                   child: Text(
-                    isVi ? 'Xóa lịch sử' : 'Clear history',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
+                    l10n.searchClearHistory,
+                    style: Theme.of(context).textTheme.labelSmall
                         ?.copyWith(color: ov.primary),
                   ),
                 ),
@@ -379,12 +388,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
             child: Text(
-              isVi
-                  ? 'Chưa có lịch sử tìm kiếm gần đây.'
-                  : 'No recent searches.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
+              l10n.searchNoRecentSearches,
+              style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: ov.onSurfaceVariant),
             ),
           )
@@ -444,7 +449,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           children: [
             Flexible(
               child: Text(
-                isVi ? 'Tìm nhanh theo loại mục' : 'Browse by category',
+                l10n.searchBrowseByCategory,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium,
@@ -452,11 +457,11 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
             ),
             const SizedBox(width: OvSpacing.gutterSm),
             Text(
-              isVi ? '${active.length} mục' : '${active.length} items',
+              l10n.favoritesCountItems(active.length),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+                color: ov.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ],
         ),
@@ -468,8 +473,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 icon: Symbols.key,
                 bg: ov.primaryContainer,
                 fg: ov.onPrimary,
-                title: isVi ? 'Đăng nhập' : 'Logins',
-                count: isVi ? '$loginCount mục' : '$loginCount items',
+                title: l10n.favoritesLogins,
+                count: l10n.favoritesCountItems(loginCount),
                 ov: ov,
                 onTap: () {
                   ref
@@ -485,10 +490,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 icon: Symbols.pin,
                 bg: ov.secondaryContainer.withValues(alpha: 0.45),
                 fg: ov.primary,
-                title: isVi ? 'Mã 2FA' : '2FA Codes',
-                count: isVi
-                    ? '${vault.totpItems.length} mã'
-                    : '${vault.totpItems.length} codes',
+                title: l10n.searchTwoFaCodes,
+                count: l10n.searchCountCodes(vault.totpItems.length),
                 ov: ov,
                 onTap: () => context.push('/totp'),
               ),
@@ -503,8 +506,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 icon: Symbols.account_balance,
                 bg: ov.successSoft,
                 fg: ov.success,
-                title: isVi ? 'Ngân hàng' : 'Banks',
-                count: isVi ? '$bankCount tài khoản' : '$bankCount accounts',
+                title: l10n.searchBanks,
+                count: l10n.searchCountAccounts(bankCount),
                 ov: ov,
                 onTap: () {
                   ref
@@ -520,8 +523,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 icon: Symbols.credit_card,
                 bg: ov.accentSoft,
                 fg: ov.primary,
-                title: isVi ? 'Thẻ' : 'Cards',
-                count: isVi ? '$cardCount thẻ' : '$cardCount cards',
+                title: l10n.favoritesCards,
+                count: l10n.searchCountCards(cardCount),
                 ov: ov,
                 onTap: () {
                   ref
@@ -541,8 +544,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 icon: Symbols.currency_bitcoin,
                 bg: ov.warningSoft,
                 fg: ov.warning,
-                title: isVi ? 'Ví Crypto' : 'Crypto',
-                count: isVi ? '$cryptoCount ví' : '$cryptoCount wallets',
+                title: l10n.searchCrypto,
+                count: l10n.searchCountWallets(cryptoCount),
                 ov: ov,
                 onTap: () {
                   ref
@@ -561,10 +564,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 fg: ov.onPrimary,
                 title: 'Vault+',
                 count: !safe.isUnlocked
-                    ? (isVi ? 'Đã khóa' : 'Locked')
-                    : (isVi
-                        ? '${safe.documents.length} tài liệu'
-                        : '${safe.documents.length} docs'),
+                    ? (l10n.searchLocked)
+                    : (l10n.searchCountDocs(safe.documents.length)),
                 ov: ov,
                 onTap: () => context.go('/vault-plus'),
               ),
@@ -576,7 +577,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
 
         // Smart Suggestions
         Text(
-          isVi ? 'Gợi ý thông minh' : 'Smart Suggestions',
+          l10n.searchSmartSuggestions,
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: OvSpacing.gutterSm),
@@ -609,8 +610,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         height: 40,
                         decoration: BoxDecoration(
                           color: ov.warningSoft,
-                          borderRadius:
-                              BorderRadius.circular(OvRadius.standard),
+                          borderRadius: BorderRadius.circular(
+                            OvRadius.standard,
+                          ),
                         ),
                         alignment: Alignment.center,
                         child: Icon(
@@ -626,26 +628,20 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi
-                                  ? 'Mật khẩu yếu & trùng lặp'
-                                  : 'Weak & reused passwords',
+                              l10n.searchWeakAndReusedPasswords,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
                               watchtower.totalIssues == 0
-                                  ? (isVi
-                                      ? 'Không có mục cần kiểm tra'
-                                      : 'Nothing to review')
-                                  : (isVi
-                                      ? '${watchtower.totalIssues} mục cần kiểm tra ngay'
-                                      : '${watchtower.totalIssues} items to review'),
+                                  ? (l10n.searchNothingToReview)
+                                  : (l10n.searchItemsToReview(
+                                      watchtower.totalIssues,
+                                    )),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
+                              style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(color: ov.onSurfaceVariant),
                             ),
                           ],
@@ -678,8 +674,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         height: 40,
                         decoration: BoxDecoration(
                           color: ov.warningSoft,
-                          borderRadius:
-                              BorderRadius.circular(OvRadius.standard),
+                          borderRadius: BorderRadius.circular(
+                            OvRadius.standard,
+                          ),
                         ),
                         alignment: Alignment.center,
                         child: Icon(
@@ -695,26 +692,20 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi
-                                  ? 'Mục hay truy cập & Yêu thích'
-                                  : 'Frequent & Favorites',
+                              l10n.searchFrequentAndFavorites,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             Text(
                               vault.favoriteItems.isEmpty
-                                  ? (isVi
-                                      ? 'Chưa có mục yêu thích'
-                                      : 'No favorites yet')
-                                  : (isVi
-                                      ? '${vault.favoriteItems.length} tài khoản đã ghim'
-                                      : '${vault.favoriteItems.length} pinned items'),
+                                  ? (l10n.favoritesNoFavoritesYet)
+                                  : (l10n.searchCountPinnedItems(
+                                      vault.favoriteItems.length,
+                                    )),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
+                              style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(color: ov.onSurfaceVariant),
                             ),
                           ],
@@ -740,7 +731,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
     required BuildContext context,
     required OpenVaultThemeTokens ov,
     required AppLocalizations l10n,
-    required bool isVi,
     required String query,
     required List<VaultItem> matchedVault,
     required List<SafeDocumentItem> matchedSafe,
@@ -759,9 +749,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               Text(
                 l10n.searchNoResults,
                 textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
+                style: Theme.of(context).textTheme.titleMedium
                     ?.copyWith(color: ov.onSurfaceVariant),
               ),
             ],
@@ -789,15 +777,13 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           children: [
             Expanded(
               child: Text(
-                isVi
-                    ? '$total kết quả cho "$query"'
-                    : '$total results for "$query"',
+                l10n.searchTotalQueryResultsFor(total, query),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  color: ov.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
             const SizedBox(width: OvSpacing.gutterSm),
@@ -807,10 +793,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 Icon(Symbols.sort, size: 15, color: ov.primary),
                 const SizedBox(width: 4),
                 Text(
-                  isVi ? 'Phù hợp nhất' : 'Best match',
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
+                  l10n.searchBestMatch,
+                  style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: ov.primary),
                 ),
               ],
@@ -862,12 +846,10 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
-                                isVi ? 'Khớp chính xác nhất' : 'Best match',
+                                l10n.searchBestMatchExact,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
+                                style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(color: ov.primary),
                               ),
                             ),
@@ -883,7 +865,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           final strength = itemPasswordStrengthMeta(
                             bestMatch.password!,
                             ov,
-                            isVi,
+                            context.l10n,
                           );
                           return Row(
                             mainAxisSize: MainAxisSize.min,
@@ -897,9 +879,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               const SizedBox(width: 4),
                               Text(
                                 strength.label,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
+                                style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(color: strength.color),
                               ),
                             ],
@@ -913,7 +893,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 InkWell(
                   borderRadius: BorderRadius.circular(OvRadius.md),
                   onTap: () {
-                    ref.read(vaultStateProvider.notifier).recordSearchQuery(_query);
+                    ref
+                        .read(vaultStateProvider.notifier)
+                        .recordSearchQuery(_query);
                     context.push('/items/detail/${bestMatch.id}');
                   },
                   child: Row(
@@ -937,8 +919,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                     bestMatch.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style:
-                                        Theme.of(context).textTheme.titleMedium,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
                                   ),
                                 ),
                                 if (bestMatch.hasPasskey) ...[
@@ -949,10 +932,12 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: ov.secondaryContainer
-                                          .withValues(alpha: 0.60),
-                                      borderRadius:
-                                          BorderRadius.circular(OvRadius.full),
+                                      color: ov.secondaryContainer.withValues(
+                                        alpha: 0.60,
+                                      ),
+                                      borderRadius: BorderRadius.circular(
+                                        OvRadius.full,
+                                      ),
                                     ),
                                     child: Text(
                                       'Passkey',
@@ -970,13 +955,11 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                             ),
                             Text(
                               bestMatch.primaryDomain != null
-                                  ? '${bestMatch.subtitle(isVi)} · ${bestMatch.primaryDomain}'
-                                  : bestMatch.subtitle(isVi),
+                                  ? '${bestMatch.subtitleL10n(context.l10n)} · ${bestMatch.primaryDomain}'
+                                  : bestMatch.subtitleL10n(context.l10n),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
+                              style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(color: ov.onSurfaceVariant),
                             ),
                           ],
@@ -1015,16 +998,16 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                 vertical: 2,
                               ),
                               decoration: BoxDecoration(
-                                color: ov.secondaryContainer
-                                    .withValues(alpha: 0.80),
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.full),
+                                color: ov.secondaryContainer.withValues(
+                                  alpha: 0.80,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
                               ),
                               child: Text(
                                 '2FA',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
+                                style: Theme.of(context).textTheme.labelSmall
                                     ?.copyWith(color: ov.primary),
                               ),
                             ),
@@ -1123,9 +1106,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                   child: Text(
                                     _copiedKey == 'hero_pw'
                                         ? l10n.copied
-                                        : (isVi
-                                            ? 'Chép mật khẩu'
-                                            : 'Copy password'),
+                                        : (l10n.searchCopyPassword),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
@@ -1163,12 +1144,14 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               horizontal: OvSpacing.gutterMd,
                             ),
                             decoration: BoxDecoration(
-                              borderRadius:
-                                  BorderRadius.circular(OvRadius.full),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: ov.primaryContainer
-                                      .withValues(alpha: 0.40),
+                                  color: ov.primaryContainer.withValues(
+                                    alpha: 0.40,
+                                  ),
                                   blurRadius: 20,
                                   offset: const Offset(0, 8),
                                 ),
@@ -1179,7 +1162,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    isVi ? 'Xem chi tiết' : 'View details',
+                                    l10n.homeViewDetails,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Theme.of(context)
@@ -1213,13 +1196,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
             child: Text(
-              isVi
-                  ? 'TÀI KHOẢN & KHÓA (${otherMatches.length})'
-                  : 'ACCOUNTS & KEYS (${otherMatches.length})',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                    letterSpacing: 0.8,
-                  ),
+              l10n.searchACCOUNTSAndKEYS(otherMatches.length),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: ov.onSurfaceVariant, letterSpacing: 0.8),
             ),
           ),
           const SizedBox(height: OvSpacing.gutterSm),
@@ -1244,7 +1223,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                       height: 1,
                       color: ov.outlineVariant.withValues(alpha: 0.40),
                     ),
-                  _buildOtherMatchRow(otherMatches[i], ov, isVi),
+                  _buildOtherMatchRow(otherMatches[i], ov),
                 ],
               ],
             ),
@@ -1257,13 +1236,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
             child: Text(
-              isVi
-                  ? 'TÀI LIỆU VAULT+ (${matchedSafe.length})'
-                  : 'VAULT+ DOCUMENTS (${matchedSafe.length})',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                    letterSpacing: 0.8,
-                  ),
+              l10n.searchCountVAULTDOCUMENTS(matchedSafe.length),
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: ov.onSurfaceVariant, letterSpacing: 0.8),
             ),
           ),
           const SizedBox(height: OvSpacing.gutterSm),
@@ -1302,8 +1277,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                             height: 40,
                             decoration: BoxDecoration(
                               color: ov.warningSoft,
-                              borderRadius:
-                                  BorderRadius.circular(OvRadius.standard),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.standard,
+                              ),
                             ),
                             alignment: Alignment.center,
                             child: Icon(
@@ -1321,18 +1297,15 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                   matchedSafe[i].title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium,
-                                ),
-                                Text(
-                                  isVi
-                                      ? 'Vault+ · Đã mã hóa'
-                                      : 'Vault+ · Encrypted',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context)
                                       .textTheme
-                                      .bodySmall
+                                      .titleMedium,
+                                ),
+                                Text(
+                                  l10n.searchVaultPlusEncrypted,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: ov.onSurfaceVariant),
                                 ),
                               ],
@@ -1356,11 +1329,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
     );
   }
 
-  Widget _buildOtherMatchRow(
-    VaultItem item,
-    OpenVaultThemeTokens ov,
-    bool isVi,
-  ) {
+  Widget _buildOtherMatchRow(VaultItem item, OpenVaultThemeTokens ov) {
     final key = 'other_${item.id}';
     final copied = _copiedKey == key;
     return InkWell(
@@ -1394,12 +1363,10 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   Text(
-                    item.subtitle(isVi),
+                    item.subtitleL10n(context.l10n),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
+                    style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: ov.onSurfaceVariant),
                   ),
                 ],
@@ -1411,11 +1378,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: () => _copyWithFeedback(
-                  key,
-                  item.name,
-                  _secretFor(item),
-                ),
+                onTap: () =>
+                    _copyWithFeedback(key, item.name, _secretFor(item)),
                 child: SizedBox(
                   width: 36,
                   height: 36,
@@ -1510,11 +1474,9 @@ class _CategoryTile extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                          color: ov.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ],
                   ),

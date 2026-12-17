@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -79,9 +80,9 @@ class SyncConflictException extends ApiException {
     required this.serverRevisionDate,
     required this.serverCipher,
   }) : super(
-          statusCode: 409,
-          message: 'Sync revision conflict for cipher $cipherId',
-        );
+         statusCode: 409,
+         message: 'Sync revision conflict for cipher $cipherId',
+       );
 
   final String cipherId;
   final String serverRevisionDate;
@@ -114,15 +115,16 @@ class OpenVaultApiClient {
     http.Client? httpClient,
     this.timeout = const Duration(seconds: 20),
     String? deviceIdentifier,
-  })  : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
-        _http = httpClient ?? http.Client(),
-        deviceIdentifier = deviceIdentifier ?? _generateDeviceIdentifier();
+  }) : _baseUrl = baseUrl.replaceFirst(RegExp(r'/+$'), ''),
+       _http = httpClient ?? http.Client(),
+       deviceIdentifier = deviceIdentifier ?? _generateDeviceIdentifier();
 
   static String _generateDeviceIdentifier() {
     final rng = Random.secure();
-    return List<int>.generate(16, (_) => rng.nextInt(256))
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
+    return List<int>.generate(
+      16,
+      (_) => rng.nextInt(256),
+    ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
   String _baseUrl;
@@ -137,7 +139,7 @@ class OpenVaultApiClient {
   String? get refreshToken => _refreshToken;
 
   void setServerUrl(String baseUrl) {
-    _baseUrl = normalizeServerUrl(baseUrl).replaceFirst(RegExp(r'/+$'), ''); 
+    _baseUrl = normalizeServerUrl(baseUrl).replaceFirst(RegExp(r'/+$'), '');
   }
 
   void setAccessToken(String? token) {
@@ -204,11 +206,12 @@ class OpenVaultApiClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         statusCode: response.statusCode,
-        message: (payload['error_description'] ??
-                payload['error'] ??
-                payload['message'] ??
-                'HTTP ${response.statusCode}')
-            .toString(),
+        message:
+            (payload['error_description'] ??
+                    payload['error'] ??
+                    payload['message'] ??
+                    'HTTP ${response.statusCode}')
+                .toString(),
         payload: payload,
       );
     }
@@ -292,10 +295,11 @@ class OpenVaultApiClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         statusCode: response.statusCode,
-        message: (payload['error_description'] ??
-                payload['error'] ??
-                'HTTP ${response.statusCode}')
-            .toString(),
+        message:
+            (payload['error_description'] ??
+                    payload['error'] ??
+                    'HTTP ${response.statusCode}')
+                .toString(),
         payload: payload,
       );
     }
@@ -309,13 +313,17 @@ class OpenVaultApiClient {
     if (rt == null || rt.isEmpty) return false;
     try {
       final uri = Uri.parse('$_baseUrl/identity/connect/token');
-      final response = await _http.post(uri, headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      }, body: {
-        'grant_type': 'refresh_token',
-        'refresh_token': rt,
-        'client_id': 'mobile',
-      }).timeout(timeout);
+      final response = await _http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+            body: {
+              'grant_type': 'refresh_token',
+              'refresh_token': rt,
+              'client_id': 'mobile',
+            },
+          )
+          .timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return false;
       }
@@ -335,7 +343,9 @@ class OpenVaultApiClient {
     return _requestJson('GET', '/api/sync$query');
   }
 
-  Future<Map<String, dynamic>> createCipher(Map<String, dynamic> encryptedCipher) {
+  Future<Map<String, dynamic>> createCipher(
+    Map<String, dynamic> encryptedCipher,
+  ) {
     return _requestJson('POST', '/api/ciphers', body: encryptedCipher);
   }
 
@@ -367,11 +377,12 @@ class OpenVaultApiClient {
     return _requestJson('POST', '/api/folders', body: {'name': encryptedName});
   }
 
-  Future<Map<String, dynamic>> updateFolder(
-    String id,
-    String encryptedName,
-  ) {
-    return _requestJson('PUT', '/api/folders/$id', body: {'name': encryptedName});
+  Future<Map<String, dynamic>> updateFolder(String id, String encryptedName) {
+    return _requestJson(
+      'PUT',
+      '/api/folders/$id',
+      body: {'name': encryptedName},
+    );
   }
 
   Future<List<Map<String, dynamic>>> listDevices() async {
@@ -386,9 +397,7 @@ class OpenVaultApiClient {
       await _requestJson(
         'POST',
         '/api/accounts/logout',
-        body: {
-          if (rt != null && rt.isNotEmpty) 'refreshToken': rt,
-        },
+        body: {if (rt != null && rt.isNotEmpty) 'refreshToken': rt},
       );
     } finally {
       _accessToken = null;
@@ -478,15 +487,13 @@ class OpenVaultApiClient {
   }
 
   Future<({Map<String, dynamic>? data, String? etag, bool notModified})>
-      fetchSecurityIndex({String? etag}) async {
+  fetchSecurityIndex({String? etag}) async {
     final uri = Uri.parse('$_baseUrl/api/directories/security-index');
     final response = await _http
         .get(
           uri,
           headers: _headers(
-            extra: {
-              if (etag != null && etag.isNotEmpty) 'If-None-Match': etag,
-            },
+            extra: {if (etag != null && etag.isNotEmpty) 'If-None-Match': etag},
           ),
         )
         .timeout(timeout);
@@ -594,8 +601,9 @@ class OpenVaultApiClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(
         statusCode: response.statusCode,
-        message: (payload['message'] ?? payload['error'] ?? 'Safe upload failed')
-            .toString(),
+        message:
+            (payload['message'] ?? payload['error'] ?? 'Safe upload failed')
+                .toString(),
         payload: payload,
       );
     }

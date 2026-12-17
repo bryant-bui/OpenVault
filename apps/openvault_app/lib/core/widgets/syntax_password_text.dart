@@ -111,9 +111,7 @@ Future<void> showLargeTypePasswordDialog(
                   ),
                   Text(
                     '${idx + 1}',
-                    style: Theme.of(ctx)
-                        .textTheme
-                        .labelSmall
+                    style: Theme.of(ctx).textTheme.labelSmall
                         ?.copyWith(color: ov.onSurfaceVariant),
                   ),
                 ],

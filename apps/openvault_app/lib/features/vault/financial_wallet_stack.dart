@@ -1,15 +1,20 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/data/item_avatar_customization.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/brand_avatar.dart';
+import '../../l10n/l10n_ext.dart';
 
 /// 1:1 Stitch 3D Depth Wallet Stack supporting all 4 Financial categories:
 /// Payment Cards, Bank Accounts, Crypto Wallets, and 3D Membership Cards.
@@ -17,13 +22,11 @@ class FinancialWalletStack extends ConsumerStatefulWidget {
   const FinancialWalletStack({
     super.key,
     required this.items,
-    required this.isVi,
     this.expanded = false,
     this.onExpandedChanged,
   });
 
   final List<VaultItem> items;
-  final bool isVi;
   final bool expanded;
   final ValueChanged<bool>? onExpandedChanged;
 
@@ -36,64 +39,114 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   int? _activeIndex;
   bool? _expandedOverride;
   String? _openDeleteId;
+  String? _swipeFocusId;
   bool get _expanded => _expandedOverride ?? widget.expanded;
 
   void _setExpanded(bool value) {
-    if (_expanded == value) return;
+    if (_expanded == value) {
+      if (!value && (_flippedIds.isNotEmpty || _activeIndex != null)) {
+        setState(() {
+          _flippedIds.clear();
+          _activeIndex = null;
+        });
+      }
+      return;
+    }
     setState(() {
       _expandedOverride = value;
       _openDeleteId = null;
+      _swipeFocusId = null;
+      if (!value) {
+        _flippedIds.clear();
+        _activeIndex = null;
+      }
     });
     widget.onExpandedChanged?.call(value);
     HapticFeedback.selectionClick();
   }
 
   Future<void> _confirmDelete(VaultItem item) async {
+    final l10n = context.l10n;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(widget.isVi ? 'Xoá thẻ này?' : 'Delete this card?'),
-        content: Text(widget.isVi
-            ? '"${item.name}" sẽ được đưa vào thùng rác.'
-            : '"${item.name}" will be moved to trash.'),
+        title: Text(l10n.walletDeleteThisCard),
+        content: Text(l10n.walletWillBeMovedToTrash(item.name)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: Text(widget.isVi ? 'Huỷ' : 'Cancel'),
+            child: Text(l10n.walletCancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: Text(widget.isVi ? 'Xoá' : 'Delete'),
+            child: Text(l10n.walletDelete),
           ),
         ],
       ),
     );
     if (ok != true || !mounted) return;
-    final done =
-        await ref.read(vaultStateProvider.notifier).syncSoftDelete(item.id);
+    final done = await ref
+        .read(vaultStateProvider.notifier)
+        .syncSoftDelete(item.id);
     if (!mounted) return;
-    setState(() => _openDeleteId = null);
+    setState(() {
+      _openDeleteId = null;
+      _swipeFocusId = null;
+    });
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
-      ..showSnackBar(SnackBar(
-        content: Text(done
-            ? (widget.isVi ? 'Đã xoá ${item.name}' : 'Deleted ${item.name}')
-            : (widget.isVi
-                ? 'Chưa xoá được, thử lại sau'
-                : 'Could not delete, try again')),
-        behavior: SnackBarBehavior.floating,
-      ));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            done
+                ? (l10n.walletNameDeleted(item.name))
+                : (l10n.walletCouldNotDeleteTryAgain),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   Widget _swipeWrap(VaultItem item, Widget child) {
-    return _SwipeDeleteCard(
-      key: ValueKey('swipe-${item.id}'),
-      isVi: widget.isVi,
-      open: _openDeleteId == item.id,
-      onOpenChanged: (open) =>
-          setState(() => _openDeleteId = open ? item.id : null),
-      onDelete: () => _confirmDelete(item),
-      child: child,
+    final dimmed = _swipeFocusId != null && _swipeFocusId != item.id;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: dimmed ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+      builder: (context, t, inner) {
+        Widget result = inner!;
+        if (t > 0.001) {
+          result = ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(
+              sigmaX: 3 * t,
+              sigmaY: 3 * t,
+              tileMode: TileMode.decal,
+            ),
+            child: result,
+          );
+        }
+        return Opacity(opacity: 1 - 0.68 * t, child: result);
+      },
+      child: IgnorePointer(
+        ignoring: dimmed,
+        child: _SwipeDeleteCard(
+          key: ValueKey('swipe-${item.id}'),
+          open: _openDeleteId == item.id,
+          onOpenChanged: (open) => setState(() {
+            _openDeleteId = open ? item.id : null;
+            if (!open && _swipeFocusId == item.id) _swipeFocusId = null;
+          }),
+          onFocusChanged: (focused) => setState(() {
+            if (focused) {
+              _swipeFocusId = item.id;
+            } else if (_swipeFocusId == item.id && _openDeleteId != item.id) {
+              _swipeFocusId = null;
+            }
+          }),
+          onDelete: () => _confirmDelete(item),
+          child: child,
+        ),
+      ),
     );
   }
 
@@ -103,12 +156,11 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   void _handleCardTap(int index, String id) {
     setState(() {
       if (_expanded || _activeIndex == index || widget.items.length == 1) {
-        if (_flippedIds.contains(id)) {
-          _flippedIds.remove(id);
-        } else {
-          _flippedIds.add(id);
-        }
+        final wasFlipped = _flippedIds.contains(id);
+        _flippedIds.clear();
+        if (!wasFlipped) _flippedIds.add(id);
       } else {
+        _flippedIds.clear();
         _activeIndex = index;
       }
     });
@@ -116,11 +168,9 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
 
   void _toggleFlip(String id) {
     setState(() {
-      if (_flippedIds.contains(id)) {
-        _flippedIds.remove(id);
-      } else {
-        _flippedIds.add(id);
-      }
+      final wasFlipped = _flippedIds.contains(id);
+      _flippedIds.clear();
+      if (!wasFlipped) _flippedIds.add(id);
     });
   }
 
@@ -136,18 +186,15 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
 
   void _copyValue(BuildContext context, String value, String label) {
     if (value.trim().isEmpty) return;
-    ref.read(clipboardCountdownProvider.notifier).copySensitive(
-          label: label,
-          value: value,
-        );
+    ref
+        .read(clipboardCountdownProvider.notifier)
+        .copySensitive(label: label, value: value);
     HapticFeedback.selectionClick();
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
         SnackBar(
-          content: Text(
-            widget.isVi ? 'Đã sao chép $label' : 'Copied $label',
-          ),
+          content: Text(context.l10n.walletLabelCopied(label)),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(milliseconds: 1600),
         ),
@@ -160,90 +207,80 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     if (items.isEmpty) return const SizedBox.shrink();
 
     if (_expanded || items.length == 1) {
-      return GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onVerticalDragEnd: (details) {
-          final dy = details.velocity.pixelsPerSecond.dy;
-          if (dy < -250) _setExpanded(false);
-        },
+      return _VerticalSwipeRegion(
+        onSwipeUp: () => _setExpanded(false),
         child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
-            _swipeWrap(
-              items[i],
-              _WalletFlipCard(
-                index: i,
-                item: items[i],
-                isVi: widget.isVi,
-                flipped: _flippedIds.contains(items[i].id),
-                revealed: _revealedIds.contains(items[i].id),
-                onTapCard: () => _handleCardTap(i, items[i].id),
-                onToggleFlip: () => _toggleFlip(items[i].id),
-                onToggleReveal: () => _toggleReveal(items[i].id),
-                onCopy: (val, lbl) => _copyValue(context, val, lbl),
+          children: [
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
+              _swipeWrap(
+                items[i],
+                _WalletFlipCard(
+                  index: i,
+                  item: items[i],
+                  flipped: _flippedIds.contains(items[i].id),
+                  revealed: _revealedIds.contains(items[i].id),
+                  onTapCard: () => _handleCardTap(i, items[i].id),
+                  onToggleFlip: () => _toggleFlip(items[i].id),
+                  onToggleReveal: () => _toggleReveal(items[i].id),
+                  onCopy: (val, lbl) => _copyValue(context, val, lbl),
+                ),
               ),
-            ),
+            ],
           ],
-        ],
         ),
       );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onVerticalDragEnd: (details) {
-        final dy = details.velocity.pixelsPerSecond.dy;
-        if (dy > 250) {
-          _setExpanded(true);
-        } else if (dy < -250) {
-          _setExpanded(false);
-        }
-      },
+    return _VerticalSwipeRegion(
+      onSwipeUp: () => _setExpanded(false),
+      onSwipeDown: () => _setExpanded(true),
       child: LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth.isFinite ? constraints.maxWidth : 350.0;
-        final cardHeight = width / (85.6 / 53.98);
-        const collapsedStep = 66.0;
-        final activeIdx = _activeIndex;
-        final hasActive = activeIdx != null && activeIdx < items.length;
+        builder: (context, constraints) {
+          final width = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 350.0;
+          final cardHeight = width / (85.6 / 53.98);
+          const collapsedStep = 66.0;
+          final activeIdx = _activeIndex;
+          final hasActive = activeIdx != null && activeIdx < items.length;
 
-        final tops = <double>[];
-        double cursor = 0.0;
-        for (var i = 0; i < items.length; i++) {
-          tops.add(cursor);
-          if (hasActive && i == activeIdx) {
-            cursor += cardHeight + 16.0;
-          } else {
-            cursor += collapsedStep;
+          final tops = <double>[];
+          double cursor = 0.0;
+          for (var i = 0; i < items.length; i++) {
+            tops.add(cursor);
+            if (hasActive && i == activeIdx) {
+              cursor += cardHeight + 16.0;
+            } else {
+              cursor += collapsedStep;
+            }
           }
-        }
-        final totalHeight = tops.last + cardHeight + 12.0;
+          final totalHeight = tops.last + cardHeight + 12.0;
 
-        return SizedBox(
-          height: totalHeight,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              for (var i = 0; i < items.length; i++)
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 380),
-                  curve: OvMotion.surfaceEnterCurve,
-                  top: tops[i],
-                  left: 0,
-                  right: 0,
-                  child: _buildDepthTransformedCard(
-                    context,
-                    index: i,
-                    item: items[i],
-                    activeIndex: activeIdx,
-                    total: items.length,
+          return SizedBox(
+            height: totalHeight,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                for (var i = 0; i < items.length; i++)
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 540),
+                    curve: const Cubic(0.34, 1.56, 0.64, 1),
+                    top: tops[i],
+                    left: 0,
+                    right: 0,
+                    child: _buildDepthTransformedCard(
+                      context,
+                      index: i,
+                      item: items[i],
+                      activeIndex: activeIdx,
+                      total: items.length,
+                    ),
                   ),
-                ),
-            ],
-          ),
-        );
-      },
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -261,31 +298,153 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     final scale = isSelected
         ? 1.02
         : (hasOtherActive
-            ? (0.94 - depth * 0.03).clamp(0.82, 0.96)
-            : (1.0 - depth * 0.036).clamp(0.84, 1.0));
-    final rotateX = isSelected ? 0.0 : -(depth * 0.045);
+              ? (0.94 - depth * 0.03).clamp(0.82, 0.96)
+              : (1.0 - depth * 0.036).clamp(0.84, 1.0));
+    final rotateX = isSelected
+        ? 0.0
+        : -(depth * 2.8 + (hasOtherActive ? 2.0 : 0.0)) * math.pi / 180;
+    final translateY = isSelected ? 0.0 : depth * -2.0;
+    final translateZ = isSelected ? 16.0 : depth * -26.0;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 380),
-      curve: OvMotion.surfaceEnterCurve,
+      duration: const Duration(milliseconds: 540),
+      curve: const Cubic(0.34, 1.56, 0.64, 1),
       transformAlignment: Alignment.topCenter,
       transform: Matrix4.identity()
-        ..setEntry(3, 2, 0.0009)
+        ..setEntry(3, 2, 1 / 1100)
+        ..translateByDouble(0.0, translateY, translateZ, 1.0)
         ..scaleByDouble(scale, scale, 1.0, 1.0)
         ..rotateX(rotateX),
       child: _swipeWrap(
         item,
         _WalletFlipCard(
-        index: index,
-        item: item,
-        isVi: widget.isVi,
-        flipped: _flippedIds.contains(item.id),
-        revealed: _revealedIds.contains(item.id),
-        onTapCard: () => _handleCardTap(index, item.id),
-        onToggleFlip: () => _toggleFlip(item.id),
-        onToggleReveal: () => _toggleReveal(item.id),
-        onCopy: (val, lbl) => _copyValue(context, val, lbl),
+          index: index,
+          item: item,
+          flipped: _flippedIds.contains(item.id),
+          revealed: _revealedIds.contains(item.id),
+          onTapCard: () => _handleCardTap(index, item.id),
+          onToggleFlip: () => _toggleFlip(item.id),
+          onToggleReveal: () => _toggleReveal(item.id),
+          onCopy: (val, lbl) => _copyValue(context, val, lbl),
         ),
+      ),
+    );
+  }
+}
+
+/// Stitch 026 vertical gesture: axis-locked pointer tracking (raw Listener,
+/// so the page scroll view / flip tap cannot steal the swipe), rubber-band
+/// follow at 0.3x clamped to +/-24, release past 30px (or a fast flick)
+/// expands/collapses, then springs back with a bounce.
+class _VerticalSwipeRegion extends StatefulWidget {
+  const _VerticalSwipeRegion({
+    required this.onSwipeUp,
+    this.onSwipeDown,
+    required this.child,
+  });
+  final VoidCallback onSwipeUp;
+  final VoidCallback? onSwipeDown;
+  final Widget child;
+  @override
+  State<_VerticalSwipeRegion> createState() => _VerticalSwipeRegionState();
+}
+
+class _VerticalSwipeRegionState extends State<_VerticalSwipeRegion>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spring;
+  int? _pointer;
+  Offset _start = Offset.zero;
+  Offset _last = Offset.zero;
+  Duration _startTime = Duration.zero;
+  Duration _lastTime = Duration.zero;
+  double _velocityY = 0;
+  bool? _verticalAxis;
+
+  @override
+  void initState() {
+    super.initState();
+    _spring = AnimationController.unbounded(vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _spring.dispose();
+    super.dispose();
+  }
+
+  void _springBack(double velocity) {
+    _spring.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1, stiffness: 190, damping: 13),
+        _spring.value,
+        0,
+        velocity * 0.3,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) {
+        if (_pointer != null) return;
+        _pointer = event.pointer;
+        _start = event.position;
+        _last = event.position;
+        _startTime = event.timeStamp;
+        _lastTime = event.timeStamp;
+        _velocityY = 0;
+        _verticalAxis = null;
+        _spring.stop();
+      },
+      onPointerMove: (event) {
+        if (event.pointer != _pointer) return;
+        final dx = event.position.dx - _start.dx;
+        final dy = event.position.dy - _start.dy;
+        if (_verticalAxis == null && (dx.abs() > 10 || dy.abs() > 10)) {
+          _verticalAxis = dy.abs() >= dx.abs();
+        }
+        final dt = (event.timeStamp - _lastTime).inMicroseconds / 1e6;
+        if (dt > 0) {
+          _velocityY = (event.position.dy - _last.dy) / dt;
+        }
+        _last = event.position;
+        _lastTime = event.timeStamp;
+        if (_verticalAxis == true) {
+          _spring.value = (dy * 0.3).clamp(-24.0, 24.0);
+        }
+      },
+      onPointerUp: (event) {
+        if (event.pointer != _pointer) return;
+        _pointer = null;
+        final dy = event.position.dy - _start.dy;
+        final elapsed = (event.timeStamp - _startTime).inMicroseconds / 1e6;
+        final avgVelocity = elapsed > 0 ? dy / elapsed : 0.0;
+        final velocity = _velocityY.abs() > avgVelocity.abs()
+            ? _velocityY
+            : avgVelocity;
+        if (_verticalAxis == true) {
+          if (dy < -30 || (dy < -12 && velocity < -500)) {
+            widget.onSwipeUp();
+          } else if (dy > 30 || (dy > 12 && velocity > 500)) {
+            widget.onSwipeDown?.call();
+          }
+        }
+        _verticalAxis = null;
+        _springBack(velocity);
+      },
+      onPointerCancel: (event) {
+        if (event.pointer != _pointer) return;
+        _pointer = null;
+        _verticalAxis = null;
+        _springBack(0);
+      },
+      child: AnimatedBuilder(
+        animation: _spring,
+        builder: (context, child) =>
+            Transform.translate(offset: Offset(0, _spring.value), child: child),
+        child: widget.child,
       ),
     );
   }
@@ -296,31 +455,60 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
 class _SwipeDeleteCard extends StatefulWidget {
   const _SwipeDeleteCard({
     super.key,
-    required this.isVi,
     required this.open,
     required this.onOpenChanged,
+    required this.onFocusChanged,
     required this.onDelete,
     required this.child,
   });
-  final bool isVi;
   final bool open;
   final ValueChanged<bool> onOpenChanged;
+  final ValueChanged<bool> onFocusChanged;
   final VoidCallback onDelete;
   final Widget child;
   @override
   State<_SwipeDeleteCard> createState() => _SwipeDeleteCardState();
 }
 
-class _SwipeDeleteCardState extends State<_SwipeDeleteCard> {
-  double _dx = 0;
+class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spring;
   bool _dragging = false;
+
+  double get _dx => _spring.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _spring = AnimationController.unbounded(vsync: this)
+      ..addListener(() {
+        if (mounted) setState(() {});
+      });
+  }
 
   @override
   void didUpdateWidget(covariant _SwipeDeleteCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!widget.open && oldWidget.open && !_dragging) {
-      setState(() => _dx = 0);
+      _springTo(0, 0);
     }
+  }
+
+  @override
+  void dispose() {
+    _spring.dispose();
+    super.dispose();
+  }
+
+  void _springTo(double target, double velocity) {
+    _spring.animateWith(
+      SpringSimulation(
+        const SpringDescription(mass: 1, stiffness: 230, damping: 15),
+        _spring.value,
+        target,
+        velocity,
+      ),
+    );
   }
 
   @override
@@ -332,22 +520,29 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard> {
         if (_dx.abs() > 12)
           Positioned.fill(
             child: Align(
-              alignment:
-                  _dx > 0 ? Alignment.centerLeft : Alignment.centerRight,
+              alignment: _dx > 0 ? Alignment.centerLeft : Alignment.centerRight,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Material(
-                  color: ov.error,
-                  shape: const CircleBorder(),
-                  elevation: 4,
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: widget.onDelete,
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: Icon(Symbols.delete,
-                          color: ov.onError, size: 24),
+                child: AnimatedScale(
+                  scale: (_dx.abs() / 76).clamp(0.6, 1.0),
+                  duration: const Duration(milliseconds: 180),
+                  curve: const Cubic(0.34, 1.56, 0.64, 1),
+                  child: Material(
+                    color: ov.error,
+                    shape: const CircleBorder(),
+                    elevation: 4,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: widget.onDelete,
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Icon(
+                          Symbols.delete,
+                          color: ov.onError,
+                          size: 24,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -356,35 +551,41 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard> {
           ),
         GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (_) => _dragging = true,
-          onHorizontalDragUpdate: (details) {
-            setState(() {
-              _dx = (_dx + details.delta.dx).clamp(-110.0, 110.0);
-            });
+          onHorizontalDragStart: (_) {
+            _dragging = true;
+            _spring.stop();
           },
-          onHorizontalDragEnd: (_) {
+          onHorizontalDragUpdate: (details) {
+            var next = _spring.value + details.delta.dx;
+            // Rubber-band resistance past the 76px snap point.
+            if (next.abs() > 76) {
+              final over = next.abs() - 76;
+              next = next.sign * (76 + over * 0.35);
+            }
+            _spring.value = next.clamp(-110.0, 110.0);
+            widget.onFocusChanged(_dx.abs() > 12);
+          },
+          onHorizontalDragEnd: (details) {
             _dragging = false;
-            setState(() {
-              if (_dx > 48) {
-                _dx = 76;
-              } else if (_dx < -48) {
-                _dx = -76;
-              } else {
-                _dx = 0;
-              }
-            });
-            widget.onOpenChanged(_dx != 0);
+            final velocity = details.velocity.pixelsPerSecond.dx;
+            final double target;
+            if (_dx > 48 || velocity > 450) {
+              target = 76;
+            } else if (_dx < -48 || velocity < -450) {
+              target = -76;
+            } else {
+              target = 0;
+            }
+            _springTo(target, velocity);
+            widget.onOpenChanged(target != 0);
+            widget.onFocusChanged(target != 0);
           },
           onHorizontalDragCancel: () {
             _dragging = false;
-            setState(() => _dx = widget.open ? _dx.sign * 76 : 0);
+            _springTo(widget.open ? _dx.sign * 76 : 0, 0);
           },
-          child: AnimatedContainer(
-            duration: _dragging
-                ? Duration.zero
-                : const Duration(milliseconds: 250),
-            curve: const Cubic(0.22, 1, 0.36, 1),
-            transform: Matrix4.translationValues(_dx, 0, 0),
+          child: Transform.translate(
+            offset: Offset(_dx, 0),
             child: widget.child,
           ),
         ),
@@ -397,7 +598,6 @@ class _WalletFlipCard extends StatefulWidget {
   const _WalletFlipCard({
     required this.index,
     required this.item,
-    required this.isVi,
     required this.flipped,
     required this.revealed,
     required this.onTapCard,
@@ -408,7 +608,6 @@ class _WalletFlipCard extends StatefulWidget {
 
   final int index;
   final VaultItem item;
-  final bool isVi;
   final bool flipped;
   final bool revealed;
   final VoidCallback onTapCard;
@@ -429,7 +628,7 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
     super.initState();
     _flipCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 520),
+      duration: const Duration(milliseconds: 600),
       value: widget.flipped ? 1.0 : 0.0,
     );
   }
@@ -461,12 +660,14 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
         child: AnimatedBuilder(
           animation: _flipCtrl,
           builder: (context, _) {
-            final angle = _flipCtrl.value * math.pi;
+            final angle =
+                const Cubic(0.34, 1.25, 0.64, 1).transform(_flipCtrl.value) *
+                math.pi;
             final showBack = angle > math.pi / 2;
             return Transform(
               alignment: Alignment.center,
               transform: Matrix4.identity()
-                ..setEntry(3, 2, 0.001)
+                ..setEntry(3, 2, 1 / 1200)
                 ..rotateY(angle),
               child: showBack
                   ? Transform(
@@ -474,7 +675,6 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
                       transform: Matrix4.rotationY(math.pi),
                       child: _WalletCardBack(
                         item: widget.item,
-                        isVi: widget.isVi,
                         revealed: widget.revealed,
                         onToggleFlip: widget.onToggleFlip,
                         onToggleReveal: widget.onToggleReveal,
@@ -484,7 +684,6 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
                   : _WalletCardFront(
                       index: widget.index,
                       item: widget.item,
-                      isVi: widget.isVi,
                       revealed: widget.revealed,
                       onToggleReveal: widget.onToggleReveal,
                       onCopy: widget.onCopy,
@@ -497,27 +696,60 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
   }
 }
 
+/// Parses a `#RRGGBB` (or `RRGGBB`) hex color, else null.
+Color? _parseHexColor(String? raw) {
+  final hex = raw?.trim().replaceFirst('#', '') ?? '';
+  if (hex.length != 6) return null;
+  final value = int.tryParse(hex, radix: 16);
+  return value == null ? null : Color(0xFF000000 | value);
+}
+
+/// The color the user customized for this item in the editor, if any:
+/// the avatar color (`_ov_icon`) first, then the membership brand color.
+/// Null means untouched, so the card keeps its default palette.
+Color? _customCardColor(
+  VaultItem item,
+  ItemAvatarCustomization customization,
+) =>
+    customization.color ??
+    _parseHexColor(item.fieldValue('_ov_card_brand_color'));
+
 ({List<Color> colors, Color shadow}) _cardGradient(
   int index,
-  OpenVaultThemeTokens ov,
-) {
+  OpenVaultThemeTokens ov, {
+  Color? customColor,
+}) {
+  if (customColor != null) {
+    // Derive a card-face gradient from the customized color: a lighter
+    // shade top-left deepening to a darker shade bottom-right. Lightness
+    // is capped so the white card text stays readable even when the user
+    // picked a pale color; near-grey picks keep their low saturation.
+    final hsl = HSLColor.fromColor(customColor);
+    final saturation = hsl.saturation < 0.12
+        ? hsl.saturation
+        : hsl.saturation.clamp(0.35, 1.0);
+    final baseLightness = hsl.lightness.clamp(0.18, 0.38);
+    final lighter = hsl
+        .withSaturation(saturation)
+        .withLightness((baseLightness + 0.08).clamp(0.0, 0.46))
+        .toColor();
+    final darker = hsl
+        .withSaturation(saturation)
+        .withLightness((baseLightness - 0.12).clamp(0.08, 1.0))
+        .toColor();
+    return (colors: [lighter, darker], shadow: darker);
+  }
   return switch (index % 4) {
     0 => (
-        colors: [ov.primary, ov.primaryContainer],
-        shadow: ov.primaryContainer,
-      ),
+      colors: [ov.primary, ov.primaryContainer],
+      shadow: ov.primaryContainer,
+    ),
     1 => (
-        colors: [ov.onSecondaryContainer, ov.secondary],
-        shadow: ov.secondary,
-      ),
-    2 => (
-        colors: [ov.tertiary, ov.tertiaryContainer],
-        shadow: ov.tertiary,
-      ),
-    _ => (
-        colors: [ov.inverseSurface, ov.primary],
-        shadow: ov.inverseSurface,
-      ),
+      colors: [ov.onSecondaryContainer, ov.secondary],
+      shadow: ov.secondary,
+    ),
+    2 => (colors: [ov.tertiary, ov.tertiaryContainer], shadow: ov.tertiary),
+    _ => (colors: [ov.inverseSurface, ov.primary], shadow: ov.inverseSurface),
   };
 }
 
@@ -529,7 +761,9 @@ String _initials(String name) {
       .toList();
   if (words.isEmpty) return 'OV';
   if (words.length == 1) {
-    return words.first.substring(0, math.min(3, words.first.length)).toUpperCase();
+    return words.first
+        .substring(0, math.min(3, words.first.length))
+        .toUpperCase();
   }
   return '${words.first[0]}${words[1][0]}'.toUpperCase();
 }
@@ -554,7 +788,6 @@ class _WalletCardFront extends StatelessWidget {
   const _WalletCardFront({
     required this.index,
     required this.item,
-    required this.isVi,
     required this.revealed,
     required this.onToggleReveal,
     required this.onCopy,
@@ -562,7 +795,6 @@ class _WalletCardFront extends StatelessWidget {
 
   final int index;
   final VaultItem item;
-  final bool isVi;
   final bool revealed;
   final VoidCallback onToggleReveal;
   final void Function(String value, String label) onCopy;
@@ -571,94 +803,107 @@ class _WalletCardFront extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    final palette = _cardGradient(index, ov);
+    // Sync with the editor customization: custom color drives the card
+    // face, custom image/icon replaces the initials tile. Untouched
+    // items parse empty and render exactly as before.
+    final customization = ItemAvatarCustomization.parse(item.ovIcon);
+    final palette = _cardGradient(
+      index,
+      ov,
+      customColor: _customCardColor(item, customization),
+    );
+    final hasCustomImage =
+        customization.imageBase64?.trim().isNotEmpty ?? false;
+    final customIcon = customization.icon;
     final isCrypto = item.kind == VaultItemKind.cryptoWallet;
 
-    final (subtitle, leftLabel, leftValue, rightLabel, rightValue, copyTarget) =
-        switch (item.kind) {
+    final (
+      subtitle,
+      leftLabel,
+      leftValue,
+      rightLabel,
+      rightValue,
+      copyTarget,
+    ) = switch (item.kind) {
       VaultItemKind.paymentCard => () {
-          final brand = item.cardBrand?.trim() ?? '';
-          final holder = item.cardHolderName?.trim() ?? '';
-          final subParts = [
-            if (brand.isNotEmpty) brand,
-            if (holder.isNotEmpty) holder,
-          ];
-          final num = item.cardNumber?.trim() ?? '';
-          final expM = item.cardExpMonth?.trim() ?? '';
-          final expY = item.cardExpYear?.trim() ?? '';
-          final exp = (expM.isNotEmpty && expY.isNotEmpty) ? '$expM/$expY' : '—';
-          return (
-            subParts.isNotEmpty
-                ? subParts.join(' · ')
-                : (isVi ? 'Thẻ thanh toán' : 'Payment Card'),
-            isVi ? 'Số thẻ' : 'Card Number',
-            num.isEmpty
-                ? '—'
-                : (revealed ? _groupDigits(num) : _maskMiddle(num)),
-            isVi ? 'Hết hạn' : 'Expires',
-            exp,
-            num,
-          );
-        }(),
+        final brand = item.cardBrand?.trim() ?? '';
+        final holder = item.cardHolderName?.trim() ?? '';
+        final subParts = [
+          if (brand.isNotEmpty) brand,
+          if (holder.isNotEmpty) holder,
+        ];
+        final num = item.cardNumber?.trim() ?? '';
+        final expM = item.cardExpMonth?.trim() ?? '';
+        final expY = item.cardExpYear?.trim() ?? '';
+        final exp = (expM.isNotEmpty && expY.isNotEmpty) ? '$expM/$expY' : '—';
+        return (
+          subParts.isNotEmpty
+              ? subParts.join(' · ')
+              : (context.l10n.walletPaymentCard),
+          context.l10n.walletCardNumber,
+          num.isEmpty ? '—' : (revealed ? _groupDigits(num) : _maskMiddle(num)),
+          context.l10n.walletExpires,
+          exp,
+          num,
+        );
+      }(),
       VaultItemKind.bankAccount => () {
-          final type = item.fieldValue('account_type')?.trim() ?? '';
-          final branch = item.fieldValue('branch')?.trim() ?? '';
-          final subParts = [
-            if (type.isNotEmpty) type,
-            if (branch.isNotEmpty) branch,
-          ];
-          final acct = item.fieldValue('account_number')?.trim() ?? '';
-          final swift = item.fieldValue('swift_bic')?.trim() ?? '';
-          return (
-            subParts.isNotEmpty
-                ? subParts.join(' · ')
-                : (isVi ? 'Tài khoản ngân hàng' : 'Bank Account'),
-            isVi ? 'Số tài khoản' : 'Account No.',
-            acct.isEmpty
-                ? '—'
-                : (revealed ? _groupDigits(acct) : _maskMiddle(acct)),
-            'SWIFT',
-            swift.isEmpty ? '—' : swift,
-            acct,
-          );
-        }(),
+        final type = item.fieldValue('account_type')?.trim() ?? '';
+        final branch = item.fieldValue('branch')?.trim() ?? '';
+        final subParts = [
+          if (type.isNotEmpty) type,
+          if (branch.isNotEmpty) branch,
+        ];
+        final acct = item.fieldValue('account_number')?.trim() ?? '';
+        final swift = item.fieldValue('swift_bic')?.trim() ?? '';
+        return (
+          subParts.isNotEmpty
+              ? subParts.join(' · ')
+              : (context.l10n.walletBankAccount),
+          context.l10n.walletAccountNo,
+          acct.isEmpty
+              ? '—'
+              : (revealed ? _groupDigits(acct) : _maskMiddle(acct)),
+          'SWIFT',
+          swift.isEmpty ? '—' : swift,
+          acct,
+        );
+      }(),
       VaultItemKind.cryptoWallet => () {
-          final net = item.fieldValue('network')?.trim() ?? '';
-          final addr = item.fieldValue('address')?.trim() ?? '';
-          final sym = item.fieldValue('symbol')?.trim() ?? '';
-          return (
-            net.isNotEmpty
-                ? net
-                : (isVi ? 'Ví tiền mã hóa' : 'Crypto Wallet'),
-            isVi ? 'Địa chỉ ví' : 'Wallet Address',
-            addr.isEmpty ? '—' : _shortAddress(addr),
-            'TOKEN',
-            sym.isEmpty ? '—' : sym,
-            addr,
-          );
-        }(),
+        final net = item.fieldValue('network')?.trim() ?? '';
+        final addr = item.fieldValue('address')?.trim() ?? '';
+        final sym = item.fieldValue('symbol')?.trim() ?? '';
+        return (
+          net.isNotEmpty ? net : (context.l10n.walletCryptoWallet),
+          context.l10n.walletWalletAddress,
+          addr.isEmpty ? '—' : _shortAddress(addr),
+          'TOKEN',
+          sym.isEmpty ? '—' : sym,
+          addr,
+        );
+      }(),
       _ => () {
-          final issuer = item.fieldValue('issuer')?.trim() ?? '';
-          final tier = item.fieldValue('tier')?.trim() ?? '';
-          final subParts = [
-            if (issuer.isNotEmpty) issuer,
-            if (tier.isNotEmpty) tier,
-          ];
-          final memberId = item.fieldValue('member_id')?.trim() ?? '';
-          final exp = item.fieldValue('expiry_date')?.trim() ?? '';
-          return (
-            subParts.isNotEmpty
-                ? subParts.join(' · ')
-                : (isVi ? 'Thẻ hội viên' : 'Membership Card'),
-            isVi ? 'Mã hội viên' : 'Member ID',
-            memberId.isEmpty
-                ? '—'
-                : (revealed ? _groupDigits(memberId) : _maskMiddle(memberId)),
-            isVi ? 'Hết hạn' : 'Expires',
-            exp.isEmpty ? '—' : exp,
-            memberId,
-          );
-        }(),
+        final issuer = item.fieldValue('issuer')?.trim() ?? '';
+        final tier = item.fieldValue('tier')?.trim() ?? '';
+        final subParts = [
+          if (issuer.isNotEmpty) issuer,
+          if (tier.isNotEmpty) tier,
+        ];
+        final memberId = item.fieldValue('member_id')?.trim() ?? '';
+        final exp = item.fieldValue('expiry_date')?.trim() ?? '';
+        return (
+          subParts.isNotEmpty
+              ? subParts.join(' · ')
+              : (context.l10n.walletMembershipCard),
+          context.l10n.walletMemberID,
+          memberId.isEmpty
+              ? '—'
+              : (revealed ? _groupDigits(memberId) : _maskMiddle(memberId)),
+          context.l10n.walletExpires,
+          exp.isEmpty ? '—' : exp,
+          memberId,
+        );
+      }(),
     };
 
     return ClipRRect(
@@ -693,28 +938,42 @@ class _WalletCardFront extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: ov.surfaceBright.withValues(alpha: 0.20),
+                    if (hasCustomImage)
+                      ClipRRect(
                         borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      alignment: Alignment.center,
-                      child: isCrypto
-                          ? Icon(
-                              Symbols.account_balance_wallet,
-                              size: 20,
-                              color: ov.onPrimary,
-                            )
-                          : Text(
-                              _initials(item.name),
-                              style: textTheme.labelLarge?.copyWith(
-                                fontFamily: OpenVaultTheme.displayFontFamily,
+                        child: BrandAvatar(
+                          title: item.name,
+                          customIconBase64: item.ovIcon,
+                          fallbackIcon: item.kind.icon,
+                          preferKindIcon: true,
+                          size: 40,
+                        ),
+                      )
+                    else
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: ov.surfaceBright.withValues(alpha: 0.20),
+                          borderRadius: BorderRadius.circular(OvRadius.md),
+                        ),
+                        alignment: Alignment.center,
+                        child: customIcon != null
+                            ? Icon(customIcon, size: 20, color: ov.onPrimary)
+                            : isCrypto
+                            ? Icon(
+                                Symbols.account_balance_wallet,
+                                size: 20,
                                 color: ov.onPrimary,
+                              )
+                            : Text(
+                                _initials(item.name),
+                                style: textTheme.labelLarge?.copyWith(
+                                  fontFamily: OpenVaultTheme.displayFontFamily,
+                                  color: ov.onPrimary,
+                                ),
                               ),
-                            ),
-                    ),
+                      ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Column(
@@ -724,8 +983,9 @@ class _WalletCardFront extends StatelessWidget {
                             item.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleMedium
-                                ?.copyWith(color: ov.onPrimary),
+                            style: textTheme.titleMedium?.copyWith(
+                              color: ov.onPrimary,
+                            ),
                           ),
                           Text(
                             subtitle,
@@ -742,8 +1002,8 @@ class _WalletCardFront extends StatelessWidget {
                     InkWell(
                       onTap: isCrypto
                           ? (copyTarget.isEmpty
-                              ? null
-                              : () => onCopy(copyTarget, item.name))
+                                ? null
+                                : () => onCopy(copyTarget, item.name))
                           : onToggleReveal,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       child: Container(
@@ -760,8 +1020,8 @@ class _WalletCardFront extends StatelessWidget {
                           isCrypto
                               ? Symbols.content_copy
                               : (revealed
-                                  ? Symbols.visibility_off
-                                  : Symbols.visibility),
+                                    ? Symbols.visibility_off
+                                    : Symbols.visibility),
                           size: 18,
                           color: isCrypto ? ov.onSurface : ov.onPrimary,
                         ),
@@ -808,8 +1068,9 @@ class _WalletCardFront extends StatelessWidget {
                         ),
                         child: Text(
                           rightValue,
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: ov.onSurface),
+                          style: textTheme.labelSmall?.copyWith(
+                            color: ov.onSurface,
+                          ),
                         ),
                       )
                     else
@@ -852,7 +1113,6 @@ class _WalletCardFront extends StatelessWidget {
 class _WalletCardBack extends StatelessWidget {
   const _WalletCardBack({
     required this.item,
-    required this.isVi,
     required this.revealed,
     required this.onToggleFlip,
     required this.onToggleReveal,
@@ -860,7 +1120,6 @@ class _WalletCardBack extends StatelessWidget {
   });
 
   final VaultItem item;
-  final bool isVi;
   final bool revealed;
   final VoidCallback onToggleFlip;
   final VoidCallback onToggleReveal;
@@ -870,6 +1129,16 @@ class _WalletCardBack extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
+
+    // Same editor customization as the front face (see _WalletCardFront).
+    final customization = ItemAvatarCustomization.parse(item.ovIcon);
+    final customColor = _customCardColor(item, customization);
+    final hasCustomImage =
+        customization.imageBase64?.trim().isNotEmpty ?? false;
+    final customIcon = customization.icon;
+    final customTileFg = customColor == null
+        ? null
+        : (customColor.computeLuminance() < 0.35 ? ov.onPrimary : ov.onSurface);
 
     final copyText = switch (item.kind) {
       VaultItemKind.paymentCard => item.cardNumber?.trim() ?? '',
@@ -881,14 +1150,14 @@ class _WalletCardBack extends StatelessWidget {
     };
 
     final backSubtitle = switch (item.kind) {
-      VaultItemKind.paymentCard =>
-        isVi ? '${item.name} · Chi tiết thẻ' : '${item.name} · Card Details',
-      VaultItemKind.bankAccount =>
-        isVi ? '${item.name} · Tài khoản' : '${item.name} · Account',
-      VaultItemKind.cryptoWallet => isVi
-          ? '${item.name} · Cụm từ khôi phục'
-          : '${item.name} · Recovery Phrase',
-      _ => isVi ? '${item.name} · Quét mã' : '${item.name} · Scan Code',
+      VaultItemKind.paymentCard => context.l10n.walletNameCardDetails(
+        item.name,
+      ),
+      VaultItemKind.bankAccount => context.l10n.walletNameAccount(item.name),
+      VaultItemKind.cryptoWallet => context.l10n.walletNameRecoveryPhrase(
+        item.name,
+      ),
+      _ => context.l10n.walletNameScanCode(item.name),
     };
 
     return Container(
@@ -910,26 +1179,47 @@ class _WalletCardBack extends StatelessWidget {
           // Back Header
           Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: item.kind == VaultItemKind.cryptoWallet
-                      ? ov.warningSoft
-                      : ov.secondaryContainer.withValues(alpha: 0.75),
+              if (hasCustomImage)
+                ClipRRect(
                   borderRadius: BorderRadius.circular(OvRadius.sm),
-                ),
-                alignment: Alignment.center,
-                child: item.kind == VaultItemKind.cryptoWallet
-                    ? Icon(Symbols.key, size: 16, color: ov.warning)
-                    : Text(
-                        _initials(item.name),
-                        style: textTheme.labelSmall?.copyWith(
-                          fontFamily: OpenVaultTheme.displayFontFamily,
-                          color: ov.primary,
+                  child: BrandAvatar(
+                    title: item.name,
+                    customIconBase64: item.ovIcon,
+                    fallbackIcon: item.kind.icon,
+                    preferKindIcon: true,
+                    size: 28,
+                  ),
+                )
+              else
+                Container(
+                  width: 28,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color:
+                        customColor ??
+                        (item.kind == VaultItemKind.cryptoWallet
+                            ? ov.warningSoft
+                            : ov.secondaryContainer.withValues(alpha: 0.75)),
+                    borderRadius: BorderRadius.circular(OvRadius.sm),
+                  ),
+                  alignment: Alignment.center,
+                  child: customIcon != null
+                      ? Icon(
+                          customIcon,
+                          size: 16,
+                          color: customTileFg ?? ov.primary,
+                        )
+                      : item.kind == VaultItemKind.cryptoWallet &&
+                            customColor == null
+                      ? Icon(Symbols.key, size: 16, color: ov.warning)
+                      : Text(
+                          _initials(item.name),
+                          style: textTheme.labelSmall?.copyWith(
+                            fontFamily: OpenVaultTheme.displayFontFamily,
+                            color: customTileFg ?? ov.primary,
+                          ),
                         ),
-                      ),
-              ),
+                ),
               const SizedBox(width: OvSpacing.gutterXs),
               Expanded(
                 child: Text(
@@ -972,10 +1262,11 @@ class _WalletCardBack extends StatelessWidget {
             children: [
               Flexible(
                 child: Text(
-                  isVi ? 'Chạm thẻ để lật lại' : 'Tap card to flip',
+                  context.l10n.walletTapCardToFlip,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodySmall
-                      ?.copyWith(color: ov.onSurfaceVariant),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
                 ),
               ),
               InkWell(
@@ -984,7 +1275,7 @@ class _WalletCardBack extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      isVi ? 'Chi tiết' : 'Details',
+                      context.l10n.walletDetails,
                       style: textTheme.labelSmall?.copyWith(color: ov.primary),
                     ),
                     const SizedBox(width: 2),
@@ -1003,13 +1294,14 @@ class _WalletCardBack extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     if (item.kind == VaultItemKind.membershipCard) {
       final memberId = item.fieldValue('member_id')?.trim() ?? '';
-      final qrData = (item.fieldValue('barcode_value')?.trim().isNotEmpty == true)
+      final qrData =
+          (item.fieldValue('barcode_value')?.trim().isNotEmpty == true)
           ? item.fieldValue('barcode_value')!.trim()
           : memberId;
       if (qrData.isEmpty) {
         return Center(
           child: Text(
-            isVi ? 'Chưa có mã hội viên' : 'No member ID saved',
+            context.l10n.walletNoMemberIDSaved,
             style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
           ),
         );
@@ -1063,14 +1355,14 @@ class _WalletCardBack extends StatelessWidget {
       final words = seedStr.isEmpty
           ? const <String>[]
           : seedStr
-              .split(RegExp(r'\s+'))
-              .where((w) => w.isNotEmpty)
-              .take(12)
-              .toList();
+                .split(RegExp(r'\s+'))
+                .where((w) => w.isNotEmpty)
+                .take(12)
+                .toList();
       if (words.isEmpty) {
         return Center(
           child: Text(
-            isVi ? 'Chưa lưu cụm từ khôi phục' : 'No recovery phrase saved',
+            context.l10n.walletNoRecoveryPhraseSaved,
             style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
           ),
         );
@@ -1118,16 +1410,17 @@ class _WalletCardBack extends StatelessWidget {
 
     final isCard = item.kind == VaultItemKind.paymentCard;
     final row1Label = isCard
-        ? (isVi ? 'Chủ thẻ' : 'Holder')
-        : (isVi ? 'Chủ TK' : 'Holder');
+        ? (context.l10n.walletCardHolder)
+        : (context.l10n.walletAccountHolder);
     final rawHolder = isCard
         ? item.cardHolderName?.trim()
         : item.fieldValue('holder_name')?.trim();
-    final row1Value =
-        (rawHolder == null || rawHolder.isEmpty) ? '—' : rawHolder;
+    final row1Value = (rawHolder == null || rawHolder.isEmpty)
+        ? '—'
+        : rawHolder;
     final row2Label = isCard
-        ? (isVi ? 'Số thẻ' : 'Number')
-        : (isVi ? 'Số TK' : 'Account');
+        ? (context.l10n.walletCardNumberShort)
+        : (context.l10n.walletAccountNumberShort);
     final rawNum = isCard
         ? (item.cardNumber?.trim() ?? '')
         : (item.fieldValue('account_number')?.trim() ?? '');
@@ -1135,15 +1428,15 @@ class _WalletCardBack extends StatelessWidget {
         ? '—'
         : (revealed ? _groupDigits(rawNum) : _maskMiddle(rawNum));
     final leftBottomLabel = isCard
-        ? (isVi ? 'Hết hạn' : 'Exp')
-        : (isVi ? 'Chi nhánh' : 'Branch');
+        ? (context.l10n.walletExpiryShort)
+        : (context.l10n.walletBranch);
     final rawExpM = item.cardExpMonth?.trim() ?? '';
     final rawExpY = item.cardExpYear?.trim() ?? '';
     final rawBranch = item.fieldValue('branch')?.trim() ?? '';
     final leftBottomValue = isCard
         ? ((rawExpM.isNotEmpty && rawExpY.isNotEmpty)
-            ? '$rawExpM/$rawExpY'
-            : '—')
+              ? '$rawExpM/$rawExpY'
+              : '—')
         : (rawBranch.isEmpty ? '—' : rawBranch);
     final rightBottomLabel = isCard ? 'CVV' : 'SWIFT';
     final rawCvv = item.cardCode?.trim() ?? '';
@@ -1177,8 +1470,10 @@ class _WalletCardBack extends StatelessWidget {
                     children: [
                       Text(
                         leftBottomLabel,
-                        style: textTheme.bodySmall
-                            ?.copyWith(fontSize: 11, color: ov.onSurfaceVariant),
+                        style: textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Flexible(
@@ -1211,8 +1506,10 @@ class _WalletCardBack extends StatelessWidget {
                     children: [
                       Text(
                         rightBottomLabel,
-                        style: textTheme.bodySmall
-                            ?.copyWith(fontSize: 11, color: ov.onSurfaceVariant),
+                        style: textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(width: 4),
                       Flexible(
@@ -1263,8 +1560,10 @@ class _TableLine extends StatelessWidget {
         children: [
           Text(
             label,
-            style: textTheme.bodySmall
-                ?.copyWith(fontSize: 11, color: ov.onSurfaceVariant),
+            style: textTheme.bodySmall?.copyWith(
+              fontSize: 11,
+              color: ov.onSurfaceVariant,
+            ),
           ),
           const SizedBox(width: OvSpacing.gutterSm),
           Flexible(

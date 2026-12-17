@@ -11,6 +11,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 
 enum _FavFilter { all, login, twoFa, card }
 
@@ -38,15 +39,15 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
   }
 
   void _copyItem(VaultItem item) {
-    final val = item.password ??
+    final val =
+        item.password ??
         item.fieldValue('member_id') ??
         item.cardNumber ??
         item.username ??
         item.name;
-    ref.read(clipboardCountdownProvider.notifier).copySensitive(
-          label: item.name,
-          value: val,
-        );
+    ref
+        .read(clipboardCountdownProvider.notifier)
+        .copySensitive(label: item.name, value: val);
     _copyTimer?.cancel();
     setState(() => _copiedId = item.id);
     _copyTimer = Timer(const Duration(milliseconds: 1400), () {
@@ -59,46 +60,53 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
       _FavFilter.all => true,
       _FavFilter.login => item.kind == VaultItemKind.login,
       _FavFilter.twoFa => item.hasTotp,
-      _FavFilter.card => item.kind == VaultItemKind.paymentCard ||
-          item.kind == VaultItemKind.membershipCard,
+      _FavFilter.card =>
+        item.kind == VaultItemKind.paymentCard ||
+            item.kind == VaultItemKind.membershipCard,
     };
   }
 
-  String _filterLabel(_FavFilter f, int count, bool isVi) => switch (f) {
-        _FavFilter.all => '${isVi ? 'Tất cả' : 'All'} ($count)',
-        _FavFilter.login => '${isVi ? 'Đăng nhập' : 'Logins'} ($count)',
+  String _filterLabel(_FavFilter f, int count, AppLocalizations l10n) =>
+      switch (f) {
+        _FavFilter.all => '${l10n.vaultPlusFilterAll} ($count)',
+        _FavFilter.login => '${l10n.favoritesLogins} ($count)',
         _FavFilter.twoFa => '2FA ($count)',
-        _FavFilter.card => '${isVi ? 'Thẻ' : 'Cards'} ($count)',
+        _FavFilter.card => '${l10n.favoritesCards} ($count)',
       };
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final vault = ref.watch(vaultStateProvider);
     final favs = vault.favoriteItems;
     final q = _query.trim().toLowerCase();
 
     final countAll = favs.length;
-    final countLogin =
-        favs.where((i) => _matchesFilter(i, _FavFilter.login)).length;
-    final countTwoFa =
-        favs.where((i) => _matchesFilter(i, _FavFilter.twoFa)).length;
-    final countCard =
-        favs.where((i) => _matchesFilter(i, _FavFilter.card)).length;
+    final countLogin = favs
+        .where((i) => _matchesFilter(i, _FavFilter.login))
+        .length;
+    final countTwoFa = favs
+        .where((i) => _matchesFilter(i, _FavFilter.twoFa))
+        .length;
+    final countCard = favs
+        .where((i) => _matchesFilter(i, _FavFilter.card))
+        .length;
 
-    final filtered = favs.where((item) {
-      if (!_matchesFilter(item, _filter)) return false;
-      if (q.isEmpty) return true;
-      return item.name.toLowerCase().contains(q) ||
-          (item.username ?? '').toLowerCase().contains(q) ||
-          item.subtitle(isVi).toLowerCase().contains(q);
-    }).toList(growable: false);
+    final filtered = favs
+        .where((item) {
+          if (!_matchesFilter(item, _filter)) return false;
+          if (q.isEmpty) return true;
+          return item.name.toLowerCase().contains(q) ||
+              (item.username ?? '').toLowerCase().contains(q) ||
+              item.subtitleL10n(context.l10n).toLowerCase().contains(q);
+        })
+        .toList(growable: false);
 
     final pinnedTop3 = filtered.take(3).toList(growable: false);
-    final restFavs =
-        filtered.length > 3 ? filtered.sublist(3) : const <VaultItem>[];
+    final restFavs = filtered.length > 3
+        ? filtered.sublist(3)
+        : const <VaultItem>[];
 
     return Scaffold(
       backgroundColor: ov.background,
@@ -122,8 +130,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                     Row(
                       children: [
                         Material(
-                          color:
-                              ov.surfaceContainerLowest.withValues(alpha: 0.85),
+                          color: ov.surfaceContainerLowest.withValues(
+                            alpha: 0.85,
+                          ),
                           shape: const CircleBorder(),
                           child: InkWell(
                             customBorder: const CircleBorder(),
@@ -137,8 +146,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color:
-                                        ov.secondary.withValues(alpha: 0.14),
+                                    color: ov.secondary.withValues(alpha: 0.14),
                                     blurRadius: 32,
                                     offset: const Offset(0, 14),
                                   ),
@@ -161,7 +169,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 children: [
                                   Flexible(
                                     child: Text(
-                                      isVi ? 'Yêu Thích' : 'Favorites',
+                                      l10n.favoritesTitle,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: Theme.of(context)
@@ -176,16 +184,15 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: ov.secondaryContainer
-                                          .withValues(alpha: 0.75),
+                                      color: ov.secondaryContainer.withValues(
+                                        alpha: 0.75,
+                                      ),
                                       borderRadius: BorderRadius.circular(
                                         OvRadius.full,
                                       ),
                                     ),
                                     child: Text(
-                                      isVi
-                                          ? '$countAll mục'
-                                          : '$countAll items',
+                                      l10n.favoritesCountItems(countAll),
                                       style: Theme.of(context)
                                           .textTheme
                                           .labelSmall
@@ -200,14 +207,10 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 ],
                               ),
                               Text(
-                                isVi
-                                    ? 'Ghim ưu tiên · Hiển thị trên trang chủ'
-                                    : 'Priority pins · Shown on Home',
+                                l10n.favoritesPriorityPinsShownOnHome,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
+                                style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
                             ],
@@ -227,8 +230,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: ov.primaryContainer
-                                        .withValues(alpha: 0.45),
+                                    color: ov.primaryContainer.withValues(
+                                      alpha: 0.45,
+                                    ),
                                     blurRadius: 28,
                                     offset: const Offset(0, 12),
                                   ),
@@ -254,8 +258,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                         vertical: OvSpacing.gutterXs,
                       ),
                       decoration: BoxDecoration(
-                        color:
-                            ov.surfaceContainerLowest.withValues(alpha: 0.85),
+                        color: ov.surfaceContainerLowest.withValues(
+                          alpha: 0.85,
+                        ),
                         borderRadius: BorderRadius.circular(OvRadius.full),
                         boxShadow: [
                           BoxShadow(
@@ -287,9 +292,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 contentPadding: const EdgeInsets.symmetric(
                                   vertical: OvSpacing.gutterXs,
                                 ),
-                                hintText: isVi
-                                    ? 'Tìm trong mục yêu thích...'
-                                    : 'Search favorites...',
+                                hintText: l10n.favoritesSearchFavorites,
                                 hintStyle: Theme.of(context)
                                     .textTheme
                                     .bodyMedium
@@ -331,21 +334,24 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                             Material(
                               color: _filter == entry.$1
                                   ? ov.primaryContainer
-                                  : ov.surfaceContainerLowest
-                                      .withValues(alpha: 0.85),
-                              borderRadius: BorderRadius.circular(OvRadius.full),
+                                  : ov.surfaceContainerLowest.withValues(
+                                      alpha: 0.85,
+                                    ),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
                               child: InkWell(
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.full),
-                                onTap: () =>
-                                    setState(() => _filter = entry.$1),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
+                                onTap: () => setState(() => _filter = entry.$1),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: OvSpacing.gutterMd,
                                     vertical: 6,
                                   ),
                                   child: Text(
-                                    _filterLabel(entry.$1, entry.$2, isVi),
+                                    _filterLabel(entry.$1, entry.$2, l10n),
                                     style: Theme.of(context)
                                         .textTheme
                                         .labelSmall
@@ -382,29 +388,19 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               const SizedBox(height: OvSpacing.gutterSm),
                               Text(
                                 favs.isEmpty
-                                    ? (isVi
-                                        ? 'Chưa có mục yêu thích'
-                                        : 'No favorites yet')
+                                    ? (l10n.favoritesNoFavoritesYet)
                                     : l10n.searchNoResults,
                                 textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
+                                style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
                               const SizedBox(height: OvSpacing.gutterXs),
                               Text(
                                 favs.isEmpty
-                                    ? (isVi
-                                        ? 'Đánh dấu sao một mục để ghim tại đây và trên Trang chủ.'
-                                        : 'Star an item to pin it here and on Home.')
-                                    : (isVi
-                                        ? 'Thử từ khóa hoặc bộ lọc khác.'
-                                        : 'Try another keyword or filter.'),
+                                    ? (l10n.favoritesStarAnItemToPin)
+                                    : (l10n.favoritesTryAnotherKeywordOrFilter),
                                 textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
+                                style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
                             ],
@@ -435,9 +431,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                     const SizedBox(width: OvSpacing.gutterXs),
                                     Flexible(
                                       child: Text(
-                                        isVi
-                                            ? 'Ghim trên Trang chủ'
-                                            : 'Pinned on Home',
+                                        l10n.favoritesPinnedOnHome,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)
@@ -450,18 +444,14 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
                               Text(
-                                isVi
-                                    ? '${pinnedTop3.length} mục đầu'
-                                    : 'Top ${pinnedTop3.length}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
+                                l10n.favoritesCountTop(pinnedTop3.length),
+                                style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
-                          _buildGroupedCard(pinnedTop3, ov, isVi, alpha: 0.90),
+                          _buildGroupedCard(pinnedTop3, ov, alpha: 0.90),
 
                           if (restFavs.isNotEmpty) ...[
                             const SizedBox(height: OvSpacing.gutterLg),
@@ -470,29 +460,24 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               children: [
                                 Flexible(
                                   child: Text(
-                                    isVi
-                                        ? 'Yêu thích khác'
-                                        : 'Other Favorites',
+                                    l10n.favoritesOtherFavorites,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style:
-                                        Theme.of(context).textTheme.titleMedium,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
                                   ),
                                 ),
                                 const SizedBox(width: OvSpacing.gutterSm),
                                 Text(
-                                  isVi
-                                      ? '${restFavs.length} mục'
-                                      : '${restFavs.length} items',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
+                                  l10n.favoritesCountItems(restFavs.length),
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: ov.onSurfaceVariant),
                                 ),
                               ],
                             ),
                             const SizedBox(height: OvSpacing.gutterSm),
-                            _buildGroupedCard(restFavs, ov, isVi, alpha: 0.85),
+                            _buildGroupedCard(restFavs, ov, alpha: 0.85),
                           ],
                         ],
                       ),
@@ -506,8 +491,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
 
   Widget _buildGroupedCard(
     List<VaultItem> items,
-    OpenVaultThemeTokens ov,
-    bool isVi, {
+    OpenVaultThemeTokens ov, {
     required double alpha,
   }) {
     return Container(
@@ -531,14 +515,14 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                 height: 1,
                 color: ov.outlineVariant.withValues(alpha: 0.40),
               ),
-            _buildFavRow(items[i], ov, isVi),
+            _buildFavRow(items[i], ov),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildFavRow(VaultItem item, OpenVaultThemeTokens ov, bool isVi) {
+  Widget _buildFavRow(VaultItem item, OpenVaultThemeTokens ov) {
     final isCopied = _copiedId == item.id;
     String? badge;
     Color? badgeBg;
@@ -553,7 +537,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
       badgeFg = ov.success;
     } else if (item.kind == VaultItemKind.paymentCard ||
         item.kind == VaultItemKind.membershipCard) {
-      badge = isVi ? 'Thẻ' : 'Card';
+      badge = context.l10n.favoritesCardBadge;
       badgeBg = ov.surfaceContainerLow;
       badgeFg = ov.onSurfaceVariant;
     }
@@ -602,9 +586,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                           ),
                           child: Text(
                             badge,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
+                            style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(fontSize: 10, color: badgeFg),
                           ),
                         ),
@@ -612,7 +594,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                     ],
                   ),
                   Text(
-                    item.subtitle(isVi),
+                    item.subtitleL10n(context.l10n),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: item.kind == VaultItemKind.paymentCard
@@ -620,10 +602,8 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                             fontSize: 12,
                             color: ov.onSurfaceVariant,
                           )
-                        : Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                        : Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: ov.onSurfaceVariant),
                   ),
                 ],
               ),

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../l10n/app_localizations.dart';
+import 'l10n/app_localizations.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/ov_theme.dart';
 

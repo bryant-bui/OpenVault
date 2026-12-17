@@ -21,8 +21,12 @@
   "tourStepOf": "Bước {current}/{total}",
   "@tourStepOf": {
     "placeholders": {
-      "current": { "type": "int" },
-      "total": { "type": "int" }
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "flipCard": "Lật thẻ",
@@ -43,7 +47,6 @@
   "accentAmber": "Hổ phách",
   "accentCoral": "Hồng san hô",
   "accentGraphite": "Graphite",
-
   "onboardingGetStarted": "Bắt đầu ngay",
   "onboardingSignIn": "Tôi đã có tài khoản",
   "onboardingZeroKnowledgeTitle": "Mã hóa Zero-Knowledge Thực thụ",
@@ -54,7 +57,6 @@
   "onboardingVaultPlusBody": "Lưu trữ hộ chiếu, PDF và ảnh riêng tư với SafeKey tách biệt hoàn toàn.",
   "onboardingRecoveryTitle": "Bộ Khôi Phục Thống Nhất",
   "onboardingRecoveryBody": "Một khóa OVRK duy nhất bảo vệ cả Kho chính và Vault+ để không bao giờ mất dữ liệu.",
-
   "authServerUrl": "Địa chỉ Máy chủ Self-Hosted",
   "authEmail": "Địa chỉ Email",
   "authSignInTitle": "Đăng nhập OpenVault",
@@ -68,7 +70,6 @@
   "authRecoverSubmit": "Khôi phục & Bọc lại khóa",
   "authRecoveryKitSavedTitle": "Lưu ngay Bộ Khôi Phục Thống Nhất",
   "authRecoveryKitSavedBody": "Lưu khóa OVRK ngoại tuyến. Máy chủ không thể tự đặt lại Mật khẩu chính cho bạn.",
-
   "homeFavorites": "Yêu thích & Mã 2FA 1 chạm",
   "homeQuickTiles": "Danh mục nhanh",
   "homeCustomize": "Tùy chỉnh Trang chủ",
@@ -76,21 +77,25 @@
   "clipboardClearIn": "Tự xóa {label} sau {seconds}s",
   "@clipboardClearIn": {
     "placeholders": {
-      "label": { "type": "String" },
-      "seconds": { "type": "int" }
+      "label": {
+        "type": "String"
+      },
+      "seconds": {
+        "type": "int"
+      }
     }
   },
   "clipboardClearNow": "Xóa ngay",
-
   "searchRecent": "Tìm kiếm gần đây",
   "searchResultsCount": "{count} kết quả khớp",
   "@searchResultsCount": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "searchNoResults": "Không tìm thấy mục nào trong kho",
-
   "vaultAllTypes": "Tất cả 16 loại mục",
   "vaultFolders": "Thư mục",
   "vaultTrash": "Thùng rác",
@@ -99,7 +104,7 @@
   "vaultMoveToTrash": "Chuyển vào Thùng rác",
   "vaultNewFolder": "Tạo thư mục mới",
   "vaultEditItem": "Chỉnh sửa mục",
-  "vaultSaveItem": "Lưu & Mã hóa",
+  "vaultSaveItem": "Lưu",
   "vaultCancel": "Hủy",
   "vaultItemName": "Tiêu đề mục",
   "vaultNotes": "Ghi chú mã hóa",
@@ -112,27 +117,23 @@
   "vaultConflictSubtitle": "Một thiết bị khác vừa chỉnh sửa mục này. Chọn phiên bản mã hóa bạn muốn giữ.",
   "vaultKeepLocal": "Giữ bản trên máy",
   "vaultKeepServer": "Giữ bản trên máy chủ",
-
   "totpHubTitle": "Xác thực 2FA (TOTP)",
   "totpScanQrLink": "Gắn mã QR vừa quét",
   "totpManualUri": "Dán liên kết otpauth:// hoặc Secret",
   "totpMatchAccount": "Chọn tài khoản để gắn 2FA",
   "totpCreateNewLogin": "Tạo mục Đăng nhập mới với 2FA",
-
   "watchtowerWeak": "Mật khẩu yếu",
   "watchtowerReused": "Dùng lại mật khẩu",
   "watchtowerBreached": "Rò rỉ HIBP",
   "watchtowerMissing2Fa": "Thiếu bảo mật 2FA",
   "watchtowerFixNow": "Khắc phục",
   "watchtowerAllClear": "Không phát hiện lỗ hổng mật khẩu nghiêm trọng!",
-
   "generatorPassphraseTab": "Cụm từ EFF",
   "generatorPasswordTab": "Mật khẩu ngẫu nhiên",
   "generatorWordsCount": "Số từ",
   "generatorLength": "Độ dài",
   "generatorRegenerate": "Tạo lại",
   "generatorUsePassword": "Dùng mật khẩu này",
-
   "vaultPlusSetupTitle": "Thiết lập Két Vault+",
   "vaultPlusPassphraseLabel": "Passphrase Vault+ (tối thiểu 8 ký tự, khuyến nghị >=20)",
   "vaultPlusPassphraseHint": "Dùng Passphrase mạnh + Sinh trắc học, tuyệt đối không dùng PIN trên di động.",
@@ -145,7 +146,6 @@
   "vaultPlusFilterDocs": "Tài liệu",
   "vaultPlusFilterPhotos": "Hình ảnh",
   "vaultPlusFilterNotes": "Ghi chú",
-
   "settingsTitle": "Cài đặt",
   "settingsGeneral": "Chung & Giao diện",
   "settingsSecurity": "Bảo mật & Sinh trắc học",
@@ -164,5 +164,2414 @@
   "settingsNeverSaveDomains": "Tên miền Không bao giờ lưu",
   "settingsAntiPhishingToggle": "Cảnh báo tên miền giả mạo (Typosquatting)",
   "settingsExportBackup": "Xuất bản sao lưu mã hóa OVBK",
-  "settingsImportBitwarden": "Nhập file JSON Bitwarden"
+  "settingsImportBitwarden": "Nhập file JSON Bitwarden",
+  "autofillAndroidAutofill": "Tự động điền Android",
+  "autofillAuthenticateToAutofillFromOpenVault": "Xác thực để tự động điền từ OpenVault",
+  "autofillAutofillBlocked": "Đã chặn tự động điền",
+  "autofillBiometricAuthenticationFailed": "Xác thực sinh trắc học không thành công.",
+  "autofillBiometricUnlockIsNotEnabledInSettings": "Mở khóa sinh trắc học chưa được bật trong Cài đặt.",
+  "autofillCloseStaySafe": "Đóng & Giữ an toàn",
+  "autofillCurrentPage": "Trang đang mở",
+  "autofillEndToEndEncryptedBeforeSync": "Mã hóa đầu cuối trước khi đồng bộ",
+  "autofillFolder": "Thư mục lưu trữ",
+  "autofillHidePassword": "Ẩn mật khẩu",
+  "autofillHidePassword2": "Ẩn mật khẩu chính",
+  "autofillIncorrectMasterPassword": "Mật khẩu chính không chính xác.",
+  "autofillKeyProtectionInOpenVault": "Bảo vệ khóa trong OpenVault",
+  "autofillMatchingItems": "{count} mục khớp",
+  "@autofillMatchingItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "autofillNeverSave": "Không bao giờ lưu",
+  "autofillNewItem": "Mục mới",
+  "autofillNewPassword": "Tạo mật khẩu mới",
+  "autofillNoFolder": "Không có thư mục",
+  "autofillNoSavedLoginsMatchThisAppOrDomain": "Chưa có thông tin đăng nhập khớp với trang này.",
+  "autofillNoSavedPasskeysInYourVaultYet": "Chưa có Passkey nào trong kho.",
+  "autofillNotNow": "Không phải lúc này",
+  "autofillOpenCredentialManagerSettings": "Mở Cài đặt Credential Manager",
+  "autofillOpenOpenVault": "Mở kho OpenVault",
+  "autofillOpenVaultAndroid14Provider": "OpenVault · Trình cung cấp Android 14+",
+  "autofillOpenVaultAutofill": "OpenVault · Tự động điền",
+  "autofillOpenVaultAutofill2": "Tự động điền OpenVault",
+  "autofillOpenVaultHasBlockedPasswordAndPasskeyAutofill": "OpenVault đã khóa điền mật khẩu và Passkey trên trang này.",
+  "autofillOpenVaultMasterPassword": "Mật khẩu chính OpenVault",
+  "autofillOpenVaultSuggestions": "Gợi ý từ OpenVault",
+  "autofillOpenVaultToInspect": "Mở kho để tự kiểm tra",
+  "autofillPasskeyPromptsAreRenderedByAndroidCredential": "Hộp thoại xác thực Passkey do hệ điều hành Android Credential Manager vẽ. Khóa riêng tư được lưu mã hóa đầu cuối trong OpenVault.",
+  "autofillPassword": "Mật khẩu",
+  "autofillPleaseEnterBothDomainAndPassword": "Vui lòng nhập tên miền và mật khẩu.",
+  "autofillQuickUnlock": "Mở khóa nhanh",
+  "autofillSaveNewPassword": "Lưu mật khẩu mới",
+  "autofillSaveToOpenVault": "Lưu vào OpenVault",
+  "autofillSaveToOpenVault2": "Lưu vào OpenVault?",
+  "autofillSavedDomain": "Tên miền đã lưu",
+  "autofillSavedDomainNotIdentified": "Chưa xác định tên miền đã lưu",
+  "autofillSavedPasskeys": "Passkey đã lưu",
+  "autofillSecurityWarning": "Cảnh báo bảo mật",
+  "autofillShowPassword": "Hiện mật khẩu",
+  "autofillSignInWithPasskey": "Đăng nhập bằng Passkey",
+  "autofillSiteApp": "Trang web / Ứng dụng",
+  "autofillSuspicious": "Đáng ngờ",
+  "autofillSuspiciousDomainAutofillBlocked": "Tên miền lạ — Ngăn tự động điền",
+  "autofillSuspiciousDomainLooksLikeAutofillSuggestions": "Tên miền lạ ({domain}) gần giống {spoofedFrom} — đã chặn gợi ý tự động điền.",
+  "@autofillSuspiciousDomainLooksLikeAutofillSuggestions": {
+    "placeholders": {
+      "domain": {
+        "type": "String"
+      },
+      "spoofedFrom": {
+        "type": "String"
+      }
+    }
+  },
+  "autofillSystemCredentialManagerSettingsCouldNotBe": "Không thể mở Trình quản lý thông tin xác thực hệ thống trên thiết bị này. Vào Cài đặt Android → Mật khẩu, khóa truy cập & tài khoản để chọn OpenVault.",
+  "autofillSystemSetup": "Cài đặt hệ thống",
+  "autofillTheCurrentPageLooksLikeALookalikeAnd": "Trang đang mở có dấu hiệu giả mạo và không khớp với tên miền đã lưu trong OpenVault.",
+  "autofillTouchTheFingerprintSensorForQuickUnlock": "Chạm cảm biến vân tay để mở khóa nhanh.",
+  "autofillTouchTheFingerprintSensorToUnlockAndFill": "Chạm cảm biến vân tay để mở khóa và điền vào {domain}.",
+  "@autofillTouchTheFingerprintSensorToUnlockAndFill": {
+    "placeholders": {
+      "domain": {
+        "type": "String"
+      }
+    }
+  },
+  "autofillTrusted": "An toàn",
+  "autofillUnableToUnlockVault": "Không thể mở khóa kho.",
+  "autofillUnlockFill": "Mở khóa & Điền ngay",
+  "autofillUnlockToAutofill": "Mở khóa để tự động điền",
+  "autofillUnlockVault": "Mở khóa để xem Passkey",
+  "autofillUnverified": "Chưa xác minh",
+  "autofillUnverifiedDomain": "Tên miền không xác định",
+  "autofillUpdate": "Cập nhật",
+  "autofillUpdateInOpenVault": "Cập nhật trong OpenVault",
+  "autofillUseMasterPassword": "Dùng Mật khẩu chính",
+  "autofillUsername": "Tài khoản",
+  "autofillVaultIsLockedUnlockToViewAutofillSuggestions": "Kho đang khóa — hãy mở khóa để xem gợi ý tự động điền.",
+  "autofillVaultIsLockedUnlockToViewSavedPasskeys": "Kho đang khóa — mở khóa để xem Passkey đã lưu.",
+  "autofillViewWarning": "Xem cảnh báo bảo mật",
+  "settings15Min": "15 phút",
+  "settings15Sec": "15 giây",
+  "settings1AndroidSettingsPasswordsPasskeysAccounts": "1. Cài đặt Android -> Mật khẩu, khóa truy cập & tài khoản -> Chọn OpenVault.\n2. Chrome -> Cài đặt -> Dịch vụ tự động điền -> Tự động điền bằng dịch vụ khác.",
+  "settings1Min": "1 phút",
+  "settings256Bit": "256-bit",
+  "settings2Min": "2 phút",
+  "settings30Days": "30 ngày",
+  "settings30Min": "30 phút",
+  "settings30Sec": "30 giây",
+  "settings3DFloatingWave": "Sóng hạt nổi 3D",
+  "settings5Min": "5 phút",
+  "settings60Days": "60 ngày",
+  "settings64MiB3Iterations": "64 MiB · 3 lượt",
+  "settings6Months": "6 tháng",
+  "settingsAbout2": "Giới thiệu",
+  "settingsAccentColor": "Màu nhấn chủ đạo",
+  "settingsAccount": "Thông tin tài khoản",
+  "settingsAccountSecurity": "Tài khoản & Bảo mật",
+  "settingsAdvanced": "Nâng cao",
+  "settingsAlertImmediatelyWhenWatchtowerDetectsExposure": "Báo ngay khi Watchtower phát hiện lộ",
+  "settingsAllAppearanceSecurityAndNotification": "Tất cả tùy chọn giao diện, bảo mật và thông báo sẽ về mặc định. Dữ liệu kho vẫn giữ nguyên.",
+  "settingsAllWatchtowerPasswordAndStrengthChecksRun100": "Mọi kiểm tra mật khẩu và độ mạnh Watchtower đều chạy 100% cục bộ trên thiết bị của bạn.",
+  "settingsAllowScreenshots": "Cho phép chụp màn hình",
+  "settingsAndroid14CredentialManagerSavedPasskeys": "Android 14+ Credential Manager · {passkeyCount} passkey đã lưu",
+  "@settingsAndroid14CredentialManagerSavedPasskeys": {
+    "placeholders": {
+      "passkeyCount": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsAntiPhishingProtection": "Cảnh báo giả mạo (Anti-Phishing)",
+  "settingsAppIcon2": "Biểu tượng ứng dụng",
+  "settingsAppearance": "Chế độ hiển thị",
+  "settingsAutoClearSensitiveDataAfterS": "Tự xóa dữ liệu nhạy cảm sau {seconds}s",
+  "@settingsAutoClearSensitiveDataAfterS": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsAutoLock": "Tự động khóa",
+  "settingsAutoLockTimeout": "Khóa khi thoát",
+  "settingsAutofillPasskey": "Tự động điền & Passkey",
+  "settingsAutofillSetup": "Thiết lập Tự động điền",
+  "settingsBackgroundPattern": "Họa tiết nền",
+  "settingsBgTheme": "Chủ đề nền",
+  "settingsBackupImportExport": "Sao lưu & Nhập/Xuất",
+  "settingsBackupPassword": "Mật khẩu sao lưu (≥ 8 ký tự)",
+  "settingsBackupPassword8Chars": "Mật khẩu mã hóa (≥ 8 ký tự)",
+  "settingsBackupPasswordMustBeAtLeast8Characters": "Mật khẩu sao lưu cần tối thiểu 8 ký tự.",
+  "settingsBasicInfo": "Thông tin cơ bản",
+  "settingsBiometricUnlock": "Mở khóa sinh trắc học",
+  "settingsBiometrics": "Sinh trắc học",
+  "settingsBuiltByOpenVaultCommunity": "Phát triển bởi cộng đồng OpenVault",
+  "settingsCacheCleared": "Đã dọn bộ nhớ đệm.",
+  "settingsCardsDocuments": "Thẻ & Giấy tờ tùy thân",
+  "settingsChangeMasterPassword": "Đổi mật khẩu chính",
+  "settingsClear": "Dọn dẹp",
+  "settingsClearAfter": "Xóa sau",
+  "settingsClearClipboard": "Xóa bộ nhớ tạm",
+  "settingsClearImageCacheAndRecentSearchHistory": "Xóa bộ nhớ đệm ảnh và lịch sử tìm kiếm",
+  "settingsClearInMemoryCache": "Dọn bộ nhớ đệm",
+  "settingsClipboard": "Bộ nhớ tạm",
+  "settingsClipboardNotification": "Thông báo bộ nhớ tạm",
+  "settingsClose": "Đóng",
+  "settingsCloudSync": "Đồng bộ đám mây",
+  "settingsConfirm": "Xác nhận",
+  "settingsConfirmMasterPassword": "Xác nhận mật khẩu chính",
+  "settingsConfirmNewPassword": "Xác nhận mật khẩu mới",
+  "settingsConfirmationPasswordDoesNotMatch": "Mật khẩu xác nhận không khớp.",
+  "settingsCopied": "Đã sao chép {fileName}",
+  "@settingsCopied": {
+    "placeholders": {
+      "fileName": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsCopied2": "Đã chép",
+  "settingsCopy": "Sao chép",
+  "settingsCreateEncryptedBackup": "Tạo bản sao lưu mã hóa",
+  "settingsCreateEncryptedBackup2": "Tạo bản sao lưu mã hóa",
+  "settingsCreatedOVBKV1EncryptedBackup": "Đã tạo bản sao lưu mã hóa OVBK v1.",
+  "settingsCryptoStorage": "Mã hóa & Bộ nhớ",
+  "settingsCurrentPassword": "Mật khẩu hiện tại",
+  "settingsDataSystem": "Dữ liệu & Hệ thống",
+  "settingsDark": "Tối",
+  "settingsDefault": "Mặc định",
+  "settingsDelete": "Xóa",
+  "settingsDeleteBackup": "Xóa bản sao lưu?",
+  "settingsDevices2": "Thiết bị",
+  "settingsDisplayName": "Tên hiển thị",
+  "settingsDisplayQuietHours": "Hiển thị & Thời gian",
+  "settingsEditDisplayName": "Đổi tên hiển thị",
+  "settingsEn": "vi",
+  "settingsEnableChromeAutofillUsingAnotherServiceIfUsing": "Bật Chrome Autofill using another service nếu dùng Chrome",
+  "settingsEnableNotifications": "Cho phép thông báo",
+  "settingsEndToEndEncryption": "Mã hóa đầu cuối",
+  "settingsEnterAValidDomainEGExampleCom": "Nhập tên miền hợp lệ (ví dụ: example.com) chưa có trong danh sách.",
+  "settingsExpiryReminders": "Nhắc nhở hết hạn",
+  "settingsExportOVBK": "Xuất OVBK",
+  "settingsExportVault": "Xuất kho mật khẩu",
+  "settingsFetchFaviconsForSavedLoginItems": "Tải favicon cho các mục đăng nhập đã lưu",
+  "settingsGenerateNewKey": "Tạo khóa mới",
+  "settingsGenerateNewRecoveryKey": "Tạo khóa khôi phục mới?",
+  "settingsGotIt": "Đã hiểu",
+  "settingsGrid": "Lưới",
+  "settingsGuides": "Hướng dẫn",
+  "settingsHapticFeedback": "Phản hồi xúc giác",
+  "settingsHide": "Ẩn",
+  "settingsHideSensitiveDetails": "Ẩn nội dung nhạy cảm",
+  "settingsImmediately": "Ngay lập tức",
+  "settingsImportExport": "Nhập & Xuất dữ liệu",
+  "settingsImportFailed": "Không thể nhập dữ liệu.",
+  "settingsImportFromOtherApps": "Nhập từ ứng dụng khác",
+  "settingsImportRestore": "Nhập & Khôi phục dữ liệu",
+  "settingsImportedItemsIntoVault": "Đã nhập {importedCount} mục vào kho.",
+  "@settingsImportedItemsIntoVault": {
+    "placeholders": {
+      "importedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsInMemoryDecryptionKeysWillBeWipedYou": "Khóa giải mã trong RAM sẽ bị xóa. Bạn sẽ cần Mật khẩu chính để đăng nhập lại.",
+  "settingsIncorrectMasterPassword": "Mật khẩu chính không đúng.",
+  "settingsInteractiveDotGrid": "Lưới chấm hắt sáng",
+  "settingsItems": "mục",
+  "settingsJSONOvbkPayload": "Nội dung JSON / .ovbk",
+  "settingsKeepOffToProtectSecretsFromScreenshots": "Nên tắt để tránh lộ ảnh chụp màn hình và ảnh thu nhỏ.",
+  "settingsLanguage": "Ngôn ngữ",
+  "settingsLanguageApp": "Ngôn ngữ & Trải nghiệm",
+  "settingsLight": "Sáng",
+  "settingsLiveCountdownInTheStatusBar": "Đếm ngược trực tiếp trên thanh trạng thái",
+  "settingsLockVaultNow": "Khóa kho ngay",
+  "settingsMasterPassword": "Mật khẩu chính",
+  "settingsMasterPasswordUpdated": "Đã cập nhật mật khẩu chính.",
+  "settingsMasterPasswordsDecryptionKeysAndVaultRecords": "Mọi mật khẩu chính, khóa giải mã và dữ liệu kho đều được mã hóa trên thiết bị trước khi rời máy.",
+  "settingsMinimal": "Tối giản",
+  "settingsMissing2FAAlerts": "Cảnh báo xác thực 2 bước",
+  "settingsMonthly": "Hàng tháng",
+  "settingsNeverSaveDomains2": "Danh sách \"Không bao giờ lưu\"",
+  "settingsNewPassword": "Mật khẩu mới",
+  "settingsNewPasswordMustBeAtLeast8Characters": "Mật khẩu mới cần tối thiểu 8 ký tự.",
+  "settingsNoActiveDevicesRecorded": "Chưa có thiết bị nào được ghi nhận.",
+  "settingsNoBackupsExportedInThisSessionYet": "Chưa có bản sao lưu nào được tạo trong phiên này.",
+  "settingsNoExcludedDomains": "Chưa có tên miền loại trừ.",
+  "settingsNoRecoveryKeyHasBeenGeneratedInThis": "Chưa có khóa khôi phục nào được tạo trên phiên này.",
+  "settingsNotSet": "Chưa có",
+  "settingsNotSignedIn": "Chưa đăng nhập",
+  "settingsNotificationsPaused": "Đã tạm tắt thông báo",
+  "settingsNotify3DaysBeforePermanentPurge": "Báo trước 3 ngày khi sắp xóa vĩnh viễn",
+  "settingsNotifyOnNewDeviceLoginOrSyncSession": "Khi có phiên truy cập hoặc đồng bộ mới",
+  "settingsOVBKV1EncryptedJSON": "JSON mã hóa OVBK v1",
+  "settingsOVBKV1FormatPasswordProtected": "Định dạng OVBK v1 · Bảo vệ mật khẩu sao lưu",
+  "settingsOff": "Đang tắt",
+  "settingsOff2": "Tắt",
+  "settingsOfflineBackup": "Sao lưu ngoại tuyến",
+  "settingsOn": "Đang bật",
+  "settingsOnlyYourCurrentDeviceSessionWillRemainActive": "Chỉ phiên trên thiết bị hiện tại được giữ lại.",
+  "settingsOpenSettings": "Mở Cài đặt",
+  "settingsOpenSourceLicenses": "Ghi nhận & Giấy phép mở",
+  "settingsOpenVaultAutofillsUsernamesPasswordsAnd2FA": "OpenVault tự động điền tên đăng nhập, mật khẩu và mã 2FA mượt mà trên mọi ứng dụng Android và Chrome.",
+  "settingsOpenVaultForAndroid": "OpenVault cho Android {version}",
+  "@settingsOpenVaultForAndroid": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPasskeyProvider": "Trình cung cấp Passkey",
+  "settingsPassportsDriverLicensesPaymentCards": "Passport, GPLX, thẻ thanh toán",
+  "settingsPasswordBreachAlerts": "Rò rỉ mật khẩu",
+  "settingsPauseAlertsFrom22000700": "Tạm dừng từ 22:00 – 07:00",
+  "settingsPeriodicCheckup": "Kiểm tra định kỳ",
+  "settingsPleaseEnterYourMasterPassword": "Vui lòng nhập Mật khẩu chính.",
+  "settingsPleasePasteJSONOVBKBackupContent": "Vui lòng dán nội dung JSON / OVBK.",
+  "settingsPrivacy": "Quyền riêng tư",
+  "settingsQuietHours": "Giờ yên tĩnh",
+  "settingsReEncryptLocallyWithArgon2id": "Mã hóa lại cục bộ bằng Argon2id",
+  "settingsRecentlyDeletedItems": "Mục đã xóa gần đây",
+  "settingsRecoveryKey": "Khóa khôi phục",
+  "settingsRedactAccountNamesOnTheLockScreen": "Che tên tài khoản trên màn hình khóa",
+  "settingsRegenerate": "Tạo khóa mới",
+  "settingsRemindBeforeExpiry": "Nhắc trước hạn",
+  "settingsRemindersNotifications": "Nhắc nhở & Thông báo",
+  "settingsReplayQuickTour": "Xem lại hướng dẫn nhanh",
+  "settingsReplayWelcomeOnboarding": "Xem lại hướng dẫn chào mừng",
+  "settingsReset": "Đặt lại",
+  "settingsResetAllSettings": "Đặt lại cài đặt mặc định?",
+  "settingsResetSettingsToDefaults": "Đặt lại cài đặt mặc định",
+  "settingsResets9StepMobile4StepVaultTours": "Đặt lại hướng dẫn 9 bước Mobile & 4 bước Vault+",
+  "settingsRestoreFromOvbkBackup": "Khôi phục từ tệp .ovbk",
+  "settingsReusedPasswordAlerts": "Cảnh báo mật khẩu trùng",
+  "settingsReveal": "Hiện",
+  "settingsRevoke": "Thu hồi",
+  "settingsRevokeAll": "Thu hồi tất cả",
+  "settingsRevokeDevice": "Thu hồi thiết bị?",
+  "settingsSaveMobileData": "Tiết kiệm dữ liệu di động",
+  "settingsSavedItems": "Mục đã lưu",
+  "settingsSecurity2": "Bảo mật",
+  "settingsSecurityAlerts": "Cảnh báo bảo mật",
+  "settingsSecurityExpiryRemindersActive": "Đang bật cảnh báo & nhắc hạn",
+  "settingsSecurityKeys": "Bảo mật & Riêng tư",
+  "settingsSelectOpenVaultInAndroidPasswordsPasskeys": "Chọn OpenVault trong Android Passwords, passkeys & accounts",
+  "settingsSessionExportsNotSavedToDisk": "Bản sao lưu phiên này (chưa lưu ra tệp)",
+  "settingsSettingsResetToDefaults": "Đã khôi phục cài đặt mặc định.",
+  "settingsShowWebsiteIcons": "Hiển thị biểu tượng web",
+  "settingsSignInToSyncYourVault": "Đăng nhập để đồng bộ kho",
+  "settingsSignOut2": "Đăng xuất tài khoản?",
+  "settingsSignOutAllOtherDevices": "Đăng xuất khỏi tất cả thiết bị khác",
+  "settingsSignOutOfAllOtherDevices": "Đăng xuất khỏi tất cả thiết bị khác?",
+  "settingsSignedInDevices": "Thiết bị đã đăng nhập",
+  "settingsSignedInDevices2": "Thiết bị đã đăng nhập",
+  "settingsStartScreen": "Màn hình khởi đầu",
+  "settingsStaticWaveOrGridPattern": "Họa tiết sóng hoặc lưới tĩnh",
+  "settingsSubtleVibrationOnCopyOrUnlock": "Rung nhẹ khi sao chép hoặc mở khóa",
+  "settingsSystemMode": "Hệ thống",
+  "settingsSync2": "Đồng bộ",
+  "settingsSyncConflicts": "Xung đột đồng bộ",
+  "settingsSyncServer": "Máy chủ đồng bộ",
+  "settingsTapOpenSettingsBelow": "Chạm Mở Cài đặt ở bên dưới",
+  "settingsTermsPrivacy": "Điều khoản & Chính sách",
+  "settingsThemeColors": "Giao diện & Màu sắc",
+  "settingsThisDeviceActive": "Thiết bị này · Đang hoạt động",
+  "settingsUnableToChangePassword": "Không thể đổi mật khẩu.",
+  "settingsUnableToGenerateRecoveryKey": "Không thể tạo khóa khôi phục.",
+  "settingsUnlock": "Mở khóa",
+  "settingsUnlockWithFingerprintOrFace": "Mở khóa bằng vân tay hoặc khuôn mặt",
+  "settingsUnrecognizedSignIns": "Thiết bị lạ đăng nhập",
+  "settingsUpdateMasterPassword": "Cập nhật mật khẩu chính",
+  "settingsUseThisKeyToRecoverYourVaultIf": "Dùng khóa này để mở lại kho nếu bạn quên mật khẩu chính. Không chia sẻ cho bất kỳ ai.",
+  "settingsVault": "Kho lưu trữ",
+  "settingsVerify": "Xác nhận",
+  "settingsVerifyAutofillService": "Kiểm tra Dịch vụ Tự động điền",
+  "settingsVerifyMasterPassword": "Xác minh Mật khẩu chính",
+  "settingsWarnOnLookalikeDomainsBeforeAutofilling": "Cảnh báo tên miền tương tự trước khi tự động điền",
+  "settingsWave": "Sóng",
+  "settingsWeakPasswordAlerts": "Cảnh báo mật khẩu yếu",
+  "settingsWeekly": "Hàng tuần",
+  "settingsWiFiOnlySync": "Chỉ đồng bộ qua Wi-Fi",
+  "settingsYourPreviousRecoveryKeyWillNoLongerWork": "Khóa khôi phục cũ sẽ không còn hiệu lực.",
+  "settingsYourVaultIsReEncryptedLocallyWithArgon2id": "Kho dữ liệu sẽ được mã hóa lại cục bộ bằng Argon2id trước khi đồng bộ.",
+  "settingsZeroKnowledgePolicy": "Chính sách Zero-Knowledge",
+  "tourAddEncryptedDocuments": "Thêm tài liệu mã hóa",
+  "tourAutoLockLockNow": "Tự khóa phiên & Khóa ngay",
+  "tourCaptureIDsAndPassportsStraightIntoEncryptedRAM": "Chụp CCCD, hộ chiếu trực tiếp vào bộ nhớ mã hóa RAM—ảnh không bao giờ lưu ra Thư viện ảnh của điện thoại.",
+  "tourContextFilters": "Bộ lọc ngữ cảnh",
+  "tourCustomizeQuickView": "Tùy chỉnh & Xem nhanh",
+  "tourFavorites1Tap2FA": "Yêu Thích & 2FA 1 chạm",
+  "tourFilterDocumentsByIDPassportOrFinanceOr": "Lọc nhanh tài liệu theo CCCD, Hộ chiếu, Tài chính hoặc chuyển đổi giữa chế độ xem Lưới trực quan và Danh sách gọn nhẹ.",
+  "tourFilterGridListToggle": "Lọc & Đổi Lưới / Danh sách",
+  "tourFoldersAddNewItem": "Thư mục & Thêm mục mới",
+  "tourGroupItemsIntoFoldersWithCreateOrTap": "Gom nhóm theo Thư mục với + Tạo mới, hoặc chạm nút + góc dưới để thêm từ 20+ loại mục.",
+  "tourItemsVaultVaultSafe": "Kho Items & Két sắt Vault+",
+  "tourQuicklyCopyPinnedAccountsAnd2FACodesRight": "Sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại màn hình chính.",
+  "tourQuicklyFilterAccountsByWorkPersonalFinanceOr": "Lọc nhanh tài khoản theo Công việc, Cá nhân, Tài chính hoặc Cần xử lý.",
+  "tourRAMOnlyPrivateCamera": "Camera RAM không lưu tạm",
+  "tourSafetyScoreWatchtower": "Điểm an toàn & Watchtower",
+  "tourSearchSwipeRight": "Tìm kiếm & Vuốt phải",
+  "tourSwipeLeftForAccountAutofill": "Vuốt trái mở Tài khoản & Autofill",
+  "tourSwipeLeftToOpenYourProfileEnableAutofill": "Vuốt trái để mở Hồ sơ, bật Tự động điền và lưu Khóa khôi phục.",
+  "tourSwipeRightOrTapTheSearchBarTo": "Vuốt phải hoặc chạm thanh tìm kiếm để tra cứu, tạo mật khẩu và quét QR 2FA.",
+  "tourSwitchQuicklyBetweenTheRegularItemVaultAnd": "Chuyển nhanh giữa kho mục thường và két sắt tài liệu mật Vault+.",
+  "tourTapCustomizeToPinFrequentGroupsSwipeThe": "Chạm Tùy chỉnh để ghim nhóm hay dùng; lướt thẻ để xem nhanh số thẻ và 2FA.",
+  "tourTapOrHoldForQuickMenu": "Chạm hoặc Giữ + mở Quick Menu",
+  "tourTapToAddANewItemHoldFor": "Chạm + để thêm mục mới; giữ 1 giây để mở nhanh bộ lọc, tạo mã và quét QR.",
+  "tourTapToCaptureWithTheRAMCameraPick": "Chạm nút + để chụp ảnh RAM, chọn ảnh từ thư viện, nhập tệp PDF hoặc viết ghi chú nhanh—tất cả đều được mã hóa AES-256.",
+  "tourTapToCheckWeakOrReusedPasswordsAnd": "Chạm để kiểm tra mật khẩu yếu, trùng lặp và cảnh báo rò rỉ.",
+  "tourVaultLocksAgainWhenTheCountdownEndsTap": "Vault+ tự khóa lại khi hết đồng hồ đếm ngược. Chạm Khóa bất kỳ lúc nào để đóng két sắt hoặc vào Cài đặt đổi mật khẩu chính.",
+  "itemAddField": "Thêm thông tin",
+  "itemAddNewField": "Thêm trường mới",
+  "itemAddress": "Địa chỉ",
+  "itemAddressLabel": "Địa chỉ giao hàng & Hóa đơn",
+  "itemAutofillBadge": "Tự động điền",
+  "itemAvatarImageLoadFailed": "Không tải được ảnh, thử lại sau.",
+  "itemAvatarImageTooLarge": "Ảnh quá lớn, hãy chọn ảnh nhỏ hơn.",
+  "itemAvatarLoading": "Đang tải…",
+  "itemAvatarQuickColors": "Màu nền nhanh",
+  "itemAvatarQuickIcons": "Biểu tượng nhanh",
+  "itemAvatarTitle": "Ảnh đại diện",
+  "itemAvatarUpload": "Tải ảnh",
+  "itemAvatarUsingUploaded": "Đang dùng ảnh đã tải lên. Chọn màu/biểu tượng để thay ảnh, hoặc bấm thùng rác để về mặc định.",
+  "itemBadgeBank": "Ngân hàng",
+  "itemBadgeCrypto": "Ví crypto",
+  "itemBadgeEncrypted": "Mã hóa",
+  "itemBadgeIdentity": "Danh tính",
+  "itemBadgeLogin": "Đăng nhập",
+  "itemBadgeMedical": "Y tế",
+  "itemBadgeMember": "Thành viên",
+  "itemBadgeServer": "Máy chủ",
+  "itemBadgeSoftware": "Phần mềm",
+  "itemBarcodeFastScan": "Mã vạch quét nhanh",
+  "itemBarcodeFormat": "Định dạng mã",
+  "itemBarcodePresentAtScanner": "Đưa vào máy quét tại quầy",
+  "itemCardCvv": "Mã CVV",
+  "itemCardExpiry": "Hết hạn",
+  "itemCardNumber": "Số thẻ",
+  "itemCardPin": "Mã PIN thẻ",
+  "itemCardholder": "Chủ thẻ",
+  "itemCardholderName": "Chủ thẻ",
+  "itemCategory": "Phân loại",
+  "itemChooseFieldType": "Chọn loại thông tin",
+  "itemCompanyTitle": "Công ty · Chức danh",
+  "itemCopiedAutoClear": "Đã sao chép · tự xóa sau 30s",
+  "itemCopy": "Sao chép",
+  "itemCountry": "Quốc gia",
+  "itemCreated": "Tạo lúc",
+  "itemDateOfBirth": "Ngày sinh",
+  "itemDelete": "Xóa",
+  "itemDeleteFieldBody": "Trường \"{label}\" sẽ bị xóa khỏi mục này khi bạn lưu.",
+  "@itemDeleteFieldBody": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "itemDeleteFieldTitle": "Xóa trường này?",
+  "itemDetailTitle": "Chi Tiết",
+  "itemEditing": "Đang sửa",
+  "itemEncryptedContent": "Nội dung mã hóa",
+  "itemExpiryMonthYear": "Tháng/Năm",
+  "itemExtraProtection": "Bảo vệ thêm",
+  "itemFieldLabelHint": "Tên trường",
+  "itemFieldValueHint": "Nhập giá trị...",
+  "itemFirstName": "Tên",
+  "itemFullName": "Họ và tên",
+  "itemGender": "Giới tính",
+  "itemHide": "Ẩn",
+  "itemHideContent": "Ẩn nội dung",
+  "itemLastName": "Họ",
+  "itemLastUpdated": "Cập nhật lần cuối: {value}",
+  "@itemLastUpdated": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "itemLicenseClass": "Hạng {cls}",
+  "@itemLicenseClass": {
+    "placeholders": {
+      "cls": {
+        "type": "String"
+      }
+    }
+  },
+  "itemMonth": "Tháng",
+  "itemMoveToTrash": "Xóa vào thùng rác",
+  "itemMoveToTrashBody": "Mục này sẽ chuyển vào thùng rác.",
+  "itemMoveToTrashTitle": "Xóa vào thùng rác?",
+  "itemNewAccount": "Thêm tài khoản",
+  "itemNewApiCredential": "Thêm API Credential",
+  "itemNewCryptoWallet": "Thêm ví crypto",
+  "itemNewDriverLicense": "Thêm bằng lái xe",
+  "itemNewIdCard": "Thêm ID Card",
+  "itemNewIdentity": "Thêm danh tính",
+  "itemNewLogin": "Thêm đăng nhập",
+  "itemNewMedicalRecord": "Thêm hồ sơ y tế",
+  "itemNewMembershipCard": "Thêm thẻ hội viên",
+  "itemNewPassport": "Thêm hộ chiếu",
+  "itemNewPaymentCard": "Tạo thẻ thanh toán",
+  "itemNewSecureNote": "Thêm ghi chú",
+  "itemNewServer": "Thêm máy chủ",
+  "itemNewSoftwareLicense": "Thêm mã phần mềm",
+  "itemNewSshKey": "Thêm SSH Key",
+  "itemNewWifiNetwork": "Thêm mạng Wi-Fi",
+  "itemNo": "Không",
+  "itemNoCodesYet": "Chưa có mã",
+  "itemNoUpdateInfo": "Chưa có thông tin cập nhật",
+  "itemNoteContent": "Nội dung ghi chú",
+  "itemPassword": "Mật khẩu",
+  "itemPasswordStrengthFair": "Trung bình",
+  "itemPasswordStrengthStrong": "Xuất sắc",
+  "itemPasswordStrengthWeak": "Yếu",
+  "itemPasteCodes": "Dán mã",
+  "itemPhone": "Số điện thoại",
+  "itemPickerDeveloperSection": "Kỹ thuật & Mạng",
+  "itemPickerDocumentsSection": "Giấy tờ & Hồ sơ",
+  "itemPickerFinanceSection": "Tài chính & Thành viên",
+  "itemPickerLoginSection": "Đăng nhập",
+  "itemPickerNoMatches": "Không tìm thấy loại mục phù hợp",
+  "itemPickerSearchHint": "Tìm loại mục...",
+  "itemPickerSubtitle": "Bạn muốn thêm loại thông tin nào?",
+  "itemPrimaryEmail": "Email chính",
+  "itemQuickConnectCommand": "Lệnh kết nối nhanh",
+  "itemRecoveryCodes": "Mã khôi phục",
+  "itemRecoveryCodesActive": "{remaining}/{total} mã còn hiệu lực",
+  "@itemRecoveryCodesActive": {
+    "placeholders": {
+      "remaining": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "itemRecoveryPhrase": "Cụm từ khôi phục",
+  "itemRevealContent": "Hiện nội dung",
+  "itemSeedPhrase": "Cụm từ khôi phục",
+  "itemSeedWordCount": "{count} từ bí mật (BIP-39)",
+  "@itemSeedWordCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "itemSelectFolder": "Chọn thư mục",
+  "itemShippingBillingAddress": "Địa chỉ giao hàng & Hóa đơn",
+  "itemShow": "Hiện",
+  "itemStatusActive": "Đang kích hoạt",
+  "itemStatusExpired": "Hết hạn",
+  "itemStatusPinned": "Ghim",
+  "itemStatusValid": "Còn hạn",
+  "itemTotpGenerateFailed": "Không tạo được mã 2FA từ khóa đã lưu",
+  "itemTotpLabel": "Mã xác thực một lần (2FA)",
+  "itemUnfiled": "Chưa phân loại",
+  "itemUpdated": "Cập nhật",
+  "itemUsername": "Tên đăng nhập",
+  "itemWalletType": "Loại ví",
+  "itemWebsite": "Trang web",
+  "itemWifiQrScanHint": "Quét để kết nối {ssid} không cần nhập mật khẩu",
+  "@itemWifiQrScanHint": {
+    "placeholders": {
+      "ssid": {
+        "type": "String"
+      }
+    }
+  },
+  "itemYear": "Năm",
+  "itemYes": "Có",
+  "favoritesLogins": "Đăng nhập",
+  "favoritesCards": "Thẻ",
+  "favoritesTitle": "Yêu Thích",
+  "favoritesCountItems": "{count} mục",
+  "@favoritesCountItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "favoritesPriorityPinsShownOnHome": "Ghim ưu tiên · Hiển thị trên trang chủ",
+  "favoritesSearchFavorites": "Tìm trong mục yêu thích...",
+  "favoritesNoFavoritesYet": "Chưa có mục yêu thích",
+  "favoritesStarAnItemToPin": "Đánh dấu sao một mục để ghim tại đây và trên Trang chủ.",
+  "favoritesTryAnotherKeywordOrFilter": "Thử từ khóa hoặc bộ lọc khác.",
+  "favoritesPinnedOnHome": "Ghim trên Trang chủ",
+  "favoritesCountTop": "{count} mục đầu",
+  "@favoritesCountTop": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "favoritesOtherFavorites": "Yêu thích khác",
+  "favoritesCardBadge": "Thẻ",
+  "walletDeleteThisCard": "Xoá thẻ này?",
+  "walletWillBeMovedToTrash": "\"{name}\" sẽ được đưa vào thùng rác.",
+  "@walletWillBeMovedToTrash": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletCancel": "Huỷ",
+  "walletDelete": "Xoá",
+  "walletNameDeleted": "Đã xoá {name}",
+  "@walletNameDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletCouldNotDeleteTryAgain": "Chưa xoá được, thử lại sau",
+  "walletLabelCopied": "Đã sao chép {label}",
+  "@walletLabelCopied": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "walletPaymentCard": "Thẻ thanh toán",
+  "walletCardNumber": "Số thẻ",
+  "walletExpires": "Hết hạn",
+  "walletBankAccount": "Tài khoản ngân hàng",
+  "walletAccountNo": "Số tài khoản",
+  "walletCryptoWallet": "Ví tiền mã hóa",
+  "walletWalletAddress": "Địa chỉ ví",
+  "walletMembershipCard": "Thẻ hội viên",
+  "walletMemberID": "Mã hội viên",
+  "walletNameCardDetails": "{name} · Chi tiết thẻ",
+  "@walletNameCardDetails": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletNameAccount": "{name} · Tài khoản",
+  "@walletNameAccount": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletNameRecoveryPhrase": "{name} · Cụm từ khôi phục",
+  "@walletNameRecoveryPhrase": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletNameScanCode": "{name} · Quét mã",
+  "@walletNameScanCode": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "walletTapCardToFlip": "Chạm thẻ để lật lại",
+  "walletDetails": "Chi tiết",
+  "walletNoMemberIDSaved": "Chưa có mã hội viên",
+  "walletNoRecoveryPhraseSaved": "Chưa lưu cụm từ khôi phục",
+  "walletCardHolder": "Chủ thẻ",
+  "walletAccountHolder": "Chủ TK",
+  "walletCardNumberShort": "Số thẻ",
+  "walletAccountNumberShort": "Số TK",
+  "walletExpiryShort": "Hết hạn",
+  "walletBranch": "Chi nhánh",
+  "homeOverview": "Tổng quan",
+  "homeWork": "Công việc",
+  "homePersonal": "Cá nhân",
+  "homeFinance": "Tài chính",
+  "homeTabAlerts": "Cần xử lý",
+  "homeExcellent": "Rất tốt",
+  "homeScoreStrong": "Xuất sắc",
+  "homeFair": "Khá",
+  "homeWeak": "Cần tăng",
+  "homeNoDataYet": "Chưa có dữ liệu",
+  "homeCountItemsProtected": "{count} mục đang được bảo vệ",
+  "@homeCountItemsProtected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeSecurityScore": "Điểm an toàn",
+  "homeActionNeeded": "Cần xử lý",
+  "homeWeakAndReused": "{weakPlusReused} Yếu & Trùng",
+  "@homeWeakAndReused": {
+    "placeholders": {
+      "weakPlusReused": {
+        "type": "int"
+      }
+    }
+  },
+  "homeAuthReady": "Xác thực",
+  "homeSearchPasswordsTwoFa": "Tìm mật khẩu, 2FA...",
+  "homeCountWorkItems": "{count} mục Công việc",
+  "@homeCountWorkItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeWorkSecurity": "An toàn công việc",
+  "homeTeamAuth": "Xác thực nhóm",
+  "homeSearchSSHAPIKeyGitHub": "Tìm SSH, API Key, GitHub...",
+  "homeCountPersonalItems": "{count} mục Cá nhân",
+  "@homeCountPersonalItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homePersonalSecurity": "An toàn cá nhân",
+  "homeReview": "Kiểm tra",
+  "homeWeakCountWeak": "{weakCount} Mật khẩu yếu",
+  "@homeWeakCountWeak": {
+    "placeholders": {
+      "weakCount": {
+        "type": "int"
+      }
+    }
+  },
+  "homeSearchGmailWiFiDocs": "Tìm Gmail, Wi-Fi, giấy tờ...",
+  "homeCountFinanceItems": "{count} mục Tài chính",
+  "@homeCountFinanceItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeFinanceProtection": "Bảo mật tài chính",
+  "homeSearchBankCardsWallets": "Tìm thẻ ngân hàng, ví...",
+  "homeAlertsToResolveHighPriority": "{totalIssues} cảnh báo cần xử lý ngay · Ưu tiên cao",
+  "@homeAlertsToResolveHighPriority": {
+    "placeholders": {
+      "totalIssues": {
+        "type": "int"
+      }
+    }
+  },
+  "homeActionItems": "Mục cần xử lý",
+  "homeAlerts": "cảnh báo",
+  "homeAllClear": "An toàn",
+  "homeActionNeededBadge": "Cần hành động",
+  "homeWeakCountAccounts": "{weakCount} Tài khoản",
+  "@homeWeakCountAccounts": {
+    "placeholders": {
+      "weakCount": {
+        "type": "int"
+      }
+    }
+  },
+  "homeReused": "Trùng lặp",
+  "homeReusedCountAccounts": "{reusedCount} Tài khoản",
+  "@homeReusedCountAccounts": {
+    "placeholders": {
+      "reusedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "homeSearchWeakReusedOrBreached": "Tìm mục yếu, trùng hoặc rò rỉ...",
+  "homeFixPasswords": "Đổi mật khẩu",
+  "homeNoLoginAccountsYet": "Chưa có tài khoản đăng nhập",
+  "homeStrong": "Mạnh",
+  "homeStrongPasswords": "Mật khẩu mạnh",
+  "homeUnique": "Không trùng",
+  "homeUniquePasswords": "Không trùng lặp",
+  "homeNotBreached": "Chưa rò rỉ",
+  "homeTwoFaEnabled": "Có 2FA",
+  "homePasskeyEnabled": "Có Passkey",
+  "homeAllClearWave": "Đạt hết",
+  "homeIssuesToFix": "{issues} cần xử lý",
+  "@homeIssuesToFix": {
+    "placeholders": {
+      "issues": {
+        "type": "int"
+      }
+    }
+  },
+  "homeLabelHealthyTotalAccounts": "{label} · {healthy}/{total} tài khoản",
+  "@homeLabelHealthyTotalAccounts": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "healthy": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "homeGeneratedPassword": "Mật khẩu tạo nhanh",
+  "homeGeneral": "Chung",
+  "homeEnvironment": "Môi trường",
+  "homeCardholder": "Chủ thẻ",
+  "homeAccount": "Tài khoản",
+  "homeSecretKey": "Khóa bí mật",
+  "homeCardNumber": "Số thẻ",
+  "homePassword": "Mật khẩu",
+  "homeUpdated": "Mới sửa",
+  "homeCopiedCheck": "Đã chép ✓",
+  "homeCopy": "Sao chép",
+  "homeViewDetails": "Xem chi tiết",
+  "homeNoUpdateTime": "Chưa có thời gian cập nhật",
+  "homeDayMonthHourMinuteUpdated": "Cập nhật · {day}/{month} {hour}:{minute}",
+  "@homeDayMonthHourMinuteUpdated": {
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "month": {
+        "type": "int"
+      },
+      "hour": {
+        "type": "String"
+      },
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "homeScanning": "Đang quét...",
+  "homeCheckedCheck": "Đã kiểm tra ✓",
+  "homeDisabled": "Chưa bật",
+  "homeSecurityVault": "Kho bảo mật",
+  "homeTapTheChartForDetails": "Chạm biểu đồ để xem chi tiết",
+  "homeBack": "Quay lại",
+  "homeSwipe": "Vuốt thêm",
+  "homeViewAll": "Xem tất cả",
+  "homeNoTwoFaYet": "Chưa có mã 2FA",
+  "homeCopied": "Đã chép",
+  "homePIN": "Mã PIN",
+  "homeNew": "Đổi ngay",
+  "homeQuickGen": "Tạo nhanh",
+  "home6DigitRandom": "6 số ngẫu nhiên",
+  "homeRandom": "Ngẫu nhiên",
+  "homeFrequentlyUsed": "Thường dùng",
+  "homeNoFrequentItemsYet": "Chưa có mục thường dùng",
+  "homeRecentActivity": "Mới tạo & Cập nhật",
+  "homeCustomizeTitle": "Tùy biến giao diện Home",
+  "homeCollapse": "Thu gọn",
+  "homeExpand": "Mở rộng",
+  "customizeWaveChartAndAlerts": "Biểu đồ sóng & {alertsCount} mục cần xử lý",
+  "@customizeWaveChartAndAlerts": {
+    "placeholders": {
+      "alertsCount": {
+        "type": "int"
+      }
+    }
+  },
+  "customizeSearchAndQRScan": "Tìm kiếm & Quét QR",
+  "customizeFindLoginsTwoFaAndKeys": "Tìm mật khẩu, 2FA & tạo khóa",
+  "customizeFavorites": "Yêu thích",
+  "customizeFavCountPinnedAccounts": "{favCount} tài khoản ghim vuốt ngang",
+  "@customizeFavCountPinnedAccounts": {
+    "placeholders": {
+      "favCount": {
+        "type": "int"
+      }
+    }
+  },
+  "customizeLiveTwoFaCode": "Mã 2FA trực tiếp",
+  "customizeLiveTOTPCountdownAnd1": "Đếm ngược TOTP & sao chép 1 chạm",
+  "customizeQuickGenerator": "Tạo nhanh mật khẩu",
+  "customizeGenerateAndCopyRightOn": "Sinh & sao chép ngay tại đây",
+  "customizeRecentlyCreatedAndEditedItems": "Hoạt động thay đổi gần đây",
+  "customizeFrequent": "Thường dùng",
+  "customizeQuickAccessItemsFromYour": "Mục truy cập nhanh trong kho",
+  "customizeHomeTitle": "Tùy chỉnh trang chủ",
+  "customizeToggleAndReorderWidgets": "Bật/tắt & sắp xếp widget",
+  "customizeChooseVisibleCardsAndReorder": "Chọn thẻ hiển thị và đổi thứ tự trên Trang chủ.",
+  "customizeEnabledCountTotalOn": "{enabledCount} / {total} bật",
+  "@customizeEnabledCountTotalOn": {
+    "placeholders": {
+      "enabledCount": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "customizeResetToDefaults": "Khôi phục mặc định",
+  "searchSearchPasswordsTwoFaCardsNotes": "Tìm mật khẩu, 2FA, thẻ, ghi chú...",
+  "searchClearHistory": "Xóa lịch sử",
+  "searchNoRecentSearches": "Chưa có lịch sử tìm kiếm gần đây.",
+  "searchBrowseByCategory": "Tìm nhanh theo loại mục",
+  "searchTwoFaCodes": "Mã 2FA",
+  "searchCountCodes": "{count} mã",
+  "@searchCountCodes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchBanks": "Ngân hàng",
+  "searchCountAccounts": "{count} tài khoản",
+  "@searchCountAccounts": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchCountCards": "{count} thẻ",
+  "@searchCountCards": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchCrypto": "Ví Crypto",
+  "searchCountWallets": "{count} ví",
+  "@searchCountWallets": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchLocked": "Đã khóa",
+  "searchCountDocs": "{count} tài liệu",
+  "@searchCountDocs": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchSmartSuggestions": "Gợi ý thông minh",
+  "searchWeakAndReusedPasswords": "Mật khẩu yếu & trùng lặp",
+  "searchNothingToReview": "Không có mục cần kiểm tra",
+  "searchItemsToReview": "{totalIssues} mục cần kiểm tra ngay",
+  "@searchItemsToReview": {
+    "placeholders": {
+      "totalIssues": {
+        "type": "int"
+      }
+    }
+  },
+  "searchFrequentAndFavorites": "Mục hay truy cập & Yêu thích",
+  "searchCountPinnedItems": "{count} tài khoản đã ghim",
+  "@searchCountPinnedItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchTotalQueryResultsFor": "{total} kết quả cho \"{query}\"",
+  "@searchTotalQueryResultsFor": {
+    "placeholders": {
+      "total": {
+        "type": "int"
+      },
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "searchBestMatch": "Phù hợp nhất",
+  "searchBestMatchExact": "Khớp chính xác nhất",
+  "searchCopyPassword": "Chép mật khẩu",
+  "searchACCOUNTSAndKEYS": "TÀI KHOẢN & KHÓA ({count})",
+  "@searchACCOUNTSAndKEYS": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchCountVAULTDOCUMENTS": "TÀI LIỆU VAULT+ ({count})",
+  "@searchCountVAULTDOCUMENTS": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchVaultPlusEncrypted": "Vault+ · Đã mã hóa",
+  "syncConflictTitleShort": "Xung đột đồng bộ",
+  "syncNoPendingSyncConflicts": "Không có xung đột đồng bộ nào đang chờ.",
+  "syncSimulate409Conflict": "Mô phỏng xung đột 409",
+  "syncUnknownTime": "Không rõ thời gian",
+  "syncDayMonthYearHourMinute": "{day}/{month}/{year} · {hour}:{minute}",
+  "@syncDayMonthYearHourMinute": {
+    "placeholders": {
+      "day": {
+        "type": "int"
+      },
+      "month": {
+        "type": "int"
+      },
+      "year": {
+        "type": "int"
+      },
+      "hour": {
+        "type": "String"
+      },
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "syncThisItemWasModifiedOn": "Mục này đã được chỉnh sửa trên 2 thiết bị khi ngoại tuyến.",
+  "syncVersionOnThisDevice": "Bản trên thiết bị này",
+  "syncAndroidMobile": "Android · OpenVault Mobile",
+  "syncCloudVersion": "Bản từ Đám mây",
+  "syncCloudSync": "Máy chủ đồng bộ",
+  "syncApplySelectedVersion": "Áp dụng phiên bản đã chọn",
+  "syncKeepBothAs2Separate": "Giữ cả hai thành 2 mục riêng",
+  "syncSelected": "Đã chọn",
+  "syncSelect": "Chọn",
+  "vaultNameCopied": "Đã sao chép {name}",
+  "@vaultNameCopied": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultFolderName": "Tên thư mục",
+  "vaultCreate": "Tạo",
+  "vaultVault": "Kho lưu trữ",
+  "vault0SavedItems": "0 mục đã lưu",
+  "vaultYourVaultIsEmpty": "Kho lưu trữ của bạn đang trống",
+  "vaultStartStoringYourFirstPasswords": "Bắt đầu lưu mật khẩu, thẻ thanh toán và khóa bảo mật đầu tiên chỉ trong vài giây.",
+  "vaultAddFirstItem": "Thêm mục đầu tiên",
+  "vaultVaultItems": "Kho Lưu Trữ",
+  "vaultEncryptedItemsAES256": "{count} mục đã mã hóa · AES-256",
+  "@vaultEncryptedItemsAES256": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultQuickSearchInVault": "Tìm nhanh trong kho...",
+  "vaultPinnedCategories": "Loại mục đã ghim",
+  "vaultCustomize": "Tùy chỉnh",
+  "vaultAllItemTypes": "Tất cả loại mục",
+  "vaultIdentitiesAPIsCryptoWalletsServers": "Danh tính, API, Ví crypto, Máy chủ...",
+  "vaultNew": "+ Tạo mới",
+  "vaultAccountsAndPasswords": "Tài khoản & mật khẩu",
+  "vaultCardsAndPayments": "Thẻ & thanh toán",
+  "vaultAccountsAndBanks": "Số tài khoản & ngân hàng",
+  "vaultNotesAndDocuments": "Ghi chú & tài liệu",
+  "vaultPersonalDetails": "Thông tin cá nhân",
+  "vaultWiFiNetworks": "Mạng & mật khẩu Wi-Fi",
+  "vaultSavedItems": "Mục đã lưu",
+  "vaultCountSubtitleItems": "{count} mục · {subtitle}",
+  "@vaultCountSubtitleItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "subtitle": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultUnpin1ItemBeforeAdding": "Bỏ ghim 1 mục trước khi thêm mới (tối đa 4)",
+  "vaultChooseUpTo4Items": "Chọn tối đa 4 mục hiển thị",
+  "vaultPinned": "Đang ghim",
+  "vaultDragARowToReorder": "Kéo một hàng để đổi thứ tự · tự động lưu",
+  "vaultPrimary": "Thẻ chính",
+  "vaultTile1": "Ô nhỏ 1",
+  "vaultTile2": "Ô nhỏ 2",
+  "vaultFullStrip": "Dải ngang",
+  "vaultCountSlotTagItems": "{count} mục · {slotTag}",
+  "@vaultCountSlotTagItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "slotTag": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultCategories": "Danh mục",
+  "vaultUnpin1ToAdd": "Bỏ ghim 1 mục để thêm",
+  "vaultRecentlyDeleted": "Mục đã xóa gần đây",
+  "vaultItemTypesCount": "16 loại mục · {count} mục",
+  "@vaultItemTypesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultPopular": "Phổ biến",
+  "vaultFinanceAndMemberships": "Tài chính & Thành viên",
+  "vaultDocumentsAndPersonal": "Giấy tờ & Hồ sơ",
+  "vaultDeveloperAndNetwork": "Kỹ thuật & Mạng",
+  "vaultRestoreDeletedItemsWithin30": "Khôi phục mục đã xóa trong 30 ngày",
+  "vaultCountAll": "Tất cả ({count})",
+  "@vaultCountAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCountLogins": "Đăng nhập ({count})",
+  "@vaultCountLogins": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultAPIAndKey": "API & Key ({count})",
+  "@vaultAPIAndKey": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCountServers": "Máy chủ ({count})",
+  "@vaultCountServers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultEndToEndAES256": "Mã hóa AES-256 đầu cuối",
+  "vaultNoMatchingItemsInFolder": "Chưa có mục nào phù hợp",
+  "vaultQuickAccess": "Truy cập nhanh",
+  "vaultMoreInFolder": "Tài khoản & Hạ tầng",
+  "vaultCardNumbersExpiryAndCVV": "Số thẻ, hạn dùng & mã CVV",
+  "vaultAccountNumbersSWIFTAndBranch": "Số tài khoản, SWIFT & chi nhánh",
+  "vaultWalletAddressesAndRecoveryPhrases": "Địa chỉ ví & cụm từ khôi phục",
+  "vaultMemberIDsAndFastScan": "Mã hội viên & mã vạch quét nhanh",
+  "vaultPassportsAndTravelDocuments": "Hộ chiếu & thông tin xuất nhập cảnh",
+  "vaultNationalIDAndIdentityCards": "Căn cước công dân & giấy tờ định danh",
+  "vaultNationalAndInternationalLicenses": "Giấy phép lái xe quốc gia & quốc tế",
+  "vaultHealthInsuranceBloodTypeAnd": "Bảo hiểm y tế, nhóm máu & liên hệ khẩn cấp",
+  "vaultRecoveryKeysSafeCodesAnd": "Mã khôi phục, khóa két & văn bản riêng tư",
+  "vaultAddressAndContactAutofillProfiles": "Hồ sơ tự động điền địa chỉ & liên hệ",
+  "vaultSoftwareLicenseKeysAndSubscriptions": "License key bản quyền & gói đăng ký",
+  "vaultPublicKeysPrivateKeysAnd": "Khóa công khai, khóa bí mật & fingerprint",
+  "vaultSecretTokensWebhookSecretsAnd": "Secret token, webhook secret & OAuth key",
+  "vaultIPsSSHPortsRootCredentials": "IP, cổng SSH, tài khoản root & cơ sở dữ liệu",
+  "vaultSSIDsPasswordsAndQRSharing": "Tên mạng SSID, mật khẩu & mã QR chia sẻ",
+  "vaultSavedPassports": "Hồ sơ đang lưu",
+  "vaultIdentityCards": "Thẻ định danh",
+  "vaultAvailableLicenses": "Giấy phép hiện có",
+  "vaultHealthRecords": "Hồ sơ sức khỏe",
+  "vaultAllNotes": "Tất cả ghi chú",
+  "vaultAutofillProfiles": "Hồ sơ tự động điền",
+  "vaultActiveLicenses": "Bản quyền đang dùng",
+  "vaultAuthenticationKeys": "Khóa xác thực",
+  "vaultTokensAndAPIKeys": "Token & API Key",
+  "vaultServerInfrastructure": "Hạ tầng máy chủ",
+  "vaultSavedNetworks": "Điểm phát đã lưu",
+  "vaultChecking": "Thanh toán",
+  "vaultSavings": "Tiết kiệm",
+  "vaultValid": "Còn hiệu lực",
+  "vaultExpiring": "Sắp hết hạn",
+  "vaultChipID": "CCCD gắn chip",
+  "vaultClassB2": "Hạng B2",
+  "vaultInsurance": "Bảo hiểm",
+  "vaultRecovery": "Mã khôi phục",
+  "vaultDeveloper": "Lập trình",
+  "vaultUtilitiesAndDesign": "Tiện ích & Thiết kế",
+  "vaultInfraAndGit": "Hạ tầng & Git",
+  "vaultOffice": "Văn phòng",
+  "vaultHome": "Nhà riêng",
+  "vaultNoItemsYet": "Chưa có mục {kindLabel}",
+  "@vaultNoItemsYet": {
+    "placeholders": {
+      "kindLabel": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultAddItem": "Thêm mục mới",
+  "vaultAutomaticRenewalReminder6Months": "Nhắc gia hạn tự động trước 6 tháng khi hộ chiếu sắp hết hiệu lực.",
+  "vaultCountExpiring": "Sắp hết hạn ({count})",
+  "@vaultCountExpiring": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCountDeveloper": "Kỹ thuật ({count})",
+  "@vaultCountDeveloper": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultCountFinance": "Tài chính ({count})",
+  "@vaultCountFinance": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultTrashRecentlyDeleted": "Đã xóa gần đây",
+  "vaultPermanentlyPurgedAfter30Days": "Tự động xóa vĩnh viễn sau 30 ngày",
+  "vaultEmptyTrashTitle": "Dọn sạch thùng rác?",
+  "vaultAllItemsInTrashWill": "Tất cả {count} mục trong thùng rác sẽ bị xóa vĩnh viễn và không thể khôi phục.",
+  "@vaultAllItemsInTrashWill": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultEmptyTrashAction": "Xóa tất cả",
+  "vaultTrashEmptied": "Đã dọn sạch thùng rác",
+  "vaultPendingRestore": "Chờ khôi phục",
+  "vaultNoDeletedItems": "Không có mục nào đã xóa",
+  "vaultDeletedItemsRemainSafelyHere": "Mọi mục đã xóa sẽ được giữ an toàn tại đây trong 30 ngày trước khi hủy vĩnh viễn.",
+  "vaultDeleted": "Đã xóa",
+  "vaultDaysDLeft": "Còn {days} ngày",
+  "@vaultDaysDLeft": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultDeleteItemPermanently": "Xóa vĩnh viễn mục này?",
+  "vaultWillBePermanentlyDeletedAnd": "Mục \"{name}\" sẽ bị xóa vĩnh viễn và không thể khôi phục.",
+  "@vaultWillBePermanentlyDeletedAnd": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultDeleteForeverConfirm": "Xóa vĩnh viễn",
+  "vaultRestoredItemsReturnToTheir": "Khi khôi phục, mục sẽ trở lại đúng thư mục ban đầu và đồng bộ ngay trên các thiết bị của bạn.",
+  "generator6Digits": "6 số",
+  "generatorADVANCEDRULES": "QUY TẮC NÂNG CAO",
+  "generatorAvoidAa11InARow": "Tránh aa, 11, ## liên tiếp",
+  "generatorAvoidAmbiguousCharacters": "Tránh ký tự dễ nhầm",
+  "generatorCHARACTERSETS": "THÀNH PHẦN KÝ TỰ",
+  "generatorCapitalizeWords": "Viết hoa chữ cái đầu",
+  "generatorChars": "{outputLength} ký tự",
+  "@generatorChars": {
+    "placeholders": {
+      "outputLength": {
+        "type": "int"
+      }
+    }
+  },
+  "generatorCopyUsePassword": "Sao chép & Dùng mật khẩu",
+  "generatorDigits": "{pinLength} số",
+  "@generatorDigits": {
+    "placeholders": {
+      "pinLength": {
+        "type": "int"
+      }
+    }
+  },
+  "generatorDigits2": "Chữ số",
+  "generatorEFFPassphrase": "Cụm từ",
+  "generatorExclude0O1LI": "Loại bỏ 0, O, 1, l, I",
+  "generatorIncludeNumber": "Chèn kèm chữ số",
+  "generatorLENGTH": "ĐỘ DÀI",
+  "generatorLegacySystemCompatibility": "Tương thích hệ thống cũ",
+  "generatorLowercase": "Chữ thường",
+  "generatorMax": "Tối đa",
+  "generatorMemorable": "Dễ đọc",
+  "generatorNoAdjacentDuplicates": "Không lặp ký tự liền kề",
+  "generatorPIN": "Mã PIN",
+  "generatorPassword": "Mật khẩu",
+  "generatorPasswordGenerator": "Tạo Mật Khẩu",
+  "generatorQUICKPRESETS": "MẪU NHANH",
+  "generatorQuickDashboard": "Bảng điều khiển nhanh",
+  "generatorRandomPassword": "Ngẫu nhiên",
+  "generatorSpace": "Khoảng trắng",
+  "generatorStandard": "Chuẩn",
+  "generatorStartWithLetter": "Bắt đầu bằng chữ cái",
+  "generatorStrong": "Tuyệt vời",
+  "generatorSymbolCharacterSet": "Nhóm ký tự đặc biệt",
+  "generatorSymbolPresetBasicLabel": "Cơ bản (!@#)",
+  "generatorSymbolPresetBasicShortLabel": "Cơ bản",
+  "generatorSymbolPresetFullLabel": "!@#$%&*?",
+  "generatorSymbolPresetFullShortLabel": "Đầy đủ",
+  "generatorSymbolPresetUrlSafe": "An toàn URL",
+  "generatorSymbols": "Ký tự",
+  "generatorUppercase": "Chữ hoa",
+  "generatorWORDS": "SỐ TỪ",
+  "generatorWords": "{words} từ",
+  "@generatorWords": {
+    "placeholders": {
+      "words": {
+        "type": "int"
+      }
+    }
+  },
+  "totp2FAAuthenticator": "Mã Xác Thực 2FA",
+  "totp2FAQRCodeRecognized": "Đã nhận diện mã QR 2FA",
+  "totpAlignThe2FAQRCodeInside": "Căn chỉnh mã QR 2FA vào trong khung",
+  "totpAllAccounts": "Tất cả tài khoản",
+  "totpAttachThis2FACodeToA": "Gắn mã 2FA vào mục đăng nhập đã lưu",
+  "totpAttachTo": "Gắn vào {name}",
+  "@totpAttachTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "totpAutoMatched": "Khớp tự động",
+  "totpBase32SecretOrOtpauthURI": "Khóa Base32 hoặc otpauth://",
+  "totpCameraPermissionIsOffEnableIt": "OpenVault chưa được cấp quyền camera. Vào Cài đặt hệ thống > Ứng dụng > OpenVault > Quyền > Camera để bật, hoặc nhập khóa thủ công bên dưới.",
+  "totpCameraUnavailableOnThisDeviceEnter": "Không mở được camera trên thiết bị này. Anh nhập khóa thủ công bên dưới nhé.",
+  "totpChange": "Đổi",
+  "totpChooseAnAccountToSaveThe": "Chọn tài khoản để lưu khóa xác thực vừa quét",
+  "totpChooseAnotherLoginAccount": "Chọn tài khoản đăng nhập khác",
+  "totpClipboardIsEmptyEnterKeyManually": "Clipboard đang trống — hãy chọn Nhập thủ công",
+  "totpCodes": "{listItemsLength} mã",
+  "@totpCodes": {
+    "placeholders": {
+      "listItemsLength": {
+        "type": "int"
+      }
+    }
+  },
+  "totpContinueToLink": "Tiếp tục liên kết",
+  "totpCopied2FAAutoClearsIn20s": "Đã sao chép mã 2FA {name} · tự xóa sau 20s",
+  "@totpCopied2FAAutoClearsIn20s": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "totpCopy": "Sao chép",
+  "totpCreateANewItemWithThis": "Tạo mới mục {issuerName} và lưu sẵn khóa 2FA này",
+  "@totpCreateANewItemWithThis": {
+    "placeholders": {
+      "issuerName": {
+        "type": "String"
+      }
+    }
+  },
+  "totpCreateNewItem": "Tạo mục mới",
+  "totpCreateNewLoginItem": "Tạo mục đăng nhập mới",
+  "totpEnterSecretKeyManually": "Nhập khóa bí mật thủ công",
+  "totpExpiresIn": "Còn",
+  "totpHas2FAOverwrite": "Đã có 2FA (ghi đè)",
+  "totpInvalid2FASecretOrOtpauthURI": "Khóa 2FA hoặc URI không hợp lệ",
+  "totpLink2FACode": "Liên kết mã 2FA",
+  "totpLinkingOption": "Phương án liên kết",
+  "totpNo2FACodesYet": "Chưa có mã xác thực 2FA",
+  "totpNo2FAYet": "Chưa có 2FA",
+  "totpPasteURIKeyFromClipboard": "Dán URI / Khóa từ Clipboard",
+  "totpScan2FAQRCode": "Quét mã QR 2FA",
+  "totpSearchServiceOrEmail": "Tìm dịch vụ hoặc email...",
+  "totpTapAnyRowToCopyIts": "Chạm vào bất kỳ dòng nào để sao chép mã 2FA",
+  "totpTryAnotherKeyword": "Thử từ khóa khác.",
+  "totpUpdateExistingAccount": "Cập nhật tài khoản có sẵn",
+  "vaultPlus12CharsRecommended": "Khuyến nghị 12+ ký tự",
+  "vaultPlus15MinuteCooldown": "Tạm khóa 15 phút",
+  "vaultPlus15MinuteCooldownAfter5Wrong": "Khóa 15 phút sau 5 lần thử sai liên tiếp",
+  "vaultPlus32CharacterRecoveryKey": "Mã khôi phục 32 ký tự",
+  "vaultPlusAES256GCMLocked": "AES-256-GCM · Đang khóa",
+  "vaultPlusAES256Offline": "AES-256 · Ngoại tuyến",
+  "vaultPlusAdd": "Thêm",
+  "vaultPlusAddDocument": "Thêm tài liệu",
+  "vaultPlusAddPDFsGalleryPhotosRAMCamera": "Thêm PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo ghi chú nhanh mã hóa.",
+  "vaultPlusAddToVault": "Thêm vào Vault+",
+  "vaultPlusAlignDocumentInsideFrameNeverSaved": "Căn chỉnh tài liệu vào khung — không bao giờ lưu vào Thư viện ảnh",
+  "vaultPlusAllFolders": "Tất cả thư mục",
+  "vaultPlusAtLeast12Characters": "Tối thiểu 12 ký tự",
+  "vaultPlusAuthenticationPassphrase": "Xác thực & Mật khẩu",
+  "vaultPlusAutoLockAfter": "Tự động khóa sau",
+  "vaultPlusAvailableOffline": "Đã lưu xem ngoại tuyến",
+  "vaultPlusAvailableOffline2": "Sẵn sàng ngoại tuyến",
+  "vaultPlusBiometricAuthenticationFailedOrUnavailable": "Xác thực sinh trắc học thất bại hoặc chưa khả dụng",
+  "vaultPlusBiometricUnlock": "Mở khóa bằng vân tay",
+  "vaultPlusBlockScreenshotsRecordingInVault": "Chặn chụp & quay màn hình trong Vault+",
+  "vaultPlusBrowseSystemFilesSAF": "Duyệt tệp hệ thống (SAF)",
+  "vaultPlusCannotBeUndone": "Không thể hoàn tác",
+  "vaultPlusCaptureDirectlyIntoRAMNeverSaved": "Chụp trực tiếp vào RAM — không lưu vào Thư viện ảnh",
+  "vaultPlusCaptureToRAM": "Chụp vào RAM",
+  "vaultPlusChangeMasterPassphrase": "Đổi mật khẩu chính",
+  "vaultPlusChangeVaultPassphrase": "Đổi mật khẩu Vault+",
+  "vaultPlusChooseDestinationFolder": "Chọn thư mục đích",
+  "vaultPlusChoosePDFDocumentsOrRecords": "Chọn tệp PDF hoặc hồ sơ từ thiết bị",
+  "vaultPlusChoosePhotos": "Chọn ảnh",
+  "vaultPlusClose": "Đóng",
+  "vaultPlusCloudOnly": "Chỉ đám mây",
+  "vaultPlusConfirmNewPassphrase": "Xác nhận mật khẩu mới",
+  "vaultPlusConfirmPassphrase": "Xác nhận mật khẩu",
+  "vaultPlusContainedFilesRemainSafeInRoot": "Tệp bên trong vẫn được giữ an toàn ở Thư mục gốc",
+  "vaultPlusContinue": "Tiếp tục",
+  "vaultPlusContinueToVault": "Tiếp tục vào Vault+",
+  "vaultPlusCooldownActive15MinLockAfter": "Đang tạm khóa 15 phút sau nhiều lần nhập sai",
+  "vaultPlusCopiedRecoveryKey": "Đã sao chép Khóa Khôi Phục",
+  "vaultPlusCopyKey": "Sao chép khóa",
+  "vaultPlusCreateAnIndependentPassphraseForYour": "Tạo mật khẩu chính độc lập cho Két Cá Nhân. Khóa SafeKey 64-byte sẽ được sinh và mã hóa cục bộ ngay trên thiết bị.",
+  "vaultPlusCreateFolder": "Tạo thư mục",
+  "vaultPlusCreateNewFolder": "Tạo thư mục mới",
+  "vaultPlusCreateNewFolderMove": "Tạo thư mục mới & Di chuyển",
+  "vaultPlusCreateVaultGetRecoveryKey": "Tạo Vault+ & Lấy Khóa Khôi Phục",
+  "vaultPlusCreated": "Ngày tạo",
+  "vaultPlusCurrentPassphrase": "Mật khẩu hiện tại",
+  "vaultPlusCurrentPassphraseDoesNotMatch": "Mật khẩu hiện tại không đúng",
+  "vaultPlusDangerZone": "Vùng nguy hiểm",
+  "vaultPlusDecryptedBytesInRAM": "Đã giải mã {bytesLength} byte trong RAM.",
+  "@vaultPlusDecryptedBytesInRAM": {
+    "placeholders": {
+      "bytesLength": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultPlusDeleteFile": "Xóa tệp",
+  "vaultPlusDeleteFolder": "Xóa thư mục",
+  "vaultPlusDeleteForever": "Xóa vĩnh viễn",
+  "vaultPlusDocumentDetails": "Chi tiết tài liệu",
+  "vaultPlusDocumentTitle": "Tên tài liệu",
+  "vaultPlusDocuments": "tài liệu",
+  "vaultPlusDocumentsFolders": "Tài liệu & Thư mục",
+  "vaultPlusDownload": "Tải xuống",
+  "vaultPlusDownloadDecryptInRAMNoPlaintext": "Tải & giải mã trong RAM, không ghi tệp rõ ra đĩa",
+  "vaultPlusDownloadDecryptRAM": "Tải & giải mã (RAM)",
+  "vaultPlusEditingADocumentNoteDoesNot": "Sửa ghi chú của tài liệu hiện chưa đồng bộ lên máy chủ trong bản này.",
+  "vaultPlusEmergencyRecoveryKey": "Khóa Khôi Phục Khẩn Cấp",
+  "vaultPlusEncryptedContainerMetadata": "Siêu dữ liệu vùng chứa mã hóa",
+  "vaultPlusEncryptedLocallyWithAES256GCM": "Mã hóa cục bộ AES-256-GCM trước khi đồng bộ",
+  "vaultPlusEncryptedLocallyWithAES256GCM2": "Mã hóa cục bộ bằng chuẩn AES-256-GCM",
+  "vaultPlusEncryptedQuickNote": "Ghi chú nhanh mã hóa",
+  "vaultPlusEncryptedQuickNote2": "Ghi chú nhanh mã hóa",
+  "vaultPlusEnterRecoveryKey": "Nhập khóa khôi phục",
+  "vaultPlusEnterVaultMasterPassphrase": "Nhập mật khẩu chính Vault+",
+  "vaultPlusEnterYour32CharRecoveryKey": "Nhập Khóa Khôi Phục 32 ký tự để mở khóa và thiết lập mật khẩu chính mới cho Vault+.",
+  "vaultPlusEraseAllFilesFoldersKeys": "Xóa toàn bộ tệp, thư mục & khóa",
+  "vaultPlusFailed": "Sai",
+  "vaultPlusFair": "Trung bình",
+  "vaultPlusFavorite": "Yêu thích",
+  "vaultPlusFavorites": "Yêu thích",
+  "vaultPlusFilesAreEncryptedLocallyOnDevice": "Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên",
+  "vaultPlusFilesFolders": "{documentsLength} tệp · {foldersLength} thư mục",
+  "@vaultPlusFilesFolders": {
+    "placeholders": {
+      "documentsLength": {
+        "type": "int"
+      },
+      "foldersLength": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultPlusFilesFolders2": "Tệp & Thư mục",
+  "vaultPlusFolderName": "Tên thư mục",
+  "vaultPlusFolders": "{foldersLength} thư mục",
+  "@vaultPlusFolders": {
+    "placeholders": {
+      "foldersLength": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultPlusFoldersSyncEncryptedAcrossYourSigned": "Thư mục được đồng bộ mã hóa trên các thiết bị đã đăng nhập.",
+  "vaultPlusForgotPassphrase": "Quên mật khẩu?",
+  "vaultPlusGenerateNewRecoveryKeyAfterRecovery": "Tạo Khóa Khôi Phục mới sau khi khôi phục",
+  "vaultPlusGood": "Khá",
+  "vaultPlusGroupDocumentsIntoAnEncryptedFolder": "Phân loại tài liệu vào thư mục riêng",
+  "vaultPlusGroupRelatedVaultDocumentsTogether": "Nhóm các tài liệu Vault+ liên quan lại với nhau",
+  "vaultPlusISavedMyRecoveryKeyIn": "Tôi đã sao lưu Khóa Khôi Phục ở nơi an toàn",
+  "vaultPlusIncorrectVaultPassphrase": "Mật khẩu Vault+ không đúng",
+  "vaultPlusInitializeSafeKey": "Khởi tạo SafeKey",
+  "vaultPlusInvalidRecoveryKey": "Khóa khôi phục không hợp lệ",
+  "vaultPlusIsolatedDocumentSpace": "Không gian tài liệu bảo mật",
+  "vaultPlusItems": "tài liệu",
+  "vaultPlusLocalAES256": "AES-256 Cục bộ",
+  "vaultPlusLocalAES256GCM": "AES-256-GCM Cục bộ",
+  "vaultPlusLocallyEncryptedPrivateNote": "Ghi chú cục bộ được mã hóa",
+  "vaultPlusLock": "Khóa",
+  "vaultPlusLockImmediatelyWhenLeavingVault": "Tự khóa ngay khi rời khỏi Vault+",
+  "vaultPlusLockOnExit": "Khóa khi thoát",
+  "vaultPlusLockoutOnFailedAttempts": "Tạm khóa khi nhập sai",
+  "vaultPlusMIMEType": "Định dạng MIME",
+  "vaultPlusMasterPassword": "Mật khẩu chính (Master Password)",
+  "vaultPlusMin": "{mins} phút",
+  "@vaultPlusMin": {
+    "placeholders": {
+      "mins": {
+        "type": "int"
+      }
+    }
+  },
+  "vaultPlusMove": "Di chuyển \"{title}\"",
+  "@vaultPlusMove": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultPlusMoveToFolder": "Di chuyển vào thư mục",
+  "vaultPlusMultipleIncorrectPassphrasesDetectedWaitFor": "Phát hiện nhiều lần nhập sai mật khẩu liên tiếp. Vui lòng chờ hết thời gian hoặc khôi phục ngay.",
+  "vaultPlusNeverShareThisKeyOpenVaultCannot": "Không chia sẻ khóa này với bất kỳ ai. OpenVault không thể đặt lại khóa giúp bạn.",
+  "vaultPlusNewFolder": "Thư mục mới",
+  "vaultPlusNewMasterPassphrase": "Mật khẩu chính mới",
+  "vaultPlusNewPassphrase": "Mật khẩu mới",
+  "vaultPlusNoDiskWriteRAMOnly": "Không ghi đĩa · Chỉ lưu RAM",
+  "vaultPlusNoDocumentsInVaultYet": "Chưa có tài liệu trong Vault+",
+  "vaultPlusNoMatchingDocuments": "Không tìm thấy tài liệu phù hợp",
+  "vaultPlusNote": "Ghi chú · {title}",
+  "@vaultPlusNote": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultPlusNoteTitle": "Tiêu đề ghi chú",
+  "vaultPlusOfflineStorage": "Bộ nhớ ngoại tuyến",
+  "vaultPlusOnboardingSlide1Body": "Lưu trữ những tài liệu nhạy cảm nhất — CCCD, hộ chiếu, bằng lái xe, hồ sơ y tế PDF và ảnh riêng tư (tối đa 5 MB mỗi tệp).",
+  "vaultPlusOnboardingSlide1Title": "Két Cá Nhân Tách Biệt",
+  "vaultPlusOnboardingSlide2Body": "Vận hành bằng khóa SafeKey 64-byte độc lập, tách biệt hoàn toàn khỏi kho chính. Mọi tệp đều được mã hóa AES-256-GCM trước khi tải lên.",
+  "vaultPlusOnboardingSlide2Title": "Kiến Trúc SafeKey Độc Lập",
+  "vaultPlusOnboardingSlide3Body": "Chống chụp màn hình, tự động khóa thông minh, khóa chờ 15 phút khi nhập sai mật khẩu 5 lần và khôi phục ngoại tuyến qua Khóa Khôi Phục.",
+  "vaultPlusOnboardingSlide3Title": "Bảo Vệ Chủ Động Đa Lớp",
+  "vaultPlusOnboardingSlide4Body": "Thiết lập Mật Khẩu Chính riêng ngay bây giờ. Bạn có thể bật Mở khóa bằng Vân tay trong phần Cài đặt Vault+ ngay sau đó.",
+  "vaultPlusOnboardingSlide4Title": "Sẵn Sàng Tạo Vault+",
+  "vaultPlusOpenFolder": "Mở thư mục",
+  "vaultPlusOriginalSize": "Kích thước gốc",
+  "vaultPlusPDFDocument": "Tài liệu PDF",
+  "vaultPlusPassphraseMustBeAtLeast8": "Mật khẩu phải có ít nhất 8 ký tự",
+  "vaultPlusPassphraseStandard": "Tiêu chuẩn mật khẩu",
+  "vaultPlusPassphrasesDoNotMatch": "Mật khẩu xác nhận không khớp",
+  "vaultPlusPermanentlyDeleteVault": "Xóa vĩnh viễn Vault+",
+  "vaultPlusPhotoFromLibrary": "Ảnh từ thư viện",
+  "vaultPlusPickPhotosFromBuiltInSecure": "Chọn ảnh từ trình chọn bảo mật tích hợp",
+  "vaultPlusQuickUnlockAfterSetup": "Mở nhanh két sau khi khởi tạo",
+  "vaultPlusR2D1Data": "Dữ liệu R2 & D1",
+  "vaultPlusRAMOnly": "Không lưu tạm",
+  "vaultPlusRAMPrivateCamera": "Camera RAM bảo mật",
+  "vaultPlusReEnterMasterPassphrase": "Nhập lại mật khẩu chính",
+  "vaultPlusReWrapSafeKeyWithANew": "Bọc lại SafeKey bằng mật khẩu mới",
+  "vaultPlusRecentPDFs": "Tệp PDF gần đây",
+  "vaultPlusRecoverVault": "Khôi phục Vault+",
+  "vaultPlusRecoverWithKey": "Khôi phục bằng Khóa",
+  "vaultPlusRecoverWithRecoveryKey": "Khôi phục bằng Khóa Khôi Phục",
+  "vaultPlusRecoveryKeyIsNotAvailableIn": "Khóa khôi phục chưa sẵn sàng trên phiên này. Không thể tiếp tục cho tới khi khóa thật được tạo.",
+  "vaultPlusRegenerateKey": "Tạo lại khóa",
+  "vaultPlusRemoveFavorite": "Bỏ yêu thích",
+  "vaultPlusRename": "Đổi tên",
+  "vaultPlusRenameDocument": "Đổi tên tài liệu",
+  "vaultPlusRenameFolder": "Đổi tên thư mục",
+  "vaultPlusResetVault": "Đặt lại Vault+",
+  "vaultPlusRoot": "Thư mục gốc",
+  "vaultPlusRootFolderVault": "Thư mục gốc (Vault+)",
+  "vaultPlusSafeKey": "Khóa SafeKey",
+  "vaultPlusSaveForOffline": "Lưu xem ngoại tuyến",
+  "vaultPlusSaveNote": "Lưu ghi chú",
+  "vaultPlusSavePrintPDF": "Lưu / In PDF",
+  "vaultPlusScreenCaptureProtection": "Chống chụp màn hình",
+  "vaultPlusSearchVaultDocuments": "Tìm tài liệu trong Vault+...",
+  "vaultPlusSecureNoteContent": "Nội dung ghi chú bảo mật",
+  "vaultPlusSecurityAutoLock": "Bảo mật & Tự động khóa",
+  "vaultPlusSecurityPassphrasePreferences": "Tùy chọn bảo mật & mật khẩu",
+  "vaultPlusSetUpNow": "Thiết lập ngay",
+  "vaultPlusShowAll": "Xem tất cả",
+  "vaultPlusStrong": "Mạnh",
+  "vaultPlusSystemFilePickerIsNotConnected": "Trình chọn tệp hệ thống chưa được nối",
+  "vaultPlusSystemFiles": "Tệp hệ thống",
+  "vaultPlusTheSystemCameraIsNotConnected": "Camera hệ thống chưa được nối trong bản này nên chưa thể chụp. OpenVault không tạo ảnh giả thay thế.",
+  "vaultPlusThisBuildCannotReadPhotosPDFs": "Bản này chưa đọc được ảnh/PDF từ thiết bị nên không hiển thị tệp mẫu và không nhập tệp giả vào Vault+.",
+  "vaultPlusThisErasesAllFilesFoldersAnd": "Thao tác này sẽ xóa sạch toàn bộ dữ liệu được lưu trong Vault+ khỏi bộ nhớ đám mây và không thể khôi phục.",
+  "vaultPlusTimeRemainingUntilAutoUnlock": "Thời gian mở khóa tự động còn lại",
+  "vaultPlusTitle": "Tiêu đề",
+  "vaultPlusTooManyAttempts": "Thử quá nhiều lần",
+  "vaultPlusTopLevelOfTheSafe": "Cấp cao nhất trong két an toàn",
+  "vaultPlusTryAnotherKeywordOrClearActive": "Thử đổi từ khóa hoặc xóa bộ lọc đang chọn.",
+  "vaultPlusUnableToDeleteFile": "Không thể xóa tệp.",
+  "vaultPlusUnableToDownloadDecryptFile": "Không thể tải & giải mã tệp.",
+  "vaultPlusUnableToUploadEncryptedNote": "Không thể lưu ghi chú lên máy chủ.",
+  "vaultPlusUnlockWithBiometrics": "Mở khóa bằng Vân tay",
+  "vaultPlusUnlocked": "Đã mở khóa",
+  "vaultPlusUpdateDisplayName": "Cập nhật tên hiển thị",
+  "vaultPlusUpdatePassphrase": "Cập nhật mật khẩu",
+  "vaultPlusUpdateYourSafePassphraseSafeKeyIs": "Cập nhật mật khẩu chính của két. SafeKey sẽ được mã hóa lại cục bộ ngay trên thiết bị.",
+  "vaultPlusUseBiometricsInsteadOfTypingPassphrase": "Dùng sinh trắc học thay mật khẩu",
+  "vaultPlusUseThisUniqueBackupCodeTo": "Dùng mã dự phòng duy nhất này để mở khóa và khôi phục quyền truy cập Vault+ khi bạn quên mật khẩu chính.",
+  "vaultPlusUsed": "Đã dùng {usedText}",
+  "@vaultPlusUsed": {
+    "placeholders": {
+      "usedText": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultPlusVaultNote": "Ghi chú Vault+",
+  "vaultPlusVaultSettings": "Cài đặt Vault+",
+  "vaultPlusViewDocumentsInside": "Xem các tài liệu bên trong",
+  "vaultPlusViewOrRegenerate32CharBackup": "Xem hoặc tạo lại mã dự phòng 32 ký tự",
+  "vaultPlusWeak": "Yếu",
+  "vaultPlusWelcomeBack": "Xin Chào,",
+  "vaultPlusWriteAES256GCMEncryptedPrivate": "Soạn ghi chú nhạy cảm mã hóa AES-256-GCM",
+  "watchtower0Safe0ToFix": "0 an toàn · 0 cần sửa",
+  "watchtower16Chars": "16 ký tự",
+  "watchtower2FANotEnabledYet": "Chưa bật xác thực 2FA",
+  "watchtowerAddALoginSoWatchtowerCan": "Thêm đăng nhập để Watchtower kiểm tra sức khỏe kho.",
+  "watchtowerAllStable": "Đều ổn định",
+  "watchtowerBack": "Quay lại",
+  "watchtowerBreached2": "{breachedCount} lộ lọt",
+  "@watchtowerBreached2": {
+    "placeholders": {
+      "breachedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerComprehensiveAudit": "Kiểm tra toàn diện",
+  "watchtowerCopyNewPassword": "Sao chép mật khẩu mới",
+  "watchtowerCurrentPassword": "Mật khẩu hiện tại",
+  "watchtowerDataBreachesHIBP": "Rò rỉ dữ liệu (Breach)",
+  "watchtowerEnable2FA": "Bật 2FA",
+  "watchtowerFoundInDataBreach": "Xuất hiện trong rò rỉ dữ liệu",
+  "watchtowerGenerateAnotherPassword": "Tạo mật khẩu khác",
+  "watchtowerHIBPNotScanned": "Chưa quét HIBP",
+  "watchtowerHighRisk": "Nguy cơ cao",
+  "watchtowerItems": "{filteredFindingsLength} mục",
+  "@watchtowerItems": {
+    "placeholders": {
+      "filteredFindingsLength": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerLastAudit": "Quét gần nhất: {hour}:{minute}",
+  "@watchtowerLastAudit": {
+    "placeholders": {
+      "hour": {
+        "type": "String"
+      },
+      "minute": {
+        "type": "String"
+      }
+    }
+  },
+  "watchtowerLastAuditNotScannedYet": "Quét gần nhất: Chưa quét",
+  "watchtowerLocalScanOnlyHIBPNotChecked": "Đã quét cục bộ (chưa kiểm tra HIBP do chưa kết nối máy chủ).",
+  "watchtowerMarkAsUpdated": "Đánh dấu đã cập nhật",
+  "watchtowerNeedsActionNow": "Cần xử lý ngay",
+  "watchtowerNeedsFix": "Cần sửa",
+  "watchtowerNoDataYet": "Chưa có dữ liệu",
+  "watchtowerNoLoginsToCheckYet": "Chưa có đăng nhập nào để kiểm tra.",
+  "watchtowerNoPasskeyYet": "Chưa có Passkey",
+  "watchtowerNow": "Nay",
+  "watchtowerNowPtsToFix": "Nay · {score1000} điểm · {issuesCount} cần sửa",
+  "@watchtowerNowPtsToFix": {
+    "placeholders": {
+      "score1000": {
+        "type": "int"
+      },
+      "issuesCount": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerOpenItem": "Xem mục",
+  "watchtowerOpenToChangePassword": "Mở {name} để đổi mật khẩu",
+  "@watchtowerOpenToChangePassword": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "watchtowerPasskeyUpgradeAvailable": "Hỗ trợ nâng cấp Passkey",
+  "watchtowerPhishingRisk": "Nguy cơ lừa đảo (Phishing)",
+  "watchtowerRescan": "Quét lại",
+  "watchtowerResolveAlert": "Xử lý cảnh báo",
+  "watchtowerReused2": "{reusedCount} trùng lặp",
+  "@watchtowerReused2": {
+    "placeholders": {
+      "reusedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerReusedAcrossAccounts": "Dùng trùng với {reusedCount} tài khoản",
+  "@watchtowerReusedAcrossAccounts": {
+    "placeholders": {
+      "reusedCount": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerRevealCurrentPassword": "Hiện mật khẩu cũ",
+  "watchtowerSafeNeedAttention": "{safeCount} an toàn · {issuesCount} cần sửa",
+  "@watchtowerSafeNeedAttention": {
+    "placeholders": {
+      "safeCount": {
+        "type": "int"
+      },
+      "issuesCount": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerSuggestedStrongPassword": "Mật khẩu mạnh đề xuất",
+  "watchtowerThisPasswordAppearedInAPublic": "Mật khẩu này đã xuất hiện trong vụ rò rỉ dữ liệu công khai. Hãy đổi sang mật khẩu mạnh mới ngay.",
+  "watchtowerThisPasswordIsReusedOnOther": "Mật khẩu này đang dùng trùng với tài khoản khác. Hãy tách riêng bằng mật khẩu mạnh mới.",
+  "watchtowerThisPasswordIsWeakAndEasy": "Mật khẩu hiện tại yếu, dễ đoán. Hãy đổi sang mật khẩu mạnh mới và cập nhật vào kho.",
+  "watchtowerToFix": "{affectedLoginIdsLength} cần sửa",
+  "@watchtowerToFix": {
+    "placeholders": {
+      "affectedLoginIdsLength": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerVaultHealth": "Sức khỏe kho lưu trữ",
+  "watchtowerWeak2": "{weakCount} yếu",
+  "@watchtowerWeak2": {
+    "placeholders": {
+      "weakCount": {
+        "type": "int"
+      }
+    }
+  },
+  "watchtowerWeakPasswordEasyToGuess": "Mật khẩu yếu · dễ đoán",
+  "watchtowerWithout": "{missingPasskeyCount} chưa có",
+  "@watchtowerWithout": {
+    "placeholders": {
+      "missingPasskeyCount": {
+        "type": "int"
+      }
+    }
+  },
+  "authMasterPasswordTooShort": "Mật khẩu chính cần tối thiểu 8 ký tự.",
+  "@authMasterPasswordTooShort": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authConfirmPasswordMismatch": "Mật khẩu xác nhận không khớp.",
+  "@authConfirmPasswordMismatch": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authVaultTagline": "Kho mật khẩu Zero-Knowledge chuẩn Bitwarden",
+  "@authVaultTagline": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authCloudServer": "Máy chủ đám mây OpenVault",
+  "@authCloudServer": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authServerHide": "Ẩn",
+  "@authServerHide": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authServerCustom": "Tùy chỉnh",
+  "@authServerCustom": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authServerUrlLabel": "URL Máy chủ",
+  "@authServerUrlLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authEmailOrUsernameLabel": "Email hoặc Tên đăng nhập",
+  "@authEmailOrUsernameLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authEmailOrUsernameHint": "Email hoặc username",
+  "@authEmailOrUsernameHint": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authSignInButton": "Đăng nhập",
+  "@authSignInButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authCreateAccountButton": "Tạo tài khoản",
+  "@authCreateAccountButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authCreateAccountTitle": "Tạo tài khoản mới",
+  "@authCreateAccountTitle": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRegisterSubtitle": "Thiết lập kho mật khẩu mã hóa đầu cuối",
+  "@authRegisterSubtitle": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authCloudName": "Đám mây OpenVault",
+  "@authCloudName": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authUsernameLabel": "Tên đăng nhập (Username)",
+  "@authUsernameLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authDisplayNameLabel": "Tên hiển thị",
+  "@authDisplayNameLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authConfirmMasterPassword": "Xác nhận mật khẩu chính",
+  "@authConfirmMasterPassword": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authPasswordHintLabel": "Gợi ý mật khẩu (tùy chọn)",
+  "@authPasswordHintLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authPasswordHintExample": "Căn hộ đầu tiên + năm may mắn",
+  "@authPasswordHintExample": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authCreateVaultButton": "Tạo kho mật khẩu",
+  "@authCreateVaultButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryKeyLabel": "Khóa khôi phục",
+  "@authRecoveryKeyLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authBiometricFailed": "Xác thực sinh trắc học không thành công hoặc thiết bị không hỗ trợ.",
+  "@authBiometricFailed": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authDefaultUserName": "Người dùng",
+  "@authDefaultUserName": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authUnlockWelcomeBack": "Xin Chào,",
+  "@authUnlockWelcomeBack": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authUnlockMasterPasswordHint": "Mật khẩu chính",
+  "@authUnlockMasterPasswordHint": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authUnlockButton": "Đăng nhập",
+  "@authUnlockButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authForgotPasswordLink": "Quên mật khẩu?",
+  "@authForgotPasswordLink": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authSignOutButton": "Đăng xuất",
+  "@authSignOutButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authClipboardEmpty": "Bộ nhớ tạm đang trống.",
+  "@authClipboardEmpty": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryMissingEmailOrKey": "Vui lòng nhập email và Khóa khôi phục.",
+  "@authRecoveryMissingEmailOrKey": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authNewPasswordTooShort": "Mật khẩu mới cần tối thiểu 8 ký tự.",
+  "@authNewPasswordTooShort": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryEyebrow": "KHÔI PHỤC TÀI KHOẢN",
+  "@authRecoveryEyebrow": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryForgotTitle": "Quên Mật khẩu chính",
+  "@authRecoveryForgotTitle": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoverySubtitle": "Sử dụng Khóa Khôi Phục 32 ký tự để giải mã lại kho lưu trữ và đặt Mật khẩu chính mới.",
+  "@authRecoverySubtitle": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authAccountEmailLabel": "Email tài khoản",
+  "@authAccountEmailLabel": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryKey32Label": "Khóa Khôi Phục (32 ký tự)",
+  "@authRecoveryKey32Label": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authPasteKeyButton": "Dán khóa",
+  "@authPasteKeyButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authNewPasswordMinLengthHint": "Tối thiểu 8 ký tự",
+  "@authNewPasswordMinLengthHint": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryConfirmMasterPassword": "Xác nhận Mật khẩu chính",
+  "@authRecoveryConfirmMasterPassword": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryReenterPasswordHint": "Nhập lại mật khẩu mới",
+  "@authRecoveryReenterPasswordHint": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryServerNote": "OpenVault không lưu mật khẩu chính trên máy chủ. Chỉ Khóa Khôi Phục mới giải mã được kho của bạn.",
+  "@authRecoveryServerNote": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoveryDecrypting": "Đang giải mã & cập nhật kho...",
+  "@authRecoveryDecrypting": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authRecoverySubmitButton": "Khôi phục & Đặt lại Mật khẩu",
+  "@authRecoverySubmitButton": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "authEncryptionFooter": "Mã hóa AES-256-CBC + HMAC-SHA256",
+  "@authEncryptionFooter": {
+    "description": "features/auth/auth_screens.dart (cluster E)"
+  },
+  "onboardingStartButton": "Bắt đầu",
+  "@onboardingStartButton": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingAlreadyHaveAccount": "Đã có tài khoản? Đăng nhập",
+  "@onboardingAlreadyHaveAccount": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingWelcomeTo": "Chào mừng đến với",
+  "@onboardingWelcomeTo": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingWelcomeBody": "Kho mật khẩu Zero-Knowledge chuẩn Bitwarden, an toàn và tối giản cho mọi thiết bị.",
+  "@onboardingWelcomeBody": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingYourAccount": "Tài khoản của bạn",
+  "@onboardingYourAccount": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingAutofill": "Tự động điền",
+  "@onboardingAutofill": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingFastLoginTitle": "Đăng nhập cực nhanh",
+  "@onboardingFastLoginTitle": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingFastLoginBody": "Tạo mật khẩu mạnh tức thì và đăng nhập chỉ với một chạm.",
+  "@onboardingFastLoginBody": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingDeviceMobile": "Di động",
+  "@onboardingDeviceMobile": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingDeviceBrowser": "Trình duyệt",
+  "@onboardingDeviceBrowser": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingAccessAnywhereTitle": "Truy cập mọi nơi",
+  "@onboardingAccessAnywhereTitle": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingAccessAnywhereBody": "Tự động đồng bộ mọi tài khoản trên điện thoại, máy tính bảng và trình duyệt.",
+  "@onboardingAccessAnywhereBody": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingPaymentCards": "Thẻ thanh toán",
+  "@onboardingPaymentCards": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingIdentities": "Danh tính",
+  "@onboardingIdentities": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingIdPassport": "CCCD · Hộ chiếu",
+  "@onboardingIdPassport": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingTotpCodes": "Mã 2FA TOTP",
+  "@onboardingTotpCodes": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingBiometrics": "Sinh trắc học",
+  "@onboardingBiometrics": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingMoreThanPasswordsTitle": "Không chỉ là mật khẩu",
+  "@onboardingMoreThanPasswordsTitle": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingMoreThanPasswordsBody": "Lưu trữ an toàn thẻ tín dụng, danh tính, mã 2FA, passkey và ghi chú bảo mật.",
+  "@onboardingMoreThanPasswordsBody": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingSecureByDesignTitle": "Bảo mật ngay từ thiết kế",
+  "@onboardingSecureByDesignTitle": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "onboardingSecureByDesignBody": "Mã hóa Zero-Knowledge đầu cuối AES-256 & Argon2id giữ bí mật luôn an toàn.",
+  "@onboardingSecureByDesignBody": {
+    "description": "features/onboarding/onboarding_screen.dart (cluster E)"
+  },
+  "vaultKindGroupLogin": "Đăng nhập",
+  "@vaultKindGroupLogin": {
+    "description": "core/data/vault_item_models.dart VaultKindGroup.labelL10n (cluster E)"
+  },
+  "vaultKindGroupFinancial": "Tài chính",
+  "@vaultKindGroupFinancial": {
+    "description": "core/data/vault_item_models.dart VaultKindGroup.labelL10n (cluster E)"
+  },
+  "vaultKindGroupPersonal": "Giấy tờ & Cá nhân",
+  "@vaultKindGroupPersonal": {
+    "description": "core/data/vault_item_models.dart VaultKindGroup.labelL10n (cluster E)"
+  },
+  "vaultKindGroupDeveloper": "Kỹ thuật & Dev",
+  "@vaultKindGroupDeveloper": {
+    "description": "core/data/vault_item_models.dart VaultKindGroup.labelL10n (cluster E)"
+  },
+  "vaultKindLogin": "Đăng nhập",
+  "@vaultKindLogin": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindPaymentCard": "Thẻ thanh toán",
+  "@vaultKindPaymentCard": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindBankAccount": "Tài khoản ngân hàng",
+  "@vaultKindBankAccount": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindCryptoWallet": "Ví tiền điện tử",
+  "@vaultKindCryptoWallet": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindMembershipCard": "Thẻ thành viên",
+  "@vaultKindMembershipCard": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindPassport": "Hộ chiếu",
+  "@vaultKindPassport": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindIdCard": "CCCD / ID Card",
+  "@vaultKindIdCard": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindDriverLicense": "Bằng lái xe",
+  "@vaultKindDriverLicense": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindMedicalRecord": "Hồ sơ y tế",
+  "@vaultKindMedicalRecord": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindSecureNote": "Ghi chú bảo mật",
+  "@vaultKindSecureNote": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindIdentity": "Danh tính",
+  "@vaultKindIdentity": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindSoftwareLicense": "Mã phần mềm",
+  "@vaultKindSoftwareLicense": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindSshKey": "SSH Key",
+  "@vaultKindSshKey": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindApiCredential": "API Credential",
+  "@vaultKindApiCredential": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindServer": "Máy chủ (Server)",
+  "@vaultKindServer": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultKindWifi": "Mạng Wi-Fi",
+  "@vaultKindWifi": {
+    "description": "core/data/vault_item_models.dart VaultItemKind.labelL10n (cluster E)"
+  },
+  "vaultFieldOvCardTheme": "Giao diện thẻ",
+  "@vaultFieldOvCardTheme": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldOvPin": "Mã PIN thẻ",
+  "@vaultFieldOvPin": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldBankName": "Tên ngân hàng",
+  "@vaultFieldBankName": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldAccountNumber": "Số tài khoản",
+  "@vaultFieldAccountNumber": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldAccountHolder": "Tên chủ tài khoản",
+  "@vaultFieldAccountHolder": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldBranch": "Chi nhánh",
+  "@vaultFieldBranch": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldRoutingOrSwift": "Mã SWIFT / Routing",
+  "@vaultFieldRoutingOrSwift": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldIban": "Số IBAN",
+  "@vaultFieldIban": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPin": "Mã PIN",
+  "@vaultFieldPin": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldNetwork": "Mạng lưới / Chuỗi",
+  "@vaultFieldNetwork": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldTokenStandard": "Chuẩn token",
+  "@vaultFieldTokenStandard": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldWalletAddress": "Địa chỉ ví",
+  "@vaultFieldWalletAddress": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldSeedPhrase": "Cụm từ khôi phục (Seed Phrase)",
+  "@vaultFieldSeedPhrase": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldCryptoPrivateKey": "Khóa riêng tư (Private Key)",
+  "@vaultFieldCryptoPrivateKey": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldCryptoPassphrase": "Mật khẩu bổ sung (Passphrase)",
+  "@vaultFieldCryptoPassphrase": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldIssuer": "Đơn vị phát hành",
+  "@vaultFieldIssuer": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldMemberId": "Mã thành viên",
+  "@vaultFieldMemberId": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldTier": "Hạng thẻ",
+  "@vaultFieldTier": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldHolderName": "Tên chủ thẻ",
+  "@vaultFieldHolderName": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldExpiryDate": "Ngày hết hạn",
+  "@vaultFieldExpiryDate": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldBarcodeValue": "Giá trị mã vạch / QR",
+  "@vaultFieldBarcodeValue": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldBarcodeFormat": "Định dạng mã",
+  "@vaultFieldBarcodeFormat": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldOvCardBrandColor": "Màu thương hiệu thẻ",
+  "@vaultFieldOvCardBrandColor": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPassportNumber": "Số hộ chiếu",
+  "@vaultFieldPassportNumber": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldFullName": "Họ và tên",
+  "@vaultFieldFullName": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldNationality": "Quốc tịch",
+  "@vaultFieldNationality": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldDateOfBirth": "Ngày sinh",
+  "@vaultFieldDateOfBirth": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldGender": "Giới tính",
+  "@vaultFieldGender": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPlaceOfBirth": "Nơi sinh",
+  "@vaultFieldPlaceOfBirth": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldIssuingAuthority": "Nơi cấp",
+  "@vaultFieldIssuingAuthority": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldIssueDate": "Ngày cấp",
+  "@vaultFieldIssueDate": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldMrz": "Mã MRZ",
+  "@vaultFieldMrz": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldIdNumber": "Số CCCD / Định danh",
+  "@vaultFieldIdNumber": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldCardType": "Loại thẻ",
+  "@vaultFieldCardType": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPlaceOfOrigin": "Quê quán",
+  "@vaultFieldPlaceOfOrigin": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldAddressPermanent": "Nơi thường trú",
+  "@vaultFieldAddressPermanent": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldExpiryDateValidUntil": "Có giá trị đến",
+  "@vaultFieldExpiryDateValidUntil": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldLicenseNumber": "Số giấy phép",
+  "@vaultFieldLicenseNumber": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldLicenseClass": "Hạng bằng",
+  "@vaultFieldLicenseClass": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldAddress": "Nơi cư trú",
+  "@vaultFieldAddress": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldBloodType": "Nhóm máu",
+  "@vaultFieldBloodType": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldHeightWeight": "Chiều cao · Cân nặng",
+  "@vaultFieldHeightWeight": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldAllergies": "Dị ứng",
+  "@vaultFieldAllergies": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldMedications": "Thuốc đang dùng",
+  "@vaultFieldMedications": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldInsuranceNumber": "Số BHYT",
+  "@vaultFieldInsuranceNumber": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPhysicianName": "Bác sĩ điều trị",
+  "@vaultFieldPhysicianName": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldEmergencyContact": "Liên hệ khẩn cấp",
+  "@vaultFieldEmergencyContact": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldLicenseKey": "Khóa bản quyền (License Key)",
+  "@vaultFieldLicenseKey": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldVersion": "Phiên bản",
+  "@vaultFieldVersion": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldRegisteredEmail": "Email đăng ký",
+  "@vaultFieldRegisteredEmail": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPublisher": "Nhà phát hành",
+  "@vaultFieldPublisher": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPurchaseDate": "Ngày mua",
+  "@vaultFieldPurchaseDate": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldRenewalDate": "Ngày gia hạn",
+  "@vaultFieldRenewalDate": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldKeyType": "Thuật toán",
+  "@vaultFieldKeyType": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldComment": "Nhãn (Comment)",
+  "@vaultFieldComment": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPublicKey": "Public Key",
+  "@vaultFieldPublicKey": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPrivateKey": "Private Key",
+  "@vaultFieldPrivateKey": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPassphrase": "Passphrase",
+  "@vaultFieldPassphrase": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldFingerprint": "Dấu vân tay (Fingerprint)",
+  "@vaultFieldFingerprint": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldProvider": "Nhà cung cấp",
+  "@vaultFieldProvider": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldApiKey": "API Key / Client ID",
+  "@vaultFieldApiKey": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldApiSecret": "API Secret / Token",
+  "@vaultFieldApiSecret": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldBaseUrl": "Endpoint / Base URL",
+  "@vaultFieldBaseUrl": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldScopes": "Phạm vi quyền (Scopes)",
+  "@vaultFieldScopes": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldEnvironment": "Môi trường",
+  "@vaultFieldEnvironment": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldHostname": "Hostname / Địa chỉ IP",
+  "@vaultFieldHostname": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPort": "Cổng (Port)",
+  "@vaultFieldPort": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldUsername": "Tên đăng nhập",
+  "@vaultFieldUsername": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldPassword": "Mật khẩu",
+  "@vaultFieldPassword": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldSshKeyRef": "SSH Key liên kết",
+  "@vaultFieldSshKeyRef": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldOs": "Hệ điều hành",
+  "@vaultFieldOs": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldRegion": "Khu vực",
+  "@vaultFieldRegion": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldSsid": "Tên mạng (SSID)",
+  "@vaultFieldSsid": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldWifiPassword": "Mật khẩu Wi-Fi",
+  "@vaultFieldWifiPassword": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldSecurityType": "Chuẩn bảo mật",
+  "@vaultFieldSecurityType": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldRouterIp": "IP Router",
+  "@vaultFieldRouterIp": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldFrequencyBand": "Băng tần",
+  "@vaultFieldFrequencyBand": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldRouterAdminPassword": "Mật khẩu Admin Router",
+  "@vaultFieldRouterAdminPassword": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "vaultFieldHiddenSsid": "Mạng ẩn (Hidden SSID)",
+  "@vaultFieldHiddenSsid": {
+    "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
+  },
+  "settingsAutofillTitle": "Tự động điền",
+  "@settingsAutofillTitle": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsBackupList": "Danh sách bản sao lưu",
+  "@settingsBackupList": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsBuildZeroKnowledge": "Build {build} · Zero-Knowledge E2EE",
+  "@settingsBuildZeroKnowledge": {"description": "settings cluster C (Stitch 008-011)", "placeholders": {"build": {"type": "String"}}},
+  "settingsCache": "Bộ nhớ đệm",
+  "@settingsCache": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsConfirmSystemAutofillPermission": "Xác nhận quyền Tự động điền của hệ thống",
+  "@settingsConfirmSystemAutofillPermission": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsCopyrightMit": "© 2026 OpenVault · Mã nguồn mở MIT",
+  "@settingsCopyrightMit": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsLatestBackup": "Mới nhất",
+  "@settingsLatestBackup": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsPrivacyPolicy": "Chính sách bảo mật",
+  "@settingsPrivacyPolicy": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsReleaseNotes": "Ghi chú phát hành",
+  "@settingsReleaseNotes": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsSelectOpenVaultAsAutofillService": "Chọn OpenVault làm dịch vụ Tự động điền",
+  "@settingsSelectOpenVaultAsAutofillService": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsSwipeToDelete": "Vuốt sang trái để xóa",
+  "@settingsSwipeToDelete": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsTermsBody": "OpenVault là phần mềm mã nguồn mở theo giấy phép MIT, được cung cấp nguyên trạng. Bạn tự chịu trách nhiệm sao lưu Mật khẩu chính và dữ liệu kho của mình.",
+  "@settingsTermsBody": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsTermsOfService": "Điều khoản dịch vụ",
+  "@settingsTermsOfService": {"description": "settings cluster C (Stitch 008-011)"},
+  "settingsVersionLabel": "Phiên bản {version}",
+  "@settingsVersionLabel": {"description": "settings cluster C (Stitch 008-011)", "placeholders": {"version": {"type": "String"}}},
+  "autofillPasskeyNotYetAvailableTitle": "Passkey chưa sẵn sàng",
+  "@autofillPasskeyNotYetAvailableTitle": {"description": "autofill cluster A (Stitch 010, 125-129) honest passkey state"},
+  "autofillPasskeyNotYetAvailableBody": "OpenVault chưa hỗ trợ tạo hoặc dùng Passkey FIDO2 thật. Màn này chỉ liệt kê các mục đã được đánh dấu Passkey trong kho và mở Cài đặt hệ thống; hộp thoại Passkey thật sẽ do Android Credential Manager vẽ khi tính năng sẵn sàng.",
+  "@autofillPasskeyNotYetAvailableBody": {"description": "autofill cluster A (Stitch 010, 125-129) honest passkey state"},
+  "autofillSetupStep1": "Chạm Mở Cài đặt ở bên dưới",
+  "@autofillSetupStep1": {"description": "autofill cluster A (Stitch 010 setup steps)"},
+  "autofillSetupStep2": "Chọn OpenVault làm dịch vụ Tự động điền",
+  "@autofillSetupStep2": {"description": "autofill cluster A (Stitch 010 setup steps)"},
+  "autofillSetupStep3": "Xác nhận quyền Tự động điền của hệ thống",
+  "@autofillSetupStep3": {"description": "autofill cluster A (Stitch 010 setup steps)"}
 }

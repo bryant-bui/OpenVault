@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.view.WindowManager
 import android.view.autofill.AutofillManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -19,6 +20,14 @@ import io.openvault.app.security.ClipboardClearReceiver
 class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A password manager must never autofill itself: without this,
+        // tapping a text field (e.g. vault search, whose hint mentions
+        // passwords) invokes our own AutofillService against the Flutter
+        // view tree and can kill the process.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.decorView.importantForAutofill =
+                View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
         applyPersistedFlagSecure()
     }
 
@@ -83,32 +92,55 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(true)
                 }
 
-                "isAutofillEnabled" -> {
-                    val afm = getSystemService(AutofillManager::class.java)
-                    result.success(afm?.hasEnabledAutofillServices() == true)
-                }
+                // True only when OpenVault itself is the enabled autofill
+                // service for the current user (not just any provider).
+                "isAutofillEnabled" -> result.success(isOwnAutofillServiceEnabled())
+
+                // Tri-state: true/false on API 35+, null = unknown on
+                // older Android (the platform check may throw there).
+                "isCredentialProviderEnabled" ->
+                    result.success(isCredentialProviderEnabledOrNull())
+
+                "getNativeAutofillStatus" -> result.success(nativeAutofillStatus())
 
                 "openAutofillSettings" -> {
-                    val intent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
-                        data = Uri.parse("package:$packageName")
-                    }
-                    val ok = runCatching { startActivity(intent) }.isSuccess
+                    // ACTION_REQUEST_SET_AUTOFILL_SERVICE + package: URI
+                    // deep-links to "choose OpenVault as autofill service".
+                    // Some OEM builds do not resolve it; fall back to the
+                    // top-level Settings screen rather than failing silently.
+                    val ok = tryStartSettingsIntent(
+                        Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                            data = Uri.parse("package:$packageName")
+                        },
+                    ) || tryStartSettingsIntent(Intent(Settings.ACTION_SETTINGS))
                     result.success(ok)
                 }
 
                 "openCredentialProviderSettings" -> {
-                    val credIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        Intent("android.settings.CREDENTIAL_PROVIDER").apply {
-                            data = Uri.parse("package:$packageName")
-                        }
-                    } else {
-                        null
+                    // Settings.ACTION_CREDENTIAL_PROVIDER (constant added
+                    // in API 35, action honoured by some Android 14 OEM
+                    // builds) opens the Credential Manager provider picker.
+                    // Fallbacks, in order: autofill-service picker (the
+                    // preferred credential provider is also enabled for
+                    // autofill), then top-level Settings. Returns true if
+                    // any screen opened; use getNativeAutofillStatus to
+                    // tell the user what is actually enabled afterwards.
+                    var ok = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        ok = tryStartSettingsIntent(
+                            Intent(ACTION_CREDENTIAL_PROVIDER).apply {
+                                data = Uri.parse("package:$packageName")
+                            },
+                        )
                     }
-                    val fallbackIntent = Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
-                        data = Uri.parse("package:$packageName")
+                    if (!ok) {
+                        ok = tryStartSettingsIntent(
+                            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                                data = Uri.parse("package:$packageName")
+                            },
+                        )
                     }
-                    val ok = (credIntent != null && runCatching { startActivity(credIntent) }.isSuccess) ||
-                        runCatching { startActivity(fallbackIntent) }.isSuccess
+                    if (!ok) ok = tryStartSettingsIntent(Intent(Settings.ACTION_SETTINGS))
                     result.success(ok)
                 }
 
@@ -142,6 +174,66 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun tryStartSettingsIntent(intent: Intent): Boolean =
+        runCatching { startActivity(intent) }.isSuccess
+
+    private fun isOwnAutofillServiceEnabled(): Boolean = runCatching {
+        val afm = getSystemService(AutofillManager::class.java) ?: return false
+        if (!afm.isEnabled) return false
+        // hasEnabledAutofillServices() already means "the calling app's
+        // service is enabled"; the component check (API 28+, our minSdk)
+        // makes the own-service semantics explicit and OEM-proof.
+        val enabled = afm.autofillServiceComponentName
+        afm.hasEnabledAutofillServices() ||
+            (enabled != null && enabled.packageName == packageName)
+    }.getOrDefault(false)
+
+    /**
+     * Null = unknown. CredentialManager.isEnabledCredentialProviderService
+     * exists since API 34 but Google documents it as unreliable / possibly
+     * throwing below API 35, so only trust it on API 35+.
+     */
+    private fun isCredentialProviderEnabledOrNull(): Boolean? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return null
+        // Reflection on purpose: android.credentials.CredentialManager
+        // does not exist below API 34 and minSdk is 28, so a direct class
+        // reference risks lint NewApi / class-verification failures.
+        return runCatching {
+            // Context.CREDENTIAL_SERVICE value (constant is API 34+).
+            val cm = getSystemService("credential") ?: return null
+            val method = cm.javaClass.getMethod(
+                "isEnabledCredentialProviderService",
+                ComponentName::class.java,
+            )
+            method.invoke(
+                cm,
+                ComponentName(packageName, CREDENTIAL_PROVIDER_SERVICE_CLASS),
+            ) as? Boolean
+        }.getOrNull()
+    }
+
+    private fun nativeAutofillStatus(): Map<String, Any?> {
+        val afm = runCatching { getSystemService(AutofillManager::class.java) }.getOrNull()
+        return mapOf(
+            "sdkInt" to Build.VERSION.SDK_INT,
+            "autofillSupported" to (afm?.isAutofillSupported == true),
+            "autofillEnabledForUser" to (afm?.isEnabled == true),
+            "isOwnAutofillServiceEnabled" to isOwnAutofillServiceEnabled(),
+            "credentialProviderSupported" to (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                    packageManager.hasSystemFeature(FEATURE_CREDENTIALS)
+                ),
+            // Boolean?, null = unknown on API < 35.
+            "isCredentialProviderEnabled" to isCredentialProviderEnabledOrNull(),
+            // Honest limit: the provider service is registered so the user
+            // can enable it, but real FIDO2 create/get signing is not
+            // implemented yet; it returns no entries instead of faking one.
+            "passkeyProviderImplemented" to false,
+            "autofillSnapshotEntryCount" to
+                OpenVaultAutofillService.ramAutofillSnapshotEntryCount(),
+        )
+    }
+
     private fun switchLauncherAlias(iconId: String) {
         val targetAlias = when (iconId) {
             "stealth_mono" -> ".LauncherStealthMono"
@@ -165,6 +257,19 @@ class MainActivity : FlutterFragmentActivity() {
 
     companion object {
         private const val CHANNEL_NAME = "io.openvault.app/native"
+
+        // Settings.ACTION_CREDENTIAL_PROVIDER value; the constant itself
+        // only exists on API 35+, the action string works on some API 34.
+        private const val ACTION_CREDENTIAL_PROVIDER =
+            "android.settings.CREDENTIAL_PROVIDER"
+
+        // PackageManager.FEATURE_CREDENTIALS value (constant is API 34+).
+        private const val FEATURE_CREDENTIALS = "android.software.credentials"
+
+        // String form on purpose: referencing the @RequiresApi(34) class
+        // literal from minSdk 28 code can trip class verification.
+        private const val CREDENTIAL_PROVIDER_SERVICE_CLASS =
+            "io.openvault.app.passkey.OpenVaultCredentialProviderService"
         private val ALL_ALIASES = listOf(
             ".LauncherClassicRoyal",
             ".LauncherStealthMono",

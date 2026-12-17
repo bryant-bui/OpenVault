@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/crypto/rust_crypto_bridge.dart';
+import '../../core/data/item_avatar_customization.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
@@ -14,6 +15,7 @@ import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/syntax_password_text.dart';
 import '../../core/widgets/totp_countdown_ring.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 import 'item_shared_widgets.dart';
 
 Uri? parseLaunchableHttpUri(String raw) {
@@ -26,22 +28,78 @@ Uri? parseLaunchableHttpUri(String raw) {
   return parsed;
 }
 
-
 /// Normalized field name for alias matching: lowercase, no diacritics,
 /// alphanumeric only. "cardholder name" / "Cardholder_Name" / "Chủ thẻ"
 /// all collapse to a comparable token.
 String _normFieldName(String raw) {
   const diacritics = {
-    'à': 'a', 'á': 'a', 'ả': 'a', 'ã': 'a', 'ạ': 'a', 'ă': 'a', 'ằ': 'a',
-    'ắ': 'a', 'ẳ': 'a', 'ẵ': 'a', 'ặ': 'a', 'â': 'a', 'ầ': 'a', 'ấ': 'a',
-    'ẩ': 'a', 'ẫ': 'a', 'ậ': 'a', 'è': 'e', 'é': 'e', 'ẻ': 'e', 'ẽ': 'e',
-    'ẹ': 'e', 'ê': 'e', 'ề': 'e', 'ế': 'e', 'ể': 'e', 'ễ': 'e', 'ệ': 'e',
-    'ì': 'i', 'í': 'i', 'ỉ': 'i', 'ĩ': 'i', 'ị': 'i', 'ò': 'o', 'ó': 'o',
-    'ỏ': 'o', 'õ': 'o', 'ọ': 'o', 'ô': 'o', 'ồ': 'o', 'ố': 'o', 'ổ': 'o',
-    'ỗ': 'o', 'ộ': 'o', 'ơ': 'o', 'ờ': 'o', 'ớ': 'o', 'ở': 'o', 'ỡ': 'o',
-    'ợ': 'o', 'ù': 'u', 'ú': 'u', 'ủ': 'u', 'ũ': 'u', 'ụ': 'u', 'ư': 'u',
-    'ừ': 'u', 'ứ': 'u', 'ử': 'u', 'ữ': 'u', 'ự': 'u', 'ỳ': 'y', 'ý': 'y',
-    'ỷ': 'y', 'ỹ': 'y', 'ỵ': 'y', 'đ': 'd',
+    'à': 'a',
+    'á': 'a',
+    'ả': 'a',
+    'ã': 'a',
+    'ạ': 'a',
+    'ă': 'a',
+    'ằ': 'a',
+    'ắ': 'a',
+    'ẳ': 'a',
+    'ẵ': 'a',
+    'ặ': 'a',
+    'â': 'a',
+    'ầ': 'a',
+    'ấ': 'a',
+    'ẩ': 'a',
+    'ẫ': 'a',
+    'ậ': 'a',
+    'è': 'e',
+    'é': 'e',
+    'ẻ': 'e',
+    'ẽ': 'e',
+    'ẹ': 'e',
+    'ê': 'e',
+    'ề': 'e',
+    'ế': 'e',
+    'ể': 'e',
+    'ễ': 'e',
+    'ệ': 'e',
+    'ì': 'i',
+    'í': 'i',
+    'ỉ': 'i',
+    'ĩ': 'i',
+    'ị': 'i',
+    'ò': 'o',
+    'ó': 'o',
+    'ỏ': 'o',
+    'õ': 'o',
+    'ọ': 'o',
+    'ô': 'o',
+    'ồ': 'o',
+    'ố': 'o',
+    'ổ': 'o',
+    'ỗ': 'o',
+    'ộ': 'o',
+    'ơ': 'o',
+    'ờ': 'o',
+    'ớ': 'o',
+    'ở': 'o',
+    'ỡ': 'o',
+    'ợ': 'o',
+    'ù': 'u',
+    'ú': 'u',
+    'ủ': 'u',
+    'ũ': 'u',
+    'ụ': 'u',
+    'ư': 'u',
+    'ừ': 'u',
+    'ứ': 'u',
+    'ử': 'u',
+    'ữ': 'u',
+    'ự': 'u',
+    'ỳ': 'y',
+    'ý': 'y',
+    'ỷ': 'y',
+    'ỹ': 'y',
+    'ỵ': 'y',
+    'đ': 'd',
   };
   final buf = StringBuffer();
   for (final ch in raw.trim().toLowerCase().split('')) {
@@ -57,12 +115,20 @@ const Map<String, List<String>> _schemaAliases = {
   'bank_name': ['bank', 'ngan hang', 'ten ngan hang'],
   'account_number': ['account number', 'so tai khoan', 'stk'],
   'account_holder': [
-    'account holder', 'account holder name', 'holder name',
-    'chu tai khoan', 'ten chu tai khoan', 'chu the',
+    'account holder',
+    'account holder name',
+    'holder name',
+    'chu tai khoan',
+    'ten chu tai khoan',
+    'chu the',
   ],
   'branch': ['chi nhanh'],
   'routing_or_swift': [
-    'swift', 'swift code', 'routing', 'routing number', 'ma swift',
+    'swift',
+    'swift code',
+    'routing',
+    'routing number',
+    'ma swift',
   ],
   'iban': ['so iban'],
   'pin': ['ma pin', 'ma pin giao dich', 'transaction pin'],
@@ -70,24 +136,42 @@ const Map<String, List<String>> _schemaAliases = {
   'token_standard': ['token standard', 'chuan token', 'standard'],
   'wallet_address': ['address', 'wallet address', 'dia chi vi'],
   'seed_phrase': [
-    'seed', 'seed phrase', 'recovery phrase', 'mnemonic',
-    'cum tu khoi phuc', 'cum tu bi mat',
+    'seed',
+    'seed phrase',
+    'recovery phrase',
+    'mnemonic',
+    'cum tu khoi phuc',
+    'cum tu bi mat',
   ],
   'private_key': ['private key', 'khoa rieng tu'],
   'passphrase': ['mat khau bo sung'],
   'issuer': ['don vi phat hanh', 'nha phat hanh'],
   'member_id': [
-    'member id', 'membership number', 'member number',
-    'ma hoi vien', 'ma thanh vien', 'so the thanh vien',
+    'member id',
+    'membership number',
+    'member number',
+    'ma hoi vien',
+    'ma thanh vien',
+    'so the thanh vien',
   ],
   'tier': ['hang the', 'hang thanh vien', 'level'],
   'holder_name': [
-    'holder name', 'cardholder name', 'name on card',
-    'ho ten tren the', 'ten chu the', 'chu the',
+    'holder name',
+    'cardholder name',
+    'name on card',
+    'ho ten tren the',
+    'ten chu the',
+    'chu the',
   ],
   'expiry_date': [
-    'expiry', 'expiry date', 'expiration', 'expiration date',
-    'exp date', 'het han', 'ngay het han', 'co gia tri den',
+    'expiry',
+    'expiry date',
+    'expiration',
+    'expiration date',
+    'exp date',
+    'het han',
+    'ngay het han',
+    'co gia tri den',
   ],
   'barcode_value': ['barcode', 'ma vach', 'gia tri ma vach qr'],
   'barcode_format': ['barcode format', 'dinh dang ma'],
@@ -95,24 +179,37 @@ const Map<String, List<String>> _schemaAliases = {
   'full_name': ['full name', 'name', 'ho va ten', 'ho ten'],
   'nationality': ['quoc tich'],
   'date_of_birth': [
-    'date of birth', 'dob', 'birth date', 'birthday', 'ngay sinh',
+    'date of birth',
+    'dob',
+    'birth date',
+    'birthday',
+    'ngay sinh',
   ],
   'gender': ['sex', 'gioi tinh'],
   'place_of_birth': ['place of birth', 'noi sinh'],
   'issuing_authority': [
-    'issuing authority', 'issued by', 'co quan cap', 'noi cap',
+    'issuing authority',
+    'issued by',
+    'co quan cap',
+    'noi cap',
   ],
   'issue_date': ['issue date', 'issued', 'date issued', 'ngay cap'],
   'mrz': ['ma mrz'],
   'id_number': [
-    'id number', 'identity number', 'so cccd', 'so dinh danh',
+    'id number',
+    'identity number',
+    'so cccd',
+    'so dinh danh',
     'so cccd dinh danh',
   ],
   'card_type': ['card type', 'type', 'loai the'],
   'place_of_origin': ['place of origin', 'que quan'],
   'address': ['dia chi', 'noi thuong tru', 'noi cu tru'],
   'license_number': [
-    'license number', 'licence number', 'so giay phep', 'so gplx',
+    'license number',
+    'licence number',
+    'so giay phep',
+    'so gplx',
   ],
   'license_class': ['license class', 'class', 'hang bang', 'hang gplx'],
   'blood_type': ['blood type', 'nhom mau'],
@@ -120,38 +217,55 @@ const Map<String, List<String>> _schemaAliases = {
   'allergies': ['allergy', 'di ung'],
   'medications': ['medication', 'thuoc dang dung'],
   'insurance_number': [
-    'insurance number', 'so bhyt', 'so the bhyt', 'health insurance number',
+    'insurance number',
+    'so bhyt',
+    'so the bhyt',
+    'health insurance number',
   ],
   'physician_name': ['physician', 'doctor', 'bac si dieu tri', 'bac si'],
   'emergency_contact': ['emergency contact', 'lien he khan cap'],
   'license_key': [
-    'license key', 'licence key', 'serial key', 'product key',
-    'ma ban quyen', 'khoa ban quyen', 'ma phan mem',
+    'license key',
+    'licence key',
+    'serial key',
+    'product key',
+    'ma ban quyen',
+    'khoa ban quyen',
+    'ma phan mem',
   ],
   'version': ['phien ban'],
   'registered_email': ['registered email', 'email dang ky'],
   'publisher': ['nha phat hanh'],
   'purchase_date': ['purchase date', 'ngay mua'],
   'renewal_date': [
-    'renewal date', 'expiry date', 'expiration date',
-    'het han gia han', 'ngay gia han',
+    'renewal date',
+    'expiry date',
+    'expiration date',
+    'het han gia han',
+    'ngay gia han',
   ],
   'key_type': ['key type', 'algorithm', 'thuat toan'],
   'comment': ['nhan', 'nhan comment'],
   'public_key': ['public key'],
   'fingerprint': ['dau van tay', 'dau van tay fingerprint'],
   'provider': ['nha cung cap'],
-  'api_key': [
-    'api key', 'client id', 'publishable key', 'api key client id',
-  ],
+  'api_key': ['api key', 'client id', 'publishable key', 'api key client id'],
   'api_secret': [
-    'api secret', 'secret key', 'secret', 'token', 'api secret token',
+    'api secret',
+    'secret key',
+    'secret',
+    'token',
+    'api secret token',
   ],
   'base_url': ['base url', 'endpoint', 'endpoint url', 'url'],
   'scopes': ['scope', 'pham vi quyen', 'pham vi quyen scopes'],
   'environment': ['env', 'moi truong'],
   'hostname': [
-    'host', 'hostname', 'ip', 'ip address', 'dia chi ip',
+    'host',
+    'hostname',
+    'ip',
+    'ip address',
+    'dia chi ip',
     'hostname dia chi ip',
   ],
   'port': ['cong', 'cong port'],
@@ -165,7 +279,9 @@ const Map<String, List<String>> _schemaAliases = {
   'router_ip': ['router ip', 'ip router'],
   'frequency_band': ['frequency', 'band', 'bang tan'],
   'router_admin_password': [
-    'router admin password', 'admin password', 'mat khau admin router',
+    'router admin password',
+    'admin password',
+    'mat khau admin router',
   ],
   'hidden_ssid': ['hidden ssid', 'hidden network', 'mang an'],
 };
@@ -208,9 +324,21 @@ String? _aliasValue(VaultItem item, List<String> aliases) {
 /// item and must not render again as raw custom fields.
 Set<String> _structuredAliasNames(VaultItem item) {
   final names = <String>{
-    'notes', 'note', 'ghi chu', 'recovery codes', 'recoverycodes',
-    'name', 'title', 'folder', 'favorite', 'favourite',
-  };
+    'notes',
+    'note',
+    'ghi chu',
+    'recovery codes',
+    'recoverycodes',
+    'mã khôi phục',
+    'ma khoi phuc',
+    'recovery code',
+    'backup codes',
+    'name',
+    'title',
+    'folder',
+    'favorite',
+    'favourite',
+  }.map(_normFieldName).toSet();
   for (final spec in item.kind.schemaFields) {
     names.add(_normFieldName(spec.key));
     names.add(_normFieldName(spec.labelVi));
@@ -219,41 +347,118 @@ Set<String> _structuredAliasNames(VaultItem item) {
   }
   switch (item.kind) {
     case VaultItemKind.login:
-      names.addAll([
-        'username', 'user name', 'ten dang nhap', 'password', 'mat khau',
-        'totp', 'otp', '2fa', 'one time password', 'authenticator key',
-        'website', 'websites', 'url', 'uri', 'trang web', 'passkey',
-      ].map(_normFieldName));
+      names.addAll(
+        [
+          'username',
+          'user name',
+          'ten dang nhap',
+          'password',
+          'mat khau',
+          'totp',
+          'otp',
+          '2fa',
+          'one time password',
+          'authenticator key',
+          'website',
+          'websites',
+          'url',
+          'uri',
+          'trang web',
+          'passkey',
+        ].map(_normFieldName),
+      );
     case VaultItemKind.paymentCard:
       // Bitwarden card import dumps these as raw custom fields next to
       // the structured card object (screenshot: cardholder name /
       // number / verification number / type / expiry date).
-      names.addAll([
-        'cardholder name', 'card holder name', 'cardholder', 'holder name',
-        'name on card', 'chu the', 'ten chu the', 'ho ten tren the',
-        'number', 'card number', 'so the', 'verification number',
-        'verification code', 'cvv', 'cvc', 'code', 'ma cvv', 'security code',
-        'type', 'card type', 'brand', 'card brand', 'loai the',
-        'thuong hieu', 'expiry date', 'expiration date', 'expiry',
-        'expiration', 'exp month', 'exp year', 'expiry month',
-        'expiry year', 'expiration month', 'expiration year', 'het han',
-        'ngay het han', 'pin', 'card pin', 'ma pin', 'ma pin the',
-      ].map(_normFieldName));
+      names.addAll(
+        [
+          'cardholder name',
+          'card holder name',
+          'cardholder',
+          'holder name',
+          'name on card',
+          'chu the',
+          'ten chu the',
+          'ho ten tren the',
+          'number',
+          'card number',
+          'so the',
+          'verification number',
+          'verification code',
+          'cvv',
+          'cvc',
+          'code',
+          'ma cvv',
+          'security code',
+          'type',
+          'card type',
+          'brand',
+          'card brand',
+          'loai the',
+          'thuong hieu',
+          'expiry date',
+          'expiration date',
+          'expiry',
+          'expiration',
+          'exp month',
+          'exp year',
+          'expiry month',
+          'expiry year',
+          'expiration month',
+          'expiration year',
+          'het han',
+          'ngay het han',
+          'pin',
+          'card pin',
+          'ma pin',
+          'ma pin the',
+        ].map(_normFieldName),
+      );
     case VaultItemKind.identity:
-      names.addAll([
-        'first name', 'last name', 'full name', 'ho va ten', 'ho ten',
-        'email', 'primary email', 'email chinh', 'phone', 'phone number',
-        'so dien thoai', 'address', 'dia chi',
-        'dia chi giao hang hoa don', 'country', 'quoc gia',
-        'date of birth', 'dob', 'ngay sinh', 'gender', 'gioi tinh',
-        'company', 'job title', 'organization',
-      ].map(_normFieldName));
+      names.addAll(
+        [
+          'first name',
+          'last name',
+          'full name',
+          'ho va ten',
+          'ho ten',
+          'email',
+          'primary email',
+          'email chinh',
+          'phone',
+          'phone number',
+          'so dien thoai',
+          'address',
+          'dia chi',
+          'dia chi giao hang hoa don',
+          'country',
+          'quoc gia',
+          'date of birth',
+          'dob',
+          'ngay sinh',
+          'gender',
+          'gioi tinh',
+          'company',
+          'job title',
+          'organization',
+        ].map(_normFieldName),
+      );
     case VaultItemKind.secureNote:
-      names.addAll([
-        'content', 'note content', 'noi dung', 'noi dung ma hoa',
-        'category', 'phan loai', 'classification', 'protection',
-        'bao ve them', 'security',
-      ].map(_normFieldName));
+      names.addAll(
+        [
+          'content',
+          'note content',
+          'noi dung',
+          'noi dung ma hoa',
+          'category',
+          'phan loai',
+          'classification',
+          'protection',
+          'bao ve them',
+          'security',
+        ].map(_normFieldName),
+      );
     case VaultItemKind.cryptoWallet:
       names.addAll(['wallet type', 'loai vi'].map(_normFieldName));
     default:
@@ -270,7 +475,8 @@ List<VaultCustomField> _extraUserFields(VaultItem item) {
   final out = <VaultCustomField>[];
   for (final cf in item.customFields) {
     final norm = _normFieldName(cf.name);
-    if (norm.startsWith('ov') && cf.name.trim().toLowerCase().startsWith('_ov')) {
+    if (norm.startsWith('ov') &&
+        cf.name.trim().toLowerCase().startsWith('_ov')) {
       continue;
     }
     if (aliases.contains(norm)) continue;
@@ -280,7 +486,6 @@ List<VaultCustomField> _extraUserFields(VaultItem item) {
   }
   return out;
 }
-
 
 VaultFieldSpec _specOf(VaultItem item, String key) =>
     item.kind.schemaFields.where((e) => e.key == key).firstOrNull ??
@@ -296,10 +501,10 @@ String? _seedPhrase(VaultItem item) {
 
 /// Stitch hero subtitle: real issuer/publisher/nationality/etc. when the
 /// item carries it, otherwise "`<kind> · <folder>`".
-String _heroSubtitle(VaultItem item, String folder, bool isVi) {
+String _heroSubtitle(VaultItem item, String folder, AppLocalizations l10n) {
   String join(List<String?> parts) =>
       parts.where((e) => e != null && e.trim().isNotEmpty).join(' · ');
-  final fallback = '${item.kind.label(isVi)} · $folder';
+  final fallback = '${item.kind.labelL10n(l10n)} · $folder';
   return switch (item.kind) {
     VaultItemKind.membershipCard =>
       join([_valueOf(item, 'issuer'), folder]).isEmpty
@@ -309,28 +514,32 @@ String _heroSubtitle(VaultItem item, String folder, bool isVi) {
       join([_valueOf(item, 'publisher'), _valueOf(item, 'version')]).isEmpty
           ? fallback
           : join([_valueOf(item, 'publisher'), _valueOf(item, 'version')]),
-    VaultItemKind.passport => (_valueOf(item, 'nationality') ?? '').isEmpty
-        ? fallback
-        : join([_valueOf(item, 'nationality'), folder]),
+    VaultItemKind.passport =>
+      (_valueOf(item, 'nationality') ?? '').isEmpty
+          ? fallback
+          : join([_valueOf(item, 'nationality'), folder]),
     VaultItemKind.sshKey =>
       join([_valueOf(item, 'key_type'), _valueOf(item, 'comment')]).isEmpty
           ? fallback
           : join([_valueOf(item, 'key_type'), _valueOf(item, 'comment')]),
-    VaultItemKind.apiCredential => (_valueOf(item, 'provider') ?? '').isEmpty
-        ? fallback
-        : join([_valueOf(item, 'provider'), folder]),
-    VaultItemKind.wifi => (_valueOf(item, 'frequency_band') ?? '').isEmpty
-        ? fallback
-        : join([_valueOf(item, 'frequency_band'), folder]),
-    VaultItemKind.identity => join([
-          _aliasValue(item, ['company', 'organization']),
-          _aliasValue(item, ['job title', 'title role']),
-        ]).isEmpty
-        ? fallback
-        : join([
+    VaultItemKind.apiCredential =>
+      (_valueOf(item, 'provider') ?? '').isEmpty
+          ? fallback
+          : join([_valueOf(item, 'provider'), folder]),
+    VaultItemKind.wifi =>
+      (_valueOf(item, 'frequency_band') ?? '').isEmpty
+          ? fallback
+          : join([_valueOf(item, 'frequency_band'), folder]),
+    VaultItemKind.identity =>
+      join([
             _aliasValue(item, ['company', 'organization']),
             _aliasValue(item, ['job title', 'title role']),
-          ]),
+          ]).isEmpty
+          ? fallback
+          : join([
+              _aliasValue(item, ['company', 'organization']),
+              _aliasValue(item, ['job title', 'title role']),
+            ]),
     VaultItemKind.secureNote =>
       (_aliasValue(item, ['category', 'phan loai', 'classification']) ?? '')
               .isEmpty
@@ -349,7 +558,7 @@ String _heroSubtitle(VaultItem item, String folder, bool isVi) {
 ({String label, Color bg, Color fg})? _detailBadge(
   VaultItem item,
   OpenVaultThemeTokens ov,
-  bool isVi,
+  AppLocalizations l10n,
 ) {
   final pill = (
     bg: ov.secondaryContainer.withValues(alpha: 0.75),
@@ -359,11 +568,7 @@ String _heroSubtitle(VaultItem item, String folder, bool isVi) {
     case VaultItemKind.bankAccount:
       return null;
     case VaultItemKind.identity:
-      return (
-        label: isVi ? 'Tự động điền' : 'Autofill',
-        bg: pill.bg,
-        fg: pill.fg,
-      );
+      return (label: l10n.itemAutofillBadge, bg: pill.bg, fg: pill.fg);
     case VaultItemKind.paymentCard:
       final brand = (item.cardBrand ?? '').trim().isNotEmpty
           ? item.cardBrand!.trim()
@@ -373,36 +578,47 @@ String _heroSubtitle(VaultItem item, String folder, bool isVi) {
     case VaultItemKind.driverLicense:
       final cls = _valueOf(item, 'license_class');
       if (cls != null && cls.isNotEmpty) {
-        return (
-          label: isVi ? 'Hạng $cls' : 'Class $cls',
-          bg: pill.bg,
-          fg: pill.fg,
-        );
+        return (label: l10n.itemLicenseClass(cls), bg: pill.bg, fg: pill.fg);
       }
-      return itemStatusBadge(item, ov, isVi);
+      return itemStatusBadge(item, ov, l10n);
     case VaultItemKind.softwareLicense:
       final renewal = _valueOf(item, 'renewal_date');
       final dt = renewal == null ? null : DateTime.tryParse(renewal);
       if (dt != null) {
         final active = dt.isAfter(DateTime.now());
         return (
-          label: active
-              ? (isVi ? 'Đang kích hoạt' : 'Active')
-              : (isVi ? 'Hết hạn' : 'Expired'),
-          bg: active ? ov.surfaceContainerLow : ov.errorContainer.withValues(alpha: 0.70),
+          label: active ? (l10n.itemStatusActive) : (l10n.itemStatusExpired),
+          bg: active
+              ? ov.surfaceContainerLow
+              : ov.errorContainer.withValues(alpha: 0.70),
           fg: active ? ov.success : ov.error,
         );
       }
-      return itemStatusBadge(item, ov, isVi);
+      return itemStatusBadge(item, ov, l10n);
     case VaultItemKind.secureNote:
-      final protection =
-          _aliasValue(item, ['protection', 'bao ve them', 'security']);
+      final protection = _aliasValue(item, [
+        'protection',
+        'bao ve them',
+        'security',
+      ]);
       if (protection != null && protection.isNotEmpty) {
         return (label: protection, bg: pill.bg, fg: pill.fg);
       }
-      return itemStatusBadge(item, ov, isVi);
+      return itemStatusBadge(item, ov, l10n);
+    case VaultItemKind.login:
+      // Stitch 063: only real combos; no badge when neither exists.
+      if (!item.hasPasskey && !item.hasTotp) return null;
+      return (
+        label: item.hasPasskey && item.hasTotp
+            ? 'Passkey + 2FA'
+            : item.hasPasskey
+            ? 'Passkey'
+            : '2FA',
+        bg: pill.bg,
+        fg: pill.fg,
+      );
     default:
-      return itemStatusBadge(item, ov, isVi);
+      return itemStatusBadge(item, ov, l10n);
   }
 }
 
@@ -432,11 +648,10 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
 
   void _copy(String label, String value) {
     if (value.isEmpty) return;
-    ref.read(clipboardCountdownProvider.notifier).copySensitive(
-          label: label,
-          value: value,
-        );
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
+    ref
+        .read(clipboardCountdownProvider.notifier)
+        .copySensitive(label: label, value: value);
+    final l10n = context.l10n;
     final ov = context.ov;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
@@ -462,14 +677,10 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
               const SizedBox(width: OvSpacing.gutterXs),
               Flexible(
                 child: Text(
-                  isVi
-                      ? 'Đã sao chép · tự xóa sau 30s'
-                      : 'Copied · auto-clears in 30s',
+                  l10n.itemCopiedAutoClear,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
+                  style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: ov.surfaceContainerLowest),
                 ),
               ),
@@ -498,28 +709,32 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     } catch (_) {
       return '';
     }
-  } 
+  }
 
-  String _formatTimestamp(String? iso, bool isVi) {
-    if (iso == null || iso.isEmpty) {
-      return isVi ? 'Chưa có thông tin cập nhật' : 'No update info';
-    }
+  /// 'dd/mm/yyyy · hh:mm', or null when no real date is stored.
+  String? _formatDateValue(String? iso) {
+    if (iso == null || iso.isEmpty) return null;
     final dt = DateTime.tryParse(iso)?.toLocal();
-    if (dt == null) return iso;
+    if (dt == null) return null;
     final dd = dt.day.toString().padLeft(2, '0');
     final mm = dt.month.toString().padLeft(2, '0');
     final hh = dt.hour.toString().padLeft(2, '0');
     final min = dt.minute.toString().padLeft(2, '0');
-    return isVi
-        ? 'Cập nhật: $dd/$mm/${dt.year} · $hh:$min'
-        : 'Updated: $dd/$mm/${dt.year} · $hh:$min';
+    return '$dd/$mm/${dt.year} · $hh:$min';
+  }
+
+  String _formatTimestamp(String? iso, AppLocalizations l10n) {
+    final value = _formatDateValue(iso);
+    if (value == null) {
+      return l10n.itemNoUpdateInfo;
+    }
+    return l10n.itemLastUpdated(value);
   }
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final l10n = AppLocalizations.of(context);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     final auth = ref.watch(authStateProvider);
     final vault = ref.watch(vaultStateProvider);
@@ -542,10 +757,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                           : context.go('/items'),
                     ),
                     const SizedBox(width: OvSpacing.gutterMd),
-                    Text(
-                      isVi ? 'Chi Tiết' : 'Detail',
-                      style: textTheme.headlineMedium,
-                    ),
+                    Text(l10n.itemDetailTitle, style: textTheme.headlineMedium),
                   ],
                 ),
               ),
@@ -559,11 +771,16 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     final folderName = item.folderId != null
         ? vault.folders.where((f) => f.id == item.folderId).firstOrNull?.name
         : null;
-    final resolvedFolder =
-        folderName ?? (isVi ? 'Chưa phân loại' : 'Unfiled');
+    final resolvedFolder = folderName ?? (l10n.itemUnfiled);
     final accountEmail = auth.email.trim();
-    final badge = _detailBadge(item, ov, isVi);
-    final heroSubtitle = _heroSubtitle(item, resolvedFolder, isVi);
+    final badge = _detailBadge(item, ov, l10n);
+    final heroSubtitle = _heroSubtitle(item, resolvedFolder, l10n);
+    // Stitch identity strip tint (029/030/032/034): soft gradient of
+    // the item's custom avatar color; default items keep the subtle
+    // royal-blue default. Recomputed on every build, so changing the
+    // avatar color updates the header tint with it.
+    final headerTint =
+        ItemAvatarCustomization.parse(item.ovIcon).color ?? ov.primaryContainer;
 
     // Dedupe: raw fields duplicating structured/schema rows (any case /
     // spacing / VN-EN alias, e.g. Bitwarden card import) never render
@@ -597,9 +814,10 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
                       child: Text(
-                        isVi ? 'Chi Tiết' : 'Detail',
-                        style: textTheme.headlineMedium
-                            ?.copyWith(color: ov.onSurface),
+                        l10n.itemDetailTitle,
+                        style: textTheme.headlineMedium?.copyWith(
+                          color: ov.onSurface,
+                        ),
                       ),
                     ),
                     ItemGlassCircleButton(
@@ -661,7 +879,8 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       ),
 
                     // Single flat white detail card (Stitch): no grey
-                    // outline border, no gradient/glass blur/shadow.
+                    // outline border, no glass blur/shadow. Only the
+                    // identity header strip carries a light tint.
                     Container(
                       decoration: BoxDecoration(
                         color: ov.surfaceContainerLowest,
@@ -670,48 +889,61 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Identity Header Strip
-                          Container(
-                            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                            child: Row(
-                              children: [
-                                BrandAvatar(
-                                  title: item.name,
-                                  customIconBase64: item.ovIcon,
-                                  domain: item.primaryDomain,
-                                  fallbackIcon: item.kind.icon,
-                                  size: 48,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Identity Header Strip: light gradient tint
+                            // of the avatar color (Stitch 135deg,
+                            // alpha 0.14 -> 0.04), clipped to the card's
+                            // top corners by the ClipRRect above.
+                            Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    headerTint.withValues(alpha: 0.14),
+                                    headerTint.withValues(alpha: 0.04),
+                                  ],
                                 ),
-                                const SizedBox(width: OvSpacing.gutterMd),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.headlineMedium
-                                            ?.copyWith(color: ov.onSurface),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        heroSubtitle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: ov.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
+                              ),
+                              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                              child: Row(
+                                children: [
+                                  BrandAvatar(
+                                    title: item.name,
+                                    customIconBase64: item.ovIcon,
+                                    domain: item.primaryDomain,
+                                    fallbackIcon: item.kind.icon,
+                                    size: 48,
                                   ),
-                                ),
-                                if (badge != null) ...[
                                   const SizedBox(width: OvSpacing.gutterMd),
-                                  Flexible(
-                                    child: Container(
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.headlineMedium
+                                              ?.copyWith(color: ov.onSurface),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          heroSubtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.bodySmall?.copyWith(
+                                            color: ov.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (badge != null) ...[
+                                    const SizedBox(width: OvSpacing.gutterMd),
+                                    Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: OvSpacing.gutterSm,
                                         vertical: 2,
@@ -725,98 +957,126 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                                       child: Text(
                                         badge.label,
                                         maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelSmall
-                                            ?.copyWith(color: badge.fg),
+                                        softWrap: false,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: badge.fg,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-
-                          // Kind-Specific Unified Rows
-                          ..._buildKindRows(item, ov, l10n, isVi, textTheme),
-
-                          // Extra User Custom Fields
-                          for (final cf in extraUserFields) ...[
-                            _detailDivider(ov),
-                            _buildCustomFieldRow(cf, item.kind, ov, isVi),
-                          ],
-
-                          // Stitch keeps these sections inside the same
-                          // card, separated by hairlines.
-                          if (item.kind == VaultItemKind.login &&
-                              _extractRecoveryCodes(item).isNotEmpty) ...[
-                            _detailDivider(ov),
-                            _buildRecoveryCodesCard(
-                              _extractRecoveryCodes(item),
-                              ov,
-                              isVi,
-                              textTheme,
-                            ),
-                          ],
-                          if (item.kind == VaultItemKind.cryptoWallet &&
-                              (_seedPhrase(item)?.isNotEmpty ?? false)) ...[
-                            _detailDivider(ov),
-                            _buildSeedPhraseCard(
-                              _seedPhrase(item)!,
-                              ov,
-                              isVi,
-                              textTheme,
-                            ),
-                          ],
-                          if (item.kind == VaultItemKind.membershipCard &&
-                              (((_schemaValue(item, _specOf(item, 'barcode_value')) ?? '')
-                                      .trim()
-                                      .isNotEmpty) ||
-                                  ((_schemaValue(item, _specOf(item, 'member_id')) ?? '')
-                                      .trim()
-                                      .isNotEmpty))) ...[
-                            _detailDivider(ov),
-                            _buildMembershipBarcodeCard(
-                                item, ov, isVi, textTheme),
-                          ],
-                          if (item.kind == VaultItemKind.wifi &&
-                              ((_schemaValue(item, _specOf(item, 'ssid')) ?? '')
-                                  .trim()
-                                  .isNotEmpty)) ...[
-                            _detailDivider(ov),
-                            _buildWifiQrCard(item, ov, l10n, isVi, textTheme),
-                          ],
-
-                          // Notes row inside the card (Stitch Ghi chú).
-                          if (item.kind != VaultItemKind.secureNote &&
-                              (item.notes ?? '').trim().isNotEmpty) ...[
-                            _detailDivider(ov),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterLg,
-                                vertical: OvSpacing.gutterMd,
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    isVi ? 'Ghi chú' : 'Notes',
-                                    style: textTheme.labelSmall?.copyWith(
-                                        color: ov.onSurfaceVariant),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  SelectableText(
-                                    item.notes!.trim(),
-                                    style: textTheme.bodyMedium
-                                        ?.copyWith(color: ov.onSurface),
-                                  ),
+                                  ],
                                 ],
                               ),
                             ),
+
+                            // Kind-Specific Unified Rows
+                            ..._buildKindRows(item, ov, l10n, textTheme),
+
+                            // Extra User Custom Fields
+                            for (final cf in extraUserFields) ...[
+                              _detailDivider(ov),
+                              _buildCustomFieldRow(cf, item.kind, ov, l10n),
+                            ],
+
+                            // Recovery codes live in their own card below
+                            // (Stitch 063), not inside this card.
+                            if (item.kind == VaultItemKind.cryptoWallet &&
+                                (_seedPhrase(item)?.isNotEmpty ?? false)) ...[
+                              _detailDivider(ov),
+                              _buildSeedPhraseCard(
+                                _seedPhrase(item)!,
+                                ov,
+                                l10n,
+                                textTheme,
+                              ),
+                            ],
+                            if (item.kind == VaultItemKind.membershipCard &&
+                                (((_schemaValue(
+                                              item,
+                                              _specOf(item, 'barcode_value'),
+                                            ) ??
+                                            '')
+                                        .trim()
+                                        .isNotEmpty) ||
+                                    ((_schemaValue(
+                                              item,
+                                              _specOf(item, 'member_id'),
+                                            ) ??
+                                            '')
+                                        .trim()
+                                        .isNotEmpty))) ...[
+                              _detailDivider(ov),
+                              _buildMembershipBarcodeCard(
+                                item,
+                                ov,
+                                l10n,
+                                textTheme,
+                              ),
+                            ],
+                            if (item.kind == VaultItemKind.wifi &&
+                                ((_schemaValue(item, _specOf(item, 'ssid')) ??
+                                        '')
+                                    .trim()
+                                    .isNotEmpty)) ...[
+                              _detailDivider(ov),
+                              _buildWifiQrCard(item, ov, l10n, textTheme),
+                            ],
+
+                            // Notes row inside the card (Stitch Ghi chú).
+                            if (item.kind != VaultItemKind.secureNote &&
+                                (item.notes ?? '').trim().isNotEmpty) ...[
+                              _detailDivider(ov),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  OvSpacing.gutterLg,
+                                  OvSpacing.gutterMd,
+                                  OvSpacing.gutterSm,
+                                  OvSpacing.gutterMd,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.vaultPlusFilterNotes,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: ov.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    SelectableText(
+                                      item.notes!.trim(),
+                                      style: textTheme.bodyMedium?.copyWith(
+                                        color: ov.onSurface,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
                         ),
                       ),
                     ),
+
+                    // Recovery Codes: separate card (Stitch 063).
+                    if (item.kind == VaultItemKind.login &&
+                        _extractRecoveryCodes(item).isNotEmpty) ...[
+                      const SizedBox(height: OvSpacing.gutterMd),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: ov.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(OvRadius.xl),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(OvRadius.xl),
+                          child: _buildRecoveryCodesCard(
+                            _extractRecoveryCodes(item),
+                            ov,
+                            l10n,
+                            textTheme,
+                          ),
+                        ),
+                      ),
+                    ],
 
                     // Footer Timestamps + Soft Delete Action
                     const SizedBox(height: OvSpacing.gutterLg),
@@ -834,16 +1094,51 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                           const SizedBox(width: OvSpacing.gutterXs),
                           Expanded(
                             child: Text(
-                              _formatTimestamp(item.revisionDate, isVi),
+                              _formatTimestamp(item.revisionDate, l10n),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall
-                                  ?.copyWith(color: ov.onSurfaceVariant),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
+                    if (item.kind == VaultItemKind.login &&
+                        _formatDateValue(
+                              item.rawEncryptedJson?['creationDate']
+                                  ?.toString(),
+                            ) !=
+                            null) ...[
+                      const SizedBox(height: OvSpacing.gutterXs),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterXs,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Symbols.calendar_today,
+                              size: 14,
+                              color: ov.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            Expanded(
+                              child: Text(
+                                '${l10n.itemCreated}: '
+                                '${_formatDateValue(item.rawEncryptedJson?['creationDate']?.toString())}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: OvSpacing.gutterXs),
                     Align(
                       alignment: Alignment.centerLeft,
@@ -862,26 +1157,22 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             context: context,
                             builder: (ctx) => AlertDialog(
                               shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.xl),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.xl,
+                                ),
                               ),
                               title: Text(
-                                isVi
-                                    ? 'Xóa vào thùng rác?'
-                                    : 'Move to Trash?',
+                                l10n.itemMoveToTrashTitle,
                                 style: textTheme.headlineMedium,
                               ),
                               content: Text(
-                                isVi
-                                    ? 'Mục này sẽ chuyển vào thùng rác.'
-                                    : 'This item will be moved to Trash.',
+                                l10n.itemMoveToTrashBody,
                                 style: textTheme.bodyMedium,
                               ),
                               actions: [
                                 TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(ctx).pop(false),
-                                  child: Text(isVi ? 'Hủy' : 'Cancel'),
+                                  onPressed: () => Navigator.of(ctx).pop(false),
+                                  child: Text(l10n.vaultCancel),
                                 ),
                                 FilledButton(
                                   style: FilledButton.styleFrom(
@@ -889,9 +1180,8 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                                     foregroundColor: ov.onPrimary,
                                     shape: const StadiumBorder(),
                                   ),
-                                  onPressed: () =>
-                                      Navigator.of(ctx).pop(true),
-                                  child: Text(isVi ? 'Xóa' : 'Delete'),
+                                  onPressed: () => Navigator.of(ctx).pop(true),
+                                  child: Text(l10n.itemDelete),
                                 ),
                               ],
                             ),
@@ -917,10 +1207,12 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             context.go('/items');
                           }
                         },
-                        icon: Icon(Symbols.delete, size: 14, color: ov.error), 
+                        icon: Icon(Symbols.delete, size: 14, color: ov.error),
                         label: Text(
-                          isVi ? 'Xóa vào thùng rác' : 'Move to Trash',
-                          style: textTheme.labelSmall?.copyWith(color: ov.error),
+                          l10n.itemMoveToTrash,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: ov.error,
+                          ),
                         ),
                       ),
                     ),
@@ -940,14 +1232,14 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     VaultItem item,
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
-    bool isVi,
     TextTheme textTheme,
   ) {
     switch (item.kind) {
       case VaultItemKind.login:
         final username = (item.username ?? '').trim().isNotEmpty
             ? item.username!.trim()
-            : (_aliasValue(item, ['username', 'user name', 'ten dang nhap']) ?? '');
+            : (_aliasValue(item, ['username', 'user name', 'ten dang nhap']) ??
+                  '');
         final pw = (item.password ?? '').isNotEmpty
             ? item.password!
             : (_aliasValue(item, ['password', 'mat khau']) ?? '');
@@ -956,24 +1248,26 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
             : [
                 ?_aliasValue(item, ['website', 'url', 'uri', 'trang web']),
               ];
-        final strength =
-            pw.isNotEmpty ? itemPasswordStrengthMeta(pw, ov, isVi) : null;
+        final strength = pw.isNotEmpty
+            ? itemPasswordStrengthMeta(pw, ov, l10n)
+            : null;
         return [
           if (username.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Tên đăng nhập' : 'Username',
+              label: l10n.itemUsername,
               value: username,
-              onCopy: () =>
-                  _copy(isVi ? 'Tên đăng nhập' : 'Username', username),
+              onCopy: () => _copy(l10n.itemUsername, username),
             ),
           ],
           if (pw.isNotEmpty) ...[
             _detailDivider(ov),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterLg,
-                vertical: OvSpacing.gutterMd,
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.gutterLg,
+                OvSpacing.gutterMd,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterMd,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -982,16 +1276,18 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        isVi ? 'Mật khẩu' : 'Password',
-                        style: textTheme.labelSmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                        l10n.itemPassword,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
-                      if (strength != null)
+                      if (strength != null &&
+                          strength.icon == Symbols.verified_user)
                         Container(
                           width: 20,
                           height: 20,
                           decoration: BoxDecoration(
-                            color: strength.color.withValues(alpha: 0.15), 
+                            color: strength.color.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
@@ -1011,6 +1307,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                           password: pw,
                           revealed: _revealedKeys.contains('password'),
                           fontSize: 15,
+                          maxLines: 1,
                         ),
                       ),
                       _detailIconButton(
@@ -1021,20 +1318,9 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                         onTap: () => _toggleReveal('password'),
                       ),
                       _detailIconButton(
-                        icon: Symbols.zoom_in,
-                        color: ov.onSurfaceVariant,
-                        tooltip: l10n.vaultLargeType,
-                        onTap: () => showLargeTypePasswordDialog(
-                          context,
-                          password: pw,
-                          title: item.name,
-                        ),
-                      ),
-                      _detailIconButton(
                         icon: Symbols.content_copy,
                         color: ov.primary,
-                        onTap: () =>
-                            _copy(isVi ? 'Mật khẩu' : 'Password', pw),
+                        onTap: () => _copy(l10n.itemPassword, pw),
                       ),
                     ],
                   ),
@@ -1045,31 +1331,44 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           if (item.hasTotp) ...[
             _detailDivider(ov),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterLg,
-                vertical: OvSpacing.gutterMd,
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.gutterLg,
+                OvSpacing.gutterMd,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterMd,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isVi ? 'Mã xác thực một lần (2FA)' : 'One-Time Password (2FA)',
-                    style: textTheme.labelSmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
+                    l10n.itemTotpLabel,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   if (_totpCodeFor(item).isEmpty)
                     Text(
-                      isVi
-                          ? 'Không tạo được mã 2FA từ khóa đã lưu'
-                          : 'Could not generate a 2FA code from the saved secret',
+                      l10n.itemTotpGenerateFailed,
                       style: textTheme.bodySmall?.copyWith(color: ov.error),
                     )
                   else
-                    TotpCountdownRing(
-                      code: _totpCodeFor(item),
-                      onRefresh: () => setState(() {}),
-                      onCopied: () => _copy('2FA', _totpCodeFor(item)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TotpCountdownRing(
+                            code: _totpCodeFor(item),
+                            showCopyIcon: false,
+                            onRefresh: () => setState(() {}),
+                            onCopied: () => _copy('2FA', _totpCodeFor(item)),
+                          ),
+                        ),
+                        _detailIconButton(
+                          icon: Symbols.content_copy,
+                          color: ov.primary,
+                          onTap: () => _copy('2FA', _totpCodeFor(item)),
+                        ),
+                      ],
                     ),
                 ],
               ),
@@ -1078,9 +1377,11 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           for (final pk in item.passkeys) ...[
             _detailDivider(ov),
             Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterLg,
-                vertical: OvSpacing.gutterMd,
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.gutterLg,
+                OvSpacing.gutterMd,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterMd,
               ),
               child: Row(
                 children: [
@@ -1090,22 +1391,26 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       children: [
                         Text(
                           'Passkey',
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: ov.onSurfaceVariant),
+                          style: textTheme.labelSmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           '${pk.rpId} · ${pk.userName}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.titleMedium
-                              ?.copyWith(color: ov.primary),
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.primary,
+                          ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: OvSpacing.gutterMd),
-                  Icon(Symbols.passkey, size: 16, color: ov.primary), 
+                  SizedBox(
+                    width: 32,
+                    child: Icon(Symbols.passkey, size: 16, color: ov.primary),
+                  ),
                 ],
               ),
             ),
@@ -1113,7 +1418,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           for (final uri in uris) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Trang web' : 'Website',
+              label: l10n.itemWebsite,
               value: uri,
               monospace: true,
               onCopy: () => _copy('URL', uri),
@@ -1130,10 +1435,14 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         final holder = (item.cardHolderName ?? '').trim().isNotEmpty
             ? item.cardHolderName!.trim()
             : (_aliasValue(item, [
-                  'cardholder name', 'card holder name', 'cardholder',
-                  'holder name', 'name on card', 'chu the',
-                ]) ??
-                '');
+                    'cardholder name',
+                    'card holder name',
+                    'cardholder',
+                    'holder name',
+                    'name on card',
+                    'chu the',
+                  ]) ??
+                  '');
         final num = (item.cardNumber ?? '').trim().isNotEmpty
             ? item.cardNumber!.trim()
             : (_aliasValue(item, ['number', 'card number', 'so the']) ?? '');
@@ -1144,16 +1453,23 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         final exp = (item.cardExpMonth ?? '').trim().isNotEmpty
             ? '${item.cardExpMonth} / ${item.cardExpYear ?? ''}'
             : (_aliasValue(item, [
-                  'expiry date', 'expiration date', 'expiry', 'het han',
-                ]) ??
-                '');
+                    'expiry date',
+                    'expiration date',
+                    'expiry',
+                    'het han',
+                  ]) ??
+                  '');
         final cvv = (item.cardCode ?? '').trim().isNotEmpty
             ? item.cardCode!.trim()
             : (_aliasValue(item, [
-                  'verification number', 'verification code', 'cvv', 'cvc',
-                  'security code', 'ma cvv',
-                ]) ??
-                '');
+                    'verification number',
+                    'verification code',
+                    'cvv',
+                    'cvc',
+                    'security code',
+                    'ma cvv',
+                  ]) ??
+                  '');
         final pin = (item.fieldValue('_ov_pin') ?? '').trim().isNotEmpty
             ? item.fieldValue('_ov_pin')!.trim()
             : (_aliasValue(item, ['pin', 'card pin', 'ma pin the']) ?? '');
@@ -1161,35 +1477,35 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           if (holder.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Chủ thẻ' : 'Cardholder',
+              label: l10n.itemCardholder,
               value: holder,
-              onCopy: () => _copy(isVi ? 'Chủ thẻ' : 'Cardholder', holder),
+              onCopy: () => _copy(l10n.itemCardholder, holder),
             ),
           ],
           if (num.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Số thẻ' : 'Card Number',
+              label: l10n.itemCardNumber,
               value: _revealedKeys.contains('cardNumber') ? num : maskedCard,
               monospace: true,
               revealed: _revealedKeys.contains('cardNumber'),
               onReveal: () => _toggleReveal('cardNumber'),
-              onCopy: () => _copy(isVi ? 'Số thẻ' : 'Card Number', num),
+              onCopy: () => _copy(l10n.itemCardNumber, num),
             ),
           ],
           if (exp.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Hết hạn' : 'Expiry',
+              label: l10n.itemCardExpiry,
               value: exp,
               monospace: true,
-              onCopy: () => _copy(isVi ? 'Hết hạn' : 'Expiry', exp),
+              onCopy: () => _copy(l10n.itemCardExpiry, exp),
             ),
           ],
           if (cvv.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Mã CVV' : 'CVV',
+              label: l10n.itemCardCvv,
               value: _revealedKeys.contains('cvv') ? cvv : '•••',
               monospace: true,
               revealed: _revealedKeys.contains('cvv'),
@@ -1200,7 +1516,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           if (pin.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Mã PIN thẻ' : 'Card PIN',
+              label: l10n.itemCardPin,
               value: _revealedKeys.contains('_ov_pin') ? pin : '••••',
               monospace: true,
               revealed: _revealedKeys.contains('_ov_pin'),
@@ -1212,16 +1528,19 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
 
       case VaultItemKind.identity:
         final structuredName =
-            '${item.identityFirstName ?? ''} ${item.identityLastName ?? ''}'.trim();
+            '${item.identityFirstName ?? ''} ${item.identityLastName ?? ''}'
+                .trim();
         final fullName = structuredName.isNotEmpty
             ? structuredName
             : (_aliasValue(item, ['full name', 'ho va ten', 'ho ten']) ?? '');
         final email = (item.identityEmail ?? '').trim().isNotEmpty
             ? item.identityEmail!.trim()
-            : (_aliasValue(item, ['email', 'primary email', 'email chinh']) ?? '');
+            : (_aliasValue(item, ['email', 'primary email', 'email chinh']) ??
+                  '');
         final phone = (item.identityPhone ?? '').trim().isNotEmpty
             ? item.identityPhone!.trim()
-            : (_aliasValue(item, ['phone', 'phone number', 'so dien thoai']) ?? '');
+            : (_aliasValue(item, ['phone', 'phone number', 'so dien thoai']) ??
+                  '');
         final dob =
             _aliasValue(item, ['date of birth', 'dob', 'ngay sinh']) ?? '';
         final gender = _aliasValue(item, ['gender', 'gioi tinh']) ?? '';
@@ -1235,15 +1554,15 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           if (fullName.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Họ và tên' : 'Full Name',
+              label: l10n.itemFullName,
               value: fullName,
-              onCopy: () => _copy(isVi ? 'Họ và tên' : 'Full Name', fullName),
+              onCopy: () => _copy(l10n.itemFullName, fullName),
             ),
           ],
           if (email.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Email chính' : 'Primary Email',
+              label: l10n.itemPrimaryEmail,
               value: email,
               onCopy: () => _copy('Email', email),
             ),
@@ -1251,42 +1570,36 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           if (phone.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Số điện thoại' : 'Phone',
+              label: l10n.itemPhone,
               value: phone,
               monospace: true,
-              onCopy: () => _copy(isVi ? 'Số điện thoại' : 'Phone', phone),
+              onCopy: () => _copy(l10n.itemPhone, phone),
             ),
           ],
           if (dob.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Ngày sinh' : 'Date of Birth',
+              label: l10n.itemDateOfBirth,
               value: dob,
               monospace: true,
-              onCopy: () => _copy(isVi ? 'Ngày sinh' : 'Date of Birth', dob),
+              onCopy: () => _copy(l10n.itemDateOfBirth, dob),
             ),
           ],
           if (gender.isNotEmpty) ...[
             _detailDivider(ov),
-            _DetailFieldRow(
-              label: isVi ? 'Giới tính' : 'Gender',
-              value: gender,
-            ),
+            _DetailFieldRow(label: l10n.itemGender, value: gender),
           ],
           if (address.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Địa chỉ giao hàng & Hóa đơn' : 'Address',
+              label: l10n.itemAddressLabel,
               value: address,
-              onCopy: () => _copy(isVi ? 'Địa chỉ' : 'Address', address),
+              onCopy: () => _copy(l10n.itemAddress, address),
             ),
           ],
           if (country.isNotEmpty) ...[
             _detailDivider(ov),
-            _DetailFieldRow(
-              label: isVi ? 'Quốc gia' : 'Country',
-              value: country,
-            ),
+            _DetailFieldRow(label: l10n.itemCountry, value: country),
           ],
         ];
 
@@ -1294,20 +1607,31 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         final body = (item.notes ?? '').trim().isNotEmpty
             ? item.notes!
             : (_aliasValue(item, [
-                  'content', 'note content', 'noi dung', 'noi dung ma hoa',
-                ]) ??
-                '');
-        final category =
-            _aliasValue(item, ['category', 'phan loai', 'classification']);
-        final protection =
-            _aliasValue(item, ['protection', 'bao ve them', 'security']);
+                    'content',
+                    'note content',
+                    'noi dung',
+                    'noi dung ma hoa',
+                  ]) ??
+                  '');
+        final category = _aliasValue(item, [
+          'category',
+          'phan loai',
+          'classification',
+        ]);
+        final protection = _aliasValue(item, [
+          'protection',
+          'bao ve them',
+          'security',
+        ]);
         final revealed = _revealedKeys.contains('secure_note_body');
         return [
           _detailDivider(ov),
           Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterLg,
-              vertical: OvSpacing.gutterMd,
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterLg,
+              OvSpacing.gutterMd,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterMd,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1316,11 +1640,12 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        isVi ? 'Nội dung mã hóa' : 'Encrypted Content',
+                        l10n.itemEncryptedContent,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
                     ),
                     InkWell(
@@ -1337,10 +1662,11 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                         ),
                         child: Text(
                           revealed
-                              ? (isVi ? 'Ẩn nội dung' : 'Hide')
-                              : (isVi ? 'Hiện nội dung' : 'Reveal'),
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: ov.primary),
+                              ? (l10n.itemHideContent)
+                              : (l10n.itemRevealContent),
+                          style: textTheme.labelSmall?.copyWith(
+                            color: ov.primary,
+                          ),
                         ),
                       ),
                     ),
@@ -1348,10 +1674,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     _detailIconButton(
                       icon: Symbols.content_copy,
                       color: ov.primary,
-                      onTap: () => _copy(
-                        isVi ? 'Nội dung ghi chú' : 'Note content',
-                        body,
-                      ),
+                      onTap: () => _copy(l10n.itemNoteContent, body),
                     ),
                   ],
                 ),
@@ -1378,17 +1701,11 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           ),
           if (category != null && category.isNotEmpty) ...[
             _detailDivider(ov),
-            _DetailFieldRow(
-              label: isVi ? 'Phân loại' : 'Category',
-              value: category,
-            ),
+            _DetailFieldRow(label: l10n.itemCategory, value: category),
           ],
           if (protection != null && protection.isNotEmpty) ...[
             _detailDivider(ov),
-            _DetailFieldRow(
-              label: isVi ? 'Bảo vệ thêm' : 'Extra Protection',
-              value: protection,
-            ),
+            _DetailFieldRow(label: l10n.itemExtraProtection, value: protection),
           ],
         ];
 
@@ -1403,33 +1720,29 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           if (quickSsh.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(
-              label: isVi ? 'Lệnh kết nối nhanh' : 'Quick Connect Command',
+              label: l10n.itemQuickConnectCommand,
               value: quickSsh,
               monospace: true,
               onCopy: () => _copy('SSH', quickSsh),
             ),
           ],
-          ..._buildSchemaRows(item, ov, isVi, excludeKeys: const {}),
+          ..._buildSchemaRows(item, ov, l10n, excludeKeys: const {}),
         ];
 
       case VaultItemKind.cryptoWallet:
         final rows = _buildSchemaRows(
           item,
           ov,
-          isVi,
+          l10n,
           excludeKeys: const {'seed_phrase'},
         );
-        final walletType =
-            _aliasValue(item, ['wallet type', 'loai vi']);
+        final walletType = _aliasValue(item, ['wallet type', 'loai vi']);
         if (walletType != null && walletType.isNotEmpty) {
           // Stitch 032: Mạng lưới, Loại ví, Địa chỉ ví, Private Key.
           final at = rows.length >= 2 ? 2 : rows.length;
           rows.insertAll(at, [
             _detailDivider(ov),
-            _DetailFieldRow(
-              label: isVi ? 'Loại ví' : 'Wallet Type',
-              value: walletType,
-            ),
+            _DetailFieldRow(label: l10n.itemWalletType, value: walletType),
           ]);
         }
         return rows;
@@ -1438,12 +1751,12 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         return _buildSchemaRows(
           item,
           ov,
-          isVi,
+          l10n,
           excludeKeys: const {'_ov_card_brand_color', 'barcode_format'},
         );
 
       default:
-        return _buildSchemaRows(item, ov, isVi, excludeKeys: const {});
+        return _buildSchemaRows(item, ov, l10n, excludeKeys: const {});
     }
   }
 
@@ -1451,48 +1764,100 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   /// Keys not listed keep schema order after the listed ones.
   static const Map<VaultItemKind, List<String>> _stitchOrder = {
     VaultItemKind.bankAccount: [
-      'bank_name', 'account_holder', 'account_number', 'branch',
-      'routing_or_swift', 'iban', 'pin',
+      'bank_name',
+      'account_holder',
+      'account_number',
+      'branch',
+      'routing_or_swift',
+      'iban',
+      'pin',
     ],
     VaultItemKind.cryptoWallet: [
-      'network', 'wallet_address', 'private_key', 'passphrase',
+      'network',
+      'wallet_address',
+      'private_key',
+      'passphrase',
     ],
     VaultItemKind.membershipCard: [
-      'member_id', 'holder_name', 'expiry_date', 'barcode_value',
+      'member_id',
+      'holder_name',
+      'expiry_date',
+      'barcode_value',
     ],
     VaultItemKind.passport: [
-      'passport_number', 'full_name', 'date_of_birth', 'gender',
-      'place_of_birth', 'issue_date', 'expiry_date', 'issuing_authority',
+      'passport_number',
+      'full_name',
+      'date_of_birth',
+      'gender',
+      'place_of_birth',
+      'issue_date',
+      'expiry_date',
+      'issuing_authority',
       'mrz',
     ],
     VaultItemKind.idCard: [
-      'id_number', 'full_name', 'date_of_birth', 'gender',
-      'place_of_origin', 'address', 'issue_date', 'expiry_date',
+      'id_number',
+      'full_name',
+      'date_of_birth',
+      'gender',
+      'place_of_origin',
+      'address',
+      'issue_date',
+      'expiry_date',
       'issuing_authority',
     ],
     VaultItemKind.driverLicense: [
-      'license_number', 'full_name', 'date_of_birth', 'nationality',
-      'address', 'issue_date', 'expiry_date', 'issuing_authority',
+      'license_number',
+      'full_name',
+      'date_of_birth',
+      'nationality',
+      'address',
+      'issue_date',
+      'expiry_date',
+      'issuing_authority',
     ],
     VaultItemKind.medicalRecord: [
-      'insurance_number', 'height_weight', 'allergies', 'medications',
-      'emergency_contact', 'physician_name',
+      'insurance_number',
+      'height_weight',
+      'allergies',
+      'medications',
+      'emergency_contact',
+      'physician_name',
     ],
     VaultItemKind.softwareLicense: [
-      'license_key', 'registered_email', 'purchase_date', 'renewal_date',
+      'license_key',
+      'registered_email',
+      'purchase_date',
+      'renewal_date',
     ],
     VaultItemKind.sshKey: [
-      'fingerprint', 'public_key', 'private_key', 'passphrase',
+      'fingerprint',
+      'public_key',
+      'private_key',
+      'passphrase',
     ],
     VaultItemKind.apiCredential: [
-      'api_key', 'api_secret', 'base_url', 'scopes', 'expiry_date',
+      'api_key',
+      'api_secret',
+      'base_url',
+      'scopes',
+      'expiry_date',
     ],
     VaultItemKind.server: [
-      'hostname', 'username', 'password', 'os', 'region', 'ssh_key_ref',
+      'hostname',
+      'username',
+      'password',
+      'os',
+      'region',
+      'ssh_key_ref',
     ],
     VaultItemKind.wifi: [
-      'ssid', 'password', 'router_ip', 'security_type',
-      'router_admin_password', 'hidden_ssid',
+      'ssid',
+      'password',
+      'router_ip',
+      'security_type',
+      'router_admin_password',
+      'hidden_ssid',
     ],
   };
 
@@ -1557,46 +1922,38 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     bool has(String k) => (_valueOf(item, k) ?? '').isNotEmpty;
     return switch (item.kind) {
       VaultItemKind.membershipCard => {
-          if (has('issuer')) 'issuer',
-          if (has('tier')) 'tier',
-          // Barcode card below shows the value; row would duplicate it.
-          if (has('barcode_value') || has('member_id')) 'barcode_value',
-        },
+        if (has('issuer')) 'issuer',
+        if (has('tier')) 'tier',
+        // Barcode card below shows the value; row would duplicate it.
+        if (has('barcode_value') || has('member_id')) 'barcode_value',
+      },
       VaultItemKind.cryptoWallet => {
-          if (has('token_standard')) 'token_standard',
-        },
-      VaultItemKind.passport => {
-          if (has('nationality')) 'nationality',
-        },
-      VaultItemKind.idCard => {
-          if (has('card_type')) 'card_type',
-        },
+        if (has('token_standard')) 'token_standard',
+      },
+      VaultItemKind.passport => {if (has('nationality')) 'nationality'},
+      VaultItemKind.idCard => {if (has('card_type')) 'card_type'},
       VaultItemKind.driverLicense => {
-          if (has('license_class')) 'license_class',
-        },
-      VaultItemKind.medicalRecord => {
-          if (has('blood_type')) 'blood_type',
-        },
+        if (has('license_class')) 'license_class',
+      },
+      VaultItemKind.medicalRecord => {if (has('blood_type')) 'blood_type'},
       VaultItemKind.softwareLicense => {
-          if (has('publisher')) 'publisher',
-          if (has('version')) 'version',
-        },
+        if (has('publisher')) 'publisher',
+        if (has('version')) 'version',
+      },
       VaultItemKind.sshKey => {
-          if (has('key_type')) 'key_type',
-          if (has('comment')) 'comment',
-        },
+        if (has('key_type')) 'key_type',
+        if (has('comment')) 'comment',
+      },
       VaultItemKind.apiCredential => {
-          if (has('provider')) 'provider',
-          if (has('environment')) 'environment',
-        },
-      VaultItemKind.server => {
-          if (has('port')) 'port',
-        },
+        if (has('provider')) 'provider',
+        if (has('environment')) 'environment',
+      },
+      VaultItemKind.server => {if (has('port')) 'port'},
       VaultItemKind.wifi => {
-          if (has('frequency_band')) 'frequency_band',
-          // QR card below encodes the SSID; Stitch has no SSID row.
-          if (has('ssid')) 'ssid',
-        },
+        if (has('frequency_band')) 'frequency_band',
+        // QR card below encodes the SSID; Stitch has no SSID row.
+        if (has('ssid')) 'ssid',
+      },
       _ => const <String>{},
     };
   }
@@ -1604,7 +1961,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   List<Widget> _buildSchemaRows(
     VaultItem item,
     OpenVaultThemeTokens ov,
-    bool isVi, {
+    AppLocalizations l10n, {
     required Set<String> excludeKeys,
   }) {
     final hidden = {...excludeKeys, ..._heroShownKeys(item)};
@@ -1628,7 +1985,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     return [
       for (final spec in specs) ...[
         _detailDivider(ov),
-        _buildSchemaSpecRow(spec, item, ov, isVi),
+        _buildSchemaSpecRow(spec, item, ov, l10n),
       ],
     ];
   }
@@ -1637,22 +1994,26 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     VaultFieldSpec spec,
     VaultItem item,
     OpenVaultThemeTokens ov,
-    bool isVi,
+    AppLocalizations l10n,
   ) {
+    final isVi = l10n.localeName == 'vi';
     final raw = (_schemaValue(item, spec) ?? '').trim();
     // Stitch shows document/account numbers and the license key in
     // plain text with copy only; true secrets keep eye + masking.
     const plainInStitch = {
-      'account_number', 'passport_number', 'id_number', 'license_number',
-      'insurance_number', 'license_key', 'api_key',
+      'account_number',
+      'passport_number',
+      'id_number',
+      'license_number',
+      'insurance_number',
+      'license_key',
+      'api_key',
     };
     final isSecret = spec.isSecret && !plainInStitch.contains(spec.key);
     final revealed = _revealedKeys.contains(spec.key);
     final label = _detailLabel(item, spec, isVi);
     final displayValue = spec.isBoolean
-        ? (raw == 'true'
-            ? (isVi ? 'Có' : 'Yes')
-            : (isVi ? 'Không' : 'No'))
+        ? (raw == 'true' ? (l10n.itemYes) : (l10n.itemNo))
         : (isSecret && !revealed ? '••••••••••••••••' : raw);
 
     return _DetailFieldRow(
@@ -1661,9 +2022,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
       monospace: spec.monospace || plainInStitch.contains(spec.key),
       revealed: revealed,
       onReveal: isSecret ? () => _toggleReveal(spec.key) : null,
-      onCopy: spec.copyable && raw.isNotEmpty
-          ? () => _copy(label, raw)
-          : null,
+      onCopy: spec.copyable && raw.isNotEmpty ? () => _copy(label, raw) : null,
     );
   }
 
@@ -1671,12 +2030,20 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     VaultCustomField cf,
     VaultItemKind kind,
     OpenVaultThemeTokens ov,
-    bool isVi,
+    AppLocalizations l10n,
   ) {
+    final isVi = l10n.localeName == 'vi';
     final norm = _normFieldName(cf.name);
     final secretName = [
-      'password', 'matkhau', 'pin', 'secret', 'privatekey', 'seed',
-      'cvv', 'token', 'passphrase',
+      'password',
+      'matkhau',
+      'pin',
+      'secret',
+      'privatekey',
+      'seed',
+      'cvv',
+      'token',
+      'passphrase',
     ].any(norm.contains);
     final isSecret = cf.type == 1 || secretName;
     final revealed = _revealedKeys.contains('extra_${cf.name}');
@@ -1702,7 +2069,8 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   }
 
   List<String> _extractRecoveryCodes(VaultItem item) {
-    final raw = _aliasValue(item, ['recovery codes']) ??
+    final raw =
+        _aliasValue(item, ['recovery codes', 'mã khôi phục']) ??
         item.fieldValue('recovery_codes') ??
         item.fieldValue('_ov_recovery_codes') ??
         '';
@@ -1717,118 +2085,113 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   Widget _buildRecoveryCodesCard(
     List<String> codes,
     OpenVaultThemeTokens ov,
-    bool isVi,
+    AppLocalizations l10n,
     TextTheme textTheme,
   ) {
     final remaining = codes.length - _usedRecoveryIndexes.length;
     // Inside the flat detail card: no nested glass/border/gradient.
     return Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterLg,
-              vertical: OvSpacing.gutterMd,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    color: ov.warning.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(OvRadius.md),
-                  ),
-                  child: Icon(Symbols.key, size: 16, color: ov.warning),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.gutterLg,
+            OvSpacing.gutterMd,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: ov.warning.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                const SizedBox(width: OvSpacing.gutterSm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isVi ? 'Mã khôi phục' : 'Recovery Codes',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleMedium,
-                      ), 
-                      Text(
-                        isVi
-                            ? '$remaining/${codes.length} mã còn hiệu lực'
-                            : '$remaining/${codes.length} codes active',
-                        style: textTheme.bodySmall
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                child: Icon(Symbols.key, size: 16, color: ov.warning),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.itemRecoveryCodes,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.titleMedium,
+                    ),
+                    Text(
+                      l10n.itemRecoveryCodesActive(remaining, codes.length),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                InkWell(
-                  onTap: () => _copy(
-                    isVi ? 'Mã khôi phục' : 'Recovery Codes',
-                    codes.join('\n'),
+              ),
+              InkWell(
+                onTap: () => _copy(l10n.itemRecoveryCodes, codes.join('\n')),
+                borderRadius: BorderRadius.circular(OvRadius.full),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterMd,
+                    vertical: OvSpacing.gutterXs,
                   ),
-                  borderRadius: BorderRadius.circular(OvRadius.full),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: OvSpacing.gutterMd,
-                      vertical: OvSpacing.gutterXs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Symbols.content_copy,
-                          size: 14,
+                  decoration: BoxDecoration(
+                    color: ov.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Symbols.content_copy, size: 14, color: ov.primary),
+                      const SizedBox(width: OvSpacing.gutterXs),
+                      Text(
+                        l10n.itemCopy,
+                        style: textTheme.labelSmall?.copyWith(
                           color: ov.primary,
                         ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        Text(
-                          isVi ? 'Sao chép' : 'Copy',
-                          style: textTheme.labelSmall
-                              ?.copyWith(color: ov.primary),
-                        ),
-                      ],
-                    ),
-                  ),
-                ), 
-              ],
-            ),
-          ),
-          _detailDivider(ov),
-          Column(
-            children: [
-              for (int r = 0; r < codes.length; r += 2)
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _buildRecoveryCodeCell(
-                          index: r,
-                          code: codes[r],
-                          ov: ov,
-                          hasRightBorder: true,
-                        ),
-                      ),
-                      Expanded(
-                        child: r + 1 < codes.length
-                            ? _buildRecoveryCodeCell(
-                                index: r + 1,
-                                code: codes[r + 1],
-                                ov: ov,
-                                hasRightBorder: false,
-                              )
-                            : const SizedBox(),
                       ),
                     ],
                   ),
                 ),
+              ),
             ],
           ),
-        ],
+        ),
+        _detailDivider(ov),
+        Column(
+          children: [
+            for (int r = 0; r < codes.length; r += 2)
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _buildRecoveryCodeCell(
+                        index: r,
+                        code: codes[r],
+                        ov: ov,
+                        hasRightBorder: true,
+                      ),
+                    ),
+                    Expanded(
+                      child: r + 1 < codes.length
+                          ? _buildRecoveryCodeCell(
+                              index: r + 1,
+                              code: codes[r + 1],
+                              ov: ov,
+                              hasRightBorder: false,
+                            )
+                          : const SizedBox(),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1855,9 +2218,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         decoration: BoxDecoration(
           border: Border(
             right: hasRightBorder
-                ? BorderSide(
-                    color: ov.outlineVariant.withValues(alpha: 0.30),
-                  )
+                ? BorderSide(color: ov.outlineVariant.withValues(alpha: 0.30))
                 : BorderSide.none,
             bottom: BorderSide(
               color: ov.outlineVariant.withValues(alpha: 0.30),
@@ -1883,9 +2244,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
               style: OpenVaultTheme.monoStyle(
                 fontSize: 13,
                 color: used ? ov.onSurfaceVariant : ov.onSurface,
-              ).copyWith(
-                decoration: used ? TextDecoration.lineThrough : null,
-              ),
+              ).copyWith(decoration: used ? TextDecoration.lineThrough : null),
             ),
           ],
         ),
@@ -1896,7 +2255,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   Widget _buildSeedPhraseCard(
     String phrase,
     OpenVaultThemeTokens ov,
-    bool isVi,
+    AppLocalizations l10n,
     TextTheme textTheme,
   ) {
     final words = phrase
@@ -1927,17 +2286,16 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isVi ? 'Cụm từ khôi phục' : 'Recovery Phrase',
+                      l10n.itemRecoveryPhrase,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.titleMedium,
-                    ), 
+                    ),
                     Text(
-                      isVi
-                          ? '${words.length} từ bí mật (BIP-39)'
-                          : '${words.length} secret words (BIP-39)',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      l10n.itemSeedWordCount(words.length),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -1953,11 +2311,8 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                 icon: Symbols.content_copy,
                 color: ov.primary,
                 background: ov.surfaceContainerLow,
-                onTap: () => _copy(
-                  isVi ? 'Cụm từ khôi phục' : 'Seed Phrase',
-                  phrase,
-                ),
-              ), 
+                onTap: () => _copy(l10n.itemSeedPhrase, phrase),
+              ),
             ],
           ),
           const SizedBox(height: OvSpacing.gutterMd),
@@ -1980,8 +2335,9 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: ov.surfaceContainerLow,
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.md),
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.md,
+                                    ),
                                   ),
                                   child: Text(
                                     '${r + c + 1}. ${revealed ? words[r + c] : '•••••'}',
@@ -1993,7 +2349,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                                       color: ov.onSurface,
                                     ),
                                   ),
-                                ) 
+                                )
                               : const SizedBox(),
                         ),
                       ],
@@ -2011,13 +2367,13 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   Widget _buildMembershipBarcodeCard(
     VaultItem item,
     OpenVaultThemeTokens ov,
-    bool isVi,
+    AppLocalizations l10n,
     TextTheme textTheme,
   ) {
     final codeVal = (_valueOf(item, 'barcode_value') ?? '').isNotEmpty
         ? _valueOf(item, 'barcode_value')!
         : (_valueOf(item, 'member_id') ?? '');
-    final format = _valueOf(item, 'barcode_format') ?? ''; 
+    final format = _valueOf(item, 'barcode_format') ?? '';
     // Inside the flat detail card: no nested glass/border/gradient.
     return Padding(
       padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -2040,19 +2396,18 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isVi ? 'Mã vạch quét nhanh' : 'Fast-Scan Barcode',
+                      l10n.itemBarcodeFastScan,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.titleMedium,
                     ),
                     Text(
-                      isVi
-                          ? 'Đưa vào máy quét tại quầy'
-                          : 'Present at scanner',
+                      l10n.itemBarcodePresentAtScanner,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -2092,7 +2447,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
             decoration: BoxDecoration(
               color: ov.surfaceContainerLow,
               borderRadius: BorderRadius.circular(OvRadius.lg),
-            ), 
+            ),
             child: Column(
               children: [
                 if (_showQrForMembership)
@@ -2113,7 +2468,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     fontSize: 13,
                     color: ov.onSurface,
                   ),
-                ), 
+                ),
               ],
             ),
           ),
@@ -2126,7 +2481,6 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     VaultItem item,
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
-    bool isVi,
     TextTheme textTheme,
   ) {
     final ssid = _valueOf(item, 'ssid') ?? '';
@@ -2134,7 +2488,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     final secField = _valueOf(item, 'security_type') ?? '';
     final sec = secField.isNotEmpty
         ? secField
-        : (pass.isEmpty ? 'nopass' : 'WPA'); 
+        : (pass.isEmpty ? 'nopass' : 'WPA');
     // Inside the flat detail card: no nested glass/border/gradient.
     return Padding(
       padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -2143,9 +2497,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           Text(l10n.vaultWifiQrTitle, style: textTheme.titleMedium),
           const SizedBox(height: 2),
           Text(
-            isVi
-                ? 'Quét để kết nối $ssid không cần nhập mật khẩu'
-                : 'Scan to join $ssid without typing password',
+            l10n.itemWifiQrScanHint(ssid),
             textAlign: TextAlign.center,
             style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
           ),
@@ -2212,9 +2564,11 @@ class _DetailFieldRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OvSpacing.gutterLg,
-        vertical: OvSpacing.gutterMd,
+      padding: const EdgeInsets.fromLTRB(
+        OvSpacing.gutterLg,
+        OvSpacing.gutterMd,
+        OvSpacing.gutterSm,
+        OvSpacing.gutterMd,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -2227,23 +2581,25 @@ class _DetailFieldRow extends StatelessWidget {
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
+                  style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: ov.onSurfaceVariant),
                 ),
                 const SizedBox(height: 2),
-                SelectableText(
+                // Every detail field value stays on one line: long
+                // values (issuing bank, website URL, ...) truncate
+                // with an ellipsis instead of wrapping. The copy /
+                // reveal / open actions beside it are unchanged.
+                Text(
                   value.isEmpty ? '—' : value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: monospace
                       ? OpenVaultTheme.monoStyle(
                           fontSize: 13,
                           color: ov.onSurface,
                         )
-                      : Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(color: ov.onSurface),
+                      : Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(color: ov.onSurface),
                 ),
               ],
             ),
@@ -2299,7 +2655,7 @@ class _BarcodeVisualStrip extends StatelessWidget {
             for (int i = 0; i < units.length && i < 48; i++)
               Container(
                 width: units[i].toDouble() * 1.4,
-                height: 44, 
+                height: 44,
                 margin: EdgeInsets.only(right: (i % 3 == 0) ? 2.5 : 1.5),
                 color: color,
               ),

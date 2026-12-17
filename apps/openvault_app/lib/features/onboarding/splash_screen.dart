@@ -33,10 +33,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     const minShow = Duration(milliseconds: 750);
     if (elapsed < minShow) await Future<void>.delayed(minShow - elapsed);
     if (!mounted) return;
-    context.go(resolveAuthInitialRoute(
-      ref.read(authStateProvider),
-      ref.read(appSettingsProvider).startTab,
-    ));
+    context.go(
+      resolveAuthInitialRoute(
+        ref.read(authStateProvider),
+        ref.read(appSettingsProvider).startTab,
+      ),
+    );
   }
 
   @override
@@ -46,7 +48,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      backgroundColor: ov.surface,
+      backgroundColor: ov.background,
       body: DotWaveBackground(
         mode: ref.watch(dynamicBackgroundProvider),
         enabled: ref.watch(dynamicBgEnabledProvider),

@@ -14,22 +14,20 @@ import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../core/widgets/vault_door_reveal.dart';
 import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 
 List<BoxShadow> _royalOrbShadow(OpenVaultThemeTokens ov) => [
-      BoxShadow(
-        color: ov.primaryContainer.withValues(alpha: 0.44),
-        blurRadius: 32,
-        spreadRadius: -8,
-        offset: const Offset(0, 16),
-      ),
-    ];
+  BoxShadow(
+    color: ov.primaryContainer.withValues(alpha: 0.44),
+    blurRadius: 32,
+    spreadRadius: -8,
+    offset: const Offset(0, 16),
+  ),
+];
 
 /// 1:1 Stitch Login (`LOGIN.html`) & Register (`REGISTER.html` Opt A).
 class LoginRegisterScreen extends ConsumerStatefulWidget {
-  const LoginRegisterScreen({
-    super.key,
-    this.initialRegister = false,
-  });
+  const LoginRegisterScreen({super.key, this.initialRegister = false});
 
   final bool initialRegister;
 
@@ -61,7 +59,8 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
     // Never prefill a placeholder/default host as if it were the user's
     // server: start from a bare 'https://' (host hint shows the rest)
     // until a real one is saved; a stored real URL is kept as-is.
-    final isPlaceholderServer = storedServer.contains('example.com') ||
+    final isPlaceholderServer =
+        storedServer.contains('example.com') ||
         storedServer.contains('vault.openvault.') ||
         storedServer.contains('127.0.0.1') ||
         storedServer.contains('localhost');
@@ -88,23 +87,18 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
   }
 
   Future<void> _submit() async {
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
     setState(() => _localError = null);
 
     if (_isRegister) {
       if (_passwordCtrl.text.length < 8) {
         setState(() {
-          _localError = isVi
-              ? 'Mật khẩu chính cần tối thiểu 8 ký tự.'
-              : 'Master password must be at least 8 characters.';
+          _localError = context.l10n.authMasterPasswordTooShort;
         });
         return;
       }
       if (_passwordCtrl.text != _confirmCtrl.text) {
         setState(() {
-          _localError = isVi
-              ? 'Mật khẩu xác nhận không khớp.'
-              : 'Confirmation password does not match.';
+          _localError = context.l10n.authConfirmPasswordMismatch;
         });
         return;
       }
@@ -112,8 +106,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
 
     // Bare scheme prefill counts as no server entered (same as empty).
     final rawServer = _serverCtrl.text.trim();
-    final serverUrl =
-        (rawServer == 'https://' || rawServer == 'http://') ? '' : rawServer;
+    final serverUrl = (rawServer == 'https://' || rawServer == 'http://')
+        ? ''
+        : rawServer;
     final notifier = ref.read(authStateProvider.notifier);
     final ok = _isRegister
         ? await notifier.registerAccount(
@@ -161,7 +156,6 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
     final errorMsg = _localError ?? auth.lastError;
 
@@ -173,8 +167,8 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
         child: SafeArea(
           bottom: !_isRegister,
           child: _isRegister
-              ? _buildRegisterBody(context, ov, auth, isVi, errorMsg)
-              : _buildLoginBody(context, ov, auth, isVi, errorMsg),
+              ? _buildRegisterBody(context, ov, auth, errorMsg)
+              : _buildLoginBody(context, ov, auth, errorMsg),
         ),
       ),
     );
@@ -184,7 +178,6 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
     BuildContext context,
     OpenVaultThemeTokens ov,
     AuthState auth,
-    bool isVi,
     String? errorMsg,
   ) {
     final textTheme = Theme.of(context).textTheme;
@@ -203,7 +196,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
               _GlassBackOrb(onTap: _handleBack),
               Text(
                 'Zero-Knowledge',
-                style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
+                style: textTheme.labelSmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -234,17 +229,18 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                       ),
                       const SizedBox(height: OvSpacing.gutterMd),
                       Text(
-                        AppLocalizations.of(context).appName,
-                        style: textTheme.displayLarge?.copyWith(color: ov.onSurface),
+                        context.l10n.appName,
+                        style: textTheme.displayLarge?.copyWith(
+                          color: ov.onSurface,
+                        ),
                       ),
                       const SizedBox(height: OvSpacing.gutterXs),
                       Text(
-                        isVi
-                            ? 'Kho mật khẩu Zero-Knowledge chuẩn Bitwarden'
-                            : 'Zero-Knowledge Bitwarden-compatible Vault',
+                        context.l10n.authVaultTagline,
                         textAlign: TextAlign.center,
-                        style: textTheme.bodyMedium
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
                       const SizedBox(height: OvSpacing.gutterXl),
                       // Sign-In Liquid Glass Card
@@ -252,7 +248,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                         style: OvGlassStyle.surface,
                         showBorder: false,
                         borderRadius: BorderRadius.circular(OvRadius.xl),
-                        tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.80),
+                        tintColor: ov.surfaceContainerLowest.withValues(
+                          alpha: 0.80,
+                        ),
                         padding: const EdgeInsets.all(OvSpacing.gutterLg),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -264,9 +262,12 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                 vertical: OvSpacing.gutterSm,
                               ),
                               decoration: BoxDecoration(
-                                color: ov.surfaceContainerLow
-                                    .withValues(alpha: 0.85),
-                                borderRadius: BorderRadius.circular(OvRadius.md),
+                                color: ov.surfaceContainerLow.withValues(
+                                  alpha: 0.85,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.md,
+                                ),
                               ),
                               child: Row(
                                 children: [
@@ -278,12 +279,11 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                   const SizedBox(width: OvSpacing.gutterSm),
                                   Expanded(
                                     child: Text(
-                                      isVi
-                                          ? 'Máy chủ đám mây OpenVault'
-                                          : 'OpenVault Cloud Server',
+                                      context.l10n.authCloudServer,
                                       overflow: TextOverflow.ellipsis,
-                                      style: textTheme.bodySmall
-                                          ?.copyWith(color: ov.onSurface),
+                                      style: textTheme.bodySmall?.copyWith(
+                                        color: ov.onSurface,
+                                      ),
                                     ),
                                   ),
                                   const SizedBox(width: OvSpacing.gutterSm),
@@ -292,8 +292,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                       () => _showCustomServer =
                                           !_showCustomServer,
                                     ),
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.sm),
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.sm,
+                                    ),
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 4,
@@ -301,10 +302,11 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                       ),
                                       child: Text(
                                         _showCustomServer
-                                            ? (isVi ? 'Ẩn' : 'Hide')
-                                            : (isVi ? 'Tùy chỉnh' : 'Custom'),
-                                        style: textTheme.labelSmall
-                                            ?.copyWith(color: ov.primary),
+                                            ? (context.l10n.authServerHide)
+                                            : (context.l10n.authServerCustom),
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: ov.primary,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -314,7 +316,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                             if (_showCustomServer) ...[
                               const SizedBox(height: OvSpacing.gutterMd),
                               _LabeledField(
-                                label: isVi ? 'URL Máy chủ' : 'Server URL',
+                                label: context.l10n.authServerUrlLabel,
                                 child: _StitchInput(
                                   controller: _serverCtrl,
                                   hintText: 'vault.example.com',
@@ -325,21 +327,16 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                             ],
                             const SizedBox(height: OvSpacing.gutterMd),
                             _LabeledField(
-                              label: isVi
-                                  ? 'Email hoặc Tên đăng nhập'
-                                  : 'Email or Username',
+                              label: context.l10n.authEmailOrUsernameLabel,
                               child: _StitchInput(
                                 controller: _emailCtrl,
-                                hintText: isVi
-                                    ? 'Email hoặc username'
-                                    : 'Email or username',
+                                hintText: context.l10n.authEmailOrUsernameHint,
                                 keyboardType: TextInputType.emailAddress,
                               ),
                             ),
                             const SizedBox(height: OvSpacing.gutterMd),
                             _LabeledField(
-                              label:
-                                  isVi ? 'Mật khẩu chính' : 'Master Password',
+                              label: context.l10n.masterPassword,
                               child: _StitchInput(
                                 controller: _passwordCtrl,
                                 mono: true,
@@ -362,8 +359,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                               const SizedBox(height: OvSpacing.gutterSm),
                               Text(
                                 errorMsg,
-                                style: textTheme.bodySmall
-                                    ?.copyWith(color: ov.error),
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: ov.error,
+                                ),
                               ),
                             ],
                             const SizedBox(height: OvSpacing.gutterLg),
@@ -371,7 +369,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                               children: [
                                 Expanded(
                                   child: _PrimaryActionButton(
-                                    label: isVi ? 'Đăng nhập' : 'Sign in',
+                                    label: context.l10n.authSignInButton,
                                     busy: auth.isBusy,
                                     borderRadius: OvRadius.xl,
                                     onTap: auth.isBusy ? null : _submit,
@@ -381,15 +379,17 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                 Expanded(
                                   child: Material(
                                     color: ov.surfaceContainerLow,
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.xl),
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.xl,
+                                    ),
                                     child: InkWell(
                                       onTap: () => setState(() {
                                         _isRegister = true;
                                         _localError = null;
                                       }),
-                                      borderRadius:
-                                          BorderRadius.circular(OvRadius.xl),
+                                      borderRadius: BorderRadius.circular(
+                                        OvRadius.xl,
+                                      ),
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
                                           vertical: OvSpacing.gutterMd,
@@ -397,9 +397,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                         ),
                                         child: Center(
                                           child: Text(
-                                            isVi
-                                                ? 'Tạo tài khoản'
-                                                : 'Create account',
+                                            context
+                                                .l10n
+                                                .authCreateAccountButton,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: textTheme.labelLarge
@@ -416,7 +416,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                         ),
                       ),
                       const SizedBox(height: OvSpacing.gutterXl),
-                      _EncryptionFooter(isVi: isVi),
+                      const _EncryptionFooter(),
                     ],
                   ),
                 ),
@@ -432,7 +432,6 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
     BuildContext context,
     OpenVaultThemeTokens ov,
     AuthState auth,
-    bool isVi,
     String? errorMsg,
   ) {
     final textTheme = Theme.of(context).textTheme;
@@ -464,14 +463,18 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                               vertical: OvSpacing.gutterXs,
                             ),
                             decoration: BoxDecoration(
-                              color: ov.surfaceContainerLowest
-                                  .withValues(alpha: 0.80),
-                              borderRadius: BorderRadius.circular(OvRadius.full),
+                              color: ov.surfaceContainerLowest.withValues(
+                                alpha: 0.80,
+                              ),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
                             ),
                             child: Text(
                               'Zero-Knowledge',
-                              style: textTheme.labelSmall
-                                  ?.copyWith(color: ov.onSurfaceVariant),
+                              style: textTheme.labelSmall?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ],
@@ -490,19 +493,19 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                       ),
                       const SizedBox(height: OvSpacing.gutterMd),
                       Text(
-                        isVi ? 'Tạo tài khoản mới' : 'Create Account',
+                        context.l10n.authCreateAccountTitle,
                         textAlign: TextAlign.center,
-                        style: textTheme.headlineLarge
-                            ?.copyWith(color: ov.onSurface),
+                        style: textTheme.headlineLarge?.copyWith(
+                          color: ov.onSurface,
+                        ),
                       ),
                       const SizedBox(height: OvSpacing.gutterXs),
                       Text(
-                        isVi
-                            ? 'Thiết lập kho mật khẩu mã hóa đầu cuối'
-                            : 'Set up your end-to-end encrypted password vault',
+                        context.l10n.authRegisterSubtitle,
                         textAlign: TextAlign.center,
-                        style: textTheme.bodyMedium
-                            ?.copyWith(color: ov.onSurfaceVariant),
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -517,15 +520,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                     child: Container(
                       width: double.infinity,
                       decoration: BoxDecoration(
-                        color:
-                            ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                        color: ov.surfaceContainerLowest,
                         borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(OvRadius.xl),
-                        ),
-                        border: Border(
-                          top: BorderSide(
-                            color: ov.outlineVariant.withValues(alpha: 0.35),
-                          ),
                         ),
                       ),
                       padding: EdgeInsets.fromLTRB(
@@ -542,8 +539,9 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           Container(
                             padding: const EdgeInsets.all(OvSpacing.gutterXs),
                             decoration: BoxDecoration(
-                              color: ov.surfaceContainerHigh
-                                  .withValues(alpha: 0.80),
+                              color: ov.surfaceContainerHigh.withValues(
+                                alpha: 0.80,
+                              ),
                               borderRadius: BorderRadius.circular(OvRadius.md),
                             ),
                             child: Row(
@@ -554,15 +552,16 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                       _isRegister = false;
                                       _localError = null;
                                     }),
-                                    borderRadius:
-                                        BorderRadius.circular(OvRadius.sm),
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.sm,
+                                    ),
                                     child: Padding(
                                       padding: const EdgeInsets.symmetric(
                                         vertical: OvSpacing.gutterSm,
                                       ),
                                       child: Center(
                                         child: Text(
-                                          isVi ? 'Đăng nhập' : 'Sign in',
+                                          context.l10n.authSignInButton,
                                           overflow: TextOverflow.ellipsis,
                                           style: textTheme.labelLarge?.copyWith(
                                             color: ov.onSurfaceVariant,
@@ -580,12 +579,14 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                     ),
                                     decoration: BoxDecoration(
                                       color: ov.surfaceContainerLowest,
-                                      borderRadius:
-                                          BorderRadius.circular(OvRadius.sm),
+                                      borderRadius: BorderRadius.circular(
+                                        OvRadius.sm,
+                                      ),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: ov.secondary
-                                              .withValues(alpha: 0.10),
+                                          color: ov.secondary.withValues(
+                                            alpha: 0.10,
+                                          ),
                                           blurRadius: 6,
                                           offset: const Offset(0, 2),
                                         ),
@@ -593,12 +594,11 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                     ),
                                     child: Center(
                                       child: Text(
-                                        isVi
-                                            ? 'Tạo tài khoản'
-                                            : 'Create account',
+                                        context.l10n.authCreateAccountButton,
                                         overflow: TextOverflow.ellipsis,
-                                        style: textTheme.labelLarge
-                                            ?.copyWith(color: ov.primary),
+                                        style: textTheme.labelLarge?.copyWith(
+                                          color: ov.primary,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -611,18 +611,18 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                isVi ? 'URL Máy chủ' : 'Server URL',
-                                style: textTheme.labelSmall
-                                    ?.copyWith(color: ov.primary),
+                                context.l10n.authServerUrlLabel,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.primary,
+                                ),
                               ),
                               Flexible(
                                 child: Text(
-                                  isVi
-                                      ? 'Đám mây OpenVault'
-                                      : 'OpenVault Cloud',
+                                  context.l10n.authCloudName,
                                   overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodySmall
-                                      ?.copyWith(color: ov.onSurfaceVariant),
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ],
@@ -649,9 +649,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _LabeledField(
-                            label: isVi
-                                ? 'Tên đăng nhập (Username)'
-                                : 'Username',
+                            label: context.l10n.authUsernameLabel,
                             child: _StitchInput(
                               controller: _usernameCtrl,
                               prefixIcon: Symbols.alternate_email,
@@ -661,7 +659,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _LabeledField(
-                            label: isVi ? 'Tên hiển thị' : 'Display Name',
+                            label: context.l10n.authDisplayNameLabel,
                             child: _StitchInput(
                               controller: _displayNameCtrl,
                               prefixIcon: Symbols.person,
@@ -670,8 +668,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _LabeledField(
-                            label:
-                                isVi ? 'Mật khẩu chính' : 'Master Password',
+                            label: context.l10n.masterPassword,
                             child: _StitchInput(
                               controller: _passwordCtrl,
                               prefixIcon: Symbols.lock,
@@ -693,9 +690,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _LabeledField(
-                            label: isVi
-                                ? 'Xác nhận mật khẩu chính'
-                                : 'Confirm Master Password',
+                            label: context.l10n.authConfirmMasterPassword,
                             child: _StitchInput(
                               controller: _confirmCtrl,
                               prefixIcon: Symbols.verified_user,
@@ -706,15 +701,11 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                           ),
                           const SizedBox(height: OvSpacing.gutterMd),
                           _LabeledField(
-                            label: isVi
-                                ? 'Gợi ý mật khẩu (tùy chọn)'
-                                : 'Password Hint (optional)',
+                            label: context.l10n.authPasswordHintLabel,
                             child: _StitchInput(
                               controller: _hintCtrl,
                               prefixIcon: Symbols.lightbulb,
-                              hintText: isVi
-                                  ? 'Căn hộ đầu tiên + năm may mắn'
-                                  : 'First apartment + lucky year',
+                              hintText: context.l10n.authPasswordHintExample,
                               height: 44,
                             ),
                           ),
@@ -722,13 +713,14 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                             const SizedBox(height: OvSpacing.gutterSm),
                             Text(
                               errorMsg,
-                              style:
-                                  textTheme.bodySmall?.copyWith(color: ov.error),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.error,
+                              ),
                             ),
                           ],
                           const SizedBox(height: OvSpacing.gutterLg),
                           _PrimaryActionButton(
-                            label: isVi ? 'Tạo kho mật khẩu' : 'Create Vault',
+                            label: context.l10n.authCreateVaultButton,
                             iconAfter: Symbols.arrow_forward,
                             busy: auth.isBusy,
                             height: 48,
@@ -736,7 +728,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                             onTap: auth.isBusy ? null : _submit,
                           ),
                           const SizedBox(height: OvSpacing.gutterLg),
-                          _EncryptionFooter(isVi: isVi),
+                          const _EncryptionFooter(),
                         ],
                       ),
                     ),
@@ -766,8 +758,7 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final l10n = AppLocalizations.of(context);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     return AlertDialog(
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(OvRadius.xl),
@@ -800,19 +791,16 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
       actions: [
         TextButton.icon(
           onPressed: () {
-            ref.read(clipboardCountdownProvider.notifier).copySensitive(
-                  label: isVi ? 'Khóa khôi phục' : 'Recovery Key',
+            ref
+                .read(clipboardCountdownProvider.notifier)
+                .copySensitive(
+                  label: context.l10n.authRecoveryKeyLabel,
                   value: widget.code,
                 );
             setState(() => _copied = true);
           },
-          icon: Icon(
-            _copied ? Symbols.check : Symbols.content_copy,
-            size: 18,
-          ),
-          label: Text(
-            _copied ? (isVi ? 'Đã sao chép' : 'Copied') : l10n.copyCode,
-          ),
+          icon: Icon(_copied ? Symbols.check : Symbols.content_copy, size: 18),
+          label: Text(_copied ? (context.l10n.copied) : l10n.copyCode),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
@@ -849,10 +837,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   Future<void> _openBiometricAndAuth() async {
     if (_biometricInFlight) return;
     _biometricInFlight = true;
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
     // Only the Android system biometric prompt is shown; no custom dialog.
     setState(() => _biometricError = null);
-    final reason = AppLocalizations.of(context).fingerprintUnlock;
+    final reason = context.l10n.fingerprintUnlock;
     bool passed = true;
     var skipPrompt = false;
     if (widget.biometricAuthenticator != null) {
@@ -884,9 +871,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     if (!mounted) return;
     {
       setState(() {
-        _biometricError = isVi
-            ? 'Xác thực sinh trắc học không thành công hoặc thiết bị không hỗ trợ.'
-            : 'Biometric authentication failed or is unavailable on this device.';
+        _biometricError = context.l10n.authBiometricFailed;
       });
     }
   }
@@ -902,9 +887,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
     }
   }
 
-  String _displayName(String email, bool isVi) {
+  String _displayName(String email, AppLocalizations l10n) {
     final trimmed = email.trim();
-    if (trimmed.isEmpty) return isVi ? 'Người dùng' : 'User';
+    if (trimmed.isEmpty) return l10n.authDefaultUserName;
     final local = trimmed.split('@').first.replaceAll('.', ' ').trim();
     if (local.isEmpty) return trimmed;
     return local
@@ -916,12 +901,11 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
     final textTheme = Theme.of(context).textTheme;
     final name = auth.displayName.trim().isNotEmpty
         ? auth.displayName.trim()
-        : _displayName(auth.email, isVi);
+        : _displayName(auth.email, context.l10n);
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -1019,7 +1003,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    isVi ? 'Xin Chào,' : 'Welcome back,',
+                                    context.l10n.authUnlockWelcomeBack,
                                     style: textTheme.bodyMedium?.copyWith(
                                       color: ov.onSurfaceVariant,
                                     ),
@@ -1045,8 +1029,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                           style: OvGlassStyle.surface,
                           showBorder: false,
                           borderRadius: BorderRadius.circular(OvRadius.md),
-                          tintColor:
-                              ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                          tintColor: ov.surfaceContainerLowest.withValues(
+                            alpha: 0.90,
+                          ),
                           padding: const EdgeInsets.symmetric(
                             horizontal: OvSpacing.gutterMd,
                           ),
@@ -1064,17 +1049,18 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                   child: TextField(
                                     controller: _pwCtrl,
                                     obscureText: _obscure,
-                                    style: textTheme.bodyMedium
-                                        ?.copyWith(color: ov.onSurface),
+                                    style: textTheme.bodyMedium?.copyWith(
+                                      color: ov.onSurface,
+                                    ),
                                     decoration: InputDecoration(
                                       filled: false,
                                       border: InputBorder.none,
                                       enabledBorder: InputBorder.none,
                                       focusedBorder: InputBorder.none,
                                       contentPadding: EdgeInsets.zero,
-                                      hintText: isVi
-                                          ? 'Mật khẩu chính'
-                                          : 'Master password',
+                                      hintText: context
+                                          .l10n
+                                          .authUnlockMasterPasswordHint,
                                       hintStyle: textTheme.bodyMedium?.copyWith(
                                         color: ov.onSurfaceVariant,
                                       ),
@@ -1101,16 +1087,18 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
                             auth.lastError!,
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.error),
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.error,
+                            ),
                           ),
                         ],
                         if (_biometricError != null) ...[
                           const SizedBox(height: OvSpacing.gutterSm),
                           Text(
                             _biometricError!,
-                            style: textTheme.bodySmall
-                                ?.copyWith(color: ov.error),
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.error,
+                            ),
                           ),
                         ],
                         const SizedBox(height: OvSpacing.gutterLg),
@@ -1119,7 +1107,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                           children: [
                             Expanded(
                               child: _PrimaryActionButton(
-                                label: isVi ? 'Đăng nhập' : 'Unlock',
+                                label: context.l10n.authUnlockButton,
                                 busy: auth.isBusy,
                                 height: 48,
                                 borderRadius: OvRadius.md,
@@ -1135,8 +1123,9 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                   style: OvGlassStyle.surface,
                                   showBorder: false,
                                   showShadow: false,
-                                  borderRadius:
-                                      BorderRadius.circular(OvRadius.md),
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.md,
+                                  ),
                                   tintColor: ov.surfaceContainerLowest
                                       .withValues(alpha: 0.90),
                                   onTap: _openBiometricAndAuth,
@@ -1165,9 +1154,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                   horizontal: 2,
                                 ),
                                 child: Text(
-                                  isVi ? 'Quên mật khẩu?' : 'Forgot password?',
-                                  style: textTheme.labelSmall
-                                      ?.copyWith(color: ov.primary),
+                                  context.l10n.authForgotPasswordLink,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: ov.primary,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1188,9 +1178,10 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                   horizontal: 2,
                                 ),
                                 child: Text(
-                                  isVi ? 'Đăng xuất' : 'Sign out',
-                                  style: textTheme.labelSmall
-                                      ?.copyWith(color: ov.onSurfaceVariant),
+                                  context.l10n.authSignOutButton,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
                                 ),
                               ),
                             ),
@@ -1247,7 +1238,6 @@ class _ForgotPasswordRecoveryScreenState
   }
 
   Future<void> _pasteKey() async {
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
     String? pasted;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain)
@@ -1264,34 +1254,27 @@ class _ForgotPasswordRecoveryScreenState
       });
     } else {
       setState(() {
-        _localError = isVi ? 'Bộ nhớ tạm đang trống.' : 'Clipboard is empty.';
+        _localError = context.l10n.authClipboardEmpty;
       });
     }
   }
 
   Future<void> _submit() async {
-    final isVi = ref.read(appLocaleProvider).languageCode == 'vi';
     if (_emailCtrl.text.trim().isEmpty || _keyCtrl.text.trim().isEmpty) {
       setState(() {
-        _localError = isVi
-            ? 'Vui lòng nhập email và Khóa khôi phục.'
-            : 'Please enter your email and Recovery Key.';
+        _localError = context.l10n.authRecoveryMissingEmailOrKey;
       });
       return;
     }
     if (_newPwCtrl.text.length < 8) {
       setState(() {
-        _localError = isVi
-            ? 'Mật khẩu mới cần tối thiểu 8 ký tự.'
-            : 'New password must be at least 8 characters.';
+        _localError = context.l10n.authNewPasswordTooShort;
       });
       return;
     }
     if (_newPwCtrl.text != _confirmPwCtrl.text) {
       setState(() {
-        _localError = isVi
-            ? 'Mật khẩu xác nhận không khớp.'
-            : 'Confirmation password does not match.';
+        _localError = context.l10n.authConfirmPasswordMismatch;
       });
       return;
     }
@@ -1317,7 +1300,6 @@ class _ForgotPasswordRecoveryScreenState
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
     final textTheme = Theme.of(context).textTheme;
     final errorMsg = _localError ?? auth.lastError;
@@ -1362,14 +1344,16 @@ class _ForgotPasswordRecoveryScreenState
                                   context.go('/auth/login');
                                 }
                               },
-                              borderRadius:
-                                  BorderRadius.circular(OvRadius.full),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
                               child: Container(
                                 width: 40,
                                 height: 40,
                                 decoration: BoxDecoration(
-                                  color:
-                                      ov.inverseSurface.withValues(alpha: 0.35),
+                                  color: ov.inverseSurface.withValues(
+                                    alpha: 0.35,
+                                  ),
                                   shape: BoxShape.circle,
                                 ),
                                 alignment: Alignment.center,
@@ -1386,15 +1370,15 @@ class _ForgotPasswordRecoveryScreenState
                                 vertical: OvSpacing.gutterXs,
                               ),
                               decoration: BoxDecoration(
-                                color:
-                                    ov.inverseSurface.withValues(alpha: 0.40),
-                                borderRadius:
-                                    BorderRadius.circular(OvRadius.full),
+                                color: ov.inverseSurface.withValues(
+                                  alpha: 0.40,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
                               ),
                               child: Text(
-                                isVi
-                                    ? 'KHÔI PHỤC TÀI KHOẢN'
-                                    : 'ACCOUNT RECOVERY',
+                                context.l10n.authRecoveryEyebrow,
                                 style: textTheme.labelSmall?.copyWith(
                                   color: ov.onPrimary,
                                   letterSpacing: 0.8,
@@ -1405,19 +1389,17 @@ class _ForgotPasswordRecoveryScreenState
                         ),
                         const SizedBox(height: OvSpacing.gutterLg),
                         Text(
-                          isVi
-                              ? 'Quên Mật khẩu chính'
-                              : 'Forgot Master Password',
-                          style: textTheme.headlineLarge
-                              ?.copyWith(color: ov.onPrimary),
+                          context.l10n.authRecoveryForgotTitle,
+                          style: textTheme.headlineLarge?.copyWith(
+                            color: ov.onPrimary,
+                          ),
                         ),
                         const SizedBox(height: OvSpacing.gutterXs),
                         Text(
-                          isVi
-                              ? 'Sử dụng Khóa Khôi Phục 32 ký tự để giải mã lại kho lưu trữ và đặt Mật khẩu chính mới.'
-                              : 'Use your 32-character Recovery Key to re-decrypt your vault and set a new Master Password.',
-                          style: textTheme.bodyMedium
-                              ?.copyWith(color: ov.onPrimary),
+                          context.l10n.authRecoverySubtitle,
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: ov.onPrimary,
+                          ),
                         ),
                       ],
                     ),
@@ -1441,13 +1423,15 @@ class _ForgotPasswordRecoveryScreenState
                     style: OvGlassStyle.surface,
                     showBorder: false,
                     borderRadius: BorderRadius.circular(OvRadius.xl),
-                    tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                    tintColor: ov.surfaceContainerLowest.withValues(
+                      alpha: 0.90,
+                    ),
                     padding: const EdgeInsets.all(OvSpacing.gutterLg),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _LabeledField(
-                          label: isVi ? 'Email tài khoản' : 'Account Email',
+                          label: context.l10n.authAccountEmailLabel,
                           child: _StitchInput(
                             controller: _emailCtrl,
                             prefixIcon: Symbols.mail,
@@ -1461,12 +1445,11 @@ class _ForgotPasswordRecoveryScreenState
                           children: [
                             Flexible(
                               child: Text(
-                                isVi
-                                    ? 'Khóa Khôi Phục (32 ký tự)'
-                                    : 'Recovery Key (32 chars)',
+                                context.l10n.authRecoveryKey32Label,
                                 overflow: TextOverflow.ellipsis,
-                                style: textTheme.labelSmall
-                                    ?.copyWith(color: ov.onSurfaceVariant),
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                ),
                               ),
                             ),
                             InkWell(
@@ -1487,9 +1470,10 @@ class _ForgotPasswordRecoveryScreenState
                                     ),
                                     const SizedBox(width: OvSpacing.gutterXs),
                                     Text(
-                                      isVi ? 'Dán khóa' : 'Paste key',
-                                      style: textTheme.labelSmall
-                                          ?.copyWith(color: ov.primary),
+                                      context.l10n.authPasteKeyButton,
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: ov.primary,
+                                      ),
                                     ),
                                   ],
                                 ),
@@ -1536,20 +1520,18 @@ class _ForgotPasswordRecoveryScreenState
                     style: OvGlassStyle.surface,
                     showBorder: false,
                     borderRadius: BorderRadius.circular(OvRadius.xl),
-                    tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+                    tintColor: ov.surfaceContainerLowest.withValues(
+                      alpha: 0.90,
+                    ),
                     padding: const EdgeInsets.all(OvSpacing.gutterLg),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _LabeledField(
-                          label: isVi
-                              ? 'Mật khẩu chính mới'
-                              : 'New Master Password',
+                          label: context.l10n.authNewMasterPassword,
                           child: _StitchInput(
                             controller: _newPwCtrl,
-                            hintText: isVi
-                                ? 'Tối thiểu 8 ký tự'
-                                : 'Minimum 8 characters',
+                            hintText: context.l10n.authNewPasswordMinLengthHint,
                             height: 48,
                             obscureText: _obscure,
                             suffix: IconButton(
@@ -1567,14 +1549,11 @@ class _ForgotPasswordRecoveryScreenState
                         ),
                         const SizedBox(height: OvSpacing.gutterMd),
                         _LabeledField(
-                          label: isVi
-                              ? 'Xác nhận Mật khẩu chính'
-                              : 'Confirm Master Password',
+                          label: context.l10n.authRecoveryConfirmMasterPassword,
                           child: _StitchInput(
                             controller: _confirmPwCtrl,
-                            hintText: isVi
-                                ? 'Nhập lại mật khẩu mới'
-                                : 'Re-enter new password',
+                            hintText:
+                                context.l10n.authRecoveryReenterPasswordHint,
                             height: 48,
                             obscureText: true,
                             onSubmitted: (_) => _submit(),
@@ -1592,17 +1571,11 @@ class _ForgotPasswordRecoveryScreenState
                           ),
                           child: Row(
                             children: [
-                              Icon(
-                                Symbols.info,
-                                size: 16,
-                                color: ov.primary,
-                              ),
+                              Icon(Symbols.info, size: 16, color: ov.primary),
                               const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
                                 child: Text(
-                                  isVi
-                                      ? 'OpenVault không lưu mật khẩu chính trên máy chủ. Chỉ Khóa Khôi Phục mới giải mã được kho của bạn.'
-                                      : 'OpenVault never stores your master password on our servers. Only your Recovery Key can decrypt your vault.',
+                                  context.l10n.authRecoveryServerNote,
                                   style: textTheme.bodySmall?.copyWith(
                                     color: ov.onSurfaceVariant,
                                   ),
@@ -1624,12 +1597,8 @@ class _ForgotPasswordRecoveryScreenState
                   const SizedBox(height: OvSpacing.gutterLg),
                   _PrimaryActionButton(
                     label: _submitting
-                        ? (isVi
-                            ? 'Đang giải mã & cập nhật kho...'
-                            : 'Decrypting & updating vault...')
-                        : (isVi
-                            ? 'Khôi phục & Đặt lại Mật khẩu'
-                            : 'Recover & Reset Password'),
+                        ? (context.l10n.authRecoveryDecrypting)
+                        : (context.l10n.authRecoverySubmitButton),
                     iconBefore: Symbols.lock_reset,
                     height: 48,
                     borderRadius: OvRadius.full,
@@ -1707,11 +1676,7 @@ class _GlassBackOrb extends StatelessWidget {
         tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.80),
         onTap: onTap,
         child: Center(
-          child: Icon(
-            Symbols.arrow_back,
-            size: 20,
-            color: ov.onSurface,
-          ),
+          child: Icon(Symbols.arrow_back, size: 20, color: ov.onSurface),
         ),
       ),
     );
@@ -1732,9 +1697,7 @@ class _LabeledField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
+          style: Theme.of(context).textTheme.labelSmall
               ?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterXs),
@@ -1858,8 +1821,10 @@ class _PrimaryActionButton extends StatelessWidget {
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: ((height ?? 48) - OvSpacing.gutterMd * 2)
-                  .clamp(0.0, double.infinity),
+              minHeight: ((height ?? 48) - OvSpacing.gutterMd * 2).clamp(
+                0.0,
+                double.infinity,
+              ),
             ),
             child: Center(
               child: busy
@@ -1883,9 +1848,7 @@ class _PrimaryActionButton extends StatelessWidget {
                           child: Text(
                             label,
                             textAlign: TextAlign.center,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
+                            style: Theme.of(context).textTheme.labelLarge
                                 ?.copyWith(color: ov.onPrimary),
                           ),
                         ),
@@ -1904,9 +1867,7 @@ class _PrimaryActionButton extends StatelessWidget {
 }
 
 class _EncryptionFooter extends StatelessWidget {
-  const _EncryptionFooter({required this.isVi});
-
-  final bool isVi;
+  const _EncryptionFooter();
 
   @override
   Widget build(BuildContext context) {
@@ -1919,9 +1880,7 @@ class _EncryptionFooter extends StatelessWidget {
         const SizedBox(width: OvSpacing.gutterXs),
         Flexible(
           child: Text(
-            isVi
-                ? 'Mã hóa AES-256-CBC + HMAC-SHA256'
-                : 'AES-256-CBC + HMAC-SHA256 Encrypted',
+            context.l10n.authEncryptionFooter,
             textAlign: TextAlign.center,
             style: OpenVaultTheme.monoStyle(
               fontSize: 12,

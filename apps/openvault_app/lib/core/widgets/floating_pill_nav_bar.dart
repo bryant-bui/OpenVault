@@ -18,10 +18,10 @@ enum MainTab {
   final IconData icon;
 
   String label(AppLocalizations l10n) => switch (this) {
-        MainTab.home => l10n.tabHome,
-        MainTab.vaultPlus => l10n.tabVaultPlus,
-        MainTab.items => l10n.tabItems,
-      };
+    MainTab.home => l10n.tabHome,
+    MainTab.vaultPlus => l10n.tabVaultPlus,
+    MainTab.items => l10n.tabItems,
+  };
 }
 
 enum QuickMenuAction {
@@ -34,11 +34,11 @@ enum QuickMenuAction {
   final IconData icon;
 
   String label(AppLocalizations l10n) => switch (this) {
-        QuickMenuAction.lock => l10n.quickLock,
-        QuickMenuAction.generator => l10n.quickGenerator,
-        QuickMenuAction.qrScanner => l10n.quickQrScanner,
-        QuickMenuAction.settings => l10n.quickSettings,
-      };
+    QuickMenuAction.lock => l10n.quickLock,
+    QuickMenuAction.generator => l10n.quickGenerator,
+    QuickMenuAction.qrScanner => l10n.quickQrScanner,
+    QuickMenuAction.settings => l10n.quickSettings,
+  };
 }
 
 Offset _quickActionOffsetDp(QuickMenuAction action, bool isNarrowCover) {
@@ -72,7 +72,8 @@ class OpenVaultFooterBlurScrim extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
-    final height = (isNarrowCover
+    final height =
+        (isNarrowCover
             ? OvGlassParams.footerBlurNarrowHeightDp
             : OvGlassParams.footerBlurHeightDp) +
         bottomInset;
@@ -112,7 +113,12 @@ class OpenVaultFooterBlurScrim extends StatelessWidget {
 /// rainbow distortion): frost blur sigma 2.88 (4dp x 0.72, legacy formula),
 /// -45deg specular gradient, 1.05dp rim, inner white@20%, drop black@25%.
 class _LegacyNavSurface extends StatelessWidget {
-  const _LegacyNavSurface({required this.child, required this.color, this.padding = EdgeInsets.zero, this.isCircle = false});
+  const _LegacyNavSurface({
+    required this.child,
+    required this.color,
+    this.padding = EdgeInsets.zero,
+    this.isCircle = false,
+  });
   final Widget child;
   final Color color;
   final EdgeInsetsGeometry padding;
@@ -123,7 +129,16 @@ class _LegacyNavSurface extends StatelessWidget {
     final ov = context.ov;
     final radius = BorderRadius.circular(OvRadius.full);
     return DecoratedBox(
-      decoration: BoxDecoration(borderRadius: radius, boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 20, offset: const Offset(0, 8))]),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
       child: ClipRRect(
         borderRadius: radius,
         child: BackdropFilter(
@@ -132,7 +147,22 @@ class _LegacyNavSurface extends StatelessWidget {
             foregroundPainter: _LiquidGlassRimPainter(isDark: ov.isDark),
             child: Container(
               padding: padding,
-              decoration: BoxDecoration(borderRadius: radius, gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, stops: const [0.0, 0.45, 1.0], colors: [Color.alphaBlend(Colors.white.withValues(alpha: ov.isDark ? 0.10 : 0.35), color), color, color])),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  stops: const [0.0, 0.45, 1.0],
+                  colors: [
+                    Color.alphaBlend(
+                      Colors.white.withValues(alpha: ov.isDark ? 0.10 : 0.35),
+                      color,
+                    ),
+                    color,
+                    color,
+                  ],
+                ),
+              ),
               child: child,
             ),
           ),
@@ -148,24 +178,51 @@ class _LiquidGlassRimPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(rect.deflate(0.55), Radius.circular(size.height / 2));
-    final rimPaint = Paint()..style = PaintingStyle.stroke..strokeWidth = 1.05..shader = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, stops: const [0.0, 0.35, 0.7, 1.0], colors: [Colors.white.withValues(alpha: isDark ? 0.55 : 0.95), Colors.white.withValues(alpha: isDark ? 0.18 : 0.45), Colors.white.withValues(alpha: isDark ? 0.05 : 0.15), Colors.white.withValues(alpha: isDark ? 0.28 : 0.60)]).createShader(rect);
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.55),
+      Radius.circular(size.height / 2),
+    );
+    final rimPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.05
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        stops: const [0.0, 0.35, 0.7, 1.0],
+        colors: [
+          Colors.white.withValues(alpha: isDark ? 0.55 : 0.95),
+          Colors.white.withValues(alpha: isDark ? 0.18 : 0.45),
+          Colors.white.withValues(alpha: isDark ? 0.05 : 0.15),
+          Colors.white.withValues(alpha: isDark ? 0.28 : 0.60),
+        ],
+      ).createShader(rect);
     canvas.drawRRect(rrect, rimPaint);
-    final innerPaint = Paint()..style = PaintingStyle.stroke..strokeWidth = 6..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)..color = Colors.white.withValues(alpha: isDark ? 0.10 : 0.20);
+    final innerPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 6
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)
+      ..color = Colors.white.withValues(alpha: isDark ? 0.10 : 0.20);
     canvas.save();
-    canvas.clipRRect(RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2)));
+    canvas.clipRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2)),
+    );
     canvas.drawRRect(rrect.deflate(3), innerPaint);
     canvas.restore();
   }
+
   @override
   bool shouldRepaint(_LiquidGlassRimPainter old) => old.isDark != isDark;
 }
 
 class _LegacyNavColors {
-  static Color pillBg(bool dark) => dark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF);
-  static Color active(bool dark) => dark ? const Color(0x33FFFFFF) : const Color(0x80DCE4FD);
-  static Color activeFg(bool dark) => dark ? Colors.white : const Color(0xFF3559C6);
-  static Color inactive(bool dark) => dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
+  static Color pillBg(bool dark) =>
+      dark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF);
+  static Color active(bool dark) =>
+      dark ? const Color(0x33FFFFFF) : const Color(0x80DCE4FD);
+  static Color activeFg(bool dark) =>
+      dark ? Colors.white : const Color(0xFF3559C6);
+  static Color inactive(bool dark) =>
+      dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
   static const addFg = Color(0xFF4169E1);
 }
 
@@ -332,9 +389,7 @@ class _OpenVaultFloatingPillNavBarState
     _cancelHoldTimers();
 
     _midTickTimer = Timer(
-      const Duration(
-        milliseconds: OvGlassParams.navHoldDurationMs ~/ 2,
-      ),
+      const Duration(milliseconds: OvGlassParams.navHoldDurationMs ~/ 2),
       () {
         if (!mounted) return;
         HapticFeedback.selectionClick();
@@ -365,7 +420,10 @@ class _OpenVaultFloatingPillNavBarState
     if (!_addActivated) {
       if (_isHoldingAdd && deltaFromCenter.distance > box.size.width * 0.90) {
         _cancelHoldTimers();
-        _holdController.animateBack(0.0, duration: const Duration(milliseconds: 140));
+        _holdController.animateBack(
+          0.0,
+          duration: const Duration(milliseconds: 140),
+        );
         setState(() => _isHoldingAdd = false);
       }
       return;
@@ -414,10 +472,14 @@ class _OpenVaultFloatingPillNavBarState
     if (!_addActivated) {
       final wasHolding = _isHoldingAdd;
       setState(() => _isHoldingAdd = false);
-      _holdController.animateBack(0.0, duration: const Duration(milliseconds: 140));
+      _holdController.animateBack(
+        0.0,
+        duration: const Duration(milliseconds: 140),
+      );
 
       final box = _addBtnKey.currentContext?.findRenderObject() as RenderBox?;
-      final withinBounds = box == null ||
+      final withinBounds =
+          box == null ||
           !box.hasSize ||
           (e.localPosition - box.size.center(Offset.zero)).distance <=
               box.size.width * 0.90;
@@ -448,7 +510,10 @@ class _OpenVaultFloatingPillNavBarState
     _addActivated = false;
     _currentHoveredQuick = null;
     _cancelHoldTimers();
-    _holdController.animateBack(0.0, duration: const Duration(milliseconds: 140));
+    _holdController.animateBack(
+      0.0,
+      duration: const Duration(milliseconds: 140),
+    );
     widget.onHoveredQuickActionChange?.call(null);
     setState(() => _isHoldingAdd = false);
   }
@@ -482,8 +547,9 @@ class _OpenVaultFloatingPillNavBarState
     final normalPillW = widget.showAddButton
         ? math.max(160.0, rowMaxW - addGap - pillHeight)
         : (isNarrow ? 228.0 : 280.0);
-    final targetPillW =
-        (widget.quickMenuOpen && widget.showAddButton) ? compactPillW : normalPillW;
+    final targetPillW = (widget.quickMenuOpen && widget.showAddButton)
+        ? compactPillW
+        : normalPillW;
 
     final tabs = MainTab.values;
     final activeTab = _isDragging ? _hoveredTab : widget.selectedTab;
@@ -494,7 +560,8 @@ class _OpenVaultFloatingPillNavBarState
       curve: Curves.easeOutBack,
       width: targetPillW,
       height: pillHeight,
-      onEnd: () => WidgetsBinding.instance.addPostFrameCallback((_) => _measureLayout()),
+      onEnd: () =>
+          WidgetsBinding.instance.addPostFrameCallback((_) => _measureLayout()),
       child: _LegacyNavSurface(
         color: _LegacyNavColors.pillBg(ov.isDark),
         padding: EdgeInsets.symmetric(
@@ -522,10 +589,10 @@ class _OpenVaultFloatingPillNavBarState
                 activeIndex * math.max(0.0, innerW - targetWidth) / 2.0;
             final double targetLeft = hasMeasuredPill
                 ? (_isDragging
-                    ? (_dragFingerX - targetWidth / 2.0)
-                        .clamp(0.0, math.max(0.0, innerW - targetWidth))
-                        .toDouble()
-                    : restingLeft)
+                      ? (_dragFingerX - targetWidth / 2.0)
+                            .clamp(0.0, math.max(0.0, innerW - targetWidth))
+                            .toDouble()
+                      : restingLeft)
                 : 0.0;
 
             return GestureDetector(
@@ -653,7 +720,8 @@ class _OpenVaultFloatingPillNavBarState
                     painter: _HoldChargeRingPainter(
                       progress: pulseFraction,
                       ringColor: ov.primary,
-                      haloColor: _LegacyNavColors.active(ov.isDark).withValues(alpha: 0.35),
+                      haloColor: _LegacyNavColors.active(ov.isDark)
+                          .withValues(alpha: 0.35),
                     ),
                   ),
                 );
@@ -677,7 +745,10 @@ class _OpenVaultFloatingPillNavBarState
                         animation: _holdController,
                         builder: (context, child) {
                           return Transform.rotate(
-                            angle: (_holdController.value * 20.0) * math.pi / 180.0,
+                            angle:
+                                (_holdController.value * 20.0) *
+                                math.pi /
+                                180.0,
                             child: child,
                           );
                         },
@@ -745,7 +816,8 @@ class _OpenVaultFloatingPillNavBarState
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout();
-    final content = (isNarrow ? 14.0 : 18.0) * 2 +
+    final content =
+        (isNarrow ? 14.0 : 18.0) * 2 +
         (isNarrow ? 24.0 : 30.0) +
         (isNarrow ? 6.0 : 8.0) +
         painter.width;
@@ -781,7 +853,7 @@ class _OpenVaultFloatingPillNavBarState
       width: activeWidth,
       constraints: active
           ? BoxConstraints(maxWidth: maxActiveWidth)
-          : const BoxConstraints(), 
+          : const BoxConstraints(),
       height: double.infinity,
       padding: active
           ? EdgeInsets.symmetric(horizontal: isNarrow ? 14 : 18)
@@ -818,7 +890,9 @@ class _OpenVaultFloatingPillNavBarState
                     tab.icon,
                     size: active ? (isNarrow ? 24.0 : 30.0) : 20.0,
                     fill: active ? 1.0 : 0.0,
-                    color: active ? _LegacyNavColors.activeFg(ov.isDark) : _LegacyNavColors.inactive(ov.isDark),
+                    color: active
+                        ? _LegacyNavColors.activeFg(ov.isDark)
+                        : _LegacyNavColors.inactive(ov.isDark),
                   ),
                 ),
                 if (active) ...[
@@ -1035,8 +1109,9 @@ class _AddItemsRadialMenuOverlayState extends State<AddItemsRadialMenuOverlay>
       child: AnimatedBuilder(
         animation: Listenable.merge([_openController, _burstController]),
         builder: (context, _) {
-          final p = Curves.easeOutBack
-              .transform(_openController.value.clamp(0.0, 1.0));
+          final p = Curves.easeOutBack.transform(
+            _openController.value.clamp(0.0, 1.0),
+          );
           final pClamped = _openController.value.clamp(0.0, 1.0);
           final scrimAlpha = 0.55 * pClamped;
 
@@ -1153,10 +1228,12 @@ class _AddItemsRadialMenuOverlayState extends State<AddItemsRadialMenuOverlay>
                 opacity: itemAlpha,
                 child: CustomPaint(
                   painter: _QuickGlowPainter(
-                    haloPrimary: ov.onPrimaryContainer
-                        .withValues(alpha: isActivated ? 0.72 : 0.45),
-                    haloSecondary: ov.primary
-                        .withValues(alpha: isActivated ? 0.34 : 0.18),
+                    haloPrimary: ov.onPrimaryContainer.withValues(
+                      alpha: isActivated ? 0.72 : 0.45,
+                    ),
+                    haloSecondary: ov.primary.withValues(
+                      alpha: isActivated ? 0.34 : 0.18,
+                    ),
                     ringColor: ov.navActiveFg,
                     actionRadius: actionHalf,
                     burst: isActivated ? burst : null,
@@ -1297,7 +1374,11 @@ class _QuickGlowPainter extends CustomPainter {
       Paint()
         ..shader = RadialGradient(
           stops: const [0.0, 0.55, 1.0],
-          colors: [haloPrimary, haloSecondary, haloSecondary.withValues(alpha: 0)],
+          colors: [
+            haloPrimary,
+            haloSecondary,
+            haloSecondary.withValues(alpha: 0),
+          ],
         ).createShader(Rect.fromCircle(center: center, radius: radius)),
     );
 

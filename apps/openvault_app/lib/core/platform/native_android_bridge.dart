@@ -5,7 +5,9 @@ import 'package:flutter/services.dart';
 /// Safe MethodChannel wrapper to Android native bridges (Autofill, Passkeys,
 /// Clipboard EXTRA_IS_SENSITIVE + auto-clear, FLAG_SECURE, and 3 launcher aliases).
 abstract final class NativeAndroidBridge {
-  static const MethodChannel _channel = MethodChannel('io.openvault.app/native');
+  static const MethodChannel _channel = MethodChannel(
+    'io.openvault.app/native',
+  );
 
   static Future<void> setFlagSecure(bool enabled) async {
     try {
@@ -46,6 +48,37 @@ abstract final class NativeAndroidBridge {
       return false;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// Tri-state: null = unknown on Android < 15, where the platform
+  /// check is documented as unreliable. Do not render null as "off".
+  static Future<bool?> isCredentialProviderEnabled() async {
+    try {
+      return await _channel.invokeMethod<bool>('isCredentialProviderEnabled');
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Diagnostic status from native: sdkInt, autofillSupported,
+  /// autofillEnabledForUser, isOwnAutofillServiceEnabled,
+  /// credentialProviderSupported, isCredentialProviderEnabled (bool?),
+  /// passkeyProviderImplemented (currently false: provider is registered
+  /// but FIDO2 signing is not implemented), autofillSnapshotEntryCount
+  /// (0 while locked / before the snapshot is synced from Flutter).
+  static Future<Map<String, dynamic>?> getNativeAutofillStatus() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'getNativeAutofillStatus',
+      );
+      return raw?.map((k, v) => MapEntry(k.toString(), v));
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
     }
   }
 

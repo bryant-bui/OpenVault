@@ -1,7 +1,9 @@
 package io.openvault.app.autofill
 
+import android.app.PendingIntent
 import android.app.assist.AssistStructure
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
@@ -17,6 +19,7 @@ import android.view.autofill.AutofillId
 import android.view.autofill.AutofillValue
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
+import io.openvault.app.MainActivity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -33,11 +36,22 @@ class OpenVaultAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback,
     ) {
+        // Autofill must never crash the host app: any failure -> no fill.
+        runCatching { handleFillRequest(request, callback) }
+            .onFailure { runCatching { callback.onSuccess(null) } }
+    }
+
+    private fun handleFillRequest(request: FillRequest, callback: FillCallback) {
         val latest = request.fillContexts.lastOrNull() ?: run {
             callback.onSuccess(null)
             return
         }
         val structure = latest.structure
+        // Never serve our own app (defense in depth with MainActivity).
+        if (structure.activityComponent?.packageName == packageName) {
+            callback.onSuccess(null)
+            return
+        }
         val nodes = mutableListOf<MatchedNode>()
         var webDomain: String? = null
 
@@ -87,7 +101,13 @@ class OpenVaultAutofillService : AutofillService() {
         if (spoofedFrom != null) {
             val warningTitle = "Warning: Lookalike of $spoofedFrom"
             val warningId = usernameNode?.id ?: passwordNode?.id ?: otpNode?.id
-            if (warningId != null) {
+            if (warningId == null) {
+                // Never build an empty FillResponse: it throws and can
+                // crash the host app. No fill is always callback(null).
+                callback.onSuccess(null)
+                return
+            }
+            run {
                 val warnDataset = buildDataset(
                     fieldValues = listOf(warningId to null),
                     title = warningTitle,
@@ -103,11 +123,28 @@ class OpenVaultAutofillService : AutofillService() {
         for (idx in 0 until entries.length()) {
             val obj = entries.optJSONObject(idx) ?: continue
             val domain = obj.optString("domain")
-            val matches = (currentHost.isNotEmpty() &&
-                (currentHost.equals(domain, ignoreCase = true) ||
-                    currentHost.endsWith(".$domain", ignoreCase = true))) ||
-                obj.optString("packageName").equals(targetPackage, ignoreCase = true)
-            if (!matches) continue
+            // Optional snapshot fields (Flutter may send them; absent =
+            // legacy behaviour): "domains" = every URI host of the item,
+            // "packageName" = androidapp:// package, "allowSubdomain".
+            // Empty strings must never match: an entry without a package
+            // previously equalled an empty target package and could fill
+            // into an unidentified app.
+            val entryPackage = obj.optString("packageName")
+            val allowSubdomain = obj.optBoolean("allowSubdomain", true)
+            val hosts = mutableListOf(domain)
+            obj.optJSONArray("domains")?.let { arr ->
+                for (j in 0 until arr.length()) hosts.add(arr.optString(j))
+            }
+            val hostMatches = currentHost.isNotEmpty() && hosts.any { host ->
+                host.isNotEmpty() &&
+                    (currentHost.equals(host, ignoreCase = true) ||
+                        (allowSubdomain &&
+                            currentHost.endsWith(".$host", ignoreCase = true)))
+            }
+            val packageMatches = entryPackage.isNotEmpty() &&
+                targetPackage.isNotEmpty() &&
+                entryPackage.equals(targetPackage, ignoreCase = true)
+            if (!hostMatches && !packageMatches) continue
 
             val fields = mutableListOf<Pair<AutofillId, AutofillValue?>>()
             val user = obj.optString("username")
@@ -130,6 +167,21 @@ class OpenVaultAutofillService : AutofillService() {
             matchedDatasets++
         }
 
+        // Locked / never-synced vault: the RAM snapshot is empty, so a
+        // SaveInfo-only response makes OpenVault invisible in the fill
+        // UI. Offer an honest "unlock" dataset instead: tapping it opens
+        // the app; after unlocking (which must re-sync the snapshot) the
+        // user taps the field again. No credential values are attached.
+        // When the snapshot is non-empty but nothing matches this site,
+        // stay silent rather than advertising the vault everywhere.
+        if (matchedDatasets == 0 && entries.length() == 0) {
+            val authIds = listOfNotNull(usernameNode?.id, passwordNode?.id)
+            if (authIds.isNotEmpty()) {
+                responseBuilder.addDataset(buildUnlockDataset(authIds))
+                matchedDatasets++
+            }
+        }
+
         val neverSaveSet = prefs.getStringSet("never_save_domains", emptySet()).orEmpty()
         val isNeverSave = currentHost.isNotEmpty() &&
             neverSaveSet.any { d ->
@@ -143,17 +195,27 @@ class OpenVaultAutofillService : AutofillService() {
             responseBuilder.setSaveInfo(SaveInfo.Builder(saveType, saveIds).build())
         }
 
-        callback.onSuccess(if (matchedDatasets > 0 || !isNeverSave) responseBuilder.build() else null)
+        callback.onSuccess(if (matchedDatasets > 0 || (!isNeverSave && (usernameNode != null || passwordNode != null))) responseBuilder.build() else null)
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+        runCatching { handleSaveRequest(request, callback) }
+            .onFailure { runCatching { callback.onSuccess() } }
+    }
+
+    private fun handleSaveRequest(request: SaveRequest, callback: SaveCallback) {
         val latest = request.fillContexts.lastOrNull() ?: run {
+            callback.onSuccess()
+            return
+        }
+        val structure = latest.structure
+        // Never capture credentials typed into OpenVault itself.
+        if (structure.activityComponent?.packageName == packageName) {
             callback.onSuccess()
             return
         }
         val nodes = mutableListOf<MatchedNode>()
         var webDomain: String? = null
-        val structure = latest.structure
         for (i in 0 until structure.windowNodeCount) {
             traverse(structure.getWindowNodeAt(i).rootViewNode, nodes) { domain ->
                 if (webDomain.isNullOrEmpty() && !domain.isNullOrBlank()) {
@@ -176,6 +238,34 @@ class OpenVaultAutofillService : AutofillService() {
             ramPendingAutofillSaveJson = pending.toString()
         }
         callback.onSuccess()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildUnlockDataset(ids: List<AutofillId>): Dataset {
+        val remoteView = RemoteViews(packageName, android.R.layout.simple_list_item_2).apply {
+            setTextViewText(android.R.id.text1, "OpenVault")
+            setTextViewText(android.R.id.text2, "Unlock OpenVault to autofill")
+        }
+        val intent = Intent(this, MainActivity::class.java).apply {
+            putExtra("autofill_unlock_request", true)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            2001,
+            intent,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Dataset.Builder(
+                Presentations.Builder().setMenuPresentation(remoteView).build(),
+            )
+        } else {
+            Dataset.Builder(remoteView)
+        }
+        for (id in ids) builder.setValue(id, null)
+        builder.setAuthentication(pendingIntent.intentSender)
+        return builder.build()
     }
 
     @Suppress("DEPRECATION")
@@ -216,10 +306,11 @@ class OpenVaultAutofillService : AutofillService() {
     }
 
     private fun traverse(
-        node: AssistStructure.ViewNode,
+        node: AssistStructure.ViewNode?,
         out: MutableList<MatchedNode>,
         onWebDomain: (String?) -> Unit,
     ) {
+        if (node == null) return
         onWebDomain(node.webDomain)
         val autofillId = node.autofillId
         if (autofillId != null) {
@@ -229,7 +320,7 @@ class OpenVaultAutofillService : AutofillService() {
             var htmlAutocomplete: String? = null
             if (attrs != null) {
                 for (pair in attrs) {
-                    when (pair.first.lowercase()) {
+                    when (pair.first?.lowercase()) {
                         "type" -> htmlType = pair.second
                         "name" -> htmlName = pair.second
                         "autocomplete" -> htmlAutocomplete = pair.second
@@ -276,5 +367,10 @@ class OpenVaultAutofillService : AutofillService() {
 
         @Volatile
         var ramPendingAutofillSaveJson: String? = null
+
+        /** Diagnostic only (count, never contents) for the status channel. */
+        fun ramAutofillSnapshotEntryCount(): Int =
+            runCatching { JSONArray(ramAutofillSnapshotJson).length() }
+                .getOrDefault(0)
     }
 }

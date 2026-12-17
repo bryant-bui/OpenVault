@@ -11,35 +11,29 @@ import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 
-String localizeVaultPlusError(String code, bool isVi) => switch (code) {
-      'passphrase_too_short' => isVi
-          ? 'Mật khẩu phải có ít nhất 8 ký tự'
-          : 'Passphrase must be at least 8 characters',
-      'current_passphrase_mismatch' => isVi
-          ? 'Mật khẩu hiện tại không đúng'
-          : 'Current passphrase does not match',
-      'invalid_recovery_key' => isVi
-          ? 'Khóa khôi phục không hợp lệ'
-          : 'Invalid recovery key',
-      'wrong_passphrase' => isVi
-          ? 'Mật khẩu Vault+ không đúng'
-          : 'Incorrect Vault+ passphrase',
-      'cooldown_active' => isVi
-          ? 'Đang tạm khóa 15 phút sau nhiều lần nhập sai'
-          : 'Cooldown active (15 min lock after repeated failures)',
-      'biometric_failed' => isVi
-          ? 'Xác thực sinh trắc học thất bại hoặc chưa khả dụng'
-          : 'Biometric authentication failed or unavailable',
+String localizeVaultPlusError(String code, AppLocalizations l10n) =>
+    switch (code) {
+      'passphrase_too_short' => l10n.vaultPlusPassphraseMustBeAtLeast8,
+      'current_passphrase_mismatch' =>
+        l10n.vaultPlusCurrentPassphraseDoesNotMatch,
+      'invalid_recovery_key' => l10n.vaultPlusInvalidRecoveryKey,
+      'wrong_passphrase' => l10n.vaultPlusIncorrectVaultPassphrase,
+      'cooldown_active' => l10n.vaultPlusCooldownActive15MinLockAfter,
+      'biometric_failed' =>
+        l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
       _ => code,
     };
 
-String localizeStrengthLevel(String level, bool isVi) => switch (level) {
-      'strong' => isVi ? 'Mạnh' : 'Strong',
-      'good' => isVi ? 'Khá' : 'Good',
-      'fair' => isVi ? 'Trung bình' : 'Fair',
-      'weak' => isVi ? 'Yếu' : 'Weak',
+String localizeStrengthLevel(String level, AppLocalizations l10n) =>
+    switch (level) {
+      'strong' => l10n.vaultPlusStrong,
+      'good' => l10n.vaultPlusGood,
+      'fair' => l10n.vaultPlusFair,
+      'weak' => l10n.vaultPlusWeak,
       _ => '',
     };
 
@@ -47,8 +41,8 @@ String localizeStrengthLevel(String level, bool isVi) => switch (level) {
 Future<void> showVaultPlusAddDocumentSheet(
   BuildContext context, {
   required WidgetRef ref,
-  required bool isVi,
 }) {
+  final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) {
@@ -64,16 +58,12 @@ Future<void> showVaultPlusAddDocumentSheet(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Text(l10n.vaultPlusAddToVault, style: textTheme.titleLarge),
                     Text(
-                      isVi ? 'Thêm vào Vault+' : 'Add to Vault+',
-                      style: textTheme.titleLarge,
-                    ),
-                    Text(
-                      isVi
-                          ? 'Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên'
-                          : 'Files are encrypted locally on device before saving',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      l10n.vaultPlusFilesAreEncryptedLocallyOnDevice,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -88,10 +78,8 @@ Future<void> showVaultPlusAddDocumentSheet(
           _AddDocTile(
             icon: Symbols.picture_as_pdf,
             iconColor: ov.error,
-            title: isVi ? 'Tài liệu PDF' : 'PDF Document',
-            subtitle: isVi
-                ? 'Chọn tệp PDF hoặc hồ sơ từ thiết bị'
-                : 'Choose PDF documents or records',
+            title: l10n.vaultPlusPDFDocument,
+            subtitle: l10n.vaultPlusChoosePDFDocumentsOrRecords,
             onTap: () {
               Navigator.of(ctx).pop();
               context.push('/vault-plus/pick/pdf');
@@ -101,10 +89,8 @@ Future<void> showVaultPlusAddDocumentSheet(
           _AddDocTile(
             icon: Symbols.photo_library,
             iconColor: ov.primary,
-            title: isVi ? 'Ảnh từ thư viện' : 'Photo from Library',
-            subtitle: isVi
-                ? 'Chọn ảnh từ trình chọn bảo mật tích hợp'
-                : 'Pick photos from built-in secure picker',
+            title: l10n.vaultPlusPhotoFromLibrary,
+            subtitle: l10n.vaultPlusPickPhotosFromBuiltInSecure,
             onTap: () {
               Navigator.of(ctx).pop();
               context.push('/vault-plus/pick/photo');
@@ -114,10 +100,8 @@ Future<void> showVaultPlusAddDocumentSheet(
           _AddDocTile(
             icon: Symbols.photo_camera,
             iconColor: ov.success,
-            title: isVi ? 'Camera RAM bảo mật' : 'RAM Private Camera',
-            subtitle: isVi
-                ? 'Chụp trực tiếp vào RAM — không lưu vào Thư viện ảnh'
-                : 'Capture directly into RAM — never saved to Photos',
+            title: l10n.vaultPlusRAMPrivateCamera,
+            subtitle: l10n.vaultPlusCaptureDirectlyIntoRAMNeverSaved,
             onTap: () {
               Navigator.of(ctx).pop();
               context.push('/vault-plus/camera');
@@ -127,26 +111,22 @@ Future<void> showVaultPlusAddDocumentSheet(
           _AddDocTile(
             icon: Symbols.sticky_note_2,
             iconColor: ov.tertiary,
-            title: isVi ? 'Ghi chú nhanh mã hóa' : 'Encrypted Quick Note',
-            subtitle: isVi
-                ? 'Soạn ghi chú nhạy cảm mã hóa AES-256-GCM'
-                : 'Write AES-256-GCM encrypted private note',
+            title: l10n.vaultPlusEncryptedQuickNote,
+            subtitle: l10n.vaultPlusWriteAES256GCMEncryptedPrivate,
             onTap: () {
               Navigator.of(ctx).pop();
-              showVaultPlusQuickNoteSheet(context, ref: ref, isVi: isVi);
+              showVaultPlusQuickNoteSheet(context, ref: ref);
             },
           ),
           const SizedBox(height: OvSpacing.gutterSm),
           _AddDocTile(
             icon: Symbols.create_new_folder,
             iconColor: ov.warning,
-            title: isVi ? 'Thư mục mới' : 'New Folder',
-            subtitle: isVi
-                ? 'Phân loại tài liệu vào thư mục riêng'
-                : 'Group documents into an encrypted folder',
+            title: l10n.vaultPlusNewFolder,
+            subtitle: l10n.vaultPlusGroupDocumentsIntoAnEncryptedFolder,
             onTap: () {
               Navigator.of(ctx).pop();
-              showVaultPlusCreateFolderSheet(context, ref: ref, isVi: isVi);
+              showVaultPlusCreateFolderSheet(context, ref: ref);
             },
           ),
         ],
@@ -202,8 +182,9 @@ class _AddDocTile extends StatelessWidget {
                   subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodySmall
-                      ?.copyWith(color: ov.onSurfaceVariant),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
@@ -220,8 +201,8 @@ Future<void> showVaultPlusDocOptionsSheet(
   BuildContext context, {
   required WidgetRef ref,
   required SafeDocumentItem doc,
-  required bool isVi,
 }) {
+  final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) {
@@ -263,11 +244,12 @@ Future<void> showVaultPlusDocOptionsSheet(
                       style: textTheme.titleMedium,
                     ),
                     Text(
-                      '${isVi ? 'Đã mở khóa' : 'Unlocked'} · $sizeLabel · ${doc.folderId ?? (isVi ? 'Thư mục gốc' : 'Root')}',
+                      '${l10n.vaultPlusUnlocked} · $sizeLabel · ${doc.folderId ?? (l10n.vaultPlusRoot)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -283,7 +265,7 @@ Future<void> showVaultPlusDocOptionsSheet(
           _OvSheetRow(
             icon: Symbols.delete,
             iconColor: ov.error,
-            title: isVi ? 'Xóa tệp' : 'Delete file',
+            title: l10n.vaultPlusDeleteFile,
             titleColor: ov.error,
             onTap: () async {
               Navigator.of(ctx).pop();
@@ -294,10 +276,7 @@ Future<void> showVaultPlusDocOptionsSheet(
                 final err = ref.read(vaultPlusStateProvider).lastError;
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(
-                      err ??
-                          (isVi ? 'Không thể xóa tệp.' : 'Unable to delete file.'),
-                    ),
+                    content: Text(err ?? (l10n.vaultPlusUnableToDeleteFile)),
                   ),
                 );
               }
@@ -305,10 +284,8 @@ Future<void> showVaultPlusDocOptionsSheet(
           ),
           _OvSheetRow(
             icon: Symbols.download,
-            title: isVi ? 'Tải xuống' : 'Download',
-            subtitle: isVi
-                ? 'Tải & giải mã trong RAM, không ghi tệp rõ ra đĩa'
-                : 'Download & decrypt in RAM, no plaintext file on disk',
+            title: l10n.vaultPlusDownload,
+            subtitle: l10n.vaultPlusDownloadDecryptInRAMNoPlaintext,
             onTap: () async {
               Navigator.of(ctx).pop();
               final bytes = await ref
@@ -320,13 +297,8 @@ Future<void> showVaultPlusDocOptionsSheet(
                 SnackBar(
                   content: Text(
                     bytes == null
-                        ? (err ??
-                            (isVi
-                                ? 'Không thể tải & giải mã tệp.'
-                                : 'Unable to download & decrypt file.'))
-                        : (isVi
-                            ? 'Đã giải mã ${bytes.length} byte trong RAM.'
-                            : 'Decrypted ${bytes.length} bytes in RAM.'),
+                        ? (err ?? (l10n.vaultPlusUnableToDownloadDecryptFile))
+                        : (l10n.vaultPlusDecryptedBytesInRAM(bytes.length)),
                   ),
                 ),
               );
@@ -336,8 +308,8 @@ Future<void> showVaultPlusDocOptionsSheet(
             icon: doc.isOfflineReady ? Symbols.cloud_done : Symbols.cloud_off,
             iconColor: doc.isOfflineReady ? ov.success : null,
             title: doc.isOfflineReady
-                ? (isVi ? 'Đã lưu xem ngoại tuyến' : 'Available offline')
-                : (isVi ? 'Lưu xem ngoại tuyến' : 'Save for offline'),
+                ? (l10n.vaultPlusAvailableOffline)
+                : (l10n.vaultPlusSaveForOffline),
             onTap: () {
               ref
                   .read(vaultPlusStateProvider.notifier)
@@ -350,8 +322,8 @@ Future<void> showVaultPlusDocOptionsSheet(
             iconColor: doc.isFavorite ? ov.warning : null,
             iconFill: doc.isFavorite ? 1.0 : 0.0,
             title: doc.isFavorite
-                ? (isVi ? 'Bỏ yêu thích' : 'Remove favorite')
-                : (isVi ? 'Yêu thích' : 'Favorite'),
+                ? (l10n.vaultPlusRemoveFavorite)
+                : (l10n.vaultPlusFavorite),
             onTap: () {
               ref
                   .read(vaultPlusStateProvider.notifier)
@@ -361,54 +333,39 @@ Future<void> showVaultPlusDocOptionsSheet(
           ),
           _OvSheetRow(
             icon: Symbols.edit,
-            title: isVi ? 'Đổi tên' : 'Rename',
+            title: l10n.vaultPlusRename,
             showChevron: true,
             onTap: () {
               Navigator.of(ctx).pop();
-              showVaultPlusRenameDocSheet(
-                context,
-                ref: ref,
-                doc: doc,
-                isVi: isVi,
-              );
+              showVaultPlusRenameDocSheet(context, ref: ref, doc: doc);
             },
           ),
           _OvSheetRow(
             icon: Symbols.drive_file_move,
-            title: isVi ? 'Di chuyển vào thư mục' : 'Move to folder',
+            title: l10n.vaultPlusMoveToFolder,
             showChevron: true,
             onTap: () {
               Navigator.of(ctx).pop();
-              showVaultPlusMoveFolderSheet(
-                context,
-                ref: ref,
-                doc: doc,
-                isVi: isVi,
-              );
+              showVaultPlusMoveFolderSheet(context, ref: ref, doc: doc);
             },
           ),
           _OvSheetRow(
             icon: Symbols.sticky_note_2,
             iconColor: ov.tertiary,
-            title: isVi ? 'Ghi chú' : 'Notes',
+            title: l10n.vaultPlusFilterNotes,
             showChevron: true,
             onTap: () {
               Navigator.of(ctx).pop();
-              showVaultPlusQuickNoteSheet(
-                context,
-                ref: ref,
-                isVi: isVi,
-                existingDoc: doc,
-              );
+              showVaultPlusQuickNoteSheet(context, ref: ref, existingDoc: doc);
             },
           ),
           _OvSheetRow(
             icon: Symbols.info,
-            title: isVi ? 'Chi tiết tài liệu' : 'Document details',
+            title: l10n.vaultPlusDocumentDetails,
             showChevron: true,
             onTap: () {
               Navigator.of(ctx).pop();
-              showVaultPlusDocDetailSheet(context, doc: doc, isVi: isVi);
+              showVaultPlusDocDetailSheet(context, doc: doc);
             },
           ),
         ],
@@ -421,8 +378,8 @@ Future<void> showVaultPlusDocOptionsSheet(
 Future<void> showVaultPlusDocDetailSheet(
   BuildContext context, {
   required SafeDocumentItem doc,
-  required bool isVi,
 }) {
+  final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) {
@@ -433,30 +390,31 @@ Future<void> showVaultPlusDocDetailSheet(
           : '${(doc.byteLength / 1024).clamp(0.1, 999).toStringAsFixed(1)} KB';
 
       Widget row(String label, String value, {bool mono = false}) => Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 112,
-                  child: Text(
-                    label,
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
-                  ),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 112,
+              child: Text(
+                label,
+                style: textTheme.bodySmall?.copyWith(
+                  color: ov.onSurfaceVariant,
                 ),
-                Expanded(
-                  child: Text(
-                    value,
-                    textAlign: TextAlign.end,
-                    style: mono
-                        ? OpenVaultTheme.monoStyle(fontSize: 12)
-                        : textTheme.bodyMedium,
-                  ),
-                ),
-              ],
+              ),
             ),
-          );
+            Expanded(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: mono
+                    ? OpenVaultTheme.monoStyle(fontSize: 12)
+                    : textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      );
 
       return Column(
         mainAxisSize: MainAxisSize.min,
@@ -471,15 +429,14 @@ Future<void> showVaultPlusDocDetailSheet(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isVi ? 'Chi tiết tài liệu' : 'Document details',
+                      l10n.vaultPlusDocumentDetails,
                       style: textTheme.titleLarge,
                     ),
                     Text(
-                      isVi
-                          ? 'Siêu dữ liệu vùng chứa mã hóa'
-                          : 'Encrypted container metadata',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      l10n.vaultPlusEncryptedContainerMetadata,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -510,40 +467,37 @@ Future<void> showVaultPlusDocDetailSheet(
             ),
           ),
           const SizedBox(height: OvSpacing.gutterMd),
-          row(isVi ? 'Tiêu đề' : 'Title', doc.title),
+          row(l10n.vaultPlusTitle, doc.title),
+          itemHairlineDivider(ov),
+          row(l10n.vaultFolder, doc.folderId ?? (l10n.vaultPlusRoot)),
+          itemHairlineDivider(ov),
+          row(l10n.vaultPlusOriginalSize, sizeLabel),
+          itemHairlineDivider(ov),
+          row(l10n.vaultPlusMIMEType, doc.mimeType, mono: true),
           itemHairlineDivider(ov),
           row(
-            isVi ? 'Thư mục' : 'Folder',
-            doc.folderId ?? (isVi ? 'Thư mục gốc' : 'Root'),
-          ),
-          itemHairlineDivider(ov),
-          row(isVi ? 'Kích thước gốc' : 'Original size', sizeLabel),
-          itemHairlineDivider(ov),
-          row(isVi ? 'Định dạng MIME' : 'MIME type', doc.mimeType, mono: true),
-          itemHairlineDivider(ov),
-          row(
-            isVi ? 'Bộ nhớ ngoại tuyến' : 'Offline storage',
+            l10n.vaultPlusOfflineStorage,
             doc.isOfflineReady
-                ? (isVi ? 'Sẵn sàng ngoại tuyến' : 'Available offline')
-                : (isVi ? 'Chỉ đám mây' : 'Cloud only'),
+                ? (l10n.vaultPlusAvailableOffline2)
+                : (l10n.vaultPlusCloudOnly),
           ),
           itemHairlineDivider(ov),
-          row(isVi ? 'Ngày tạo' : 'Created', doc.createdAt),
+          row(l10n.vaultPlusCreated, doc.createdAt),
           if ((doc.digestHex ?? '').isNotEmpty) ...[
             itemHairlineDivider(ov),
             row(
               doc.digestHex!.length == 64
                   ? 'SHA-256'
                   : doc.digestHex!.length == 40
-                      ? 'SHA-1'
-                      : 'Digest',
+                  ? 'SHA-1'
+                  : 'Digest',
               doc.digestHex!,
               mono: true,
             ),
           ],
           if ((doc.noteContent ?? '').isNotEmpty) ...[
             itemHairlineDivider(ov),
-            row(isVi ? 'Ghi chú' : 'Notes', doc.noteContent!),
+            row(l10n.vaultPlusFilterNotes, doc.noteContent!),
           ],
           const SizedBox(height: OvSpacing.gutterLg),
           Consumer(
@@ -567,10 +521,7 @@ Future<void> showVaultPlusDocDetailSheet(
                       ScaffoldMessenger.of(ctx).showSnackBar(
                         SnackBar(
                           content: Text(
-                            err ??
-                                (isVi
-                                    ? 'Không thể tải & giải mã tệp.'
-                                    : 'Unable to download & decrypt file.'),
+                            err ?? (l10n.vaultPlusUnableToDownloadDecryptFile),
                           ),
                         ),
                       );
@@ -578,9 +529,7 @@ Future<void> showVaultPlusDocDetailSheet(
                       ScaffoldMessenger.of(ctx).showSnackBar(
                         SnackBar(
                           content: Text(
-                            isVi
-                                ? 'Đã giải mã ${bytes.length} byte trong RAM.'
-                                : 'Decrypted ${bytes.length} bytes in RAM.',
+                            l10n.vaultPlusDecryptedBytesInRAM(bytes.length),
                           ),
                         ),
                       );
@@ -591,9 +540,7 @@ Future<void> showVaultPlusDocDetailSheet(
                     shape: const StadiumBorder(),
                   ),
                   icon: const Icon(Symbols.cloud_download, size: 18),
-                  label: Text(
-                    isVi ? 'Tải & giải mã (RAM)' : 'Download & decrypt (RAM)',
-                  ),
+                  label: Text(l10n.vaultPlusDownloadDecryptRAM),
                 ),
               );
             },
@@ -605,7 +552,7 @@ Future<void> showVaultPlusDocDetailSheet(
               foregroundColor: ov.onPrimary,
               shape: const StadiumBorder(),
             ),
-            child: Text(isVi ? 'Đóng' : 'Close'),
+            child: Text(l10n.vaultPlusClose),
           ),
         ],
       );
@@ -617,28 +564,22 @@ Future<void> showVaultPlusRenameDocSheet(
   BuildContext context, {
   required WidgetRef ref,
   required SafeDocumentItem doc,
-  required bool isVi,
 }) {
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) => _RenameDocSheetBody(
       initialTitle: doc.title,
-      isVi: isVi,
-      onSave: (title) =>
-          ref.read(vaultPlusStateProvider.notifier).renameDocument(doc.id, title),
+      onSave: (title) => ref
+          .read(vaultPlusStateProvider.notifier)
+          .renameDocument(doc.id, title),
     ),
   );
 }
 
 class _RenameDocSheetBody extends StatefulWidget {
-  const _RenameDocSheetBody({
-    required this.initialTitle,
-    required this.isVi,
-    required this.onSave,
-  });
+  const _RenameDocSheetBody({required this.initialTitle, required this.onSave});
 
   final String initialTitle;
-  final bool isVi;
   final ValueChanged<String> onSave;
 
   @override
@@ -668,12 +609,12 @@ class _RenameDocSheetBodyState extends State<_RenameDocSheetBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          widget.isVi ? 'Đổi tên tài liệu' : 'Rename document',
+          context.l10n.vaultPlusRenameDocument,
           style: Theme.of(context).textTheme.titleLarge,
         ),
         const SizedBox(height: OvSpacing.gutterMd),
         _OvFlatField(
-          label: widget.isVi ? 'Tên tài liệu' : 'Document title',
+          label: context.l10n.vaultPlusDocumentTitle,
           controller: _ctrl,
           icon: Symbols.edit,
           autofocus: true,
@@ -688,7 +629,7 @@ class _RenameDocSheetBodyState extends State<_RenameDocSheetBody> {
                   side: BorderSide.none,
                   shape: const StadiumBorder(),
                 ),
-                child: Text(widget.isVi ? 'Hủy' : 'Cancel'),
+                child: Text(context.l10n.vaultCancel),
               ),
             ),
             const SizedBox(width: OvSpacing.gutterSm),
@@ -705,7 +646,7 @@ class _RenameDocSheetBodyState extends State<_RenameDocSheetBody> {
                   foregroundColor: ov.onPrimary,
                   shape: const StadiumBorder(),
                 ),
-                child: Text(widget.isVi ? 'Lưu' : 'Save'),
+                child: Text(context.l10n.vaultSaveItem),
               ),
             ),
           ],
@@ -720,8 +661,8 @@ Future<void> showVaultPlusMoveFolderSheet(
   BuildContext context, {
   required WidgetRef ref,
   required SafeDocumentItem doc,
-  required bool isVi,
 }) {
+  final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) {
@@ -739,15 +680,16 @@ Future<void> showVaultPlusMoveFolderSheet(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isVi ? 'Di chuyển "${doc.title}"' : 'Move "${doc.title}"',
+                      l10n.vaultPlusMove(doc.title),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: textTheme.titleLarge,
                     ),
                     Text(
-                      isVi ? 'Chọn thư mục đích' : 'Choose destination folder',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      l10n.vaultPlusChooseDestinationFolder,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -761,10 +703,8 @@ Future<void> showVaultPlusMoveFolderSheet(
           const SizedBox(height: OvSpacing.gutterSm),
           _OvSheetRow(
             icon: Symbols.shield_lock,
-            title: isVi ? 'Thư mục gốc (Vault+)' : 'Root folder (Vault+)',
-            subtitle: isVi
-                ? 'Cấp cao nhất trong két an toàn'
-                : 'Top level of the safe',
+            title: l10n.vaultPlusRootFolderVault,
+            subtitle: l10n.vaultPlusTopLevelOfTheSafe,
             trailing: doc.folderId == null
                 ? Icon(Symbols.check, color: ov.primary)
                 : null,
@@ -782,7 +722,7 @@ Future<void> showVaultPlusMoveFolderSheet(
               iconColor: ov.warning,
               title: folder,
               subtitle:
-                  '${safe.documents.where((d) => d.folderId == folder).length} ${isVi ? 'tài liệu' : 'items'}',
+                  '${safe.documents.where((d) => d.folderId == folder).length} ${l10n.vaultPlusItems}',
               trailing: doc.folderId == folder
                   ? Icon(Symbols.check, color: ov.primary)
                   : null,
@@ -801,7 +741,6 @@ Future<void> showVaultPlusMoveFolderSheet(
               showVaultPlusCreateFolderSheet(
                 context,
                 ref: ref,
-                isVi: isVi,
                 moveDocId: doc.id,
               );
             },
@@ -810,11 +749,7 @@ Future<void> showVaultPlusMoveFolderSheet(
               shape: const StadiumBorder(),
             ),
             icon: const Icon(Symbols.add),
-            label: Text(
-              isVi
-                  ? 'Tạo thư mục mới & Di chuyển'
-                  : 'Create new folder & Move',
-            ),
+            label: Text(l10n.vaultPlusCreateNewFolderMove),
           ),
         ],
       );
@@ -826,14 +761,12 @@ Future<void> showVaultPlusMoveFolderSheet(
 Future<void> showVaultPlusCreateFolderSheet(
   BuildContext context, {
   required WidgetRef ref,
-  required bool isVi,
   String? existingName,
   String? moveDocId,
 }) {
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) => _CreateFolderSheetBody(
-      isVi: isVi,
       existingName: existingName,
       onSubmit: (name) {
         final notifier = ref.read(vaultPlusStateProvider.notifier);
@@ -851,13 +784,8 @@ Future<void> showVaultPlusCreateFolderSheet(
 }
 
 class _CreateFolderSheetBody extends StatefulWidget {
-  const _CreateFolderSheetBody({
-    required this.isVi,
-    this.existingName,
-    required this.onSubmit,
-  });
+  const _CreateFolderSheetBody({this.existingName, required this.onSubmit});
 
-  final bool isVi;
   final String? existingName;
   final ValueChanged<String> onSubmit;
 
@@ -897,8 +825,8 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
             Expanded(
               child: Text(
                 isRename
-                    ? (widget.isVi ? 'Đổi tên thư mục' : 'Rename folder')
-                    : (widget.isVi ? 'Tạo thư mục mới' : 'Create new folder'),
+                    ? (context.l10n.vaultPlusRenameFolder)
+                    : (context.l10n.vaultPlusCreateNewFolder),
                 style: textTheme.titleLarge,
               ),
             ),
@@ -906,23 +834,19 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
         ),
         const SizedBox(height: 4),
         Text(
-          widget.isVi
-              ? 'Nhóm các tài liệu Vault+ liên quan lại với nhau'
-              : 'Group related Vault+ documents together',
+          context.l10n.vaultPlusGroupRelatedVaultDocumentsTogether,
           style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
         _OvFlatField(
-          label: widget.isVi ? 'Tên thư mục' : 'Folder name',
+          label: context.l10n.vaultPlusFolderName,
           controller: _ctrl,
           icon: Symbols.folder,
           autofocus: true,
         ),
         const SizedBox(height: 6),
         Text(
-          widget.isVi
-              ? 'Thư mục được đồng bộ mã hóa trên các thiết bị đã đăng nhập.'
-              : 'Folders sync encrypted across your signed-in devices.',
+          context.l10n.vaultPlusFoldersSyncEncryptedAcrossYourSigned,
           style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterMd),
@@ -935,7 +859,7 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
                   side: BorderSide.none,
                   shape: const StadiumBorder(),
                 ),
-                child: Text(widget.isVi ? 'Hủy' : 'Cancel'),
+                child: Text(context.l10n.vaultCancel),
               ),
             ),
             const SizedBox(width: OvSpacing.gutterSm),
@@ -954,8 +878,8 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
                 ),
                 child: Text(
                   isRename
-                      ? (widget.isVi ? 'Lưu' : 'Save')
-                      : (widget.isVi ? 'Tạo thư mục' : 'Create folder'),
+                      ? (context.l10n.vaultSaveItem)
+                      : (context.l10n.vaultPlusCreateFolder),
                 ),
               ),
             ),
@@ -972,8 +896,8 @@ Future<void> showVaultPlusFolderOptionsSheet(
   required WidgetRef ref,
   required String folderName,
   required int itemCount,
-  required bool isVi,
 }) {
+  final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) {
@@ -998,9 +922,10 @@ Future<void> showVaultPlusFolderOptionsSheet(
                       style: textTheme.titleMedium,
                     ),
                     Text(
-                      '$itemCount ${isVi ? 'tài liệu' : 'documents'}',
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      '$itemCount ${l10n.vaultPlusDocuments}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
@@ -1015,10 +940,8 @@ Future<void> showVaultPlusFolderOptionsSheet(
           itemHairlineDivider(ov),
           _OvSheetRow(
             icon: Symbols.folder_open,
-            title: isVi ? 'Mở thư mục' : 'Open folder',
-            subtitle: isVi
-                ? 'Xem các tài liệu bên trong'
-                : 'View documents inside',
+            title: l10n.vaultPlusOpenFolder,
+            subtitle: l10n.vaultPlusViewDocumentsInside,
             showChevron: true,
             onTap: () {
               ref
@@ -1030,15 +953,14 @@ Future<void> showVaultPlusFolderOptionsSheet(
           _OvSheetRow(
             icon: Symbols.edit,
             iconColor: ov.onSurface,
-            title: isVi ? 'Đổi tên thư mục' : 'Rename folder',
-            subtitle: isVi ? 'Cập nhật tên hiển thị' : 'Update display name',
+            title: l10n.vaultPlusRenameFolder,
+            subtitle: l10n.vaultPlusUpdateDisplayName,
             showChevron: true,
             onTap: () {
               Navigator.of(ctx).pop();
               showVaultPlusCreateFolderSheet(
                 context,
                 ref: ref,
-                isVi: isVi,
                 existingName: folderName,
               );
             },
@@ -1046,11 +968,9 @@ Future<void> showVaultPlusFolderOptionsSheet(
           _OvSheetRow(
             icon: Symbols.delete,
             iconColor: ov.error,
-            title: isVi ? 'Xóa thư mục' : 'Delete folder',
+            title: l10n.vaultPlusDeleteFolder,
             titleColor: ov.error,
-            subtitle: isVi
-                ? 'Tệp bên trong vẫn được giữ an toàn ở Thư mục gốc'
-                : 'Contained files remain safe in Root folder',
+            subtitle: l10n.vaultPlusContainedFilesRemainSafeInRoot,
             showChevron: true,
             onTap: () {
               ref
@@ -1069,13 +989,12 @@ Future<void> showVaultPlusFolderOptionsSheet(
 Future<void> showVaultPlusQuickNoteSheet(
   BuildContext context, {
   required WidgetRef ref,
-  required bool isVi,
   SafeDocumentItem? existingDoc,
 }) {
+  final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) => _QuickNoteSheetBody(
-      isVi: isVi,
       existingDoc: existingDoc,
       onSave: (title, body) async {
         final notifier = ref.read(vaultPlusStateProvider.notifier);
@@ -1095,10 +1014,7 @@ Future<void> showVaultPlusQuickNoteSheet(
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(
-                  err ??
-                      (isVi
-                          ? 'Không thể lưu ghi chú lên máy chủ.'
-                          : 'Unable to upload encrypted note.'),
+                  err ?? (l10n.vaultPlusUnableToUploadEncryptedNote),
                 ),
               ),
             );
@@ -1110,13 +1026,8 @@ Future<void> showVaultPlusQuickNoteSheet(
 }
 
 class _QuickNoteSheetBody extends StatefulWidget {
-  const _QuickNoteSheetBody({
-    required this.isVi,
-    this.existingDoc,
-    required this.onSave,
-  });
+  const _QuickNoteSheetBody({this.existingDoc, required this.onSave});
 
-  final bool isVi;
   final SafeDocumentItem? existingDoc;
   final void Function(String title, String body) onSave;
 
@@ -1132,8 +1043,9 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
   void initState() {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.existingDoc?.title ?? '');
-    _bodyCtrl =
-        TextEditingController(text: widget.existingDoc?.noteContent ?? '');
+    _bodyCtrl = TextEditingController(
+      text: widget.existingDoc?.noteContent ?? '',
+    );
   }
 
   @override
@@ -1163,22 +1075,19 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
                 children: [
                   Text(
                     isEditDoc
-                        ? (widget.isVi
-                            ? 'Ghi chú · ${widget.existingDoc!.title}'
-                            : 'Note · ${widget.existingDoc!.title}')
-                        : (widget.isVi
-                            ? 'Ghi chú nhanh mã hóa'
-                            : 'Encrypted quick note'),
+                        ? (context.l10n.vaultPlusNote(
+                            widget.existingDoc!.title,
+                          ))
+                        : (context.l10n.vaultPlusEncryptedQuickNote2),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: textTheme.titleLarge,
                   ),
                   Text(
-                    widget.isVi
-                        ? 'Ghi chú cục bộ được mã hóa'
-                        : 'Locally encrypted private note',
-                    style: textTheme.bodySmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
+                    context.l10n.vaultPlusLocallyEncryptedPrivateNote,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -1192,16 +1101,14 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
         const SizedBox(height: OvSpacing.gutterMd),
         if (!isEditDoc) ...[
           _OvFlatField(
-            label: widget.isVi ? 'Tiêu đề ghi chú' : 'Note title',
+            label: context.l10n.vaultPlusNoteTitle,
             controller: _titleCtrl,
             icon: Symbols.sticky_note_2,
           ),
           const SizedBox(height: OvSpacing.gutterSm),
         ],
         _OvFlatField(
-          label: widget.isVi
-              ? 'Nội dung ghi chú bảo mật'
-              : 'Secure note content',
+          label: context.l10n.vaultPlusSecureNoteContent,
           controller: _bodyCtrl,
           icon: Symbols.lock,
           maxLines: 4,
@@ -1214,9 +1121,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  widget.isVi
-                      ? 'Sửa ghi chú của tài liệu hiện chưa đồng bộ lên máy chủ trong bản này.'
-                      : 'Editing a document note does not sync to the server yet in this build.',
+                  context.l10n.vaultPlusEditingADocumentNoteDoesNot,
                   style: textTheme.labelSmall?.copyWith(color: ov.warning),
                 ),
               ),
@@ -1230,9 +1135,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                widget.isVi
-                    ? 'Mã hóa cục bộ bằng chuẩn AES-256-GCM'
-                    : 'Encrypted locally with AES-256-GCM',
+                context.l10n.vaultPlusEncryptedLocallyWithAES256GCM2,
                 style: textTheme.labelSmall?.copyWith(color: ov.success),
               ),
             ),
@@ -1245,9 +1148,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
             final body = _bodyCtrl.text.trim();
             if (!isEditDoc && title.isEmpty && body.isEmpty) return;
             widget.onSave(
-              title.isEmpty
-                  ? (widget.isVi ? 'Ghi chú Vault+' : 'Vault+ Note')
-                  : title,
+              title.isEmpty ? (context.l10n.vaultPlusVaultNote) : title,
               body,
             );
             Navigator.of(context).pop();
@@ -1257,7 +1158,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
             foregroundColor: ov.onPrimary,
             shape: const StadiumBorder(),
           ),
-          child: Text(widget.isVi ? 'Lưu ghi chú' : 'Save note'),
+          child: Text(context.l10n.vaultPlusSaveNote),
         ),
       ],
     );
@@ -1319,8 +1220,9 @@ class _OvSheetRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                 ],
               ),

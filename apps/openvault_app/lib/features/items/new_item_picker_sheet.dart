@@ -7,6 +7,8 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_item_models.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../l10n/app_localizations.dart';
+import '../../l10n/l10n_ext.dart';
 
 /// Shared semantic category badge palette derived strictly from theme tokens.
 ({Color bg, Color fg}) ovKindPalette(
@@ -15,39 +17,33 @@ import '../../core/theme/ov_theme.dart';
 ) {
   return switch (kind) {
     VaultItemKind.login => (
-        bg: ov.secondaryContainer.withValues(alpha: 0.60),
-        fg: ov.primary,
-      ),
+      bg: ov.secondaryContainer.withValues(alpha: 0.60),
+      fg: ov.primary,
+    ),
     VaultItemKind.paymentCard ||
     VaultItemKind.membershipCard ||
     VaultItemKind.idCard ||
     VaultItemKind.identity => (
-        bg: ov.secondaryContainer.withValues(alpha: 0.60),
-        fg: ov.primary,
-      ),
+      bg: ov.secondaryContainer.withValues(alpha: 0.60),
+      fg: ov.primary,
+    ),
     VaultItemKind.bankAccount ||
     VaultItemKind.wifi ||
-    VaultItemKind.passport => (
-        bg: ov.successSoft,
-        fg: ov.success,
-      ),
+    VaultItemKind.passport => (bg: ov.successSoft, fg: ov.success),
     VaultItemKind.cryptoWallet ||
     VaultItemKind.secureNote ||
     VaultItemKind.driverLicense ||
-    VaultItemKind.sshKey => (
-        bg: ov.warningSoft,
-        fg: ov.warning,
-      ),
+    VaultItemKind.sshKey => (bg: ov.warningSoft, fg: ov.warning),
     VaultItemKind.medicalRecord => (
-        bg: ov.errorContainer.withValues(alpha: 0.70),
-        fg: ov.error,
-      ),
+      bg: ov.errorContainer.withValues(alpha: 0.70),
+      fg: ov.error,
+    ),
     VaultItemKind.softwareLicense ||
     VaultItemKind.apiCredential ||
     VaultItemKind.server => (
-        bg: ov.tertiaryContainer.withValues(alpha: 0.16),
-        fg: ov.tertiary,
-      ),
+      bg: ov.tertiaryContainer.withValues(alpha: 0.16),
+      fg: ov.tertiary,
+    ),
   };
 }
 
@@ -59,8 +55,12 @@ Future<void> showNewItemPickerSheet(BuildContext context) {
     isScrollControlled: true,
     useSafeArea: false,
     constraints: const BoxConstraints(maxWidth: double.infinity),
+    elevation: 0,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+    ),
     backgroundColor: Colors.transparent,
-    barrierColor: ov.onSurface.withValues(alpha: 0.20), 
+    barrierColor: ov.onSurface.withValues(alpha: 0.20),
     builder: (_) => const NewItemPickerSheet(),
   );
 }
@@ -91,7 +91,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
+    final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     final q = _query.trim().toLowerCase();
 
@@ -103,11 +103,11 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
 
     final sections = <({String title, List<VaultItemKind> kinds})>[
       (
-        title: isVi ? 'Đăng nhập' : 'Logins',
+        title: l10n.itemPickerLoginSection,
         kinds: [VaultItemKind.login].where(matches).toList(),
       ),
       (
-        title: isVi ? 'Tài chính & Thành viên' : 'Finance & Memberships',
+        title: l10n.itemPickerFinanceSection,
         kinds: [
           VaultItemKind.paymentCard,
           VaultItemKind.bankAccount,
@@ -116,7 +116,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
         ].where(matches).toList(),
       ),
       (
-        title: isVi ? 'Giấy tờ & Hồ sơ' : 'Documents & Personal',
+        title: l10n.itemPickerDocumentsSection,
         kinds: [
           VaultItemKind.passport,
           VaultItemKind.idCard,
@@ -127,7 +127,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
         ].where(matches).toList(),
       ),
       (
-        title: isVi ? 'Kỹ thuật & Mạng' : 'Developer & Network',
+        title: l10n.itemPickerDeveloperSection,
         kinds: [
           VaultItemKind.softwareLicense,
           VaultItemKind.sshKey,
@@ -138,10 +138,12 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
       ),
     ];
 
-    final visibleSections =
-        sections.where((s) => s.kinds.isNotEmpty).toList(growable: false);
+    final visibleSections = sections
+        .where((s) => s.kinds.isNotEmpty)
+        .toList(growable: false);
 
     return FractionallySizedBox(
+      widthFactor: 1.0,
       heightFactor: 0.90,
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(
@@ -151,7 +153,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
           filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
             decoration: BoxDecoration(
-              color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+              color: ov.surfaceContainerLowest,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(OvRadius.xl),
               ),
@@ -196,17 +198,17 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              isVi ? 'Thêm mục mới' : 'New Item',
-                              style: textTheme.headlineMedium
-                                  ?.copyWith(color: ov.onSurface),
+                              l10n.newItem,
+                              style: textTheme.headlineMedium?.copyWith(
+                                color: ov.onSurface,
+                              ),
                             ),
                             const SizedBox(height: OvSpacing.gutterXs),
                             Text(
-                              isVi
-                                  ? 'Bạn muốn thêm loại thông tin nào?'
-                                  : 'Which item type would you like to add?',
-                              style: textTheme.bodySmall
-                                  ?.copyWith(color: ov.onSurfaceVariant),
+                              l10n.itemPickerSubtitle,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ],
                         ),
@@ -253,8 +255,9 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                         child: TextField(
                           controller: _searchCtrl,
                           onChanged: (v) => setState(() => _query = v),
-                          style: textTheme.bodyMedium
-                              ?.copyWith(color: ov.onSurface),
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
                           decoration: InputDecoration(
                             filled: false,
                             isDense: true,
@@ -273,11 +276,10 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                               size: 16,
                               color: ov.onSurfaceVariant,
                             ),
-                            hintText: isVi
-                                ? 'Tìm loại mục...'
-                                : 'Search item type...',
-                            hintStyle: textTheme.bodyMedium
-                                ?.copyWith(color: ov.onSurfaceVariant),
+                            hintText: l10n.itemPickerSearchHint,
+                            hintStyle: textTheme.bodyMedium?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),
@@ -289,11 +291,10 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                           ),
                           child: Center(
                             child: Text(
-                              isVi
-                                  ? 'Không tìm thấy loại mục phù hợp'
-                                  : 'No matching item types',
-                              style: textTheme.bodyMedium
-                                  ?.copyWith(color: ov.onSurfaceVariant),
+                              l10n.itemPickerNoMatches,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         )
@@ -305,15 +306,16 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                             ),
                             child: Text(
                               sec.title,
-                              style: textTheme.labelSmall
-                                  ?.copyWith(color: ov.onSurfaceVariant),
+                              style: textTheme.labelSmall?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
                           for (final kind in sec.kinds)
                             _PickerRow(
                               kind: kind,
-                              isVi: isVi,
+                              l10n: l10n,
                               onTap: () => _pickKind(kind),
                             ),
                           const SizedBox(height: OvSpacing.gutterLg),
@@ -333,12 +335,12 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
 class _PickerRow extends StatelessWidget {
   const _PickerRow({
     required this.kind,
-    required this.isVi,
+    required this.l10n,
     required this.onTap,
   });
 
   final VaultItemKind kind;
-  final bool isVi;
+  final AppLocalizations l10n;
   final VoidCallback onTap;
 
   @override
@@ -373,17 +375,13 @@ class _PickerRow extends StatelessWidget {
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
               child: Text(
-                kind.label(isVi),
+                kind.labelL10n(l10n),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: textTheme.labelLarge?.copyWith(color: ov.onSurface),
               ),
             ),
-            Icon(
-              Symbols.chevron_right,
-              size: 16,
-              color: ov.onSurfaceVariant,
-            ),
+            Icon(Symbols.chevron_right, size: 16, color: ov.onSurfaceVariant),
           ],
         ),
       ),

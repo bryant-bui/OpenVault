@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../l10n/l10n_ext.dart';
+
 import '../../features/auth/auth_screens.dart';
 import '../../features/autofill/autofill_passkey_screens.dart';
 import '../../features/generator/password_generator_screen.dart';
@@ -147,9 +149,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/home',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: _ShellTabScaffold(tab: MainTab.home),
-        ),
+        pageBuilder: (context, state) =>
+            const NoTransitionPage(child: _ShellTabScaffold(tab: MainTab.home)),
       ),
       GoRoute(
         path: '/vault-plus',
@@ -177,9 +178,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/items/folder/:id',
         pageBuilder: (context, state) => _ovPage(
           state,
-          VaultFolderDetailScreen(
-            folderId: state.pathParameters['id'] ?? '',
-          ),
+          VaultFolderDetailScreen(folderId: state.pathParameters['id'] ?? ''),
         ),
       ),
       GoRoute(
@@ -202,9 +201,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           final kindParam = state.uri.queryParameters['kind'];
           return _ovPage(
             state,
-            ItemEditorScreen(
-              initialKind: VaultItemKind.fromWireId(kindParam),
-            ),
+            ItemEditorScreen(initialKind: VaultItemKind.fromWireId(kindParam)),
           );
         },
       ),
@@ -239,16 +236,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/totp',
-        pageBuilder: (context, state) =>
-            _ovPage(state, const TotpHubScreen()),
+        pageBuilder: (context, state) => _ovPage(state, const TotpHubScreen()),
       ),
       GoRoute(
         path: '/totp/scan',
         pageBuilder: (context, state) => _ovPage(
           state,
-          QrTotpScanScreen(
-            targetItemId: state.uri.queryParameters['itemId'],
-          ),
+          QrTotpScanScreen(targetItemId: state.uri.queryParameters['itemId']),
         ),
       ),
       GoRoute(
@@ -265,9 +259,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/watchtower',
         pageBuilder: (context, state) => _ovPage(
           state,
-          WatchtowerScreen(
-            initialFilter: state.uri.queryParameters['filter'],
-          ),
+          WatchtowerScreen(initialFilter: state.uri.queryParameters['filter']),
         ),
       ),
       GoRoute(
@@ -413,7 +405,6 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
     final bgMode = ref.watch(dynamicBackgroundProvider);
     final bgEnabled = ref.watch(dynamicBgEnabledProvider);
     final auth = ref.watch(authStateProvider);
-    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
 
     final body = switch (tab) {
       MainTab.home => const HomeBentoScreen(),
@@ -421,9 +412,8 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       MainTab.items => const VaultBentoScreen(),
     };
 
-    final showMobileTour = tab == MainTab.home &&
-        auth.isAuthenticated &&
-        !auth.mobileTourSeen;
+    final showMobileTour =
+        tab == MainTab.home && auth.isAuthenticated && !auth.mobileTourSeen;
 
     final scaffold = AdaptiveScaffold(
       selectedTab: tab,
@@ -464,7 +454,7 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       body: body,
       tourOverlay: showMobileTour
           ? TourCoachmarkOverlay(
-              steps: OpenVaultTourSpecs.mobileTour(isVi),
+              steps: OpenVaultTourSpecs.mobileTour(context.l10n),
               onComplete: () =>
                   ref.read(authStateProvider.notifier).markMobileTourSeen(true),
               onSkip: () =>
