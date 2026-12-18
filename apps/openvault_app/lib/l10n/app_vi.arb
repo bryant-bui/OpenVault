@@ -103,6 +103,23 @@
   "vaultDeleteForever": "Xóa vĩnh viễn",
   "vaultMoveToTrash": "Chuyển vào Thùng rác",
   "vaultNewFolder": "Tạo thư mục mới",
+  "vaultRenameFolder": "Đổi tên thư mục",
+  "vaultDeleteFolder": "Xóa thư mục",
+  "vaultDeleteFolderTitle": "Xóa thư mục này?",
+  "vaultDeleteFolderBody": "Thư mục '{name}' sẽ bị xóa. {count} mục bên trong không bị xóa mà chuyển thành không thuộc thư mục.",
+  "@vaultDeleteFolderBody": {
+    "placeholders": {
+      "name": {"type": "String"},
+      "count": {"type": "int"}
+    }
+  },
+  "homeCountFolderItems": "{count} mục trong {folder}",
+  "@homeCountFolderItems": {
+    "placeholders": {
+      "count": {"type": "int"},
+      "folder": {"type": "String"}
+    }
+  },
   "vaultEditItem": "Chỉnh sửa mục",
   "vaultSaveItem": "Lưu",
   "vaultCancel": "Hủy",
@@ -123,6 +140,15 @@
   "totpMatchAccount": "Chọn tài khoản để gắn 2FA",
   "totpCreateNewLogin": "Tạo mục Đăng nhập mới với 2FA",
   "watchtowerWeak": "Mật khẩu yếu",
+  "homeAlertWeakShort": "Mật khẩu yếu",
+  "homeAlertReusedShort": "Mật khẩu trùng",
+  "homeAlertBreachedShort": "Mật khẩu rò rỉ",
+  "homeAlertEnable2FaShort": "Bật xác thực",
+  "homeAlertPasskeyShort": "Thêm Passkey",
+  "homeAlertPhishingShort": "Giả mạo web",
+  "homeZeroIssues": "0 Vấn đề",
+  "homeIssueUnit": "Vấn đề",
+  "homeToFixUnit": "cần xử lý",
   "watchtowerReused": "Dùng lại mật khẩu",
   "watchtowerBreached": "Rò rỉ HIBP",
   "watchtowerMissing2Fa": "Thiếu bảo mật 2FA",
@@ -1790,7 +1816,7 @@
     }
   },
   "watchtowerLastAuditNotScannedYet": "Quét gần nhất: Chưa quét",
-  "watchtowerLocalScanOnlyHIBPNotChecked": "Đã quét cục bộ (chưa kiểm tra HIBP do chưa kết nối máy chủ).",
+  "watchtowerLocalScanOnlyHIBPNotChecked": "Đã quét cục bộ (chưa kiểm tra rò rỉ HIBP và lừa đảo do chưa kết nối máy chủ).",
   "watchtowerMarkAsUpdated": "Đánh dấu đã cập nhật",
   "watchtowerNeedsActionNow": "Cần xử lý ngay",
   "watchtowerNeedsFix": "Cần sửa",
@@ -1798,10 +1824,10 @@
   "watchtowerNoLoginsToCheckYet": "Chưa có đăng nhập nào để kiểm tra.",
   "watchtowerNoPasskeyYet": "Chưa có Passkey",
   "watchtowerNow": "Nay",
-  "watchtowerNowPtsToFix": "Nay · {score1000} điểm · {issuesCount} cần sửa",
+  "watchtowerNowPtsToFix": "Nay · {score} điểm · {issuesCount} cần sửa",
   "@watchtowerNowPtsToFix": {
     "placeholders": {
-      "score1000": {
+      "score": {
         "type": "int"
       },
       "issuesCount": {
@@ -1818,8 +1844,9 @@
       }
     }
   },
-  "watchtowerPasskeyUpgradeAvailable": "Hỗ trợ nâng cấp Passkey",
+  "watchtowerPasskeyUpgradeAvailable": "Hỗ trợ Passkey",
   "watchtowerPhishingRisk": "Nguy cơ lừa đảo (Phishing)",
+  "watchtowerPhishing": "Chống giả mạo website",
   "watchtowerRescan": "Quét lại",
   "watchtowerResolveAlert": "Xử lý cảnh báo",
   "watchtowerReused2": "{reusedCount} trùng lặp",
@@ -2573,5 +2600,36 @@
   "autofillSetupStep2": "Chọn OpenVault làm dịch vụ Tự động điền",
   "@autofillSetupStep2": {"description": "autofill cluster A (Stitch 010 setup steps)"},
   "autofillSetupStep3": "Xác nhận quyền Tự động điền của hệ thống",
-  "@autofillSetupStep3": {"description": "autofill cluster A (Stitch 010 setup steps)"}
+  "@autofillSetupStep3": {"description": "autofill cluster A (Stitch 010 setup steps)"},
+  "settingsWatchtowerWeeklySundayScan": "Quét Watchtower mỗi Chủ nhật",
+  "settingsWatchtowerWeeklySundayScanSubtitle": "9 giờ sáng Chủ nhật hằng tuần, quét khi mở Watchtower lúc kho đang mở",
+  "watchtowerPoints": "điểm",
+  "watchtowerNextMilestone": "Mốc tiếp theo {milestone}",
+  "@watchtowerNextMilestone": {"placeholders": {"milestone": {"type": "String"}}},
+  "watchtowerHowScanWorksTitle": "Cơ chế quét dữ liệu",
+  "watchtowerHowScanPasswordTitle": "Mật khẩu không rời hệ thống",
+  "watchtowerHowScanPasswordBody": "Mật khẩu thật không bao giờ được gửi ra ngoài để đối chiếu. Mọi kiểm tra bên dưới đều được thiết kế để không ai — kể cả máy chủ của bạn — thấy mật khẩu của bạn.",
+  "watchtowerHowScanBreachTitle": "Kiểm tra rò rỉ (HIBP)",
+  "watchtowerHowScanBreachBody": "Điện thoại băm mật khẩu (SHA-1) rồi chỉ gửi 5 ký tự đầu của mã băm, qua máy chủ của bạn, tới Have I Been Pwned. Phần còn lại được đối chiếu ngay trên điện thoại — đó là cách biết mật khẩu từng lộ mà không ai thấy mật khẩu thật.",
+  "watchtowerHowScanWeakReusedTitle": "Yếu & dùng lại",
+  "watchtowerHowScanWeakReusedBody": "Kiểm tra hoàn toàn trên điện thoại: độ mạnh của từng mật khẩu và việc dùng trùng một mật khẩu cho nhiều tài khoản.",
+  "watchtowerHowScanTwoFaPasskeyTitle": "2FA & Passkey",
+  "watchtowerHowScanTwoFaPasskeyBody": "Đối chiếu với danh mục dịch vụ hỗ trợ 2FA/Passkey do máy chủ của bạn cung cấp, để biết tài khoản nào chưa bật 2FA và dịch vụ nào đã hỗ trợ Passkey.",
+  "watchtowerHowScanPhishingTitle": "Lừa đảo (phishing)",
+  "watchtowerHowScanPhishingBody": "Máy chủ của bạn tải danh sách domain lừa đảo công khai từ Phishing.Database rồi gửi nguyên danh sách chung đó xuống điện thoại. Điện thoại tự đối chiếu domain trong kho ngay trên máy: domain, địa chỉ trang, mật khẩu — kể cả mã băm của chúng — không bao giờ được gửi đi. Danh sách chỉ gồm các trang lừa đảo đã được ghi nhận nên không trùng không có nghĩa là chắc chắn an toàn.",
+  "watchtowerHowScanScoreTitle": "Cách tính điểm",
+  "watchtowerHowScanScoreBody": "Mỗi đăng nhập tối đa 100 điểm, trừ theo lỗi của chính mục đó (rò rỉ −80, lừa đảo −80, yếu −60, dùng lại −50, thiếu 2FA −20, chưa có Passkey −10), cộng dồn không giới hạn.",
+  "homeCardsAndWallet": "Thẻ & Ví",
+  "homeNoExpiringItems": "Không có mục sắp hết hạn",
+  "homeSwipeToLock": "Vuốt để khóa",
+  "homeServerStorage": "Dung lượng máy chủ",
+  "homeStorageDocuments": "Tài liệu Vault+",
+  "homeStorageVaultItems": "Mục kho",
+  "homeStorageUsedOfQuota": "Tài liệu đã dùng {used} / {quota}",
+  "@homeStorageUsedOfQuota": {"placeholders": {"used": {"type": "String"}, "quota": {"type": "String"}}},
+  "homeStorageLoading": "Đang tải dung lượng…",
+  "homeStorageLocalMode": "Chế độ cục bộ — chưa kết nối máy chủ",
+  "homeStorageError": "Không tải được dung lượng máy chủ",
+  "homeStorageRetry": "Thử lại",
+  "customizeServerStorage": "Dung lượng lưu trữ trên máy chủ"
 }

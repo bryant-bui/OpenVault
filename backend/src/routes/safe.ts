@@ -512,6 +512,70 @@ export const safeRoutes = new Hono<{
 }>();
 
 safeRoutes.use("/api/openvault/safe/*", requireAuth);
+safeRoutes.use("/api/openvault/storage", requireAuth);
+
+// Real per-user server storage usage for the Home widget.
+// - documentsBytes: Vault+ encrypted blobs + thumbnails stored in R2
+//   (status='ready', including trashed items whose objects still exist
+//   in R2 until the prune job removes them) plus their encrypted
+//   metadata rows in D1.
+// - vaultBytes: encrypted cipher payloads (ciphers.data_json) and
+//   encrypted folder names stored in D1, including trashed ciphers
+//   that still occupy rows until the trash retention prune.
+// Byte counts are measured from the stored data itself
+// (LENGTH(CAST(x AS BLOB)) = UTF-8 byte length), never estimated.
+safeRoutes.get("/api/openvault/storage", async (c) => {
+  const user = c.get("user");
+  const documentsQuotaBytes = parseIntOr(
+    c.env.MAX_SAFE_BYTES_PER_USER,
+    DEFAULT_MAX_SAFE_BYTES_PER_USER,
+  );
+
+  const [documentsRow, vaultRow, foldersRow] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0) AS r2_bytes,
+         COALESCE(SUM(LENGTH(CAST(encrypted_metadata AS BLOB))), 0) AS metadata_bytes,
+         COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS item_count
+       FROM personal_safe_items
+       WHERE user_id = ? AND status = 'ready'`,
+    )
+      .bind(user.id)
+      .first<{ r2_bytes: number; metadata_bytes: number; item_count: number }>(),
+    c.env.DB.prepare(
+      `SELECT
+         COALESCE(SUM(LENGTH(CAST(data_json AS BLOB))), 0) AS cipher_bytes,
+         COALESCE(SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END), 0) AS item_count
+       FROM ciphers
+       WHERE user_id = ?`,
+    )
+      .bind(user.id)
+      .first<{ cipher_bytes: number; item_count: number }>(),
+    c.env.DB.prepare(
+      `SELECT COALESCE(SUM(LENGTH(CAST(name AS BLOB))), 0) AS folder_bytes
+       FROM folders
+       WHERE user_id = ?`,
+    )
+      .bind(user.id)
+      .first<{ folder_bytes: number }>(),
+  ]);
+
+  const documentsR2Bytes = Number(documentsRow?.r2_bytes ?? 0);
+  const documentsBytes =
+    documentsR2Bytes + Number(documentsRow?.metadata_bytes ?? 0);
+  const vaultBytes =
+    Number(vaultRow?.cipher_bytes ?? 0) + Number(foldersRow?.folder_bytes ?? 0);
+
+  return c.json({
+    totalBytes: documentsBytes + vaultBytes,
+    documentsBytes,
+    documentsR2Bytes,
+    documentCount: Number(documentsRow?.item_count ?? 0),
+    documentsQuotaBytes,
+    vaultBytes,
+    vaultItemCount: Number(vaultRow?.item_count ?? 0),
+  });
+});
 
 safeRoutes.get("/api/openvault/safe/config", async (c) => {
   const user = c.get("user");

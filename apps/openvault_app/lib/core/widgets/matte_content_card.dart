@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/ov_theme.dart';
+import 'ov_animations.dart';
 
 class MatteContentCard extends StatelessWidget {
   const MatteContentCard({
@@ -50,7 +51,8 @@ class MatteContentCard extends StatelessWidget {
       ),
     );
 
-    return box;
+    if (onTap == null) return box;
+    return OvPressable(pressedScale: 0.985, child: box);
   }
 }
 

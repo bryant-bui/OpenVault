@@ -554,6 +554,36 @@ abstract class AppLocalizations {
   /// **'Tạo thư mục mới'**
   String get vaultNewFolder;
 
+  /// No description provided for @vaultRenameFolder.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đổi tên thư mục'**
+  String get vaultRenameFolder;
+
+  /// No description provided for @vaultDeleteFolder.
+  ///
+  /// In vi, this message translates to:
+  /// **'Xóa thư mục'**
+  String get vaultDeleteFolder;
+
+  /// No description provided for @vaultDeleteFolderTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Xóa thư mục này?'**
+  String get vaultDeleteFolderTitle;
+
+  /// No description provided for @vaultDeleteFolderBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thư mục \'{name}\' sẽ bị xóa. {count} mục bên trong không bị xóa mà chuyển thành không thuộc thư mục.'**
+  String vaultDeleteFolderBody(String name, int count);
+
+  /// No description provided for @homeCountFolderItems.
+  ///
+  /// In vi, this message translates to:
+  /// **'{count} mục trong {folder}'**
+  String homeCountFolderItems(int count, String folder);
+
   /// No description provided for @vaultEditItem.
   ///
   /// In vi, this message translates to:
@@ -673,6 +703,60 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Mật khẩu yếu'**
   String get watchtowerWeak;
+
+  /// No description provided for @homeAlertWeakShort.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mật khẩu yếu'**
+  String get homeAlertWeakShort;
+
+  /// No description provided for @homeAlertReusedShort.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mật khẩu trùng'**
+  String get homeAlertReusedShort;
+
+  /// No description provided for @homeAlertBreachedShort.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mật khẩu rò rỉ'**
+  String get homeAlertBreachedShort;
+
+  /// No description provided for @homeAlertEnable2FaShort.
+  ///
+  /// In vi, this message translates to:
+  /// **'Bật xác thực'**
+  String get homeAlertEnable2FaShort;
+
+  /// No description provided for @homeAlertPasskeyShort.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thêm Passkey'**
+  String get homeAlertPasskeyShort;
+
+  /// No description provided for @homeAlertPhishingShort.
+  ///
+  /// In vi, this message translates to:
+  /// **'Giả mạo web'**
+  String get homeAlertPhishingShort;
+
+  /// No description provided for @homeZeroIssues.
+  ///
+  /// In vi, this message translates to:
+  /// **'0 Vấn đề'**
+  String get homeZeroIssues;
+
+  /// No description provided for @homeIssueUnit.
+  ///
+  /// In vi, this message translates to:
+  /// **'Vấn đề'**
+  String get homeIssueUnit;
+
+  /// No description provided for @homeToFixUnit.
+  ///
+  /// In vi, this message translates to:
+  /// **'cần xử lý'**
+  String get homeToFixUnit;
 
   /// No description provided for @watchtowerReused.
   ///
@@ -6943,7 +7027,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchtowerLocalScanOnlyHIBPNotChecked.
   ///
   /// In vi, this message translates to:
-  /// **'Đã quét cục bộ (chưa kiểm tra HIBP do chưa kết nối máy chủ).'**
+  /// **'Đã quét cục bộ (chưa kiểm tra rò rỉ HIBP và lừa đảo do chưa kết nối máy chủ).'**
   String get watchtowerLocalScanOnlyHIBPNotChecked;
 
   /// No description provided for @watchtowerMarkAsUpdated.
@@ -6991,8 +7075,8 @@ abstract class AppLocalizations {
   /// No description provided for @watchtowerNowPtsToFix.
   ///
   /// In vi, this message translates to:
-  /// **'Nay · {score1000} điểm · {issuesCount} cần sửa'**
-  String watchtowerNowPtsToFix(int score1000, int issuesCount);
+  /// **'Nay · {score} điểm · {issuesCount} cần sửa'**
+  String watchtowerNowPtsToFix(int score, int issuesCount);
 
   /// No description provided for @watchtowerOpenItem.
   ///
@@ -7009,7 +7093,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchtowerPasskeyUpgradeAvailable.
   ///
   /// In vi, this message translates to:
-  /// **'Hỗ trợ nâng cấp Passkey'**
+  /// **'Hỗ trợ Passkey'**
   String get watchtowerPasskeyUpgradeAvailable;
 
   /// No description provided for @watchtowerPhishingRisk.
@@ -7017,6 +7101,12 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Nguy cơ lừa đảo (Phishing)'**
   String get watchtowerPhishingRisk;
+
+  /// No description provided for @watchtowerPhishing.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chống giả mạo website'**
+  String get watchtowerPhishing;
 
   /// No description provided for @watchtowerRescan.
   ///
@@ -8205,6 +8295,180 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Xác nhận quyền Tự động điền của hệ thống'**
   String get autofillSetupStep3;
+
+  /// No description provided for @settingsWatchtowerWeeklySundayScan.
+  ///
+  /// In vi, this message translates to:
+  /// **'Quét Watchtower mỗi Chủ nhật'**
+  String get settingsWatchtowerWeeklySundayScan;
+
+  /// No description provided for @settingsWatchtowerWeeklySundayScanSubtitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'9 giờ sáng Chủ nhật hằng tuần, quét khi mở Watchtower lúc kho đang mở'**
+  String get settingsWatchtowerWeeklySundayScanSubtitle;
+
+  /// No description provided for @watchtowerPoints.
+  ///
+  /// In vi, this message translates to:
+  /// **'điểm'**
+  String get watchtowerPoints;
+
+  /// No description provided for @watchtowerNextMilestone.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mốc tiếp theo {milestone}'**
+  String watchtowerNextMilestone(String milestone);
+
+  /// No description provided for @watchtowerHowScanWorksTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Cơ chế quét dữ liệu'**
+  String get watchtowerHowScanWorksTitle;
+
+  /// No description provided for @watchtowerHowScanPasswordTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mật khẩu không rời hệ thống'**
+  String get watchtowerHowScanPasswordTitle;
+
+  /// No description provided for @watchtowerHowScanPasswordBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mật khẩu thật không bao giờ được gửi ra ngoài để đối chiếu. Mọi kiểm tra bên dưới đều được thiết kế để không ai — kể cả máy chủ của bạn — thấy mật khẩu của bạn.'**
+  String get watchtowerHowScanPasswordBody;
+
+  /// No description provided for @watchtowerHowScanBreachTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Kiểm tra rò rỉ (HIBP)'**
+  String get watchtowerHowScanBreachTitle;
+
+  /// No description provided for @watchtowerHowScanBreachBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Điện thoại băm mật khẩu (SHA-1) rồi chỉ gửi 5 ký tự đầu của mã băm, qua máy chủ của bạn, tới Have I Been Pwned. Phần còn lại được đối chiếu ngay trên điện thoại — đó là cách biết mật khẩu từng lộ mà không ai thấy mật khẩu thật.'**
+  String get watchtowerHowScanBreachBody;
+
+  /// No description provided for @watchtowerHowScanWeakReusedTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Yếu & dùng lại'**
+  String get watchtowerHowScanWeakReusedTitle;
+
+  /// No description provided for @watchtowerHowScanWeakReusedBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Kiểm tra hoàn toàn trên điện thoại: độ mạnh của từng mật khẩu và việc dùng trùng một mật khẩu cho nhiều tài khoản.'**
+  String get watchtowerHowScanWeakReusedBody;
+
+  /// No description provided for @watchtowerHowScanTwoFaPasskeyTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'2FA & Passkey'**
+  String get watchtowerHowScanTwoFaPasskeyTitle;
+
+  /// No description provided for @watchtowerHowScanTwoFaPasskeyBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đối chiếu với danh mục dịch vụ hỗ trợ 2FA/Passkey do máy chủ của bạn cung cấp, để biết tài khoản nào chưa bật 2FA và dịch vụ nào đã hỗ trợ Passkey.'**
+  String get watchtowerHowScanTwoFaPasskeyBody;
+
+  /// No description provided for @watchtowerHowScanPhishingTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Lừa đảo (phishing)'**
+  String get watchtowerHowScanPhishingTitle;
+
+  /// No description provided for @watchtowerHowScanPhishingBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Máy chủ của bạn tải danh sách domain lừa đảo công khai từ Phishing.Database rồi gửi nguyên danh sách chung đó xuống điện thoại. Điện thoại tự đối chiếu domain trong kho ngay trên máy: domain, địa chỉ trang, mật khẩu — kể cả mã băm của chúng — không bao giờ được gửi đi. Danh sách chỉ gồm các trang lừa đảo đã được ghi nhận nên không trùng không có nghĩa là chắc chắn an toàn.'**
+  String get watchtowerHowScanPhishingBody;
+
+  /// No description provided for @watchtowerHowScanScoreTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Cách tính điểm'**
+  String get watchtowerHowScanScoreTitle;
+
+  /// No description provided for @watchtowerHowScanScoreBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mỗi đăng nhập tối đa 100 điểm, trừ theo lỗi của chính mục đó (rò rỉ −80, lừa đảo −80, yếu −60, dùng lại −50, thiếu 2FA −20, chưa có Passkey −10), cộng dồn không giới hạn.'**
+  String get watchtowerHowScanScoreBody;
+
+  /// No description provided for @homeCardsAndWallet.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thẻ & Ví'**
+  String get homeCardsAndWallet;
+
+  /// No description provided for @homeNoExpiringItems.
+  ///
+  /// In vi, this message translates to:
+  /// **'Không có mục sắp hết hạn'**
+  String get homeNoExpiringItems;
+
+  /// No description provided for @homeSwipeToLock.
+  ///
+  /// In vi, this message translates to:
+  /// **'Vuốt để khóa'**
+  String get homeSwipeToLock;
+
+  /// No description provided for @homeServerStorage.
+  ///
+  /// In vi, this message translates to:
+  /// **'Dung lượng máy chủ'**
+  String get homeServerStorage;
+
+  /// No description provided for @homeStorageDocuments.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tài liệu Vault+'**
+  String get homeStorageDocuments;
+
+  /// No description provided for @homeStorageVaultItems.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mục kho'**
+  String get homeStorageVaultItems;
+
+  /// No description provided for @homeStorageUsedOfQuota.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tài liệu đã dùng {used} / {quota}'**
+  String homeStorageUsedOfQuota(String used, String quota);
+
+  /// No description provided for @homeStorageLoading.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đang tải dung lượng…'**
+  String get homeStorageLoading;
+
+  /// No description provided for @homeStorageLocalMode.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chế độ cục bộ — chưa kết nối máy chủ'**
+  String get homeStorageLocalMode;
+
+  /// No description provided for @homeStorageError.
+  ///
+  /// In vi, this message translates to:
+  /// **'Không tải được dung lượng máy chủ'**
+  String get homeStorageError;
+
+  /// No description provided for @homeStorageRetry.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thử lại'**
+  String get homeStorageRetry;
+
+  /// No description provided for @customizeServerStorage.
+  ///
+  /// In vi, this message translates to:
+  /// **'Dung lượng lưu trữ trên máy chủ'**
+  String get customizeServerStorage;
 }
 
 class _AppLocalizationsDelegate

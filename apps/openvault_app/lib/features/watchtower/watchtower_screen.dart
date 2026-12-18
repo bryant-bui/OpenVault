@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -22,9 +23,10 @@ import '../items/item_shared_widgets.dart';
 // white flat cards/buttons, no grey borders, no gradient fills,
 // background token #F4F5F7 (ov.background), static dot-wave stays.
 // Honest data only: no invented trend history, delta, or counts —
-// the wave plots real per-category health (x = category, not time),
-// unscanned remote categories are gaps, and an empty vault shows a
-// no-data state instead of a score.
+// the arc plots real per-category health, unscanned remote
+// categories draw no segment, and an empty vault shows a no-data
+// state instead of a score. The score is an uncapped points total
+// (100 per healthy login, summed), never a fixed /1000 scale.
 
 /// Flat white Stitch card: radius 24, soft indigo shadow
 /// (0 14px 32px -12px rgba(27,43,104,.14)), no border, no gradient.
@@ -63,6 +65,7 @@ class _WtCard extends StatelessWidget {
 /// Small flat pill (Stitch status / action pills), subtle hover.
 class _WtPill extends StatelessWidget {
   const _WtPill({
+    super.key,
     required this.label,
     required this.background,
     required this.foreground,
@@ -100,16 +103,19 @@ class _WtPill extends StatelessWidget {
         child: content,
       );
     }
-    return Material(
-      color: background,
-      borderRadius: radius,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
+    return OvPressable(
+      pressedScale: 0.94,
+      child: Material(
+        color: background,
         borderRadius: radius,
-        hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
-        splashColor: ov.primaryContainer.withValues(alpha: 0.12),
-        onTap: onTap,
-        child: content,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: radius,
+          hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
+          splashColor: ov.primaryContainer.withValues(alpha: 0.12),
+          onTap: onTap,
+          child: content,
+        ),
       ),
     );
   }
@@ -127,16 +133,21 @@ class WatchtowerScreen extends ConsumerStatefulWidget {
 class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
   bool _scanning = false;
   int _chartSelected = 0;
+  bool _chartTouched = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final repo = ref.read(vaultStateProvider.notifier);
-      final last = await repo.loadWatchtowerScanState();
+      await repo.loadWatchtowerScanState();
       if (!mounted) return;
       setState(() {});
-      if (last != null && !repo.watchtowerRemoteScanned) {
+      // No auto-scan on unlock/open: only the weekly Sunday schedule
+      // (or a due flag left by the Sunday background worker) triggers
+      // a scan, once, the next time Watchtower is opened unlocked.
+      final weekly = ref.read(appSettingsProvider).watchtowerWeeklySundayScan;
+      if (weekly && repo.watchtowerWeeklyScanDue) {
         await _rescan(silent: true);
       }
     });
@@ -187,13 +198,10 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
       _ => summary.findings,
     };
     final affectedLoginIds = summary.findings.map((f) => f.itemId).toSet();
-    final safeCount = (summary.totalLogins - affectedLoginIds.length).clamp(
-      0,
-      summary.totalLogins,
-    );
     final hasLogins = summary.totalLogins > 0;
     final repo = ref.read(vaultStateProvider.notifier);
     final scanned = repo.watchtowerRemoteScanned;
+    final phishingScanned = repo.watchtowerPhishingScanned;
     final lastAuditAt = repo.watchtowerLastScanAt;
     final auditLabel = lastAuditAt == null
         ? (context.l10n.watchtowerLastAuditNotScannedYet)
@@ -225,24 +233,27 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                     Semantics(
                       button: true,
                       label: context.l10n.watchtowerBack,
-                      child: Material(
-                        color: ov.royalBlue,
-                        shape: const CircleBorder(),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          hoverColor: ov.onPrimary.withValues(alpha: 0.12),
-                          onTap: () => context.canPop()
-                              ? context.pop()
-                              : context.go('/home'),
-                          child: SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: Icon(
-                              Symbols.shield,
-                              size: 20,
-                              fill: 1,
-                              color: ov.onPrimary,
+                      child: OvPressable(
+                        pressedScale: 0.9,
+                        child: Material(
+                          color: ov.royalBlue,
+                          shape: const CircleBorder(),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            hoverColor: ov.onPrimary.withValues(alpha: 0.12),
+                            onTap: () => context.canPop()
+                                ? context.pop()
+                                : context.go('/home'),
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Icon(
+                                Symbols.shield,
+                                size: 20,
+                                fill: 1,
+                                color: ov.onPrimary,
+                              ),
                             ),
                           ),
                         ),
@@ -286,47 +297,59 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                           ),
                         ],
                       ),
-                      child: Material(
-                        color: ov.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
+                      child: OvPressable(
+                        enabled: !_scanning,
+                        pressedScale: 0.94,
+                        child: Material(
+                          color: ov.surfaceContainerLowest,
                           borderRadius: BorderRadius.circular(OvRadius.full),
-                          hoverColor: ov.primaryContainer.withValues(
-                            alpha: 0.08,
-                          ),
-                          onTap: _scanning ? null : () => _rescan(),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterMd,
-                              vertical: OvSpacing.gutterSm,
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                            hoverColor: ov.primaryContainer.withValues(
+                              alpha: 0.08,
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (_scanning)
-                                  SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                            onTap: _scanning
+                                ? null
+                                : () {
+                                    HapticFeedback.selectionClick();
+                                    _rescan();
+                                  },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterMd,
+                                vertical: OvSpacing.gutterSm,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  OvSwitcher(
+                                    child: _scanning
+                                        ? SizedBox(
+                                            key: const ValueKey('scanning'),
+                                            width: 16,
+                                            height: 16,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: ov.primary,
+                                            ),
+                                          )
+                                        : Icon(
+                                            Symbols.refresh,
+                                            key: const ValueKey('idle'),
+                                            size: 16,
+                                            color: ov.primary,
+                                          ),
+                                  ),
+                                  const SizedBox(width: OvSpacing.gutterXs),
+                                  Text(
+                                    context.l10n.watchtowerRescan,
+                                    style: textTheme.labelSmall?.copyWith(
                                       color: ov.primary,
                                     ),
-                                  )
-                                else
-                                  Icon(
-                                    Symbols.refresh,
-                                    size: 16,
-                                    color: ov.primary,
                                   ),
-                                const SizedBox(width: OvSpacing.gutterXs),
-                                Text(
-                                  context.l10n.watchtowerRescan,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: ov.primary,
-                                  ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -352,8 +375,6 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                         textTheme: textTheme,
                         summary: summary,
                         scanned: scanned,
-                        safeCount: safeCount,
-                        issuesCount: affectedLoginIds.length,
                       ),
                     ),
                     const SizedBox(height: OvSpacing.gutterLg),
@@ -487,6 +508,28 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                           _WtCard(
                             child: Column(
                               children: [
+                                // Phishing is known only after a scan
+                                // downloaded the public list and
+                                // matched locally; before that: dash.
+                                _AuditCategoryRow(
+                                  icon: Symbols.phishing,
+                                  iconColor: !phishingScanned
+                                      ? ov.onSurfaceVariant
+                                      : (summary.phishingCount > 0
+                                            ? ov.error
+                                            : ov.success),
+                                  title: context.l10n.watchtowerPhishing,
+                                  count: phishingScanned
+                                      ? summary.phishingCount
+                                      : null,
+                                  countLabel: '—',
+                                  countColor: !phishingScanned
+                                      ? ov.onSurfaceVariant
+                                      : (summary.phishingCount > 0
+                                            ? ov.error
+                                            : ov.success),
+                                ),
+                                itemHairlineDivider(ov),
                                 _AuditCategoryRow(
                                   icon: Symbols.verified_user,
                                   iconColor: !scanned
@@ -496,11 +539,8 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                             : ov.success),
                                   title:
                                       context.l10n.watchtowerDataBreachesHIBP,
-                                  countLabel: !scanned
-                                      ? (context.l10n.watchtowerHIBPNotScanned)
-                                      : (context.l10n.watchtowerBreached2(
-                                          summary.breachedCount,
-                                        )),
+                                  count: scanned ? summary.breachedCount : null,
+                                  countLabel: '—',
                                   countColor: !scanned
                                       ? ov.onSurfaceVariant
                                       : (summary.breachedCount > 0
@@ -514,9 +554,8 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                       ? ov.error
                                       : ov.success,
                                   title: l10n.watchtowerWeak,
-                                  countLabel: context.l10n.watchtowerWeak2(
-                                    summary.weakCount,
-                                  ),
+                                  count: summary.weakCount,
+                                  countLabel: '${summary.weakCount}',
                                   countColor: summary.weakCount > 0
                                       ? ov.error
                                       : ov.success,
@@ -528,9 +567,8 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                       ? ov.warning
                                       : ov.success,
                                   title: l10n.watchtowerReused,
-                                  countLabel: context.l10n.watchtowerReused2(
-                                    summary.reusedCount,
-                                  ),
+                                  count: summary.reusedCount,
+                                  countLabel: '${summary.reusedCount}',
                                   countColor: summary.reusedCount > 0
                                       ? ov.warning
                                       : ov.success,
@@ -547,9 +585,10 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                             ? ov.warning
                                             : ov.success),
                                   title: context.l10n.watchtowerMissing2Fa,
-                                  countLabel: !scanned
-                                      ? (context.l10n.watchtowerNoDataYet)
-                                      : '${summary.missingTotpCount}/${summary.totalLogins}',
+                                  count: scanned
+                                      ? summary.missingTotpCount
+                                      : null,
+                                  countLabel: '—',
                                   countColor: !scanned
                                       ? ov.onSurfaceVariant
                                       : (summary.missingTotpCount > 0
@@ -565,11 +604,10 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                   title: context
                                       .l10n
                                       .watchtowerPasskeyUpgradeAvailable,
-                                  countLabel: !scanned
-                                      ? (context.l10n.watchtowerNoDataYet)
-                                      : context.l10n.watchtowerWithout(
-                                          summary.missingPasskeyCount,
-                                        ),
+                                  count: scanned
+                                      ? summary.missingPasskeyCount
+                                      : null,
+                                  countLabel: '—',
                                   countColor: !scanned
                                       ? ov.onSurfaceVariant
                                       : ov.primary,
@@ -578,6 +616,69 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                             ),
                           ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: OvSpacing.gutterLg),
+
+                    // Cách quét & quyền riêng tư: một hàng nút gọn,
+                    // chạm để mở sheet giải thích nguồn dữ liệu và
+                    // vì sao mật khẩu không rời khỏi hệ thống.
+                    OvEntrance(
+                      index: 3,
+                      child: _WtCard(
+                        child: OvPressable(
+                          pressedScale: 0.99,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                _showHowScanSheet(context);
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterLg,
+                                  vertical: OvSpacing.gutterMd,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: ov.accentSoft,
+                                        borderRadius: BorderRadius.circular(
+                                          OvRadius.standard,
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Symbols.info,
+                                        size: 19,
+                                        fill: 1,
+                                        color: ov.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: OvSpacing.gutterMd),
+                                    Expanded(
+                                      child: Text(
+                                        context
+                                            .l10n
+                                            .watchtowerHowScanWorksTitle,
+                                        style: textTheme.titleMedium,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Symbols.chevron_right,
+                                      size: 20,
+                                      color: ov.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -590,19 +691,161 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     );
   }
 
-  /// Stitch hero: eyebrow + score /1000 + royal badge, wave chart,
-  /// surface-container-low footer. No fake delta or month history.
+  /// "Cách quét & quyền riêng tư" sheet: same explanation as the old
+  /// card, restructured into headed sections. Flush to the screen
+  /// edges/bottom (app bottom-sheet theme: white flat, top corners
+  /// only), scrollable when the content is taller than the sheet.
+  void _showHowScanSheet(BuildContext context) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
+    final sections = <({IconData icon, String title, String body})>[
+      (
+        icon: Symbols.lock,
+        title: l10n.watchtowerHowScanPasswordTitle,
+        body: l10n.watchtowerHowScanPasswordBody,
+      ),
+      (
+        icon: Symbols.gpp_bad,
+        title: l10n.watchtowerHowScanBreachTitle,
+        body: l10n.watchtowerHowScanBreachBody,
+      ),
+      (
+        icon: Symbols.password,
+        title: l10n.watchtowerHowScanWeakReusedTitle,
+        body: l10n.watchtowerHowScanWeakReusedBody,
+      ),
+      (
+        icon: Symbols.phonelink_lock,
+        title: l10n.watchtowerHowScanTwoFaPasskeyTitle,
+        body: l10n.watchtowerHowScanTwoFaPasskeyBody,
+      ),
+      (
+        icon: Symbols.phishing,
+        title: l10n.watchtowerHowScanPhishingTitle,
+        body: l10n.watchtowerHowScanPhishingBody,
+      ),
+      (
+        icon: Symbols.stars,
+        title: l10n.watchtowerHowScanScoreTitle,
+        body: l10n.watchtowerHowScanScoreBody,
+      ),
+    ];
+    ovShowModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
+      constraints: const BoxConstraints(maxWidth: double.infinity),
+      builder: (sheetContext) {
+        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.88;
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: OvSpacing.gutterMd),
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: ov.outlineVariant.withValues(alpha: 0.7),
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterLg,
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterSm,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: ov.accentSoft,
+                        borderRadius: BorderRadius.circular(OvRadius.standard),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Symbols.info,
+                        size: 19,
+                        fill: 1,
+                        color: ov.primary,
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterMd),
+                    Expanded(
+                      child: Text(
+                        l10n.watchtowerHowScanWorksTitle,
+                        style: textTheme.headlineMedium,
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    ItemGlassCircleButton(
+                      icon: Symbols.close,
+                      onTap: () => Navigator.of(sheetContext).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    OvSpacing.pageMargin,
+                    OvSpacing.gutterSm,
+                    OvSpacing.pageMargin,
+                    OvSpacing.gutterXl +
+                        MediaQuery.viewPaddingOf(sheetContext).bottom,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < sections.length; i++) ...[
+                        if (i > 0) const SizedBox(height: OvSpacing.gutterLg),
+                        _HowScanSection(
+                          icon: sections[i].icon,
+                          title: sections[i].title,
+                          body: sections[i].body,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Hero: eyebrow + grade badge, legacy-style 240° arc gauge with
+  /// the uncapped points total in the middle, category legend below.
+  /// No fake delta or month history.
   Widget _buildHeroCard({
     required OpenVaultThemeTokens ov,
     required TextTheme textTheme,
     required WatchtowerSummary summary,
     required bool scanned,
-    required int safeCount,
-    required int issuesCount,
   }) {
+    final l10n = context.l10n;
     final hasLogins = summary.totalLogins > 0;
-    final score = summary.score;
-    final score1000 = score * 10;
+    final ratio = summary.healthRatio;
+    final grade = !hasLogins
+        ? l10n.watchtowerNoDataYet
+        : ratio >= 0.95
+        ? l10n.homeExcellent
+        : ratio >= 0.85
+        ? l10n.homeScoreStrong
+        : ratio >= 0.65
+        ? l10n.homeFair
+        : l10n.homeWeak;
     return _WtCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -612,69 +855,38 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
               OvSpacing.gutterLg,
               OvSpacing.gutterLg,
               OvSpacing.gutterLg,
-              OvSpacing.gutterXs,
+              0,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        (context.l10n.watchtowerVaultHealth).toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                          letterSpacing: 0.8,
-                        ),
-                      ),
-                      const SizedBox(height: OvSpacing.gutterXs),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            hasLogins ? '$score1000' : '—',
-                            style: textTheme.displayLarge?.copyWith(
-                              color: ov.onSurface,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Text(
-                            '/ 1000',
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                  child: Text(
+                    l10n.watchtowerVaultHealth.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                      letterSpacing: 0.8,
+                    ),
                   ),
                 ),
                 const SizedBox(width: OvSpacing.gutterMd),
-                _WtPill(
-                  label: hasLogins
-                      ? (score >= 80 ? (context.l10n.vaultPlusStrong) : (context.l10n.watchtowerNeedsFix))
-                      : (context.l10n.watchtowerNoDataYet),
-                  background: hasLogins ? ov.royalBlue : ov.surfaceContainerLow,
-                  foreground: hasLogins ? ov.onPrimary : ov.onSurfaceVariant,
+                OvSwitcher(
+                  child: _WtPill(
+                    key: ValueKey(grade),
+                    label: grade,
+                    background: hasLogins
+                        ? ov.royalBlue
+                        : ov.surfaceContainerLow,
+                    foreground: hasLogins ? ov.onPrimary : ov.onSurfaceVariant,
+                  ),
                 ),
               ],
             ),
           ),
-
-          // Breakdown wave: one point per real category (score, weak,
-          // reused, breached, missing 2FA, missing passkey). The x axis
-          // is categories, not time — no invented history or trend.
-          // Breached / 2FA / passkey are unknown until a remote scan, so
-          // those points are gaps in the wave, never plotted as 0.
           if (hasLogins)
-            _buildBreakdownChart(
+            _buildArcChart(
               ov: ov,
               textTheme: textTheme,
               summary: summary,
@@ -698,7 +910,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                       ),
                       const SizedBox(height: OvSpacing.gutterSm),
                       Text(
-                        context.l10n.watchtowerAddALoginSoWatchtowerCan,
+                        l10n.watchtowerAddALoginSoWatchtowerCan,
                         textAlign: TextAlign.center,
                         style: textTheme.bodySmall?.copyWith(
                           color: ov.onSurfaceVariant,
@@ -709,51 +921,18 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                 ),
               ),
             ),
-
-          // Footer strip (Stitch: px-16 py-12, surface-container-low/55).
-          ColoredBox(
-            color: ov.surfaceContainerLow.withValues(alpha: 0.55),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterLg,
-                vertical: OvSpacing.gutterMd,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    context.l10n.watchtowerNow,
-                    style: OpenVaultTheme.monoStyle(
-                      color: hasLogins ? ov.primary : ov.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    hasLogins
-                        ? (context.l10n.watchtowerSafeNeedAttention(
-                            safeCount,
-                            issuesCount,
-                          ))
-                        : (context.l10n.watchtower0Safe0ToFix),
-                    style: textTheme.bodySmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
   }
 
-
-  /// Visual breakdown: donut (safe vs needs attention) + category
-  /// bars with the health wave running across them. Icons and counts
-  /// only — tapping a bar shows one short caption. Unscanned remote
-  /// categories stay hollow with a dash, never plotted as zero.
-  Widget _buildBreakdownChart({
+  /// Legacy Android gauge, ported: 240° arc (start 150°, thick
+  /// stroke, tick marks, centre score), split into one segment per
+  /// category in its own colour. A segment fills by the share of
+  /// logins NOT affected by that category, so a full segment means
+  /// zero issues there; unscanned categories draw no fill at all
+  /// (track only, dash in the legend) instead of faking a zero.
+  Widget _buildArcChart({
     required OpenVaultThemeTokens ov,
     required TextTheme textTheme,
     required WatchtowerSummary summary,
@@ -761,142 +940,209 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
   }) {
     final l10n = context.l10n;
     final total = summary.totalLogins;
-    double health(int count) => total == 0
-        ? 100.0
-        : (100 - count / total * 100).clamp(0.0, 100.0).toDouble();
-    final points = <_ChartPoint>[
-      _ChartPoint(
+    double fillFor(int count) =>
+        total <= 0 ? 0 : ((total - count) / total).clamp(0.0, 1.0).toDouble();
+    final segments = <_ChartSegment>[
+      _ChartSegment(
         label: l10n.watchtowerWeak,
         icon: Symbols.password,
         count: summary.weakCount,
-        health: health(summary.weakCount),
-        color: ov.error,
+        fill: fillFor(summary.weakCount),
+        color: const Color(0xFFF97316),
       ),
-      _ChartPoint(
+      _ChartSegment(
         label: l10n.watchtowerReused,
         icon: Symbols.content_copy,
         count: summary.reusedCount,
-        health: health(summary.reusedCount),
-        color: ov.warning,
+        fill: fillFor(summary.reusedCount),
+        color: const Color(0xFFF59E0B),
       ),
-      _ChartPoint(
+      _ChartSegment(
         label: l10n.watchtowerBreached,
         icon: Symbols.gpp_bad,
         count: scanned ? summary.breachedCount : null,
-        health: scanned ? health(summary.breachedCount) : null,
-        color: ov.error,
+        fill: scanned ? fillFor(summary.breachedCount) : null,
+        color: const Color(0xFFDC2626),
       ),
-      _ChartPoint(
+      _ChartSegment(
+        label: l10n.watchtowerPhishing,
+        icon: Symbols.phishing,
+        count: ref.read(vaultStateProvider.notifier).watchtowerPhishingScanned
+            ? summary.phishingCount
+            : null,
+        fill: ref.read(vaultStateProvider.notifier).watchtowerPhishingScanned
+            ? fillFor(summary.phishingCount)
+            : null,
+        color: const Color(0xFFE11D48),
+      ),
+      _ChartSegment(
         label: l10n.watchtowerMissing2Fa,
         icon: Symbols.phonelink_lock,
         count: scanned ? summary.missingTotpCount : null,
-        health: scanned ? health(summary.missingTotpCount) : null,
-        color: const Color(0xFFE11D48),
+        fill: scanned ? fillFor(summary.missingTotpCount) : null,
+        color: const Color(0xFF8B5CF6),
       ),
-      _ChartPoint(
+      _ChartSegment(
         label: l10n.watchtowerNoPasskeyYet,
         icon: Symbols.passkey,
         count: scanned ? summary.missingPasskeyCount : null,
-        health: scanned ? health(summary.missingPasskeyCount) : null,
-        color: ov.primary,
+        fill: scanned ? fillFor(summary.missingPasskeyCount) : null,
+        color: ov.royalBlue,
       ),
     ];
-    final selected = _chartSelected.clamp(0, points.length - 1);
-    final point = points[selected];
-    final affected = summary.findings.map((f) => f.itemId).toSet().length;
-    final safeRatio = total == 0 ? 1.0 : (total - affected) / total;
+    // Default to the first category that actually has issues.
+    final firstIssue = segments.indexWhere((seg) => (seg.count ?? 0) > 0);
+    final selected = _chartTouched
+        ? _chartSelected.clamp(0, segments.length - 1)
+        : (firstIssue >= 0 ? firstIssue : 0);
+    final segment = segments[selected];
+    final nextMilestone = summary.nextMilestone;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        OvSpacing.gutterLg,
-        OvSpacing.gutterSm,
-        OvSpacing.gutterLg,
-        OvSpacing.gutterMd,
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          // Donut: safe share of the vault, score in the middle.
-          SizedBox(
-            width: 92,
-            height: 92,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _SafeDonutPainter(
-                      safeRatio: safeRatio.clamp(0.0, 1.0),
-                      safeColor: ov.success,
-                      issueColor: ov.error,
-                      trackColor: ov.surfaceContainerLow,
-                    ),
-                  ),
-                ),
-                Icon(
-                  Symbols.shield,
-                  size: 30,
-                  fill: 1,
-                  color: ov.success,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: OvSpacing.gutterLg),
-          // Bars + wave, one column per category.
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 112,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (d) {
-                        final slot = constraints.maxWidth / points.length;
-                        final index = (d.localPosition.dx / slot)
-                            .floor()
-                            .clamp(0, points.length - 1);
-                        if (index != _chartSelected) {
-                          setState(() => _chartSelected = index);
-                        }
-                      },
-                      child: CustomPaint(
-                        painter: _AreaWavePainter(
-                          points: points,
-                          selected: selected,
-                          score: summary.score.toDouble(),
-                          lineColor: ov.royalBlue,
-                          gridColor: ov.outlineVariant,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: OvSpacing.gutterXs),
-                Row(
-                  children: [
-                    for (int i = 0; i < points.length; i++)
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => setState(() => _chartSelected = i),
-                          child: Column(
+    void select(int index) {
+      if (index != selected) HapticFeedback.selectionClick();
+      setState(() {
+        _chartSelected = index;
+        _chartTouched = true;
+      });
+    }
+
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 950),
+      curve: Curves.easeOutCubic,
+      builder: (context, progress, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(
+          OvSpacing.gutterLg,
+          OvSpacing.gutterXs,
+          OvSpacing.gutterLg,
+          OvSpacing.gutterLg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = min(constraints.maxWidth, 224.0);
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (details) {
+                      final centre = Offset(size / 2, size / 2);
+                      final delta = details.localPosition - centre;
+                      var degrees = atan2(delta.dy, delta.dx) * 180 / pi;
+                      if (degrees < 0) degrees += 360;
+                      final relative = (degrees - 150 + 360) % 360;
+                      if (relative <= 240) {
+                        select(
+                          (relative / (240 / segments.length))
+                              .floor()
+                              .clamp(0, segments.length - 1),
+                        );
+                      }
+                    },
+                    child: SizedBox(
+                      width: size,
+                      height: size,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          CustomPaint(
+                            size: Size.square(size),
+                            painter: _ArcGaugePainter(
+                              segments: segments,
+                              selected: selected,
+                              trackColor: ov.outlineVariant,
+                              markerColor: ov.royalBlue,
+                              progress: progress,
+                            ),
+                          ),
+                          Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                points[i].icon,
-                                size: 16,
-                                fill: i == selected ? 1 : 0,
-                                color: points[i].health == null
-                                    ? ov.outlineVariant
-                                    : points[i].color,
+                              const SizedBox(height: 18),
+                              OvCountUpText(
+                                value: summary.score,
+                                formatter: (v) =>
+                                    formatWatchtowerScore(v, l10n.localeName),
+                                duration: const Duration(milliseconds: 950),
+                                style: textTheme.displayMedium?.copyWith(
+                                  color: ov.onSurface,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -1,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
                               ),
                               Text(
-                                points[i].count == null
-                                    ? '—'
-                                    : '${points[i].count}',
+                                l10n.watchtowerPoints.toUpperCase(),
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                  letterSpacing: 1.3,
+                                ),
+                              ),
+                              if (nextMilestone != null)
+                                Text(
+                                  l10n.watchtowerNextMilestone(
+                                    formatWatchtowerScore(
+                                      nextMilestone,
+                                      l10n.localeName,
+                                    ),
+                                  ),
+                                  maxLines: 1,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Row(
+              children: [
+                for (int i = 0; i < segments.length; i++)
+                  Expanded(
+                    child: OvPressable(
+                      pressedScale: 0.9,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => select(i),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              segments[i].icon,
+                              size: 16,
+                              fill: i == selected ? 1 : 0,
+                              color: segments[i].count == null
+                                  ? ov.outlineVariant
+                                  : segments[i].color,
+                            ),
+                            if (segments[i].count == null)
+                              Text(
+                                '—',
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              )
+                            else
+                              OvCountUpText(
+                                value: segments[i].count!,
+                                duration: const Duration(milliseconds: 950),
                                 style: textTheme.labelSmall?.copyWith(
                                   color: i == selected
                                       ? ov.onSurface
@@ -909,45 +1155,45 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                   ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                // One short caption for the selected category.
-                Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterMd,
-                        vertical: 4,
-                      ),
-                      child: Text(
-                        point.count == null
-                            ? '${point.label} · —'
-                            : '${point.label} · ${point.count}/$total',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.onSurface,
-                          fontFeatures: const [
-                            FontFeature.tabularFigures(),
                           ],
                         ),
                       ),
                     ),
                   ),
-                ),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: OvSpacing.gutterSm),
+            // One short caption for the selected category.
+            Center(
+              child: OvSwitcher(
+                child: DecoratedBox(
+                  key: ValueKey('caption-$selected-${segment.count}'),
+                  decoration: BoxDecoration(
+                    color: ov.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterMd,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      segment.count == null
+                          ? '${segment.label} · —'
+                          : '${segment.label} · ${segment.count}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: ov.onSurface,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1093,14 +1339,15 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
   }
 }
 
-/// One real category on the breakdown wave. [health] is null when the
-/// category is unknown (remote scan not run yet) — rendered as a gap.
-class _ChartPoint {
-  const _ChartPoint({
+/// One category segment on the arc gauge. [count]/[fill] are null
+/// when the category is unknown (remote scan not run yet) — the
+/// segment then stays an empty track, never plotted as zero.
+class _ChartSegment {
+  const _ChartSegment({
     required this.label,
     required this.icon,
     required this.count,
-    required this.health,
+    required this.fill,
     required this.color,
   });
 
@@ -1108,201 +1355,173 @@ class _ChartPoint {
   final IconData icon;
   final int? count;
 
-  /// 0–100, higher is healthier (score, or 100 minus affected ratio).
-  final double? health;
+  /// 0–1 share of logins not affected by this category.
+  final double? fill;
   final Color color;
 }
 
-/// Donut of safe vs needs-attention share.
-class _SafeDonutPainter extends CustomPainter {
-  const _SafeDonutPainter({
-    required this.safeRatio,
-    required this.safeColor,
-    required this.issueColor,
+/// Legacy 240° gauge painter: equal category segments with
+/// small gaps on a pale track, white tick marks across the ring,
+/// and the small marker triangle above the centre score. Flat
+/// solid colours only — no gradient.
+class _ArcGaugePainter extends CustomPainter {
+  const _ArcGaugePainter({
+    required this.segments,
+    required this.selected,
     required this.trackColor,
+    required this.markerColor,
+    this.progress = 1,
   });
 
-  final double safeRatio;
-  final Color safeColor;
-  final Color issueColor;
+  final List<_ChartSegment> segments;
+  final int selected;
   final Color trackColor;
+  final Color markerColor;
+
+  /// 0–1 entrance sweep: segments fill in one after another.
+  final double progress;
+
+  static const _startDegrees = 150.0;
+  static const _sweepDegrees = 240.0;
+  static const _gapDegrees = 5.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const stroke = 12.0;
-    final rect = Offset.zero & size;
-    final arcRect = rect.deflate(stroke / 2 + 1);
-    Paint arc(Color color) => Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(arcRect, 0, pi * 2, false, arc(trackColor));
-    const start = -pi / 2;
-    final issueRatio = 1 - safeRatio;
-    if (issueRatio > 0) {
+    if (size.width <= 0 || size.height <= 0 || segments.isEmpty) return;
+    final centre = Offset(size.width / 2, size.height / 2);
+    final radius = (min(size.width, size.height) - 28) / 2;
+    final rect = Rect.fromCircle(center: centre, radius: radius);
+    final slotSweep =
+        (_sweepDegrees - _gapDegrees * (segments.length - 1)) / segments.length;
+
+    double rad(double degrees) => degrees * pi / 180;
+
+    for (int i = 0; i < segments.length; i++) {
+      final start = _startDegrees + i * (slotSweep + _gapDegrees);
+      final isSelected = i == selected;
+      final strokeWidth = isSelected ? 26.0 : 20.0;
+      // Pale track for the whole slot.
       canvas.drawArc(
-        arcRect,
-        start + pi * 2 * safeRatio,
-        pi * 2 * issueRatio,
+        rect,
+        rad(start),
+        rad(slotSweep),
         false,
-        arc(issueColor),
+        Paint()
+          ..color = trackColor.withValues(alpha: 0.45)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..strokeCap = StrokeCap.butt,
+      );
+      final fill = segments[i].fill;
+      // Stagger: each segment starts a little after the previous one.
+      final localProgress = segments.length <= 1
+          ? progress
+          : ((progress - i * 0.07) / (1 - 0.07 * (segments.length - 1)))
+                .clamp(0.0, 1.0)
+                .toDouble();
+      if (fill != null && fill > 0 && localProgress > 0) {
+        canvas.drawArc(
+          rect,
+          rad(start),
+          rad(slotSweep * fill.clamp(0.0, 1.0) * localProgress),
+          false,
+          Paint()
+            ..color = segments[i].color.withValues(alpha: isSelected ? 1 : 0.45)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = strokeWidth
+            ..strokeCap = StrokeCap.butt,
+        );
+      }
+    }
+
+    // Legacy tick marks across the ring centreline.
+    final tickPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.55 * progress.clamp(0.0, 1.0))
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
+    for (int i = 1; i < 24; i++) {
+      final angle = rad(_startDegrees + _sweepDegrees * i / 24);
+      canvas.drawLine(
+        centre + Offset(cos(angle), sin(angle)) * (radius - 7),
+        centre + Offset(cos(angle), sin(angle)) * (radius + 7),
+        tickPaint,
       );
     }
-    if (safeRatio > 0) {
-      canvas.drawArc(arcRect, start, pi * 2 * safeRatio, false, arc(safeColor));
-    }
+
+    // Legacy marker triangle above the score.
+    final triangleY = centre.dy - radius * 0.44;
+    final triangle = Path()
+      ..moveTo(centre.dx, triangleY - 6)
+      ..lineTo(centre.dx - 6, triangleY + 4)
+      ..lineTo(centre.dx + 6, triangleY + 4)
+      ..close();
+    canvas.drawPath(triangle, Paint()..color = markerColor);
   }
 
   @override
-  bool shouldRepaint(covariant _SafeDonutPainter oldDelegate) =>
-      oldDelegate.safeRatio != safeRatio ||
-      oldDelegate.safeColor != safeColor ||
-      oldDelegate.issueColor != issueColor ||
-      oldDelegate.trackColor != trackColor;
+  bool shouldRepaint(covariant _ArcGaugePainter oldDelegate) =>
+      oldDelegate.segments != segments ||
+      oldDelegate.selected != selected ||
+      oldDelegate.trackColor != trackColor ||
+      oldDelegate.markerColor != markerColor ||
+      oldDelegate.progress != progress;
 }
 
-/// Smooth area wave in the reference style: gradient fill under a
-/// Catmull-Rom health curve, ring dots per category, a dotted line at
-/// the overall score, and faint horizontal guides. Unscanned
-/// categories are gaps, never plotted as zero.
-class _AreaWavePainter extends CustomPainter {
-  const _AreaWavePainter({
-    required this.points,
-    required this.selected,
-    required this.score,
-    required this.lineColor,
-    required this.gridColor,
+/// One headed section inside the "Cách quét & quyền riêng tư" sheet:
+/// tinted icon tile, bold heading, readable body text. Flat, no border.
+class _HowScanSection extends StatelessWidget {
+  const _HowScanSection({
+    required this.icon,
+    required this.title,
+    required this.body,
   });
 
-  final List<_ChartPoint> points;
-  final int selected;
-  final double score;
-  final Color lineColor;
-  final Color gridColor;
+  final IconData icon;
+  final String title;
+  final String body;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    if (size.width <= 0 || size.height <= 0 || points.isEmpty) return;
-    const top = 12.0;
-    final bottom = size.height - 6;
-    final plotH = bottom - top;
-    final slot = size.width / points.length;
-
-    double yFor(double health) =>
-        top + plotH * (1 - health.clamp(0.0, 100.0) / 100);
-    Offset offsetFor(int i) =>
-        Offset(slot * i + slot / 2, yFor(points[i].health ?? 0));
-
-    // Faint guides at 100 / 50 / 0.
-    final guide = Paint()
-      ..color = gridColor.withValues(alpha: 0.35)
-      ..strokeWidth = 1;
-    for (final level in [100.0, 50.0, 0.0]) {
-      final y = yFor(level);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), guide);
-    }
-
-    // Dotted overall-score line (reference comparison line, real data).
-    final scoreY = yFor(score);
-    final dotPaint = Paint()..color = gridColor.withValues(alpha: 0.9);
-    for (double x = 0; x < size.width; x += 7) {
-      canvas.drawCircle(Offset(x, scoreY), 1.1, dotPaint);
-    }
-
-    final known = <int>[
-      for (int i = 0; i < points.length; i++)
-        if (points[i].health != null) i,
-    ];
-    if (known.isEmpty) return;
-    final offsets = [for (final i in known) offsetFor(i)];
-
-    Path smoothPath() {
-      final path = Path()..moveTo(offsets.first.dx, offsets.first.dy);
-      if (offsets.length == 1) return path;
-      for (int i = 0; i < offsets.length - 1; i++) {
-        final p0 = offsets[max(0, i - 1)];
-        final p1 = offsets[i];
-        final p2 = offsets[i + 1];
-        final p3 = offsets[min(offsets.length - 1, i + 2)];
-        path.cubicTo(
-          p1.dx + (p2.dx - p0.dx) / 6,
-          p1.dy + (p2.dy - p0.dy) / 6,
-          p2.dx - (p3.dx - p1.dx) / 6,
-          p2.dy - (p3.dy - p1.dy) / 6,
-          p2.dx,
-          p2.dy,
-        );
-      }
-      return path;
-    }
-
-    final curve = smoothPath();
-    if (offsets.length >= 2) {
-      final area = Path.from(curve)
-        ..lineTo(offsets.last.dx, bottom)
-        ..lineTo(offsets.first.dx, bottom)
-        ..close();
-      canvas.drawPath(
-        area,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              const Color(0xFF22D3EE).withValues(alpha: 0.38),
-              lineColor.withValues(alpha: 0.20),
-              lineColor.withValues(alpha: 0.02),
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: ov.accentSoft,
+            borderRadius: BorderRadius.circular(OvRadius.standard),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 19, fill: 1, color: ov.primary),
+        ),
+        const SizedBox(width: OvSpacing.gutterMd),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterXs),
+              Text(
+                body,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: ov.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
             ],
-          ).createShader(Offset.zero & size),
-      );
-      canvas.drawPath(
-        curve,
-        Paint()
-          ..color = lineColor
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
-    }
-
-    for (final i in known) {
-      final offset = offsetFor(i);
-      final isSelected = i == selected;
-      if (isSelected) {
-        canvas.drawCircle(
-          offset,
-          10,
-          Paint()..color = points[i].color.withValues(alpha: 0.16),
-        );
-      }
-      canvas.drawCircle(
-        offset,
-        isSelected ? 5.5 : 4.5,
-        Paint()..color = Colors.white,
-      );
-      canvas.drawCircle(
-        offset,
-        isSelected ? 5.5 : 4.5,
-        Paint()
-          ..color = points[i].color
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2,
-      );
-      if (isSelected) {
-        canvas.drawCircle(offset, 2, Paint()..color = points[i].color);
-      }
-    }
+          ),
+        ),
+      ],
+    );
   }
-
-  @override
-  bool shouldRepaint(covariant _AreaWavePainter oldDelegate) =>
-      oldDelegate.points != points ||
-      oldDelegate.selected != selected ||
-      oldDelegate.score != score ||
-      oldDelegate.lineColor != lineColor ||
-      oldDelegate.gridColor != gridColor;
 }
 
 class _AuditCategoryRow extends StatelessWidget {
@@ -1312,6 +1531,7 @@ class _AuditCategoryRow extends StatelessWidget {
     required this.title,
     required this.countLabel,
     required this.countColor,
+    this.count,
   });
 
   final IconData icon;
@@ -1319,6 +1539,10 @@ class _AuditCategoryRow extends StatelessWidget {
   final String title;
   final String countLabel;
   final Color countColor;
+
+  /// When known, the count counts up on page entry; null shows
+  /// [countLabel] (the honest unscanned dash).
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
@@ -1341,14 +1565,24 @@ class _AuditCategoryRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: OvSpacing.gutterMd),
-          Text(
-            countLabel,
-            maxLines: 1,
-            style: textTheme.labelSmall?.copyWith(
-              color: countColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          if (count != null)
+            OvCountUpText(
+              value: count!,
+              duration: const Duration(milliseconds: 950),
+              style: textTheme.labelSmall?.copyWith(
+                color: countColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            )
+          else
+            Text(
+              countLabel,
+              maxLines: 1,
+              style: textTheme.labelSmall?.copyWith(
+                color: countColor,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
-          ),
         ],
       ),
     );
@@ -1375,7 +1609,6 @@ class _WatchtowerRemediateScreenState
     extends ConsumerState<WatchtowerRemediateScreen> {
   final _rng = Random.secure();
   bool _revealCurrent = false;
-  bool _saving = false;
   bool _copied = false;
   late String _suggestedPassword;
 
@@ -1455,20 +1688,6 @@ class _WatchtowerRemediateScreenState
     );
   }
 
-  /// Stitch inner strip: radius 20, p-12, surface-container-low.
-  Widget _strip(OpenVaultThemeTokens ov, Widget child) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: ov.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(OvRadius.lg),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(OvSpacing.gutterMd),
-        child: child,
-      ),
-    );
-  }
-
   Widget _circleButton({
     required IconData icon,
     required Color background,
@@ -1523,12 +1742,9 @@ class _WatchtowerRemediateScreenState
                       horizontal: OvSpacing.pageMargin,
                     ),
                     child: Center(
-                      child: _WtCard(
-                        padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                        child: Text(
-                          l10n.searchNoResults,
-                          style: textTheme.bodyMedium,
-                        ),
+                      child: Text(
+                        l10n.searchNoResults,
+                        style: textTheme.bodyMedium,
                       ),
                     ),
                   ),
@@ -1563,7 +1779,9 @@ class _WatchtowerRemediateScreenState
                     OvSpacing.section, // Stitch pb-section.
                   ),
                   children: [
-                    // Breach alert hero card (Stitch p-24, gap-16).
+                    // Stitch 133 exact: hero alert card, suggested
+                    // password card, royal action. White "mark updated"
+                    // button removed per Bùi.
                     OvEntrance(
                       index: 0,
                       child: _WtCard(
@@ -1582,7 +1800,7 @@ class _WatchtowerRemediateScreenState
                                   ),
                                   child: Icon(
                                     Symbols.gpp_bad,
-                                    size: 20,
+                                    size: 28,
                                     color: ov.error,
                                   ),
                                 ),
@@ -1596,52 +1814,26 @@ class _WatchtowerRemediateScreenState
                                         item.name,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: textTheme.titleMedium,
+                                        style: textTheme.titleMedium?.copyWith(
+                                          color: ov.onSurface,
+                                        ),
                                       ),
-                                      if ((item.username ?? '').isNotEmpty)
-                                        Text(
-                                          item.username!,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: ov.onSurfaceVariant,
-                                          ),
+                                      Text(
+                                        (item.username ?? '').isNotEmpty
+                                            ? item.username!
+                                            : (item.primaryDomain ?? ''),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: ov.onSurfaceVariant,
                                         ),
-                                      if ((item.primaryDomain ?? '')
-                                              .isNotEmpty &&
-                                          item.primaryDomain !=
-                                              item.username)
-                                        Text(
-                                          item.primaryDomain!,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: OpenVaultTheme.monoStyle(
-                                            color: ov.onSurfaceVariant,
-                                          ),
-                                        ),
+                                      ),
                                     ],
                                   ),
                                 ),
                               ],
                             ),
                             const SizedBox(height: OvSpacing.gutterMd),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: _WtPill(
-                                label: switch (widget.issueKind) {
-                                  'breachedPassword' =>
-                                    context.l10n.watchtowerBreached,
-                                  'reusedPassword' =>
-                                    context.l10n.watchtowerReused,
-                                  _ => context.l10n.watchtowerWeak,
-                                },
-                                background: ov.errorContainer,
-                                foreground: ov.onErrorContainer,
-                                horizontalPadding: OvSpacing.gutterSm,
-                                verticalPadding: OvSpacing.gutterXs,
-                              ),
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
                             Text(
                               switch (widget.issueKind) {
                                 'breachedPassword' =>
@@ -1662,55 +1854,63 @@ class _WatchtowerRemediateScreenState
                               ),
                             ),
                             const SizedBox(height: OvSpacing.gutterMd),
-                            _strip(
-                              ov,
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          context
-                                              .l10n
-                                              .watchtowerCurrentPassword,
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: ov.onSurfaceVariant,
+                            Material(
+                              color: ov.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(OvRadius.lg),
+                              clipBehavior: Clip.antiAlias,
+                              child: Padding(
+                                padding: const EdgeInsets.all(
+                                  OvSpacing.gutterMd,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            context
+                                                .l10n
+                                                .watchtowerCurrentPassword,
+                                            style: textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: ov.onSurfaceVariant,
+                                                ),
                                           ),
-                                        ),
-                                        Text(
-                                          _revealCurrent
-                                              ? currentPassword
-                                              : '•' *
-                                                    max(
-                                                      currentPassword.length,
-                                                      8,
-                                                    ),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: OpenVaultTheme.monoStyle(
-                                            color: ov.error,
+                                          Text(
+                                            _revealCurrent
+                                                ? currentPassword
+                                                : '•' *
+                                                      max(
+                                                        currentPassword.length,
+                                                        10,
+                                                      ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: OpenVaultTheme.monoStyle(
+                                              color: ov.error,
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterSm),
-                                  _circleButton(
-                                    icon: _revealCurrent
-                                        ? Symbols.visibility_off
-                                        : Symbols.visibility,
-                                    background: ov.surfaceContainerLowest,
-                                    foreground: ov.onSurfaceVariant,
-                                    tooltip: context
-                                        .l10n
-                                        .watchtowerRevealCurrentPassword,
-                                    onTap: () => setState(
-                                      () => _revealCurrent = !_revealCurrent,
+                                    const SizedBox(width: OvSpacing.gutterSm),
+                                    _circleButton(
+                                      icon: _revealCurrent
+                                          ? Symbols.visibility_off
+                                          : Symbols.visibility,
+                                      background: ov.surfaceContainerLowest,
+                                      foreground: ov.onSurfaceVariant,
+                                      tooltip: context
+                                          .l10n
+                                          .watchtowerRevealCurrentPassword,
+                                      onTap: () => setState(
+                                        () => _revealCurrent = !_revealCurrent,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -1718,8 +1918,6 @@ class _WatchtowerRemediateScreenState
                       ),
                     ),
                     const SizedBox(height: OvSpacing.gutterLg),
-
-                    // Suggested strong password card (Stitch p-16).
                     OvEntrance(
                       index: 1,
                       child: _WtCard(
@@ -1728,7 +1926,6 @@ class _WatchtowerRemediateScreenState
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Expanded(
                                   child: Text(
@@ -1755,200 +1952,105 @@ class _WatchtowerRemediateScreenState
                               ],
                             ),
                             const SizedBox(height: OvSpacing.gutterMd),
-                            _strip(
-                              ov,
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      _suggestedPassword,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: OpenVaultTheme.monoStyle(
-                                        color: ov.primary,
+                            Material(
+                              color: ov.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(OvRadius.lg),
+                              clipBehavior: Clip.antiAlias,
+                              child: Padding(
+                                padding: const EdgeInsets.all(
+                                  OvSpacing.gutterMd,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        _suggestedPassword,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: OpenVaultTheme.monoStyle(
+                                          color: ov.primary,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterSm),
-                                  _circleButton(
-                                    icon: Symbols.refresh,
-                                    background: ov.surfaceContainerLowest,
-                                    foreground: ov.onSurface,
-                                    tooltip: context
-                                        .l10n
-                                        .watchtowerGenerateAnotherPassword,
-                                    onTap: () => setState(() {
-                                      _suggestedPassword =
-                                          _generateStrong16();
-                                      _copied = false;
-                                    }),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  _circleButton(
-                                    icon: _copied
-                                        ? Symbols.check
-                                        : Symbols.content_copy,
-                                    background: ov.royalBlue,
-                                    foreground: ov.onPrimary,
-                                    tooltip:
-                                        context.l10n.watchtowerCopyNewPassword,
-                                    onTap: () {
-                                      setState(() => _copied = true);
-                                      ref
-                                          .read(
-                                            clipboardCountdownProvider.notifier,
-                                          )
-                                          .copySensitive(
-                                            label: item.name,
-                                            value: _suggestedPassword,
-                                          );
-                                      ScaffoldMessenger.of(
-                                        context,
-                                      ).showSnackBar(
-                                        SnackBar(content: Text(l10n.copied)),
-                                      );
-                                    },
-                                  ),
-                                ],
+                                    const SizedBox(width: OvSpacing.gutterSm),
+                                    _circleButton(
+                                      icon: Symbols.refresh,
+                                      background: ov.surfaceContainerLowest,
+                                      foreground: ov.onSurface,
+                                      tooltip: context
+                                          .l10n
+                                          .watchtowerGenerateAnotherPassword,
+                                      onTap: () => setState(() {
+                                        _suggestedPassword =
+                                            _generateStrong16();
+                                        _copied = false;
+                                      }),
+                                    ),
+                                    const SizedBox(width: OvSpacing.gutterXs),
+                                    _circleButton(
+                                      icon: _copied
+                                          ? Symbols.check
+                                          : Symbols.content_copy,
+                                      background: ov.royalBlue,
+                                      foreground: ov.onPrimary,
+                                      tooltip: context
+                                          .l10n
+                                          .watchtowerCopyNewPassword,
+                                      onTap: () {
+                                        setState(() => _copied = true);
+                                        ref
+                                            .read(
+                                              clipboardCountdownProvider
+                                                  .notifier,
+                                            )
+                                            .copySensitive(
+                                              label: item.name,
+                                              value: _suggestedPassword,
+                                            );
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
+                                          SnackBar(content: Text(l10n.copied)),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-
-                    // Action buttons (Stitch: royal h-48, then low h-44).
-                    OvEntrance(
-                      index: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (launchUri != null) ...[
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.full,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.royalBlue.withValues(alpha: 0.45),
-                                    blurRadius: 28,
-                                    spreadRadius: -6,
-                                    offset: const Offset(0, 12),
-                                  ),
-                                ],
-                              ),
-                              child: FilledButton.icon(
-                                onPressed: () => launchUrl(
-                                  launchUri,
-                                  mode: LaunchMode.externalApplication,
-                                ),
-                                style:
-                                    FilledButton.styleFrom(
-                                      backgroundColor: ov.royalBlue,
-                                      foregroundColor: ov.onPrimary,
-                                      minimumSize: const Size.fromHeight(48),
-                                      shape: const StadiumBorder(),
-                                      textStyle: textTheme.labelLarge,
-                                    ).copyWith(
-                                      overlayColor:
-                                          WidgetStatePropertyAll<Color>(
-                                            ov.onPrimary.withValues(
-                                              alpha: 0.10,
-                                            ),
-                                          ),
-                                    ),
-                                icon: const Icon(Symbols.open_in_new, size: 20),
-                                label: Text(
-                                  context.l10n.watchtowerOpenToChangePassword(
-                                    item.name,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                          ],
-                          FilledButton.icon(
-                            onPressed: _saving
-                                ? null
-                                : () async {
-                                    setState(() => _saving = true);
-                                    final saved = await ref
-                                        .read(vaultStateProvider.notifier)
-                                        .syncUpsertItem(
-                                          item.copyWith(
-                                            password: _suggestedPassword,
-                                          ),
-                                        );
-                                    if (!context.mounted) return;
-                                    setState(() => _saving = false);
-                                    if (saved == null) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                ref
-                                                    .read(vaultStateProvider)
-                                                    .syncStatus,
-                                              ),
-                                            ),
-                                          );
-                                      return;
-                                    }
-                                    if (context.canPop()) {
-                                      context.pop();
-                                    } else {
-                                      context.go('/watchtower');
-                                    }
-                                  },
-                            style:
-                                FilledButton.styleFrom(
-                                  // Stitch secondary when the site button is
-                                  // present; royal when it is the only action.
-                                  backgroundColor: launchUri != null
-                                      ? ov.surfaceContainerLow
-                                      : ov.royalBlue,
-                                  foregroundColor: launchUri != null
-                                      ? ov.onSurface
-                                      : ov.onPrimary,
-                                  minimumSize: const Size.fromHeight(44),
-                                  shape: const StadiumBorder(),
-                                  textStyle: textTheme.labelLarge,
-                                ).copyWith(
-                                  overlayColor: WidgetStatePropertyAll<Color>(
-                                    ov.primaryContainer.withValues(alpha: 0.08),
-                                  ),
-                                ),
-                            icon: _saving
-                                ? SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: launchUri != null
-                                          ? ov.success
-                                          : ov.onPrimary,
-                                    ),
-                                  )
-                                : Icon(
-                                    Symbols.check_circle,
-                                    size: 20,
-                                    color: launchUri != null
-                                        ? ov.success
-                                        : ov.onPrimary,
-                                  ),
-                            label: Text(
-                              context.l10n.watchtowerMarkAsUpdated,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                    if (launchUri != null) ...[
+                      const SizedBox(height: OvSpacing.gutterLg),
+                      OvEntrance(
+                        index: 2,
+                        child: FilledButton.icon(
+                          onPressed: () => launchUrl(
+                            launchUri,
+                            mode: LaunchMode.externalApplication,
                           ),
-                        ],
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ov.royalBlue,
+                            foregroundColor: ov.onPrimary,
+                            minimumSize: const Size.fromHeight(48),
+                            elevation: 0,
+                            shadowColor: Colors.transparent,
+                            shape: const StadiumBorder(),
+                            textStyle: textTheme.labelLarge,
+                          ),
+                          icon: const Icon(Symbols.open_in_new, size: 20),
+                          label: Text(
+                            context.l10n.watchtowerOpenToChangePassword(
+                              item.name,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),

@@ -1494,6 +1494,7 @@ class WatchtowerSummary {
     required this.weakCount,
     required this.reusedCount,
     required this.breachedCount,
+    this.phishingCount = 0,
     required this.missingTotpCount,
     required this.missingPasskeyCount,
     required this.findings,
@@ -1504,9 +1505,59 @@ class WatchtowerSummary {
   final int weakCount;
   final int reusedCount;
   final int breachedCount;
+
+  /// Logins whose domain matched the public phishing list in the
+  /// last Watchtower scan (matched locally on-device). Meaningful
+  /// only when that scan actually ran — the UI shows a dash before.
+  final int phishingCount;
   final int missingTotpCount;
   final int missingPasskeyCount;
   final List<WatchtowerFinding> findings;
 
   int get totalIssues => findings.length;
+
+  /// Uncapped points: every login can earn up to 100, so the ceiling
+  /// for a given vault is [maxScore] and the total grows with the
+  /// vault instead of being squeezed into a fixed /1000 scale.
+  int get maxScore => totalLogins * 100;
+
+  /// 0–1 quality share behind the points, for the grade badge and
+  /// arc fill only — never shown as a second headline number.
+  double get healthRatio =>
+      maxScore <= 0 ? 0 : (score / maxScore).clamp(0.0, 1.0).toDouble();
+
+  /// Point milestones the total climbs through, with no top tier.
+  static const scoreMilestones = <int>[
+    1000,
+    5000,
+    10000,
+    20000,
+    50000,
+    100000,
+    200000,
+    500000,
+    1000000,
+  ];
+
+  /// Next milestone above the current score, or null past the last
+  /// listed one (the score itself keeps counting either way).
+  int? get nextMilestone {
+    for (final milestone in scoreMilestones) {
+      if (score < milestone) return milestone;
+    }
+    return null;
+  }
+}
+
+/// Thousands-grouped score text: 15.500 in Vietnamese, 15,500 in
+/// English. No cap, no unit baked in.
+String formatWatchtowerScore(int score, String localeName) {
+  final separator = localeName.toLowerCase().startsWith('vi') ? '.' : ',';
+  final digits = score.abs().toString();
+  final buffer = StringBuffer(score < 0 ? '-' : '');
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(separator);
+    buffer.write(digits[i]);
+  }
+  return buffer.toString();
 }

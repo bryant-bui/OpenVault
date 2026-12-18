@@ -6,6 +6,7 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_animations.dart';
 
 enum HomeWidgetId {
   securityScore,
@@ -80,7 +81,7 @@ final homeLayoutProvider =
 
 /// 1:1 Stitch Customize Home Sheet (`CUSTOMIZE_HOME.html` / `Tùy Chỉnh Trang Chủ`).
 Future<void> showCustomizeHomeSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return ovShowModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: false,
@@ -164,13 +165,14 @@ class _CustomizeHomeSheetBodyState
         title: l10n.customizeLiveTwoFaCode,
         subtitle: l10n.customizeLiveTOTPCountdownAnd1,
       ),
+      // Slot kept for layout compatibility; tile is now server storage.
       HomeWidgetId.quickGenerator => (
-        icon: Symbols.key,
+        icon: Symbols.cloud,
         fill: false,
-        bg: ov.warningSoft,
-        fg: ov.warning,
-        title: l10n.customizeQuickGenerator,
-        subtitle: l10n.customizeGenerateAndCopyRightOn,
+        bg: ov.secondaryContainer,
+        fg: ov.primary,
+        title: l10n.homeServerStorage,
+        subtitle: l10n.customizeServerStorage,
       ),
       HomeWidgetId.recentActivity => (
         icon: Symbols.schedule,

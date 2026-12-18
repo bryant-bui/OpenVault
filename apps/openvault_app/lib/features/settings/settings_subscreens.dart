@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -9,6 +10,7 @@ import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../l10n/l10n_ext.dart';
 import 'settings_screens.dart';
+import '../../core/widgets/ov_animations.dart';
 
 // ---------------------------------------------------------------------------
 // Screen 3 — Security (`Cài Đặt · Bảo Mật`, Stitch 005)
@@ -59,44 +61,47 @@ class _BSwitchRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => onChanged(!value),
-        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
-            children: [
-              _BIconBadge(icon: icon, color: iconColor),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: ov.onSurface,
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
+    return OvPressable(
+      pressedScale: 0.99,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => onChanged(!value),
+          hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterLg,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
+              children: [
+                _BIconBadge(icon: icon, color: iconColor),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle!,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
+                        title,
+                        style: textTheme.titleMedium?.copyWith(
+                          color: ov.onSurface,
                         ),
                       ),
-                  ],
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Text(
+                          subtitle!,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              OvSettingsSwitch(value: value, onChanged: onChanged),
-            ],
+                const SizedBox(width: OvSpacing.gutterMd),
+                OvSettingsSwitch(value: value, onChanged: onChanged),
+              ],
+            ),
           ),
         ),
       ),
@@ -478,6 +483,16 @@ class SettingsPrivacyScreen extends ConsumerWidget {
               onChanged: (v) => ref
                   .read(appSettingsProvider.notifier)
                   .setWatchtowerReuseAlerts(v),
+            ),
+            _BSwitchRow(
+              icon: Symbols.calendar_clock,
+              iconColor: const Color(0xFF2454E8),
+              title: l10n.settingsWatchtowerWeeklySundayScan,
+              subtitle: l10n.settingsWatchtowerWeeklySundayScanSubtitle,
+              value: settings.watchtowerWeeklySundayScan,
+              onChanged: (v) => ref
+                  .read(appSettingsProvider.notifier)
+                  .setWatchtowerWeeklySundayScan(v),
             ),
             _BSwitchRow(
               icon: Symbols.verified_user,
@@ -1017,76 +1032,79 @@ class _BgChoiceRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(OvRadius.md),
-        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterXs,
-            vertical: OvSpacing.gutterSm,
-          ),
-          decoration: BoxDecoration(
-            color: selected
-                ? ov.primaryContainer.withValues(alpha: 0.08)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(OvRadius.md),
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 56,
-                height: 36,
-                child: CustomPaint(
-                  painter: _BgPreviewPainter(
-                    mode: mode,
-                    color: ov.primaryContainer,
+    return OvPressable(
+      pressedScale: 0.99,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(OvRadius.md),
+          hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterXs,
+              vertical: OvSpacing.gutterSm,
+            ),
+            decoration: BoxDecoration(
+              color: selected
+                  ? ov.primaryContainer.withValues(alpha: 0.08)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(OvRadius.md),
+            ),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 56,
+                  height: 36,
+                  child: CustomPaint(
+                    painter: _BgPreviewPainter(
+                      mode: mode,
+                      color: ov.primaryContainer,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelLarge?.copyWith(
-                        color: ov.onSurface,
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelLarge?.copyWith(
+                          color: ov.onSurface,
+                        ),
                       ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: ov.onSurfaceVariant,
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Container(
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: selected ? ov.primaryContainer : ov.surfaceContainer,
-                  shape: BoxShape.circle,
+                const SizedBox(width: OvSpacing.gutterMd),
+                Container(
+                  width: 20,
+                  height: 20,
+                  decoration: BoxDecoration(
+                    color: selected ? ov.primaryContainer : ov.surfaceContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    Symbols.check,
+                    size: 14,
+                    color: selected ? ov.onPrimary : Colors.transparent,
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: Icon(
-                  Symbols.check,
-                  size: 14,
-                  color: selected ? ov.onPrimary : Colors.transparent,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1217,53 +1235,56 @@ class _CNavRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
-            children: [
-              _BIconBadge(icon: icon, color: iconColor),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: ov.onSurface,
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty)
+    return OvPressable(
+      pressedScale: 0.99,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterLg,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
+              children: [
+                _BIconBadge(icon: icon, color: iconColor),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle!,
-                        maxLines: 2,
+                        title,
+                        maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
+                        style: textTheme.titleMedium?.copyWith(
+                          color: ov.onSurface,
                         ),
                       ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: OvSpacing.gutterSm),
-              trailing ??
-                  Icon(
-                    Symbols.chevron_right,
-                    size: 20,
-                    color: ov.onSurfaceVariant,
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Text(
+                          subtitle!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
                   ),
-            ],
+                ),
+                const SizedBox(width: OvSpacing.gutterSm),
+                trailing ??
+                    Icon(
+                      Symbols.chevron_right,
+                      size: 20,
+                      color: ov.onSurfaceVariant,
+                    ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1287,30 +1308,33 @@ class _CTextRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+    return OvPressable(
+      pressedScale: 0.99,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterLg,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+                  ),
                 ),
-              ),
-              Icon(
-                Symbols.chevron_right,
-                size: 20,
-                color: chevronColor ?? ov.onSurfaceVariant,
-              ),
-            ],
+                Icon(
+                  Symbols.chevron_right,
+                  size: 20,
+                  color: chevronColor ?? ov.onSurfaceVariant,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1608,7 +1632,7 @@ class _SettingsAutofillScreenState
   void _showVerificationGuide(BuildContext context) {
     final l10n = context.l10n;
     final ov = context.ov;
-    showDialog<void>(
+    ovShowDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ov.surfaceContainerLowest,
@@ -1834,7 +1858,7 @@ class SettingsBackupScreen extends ConsumerWidget {
               icon: Symbols.restore,
               iconColor: const Color(0xFFD97706),
               title: l10n.settingsRestoreFromOvbkBackup,
-              onTap: () => showDialog<void>(
+              onTap: () => ovShowDialog<void>(
                 context: context,
                 builder: (_) => const _ImportBackupDialog(),
               ),
@@ -1886,7 +1910,7 @@ class SettingsBackupScreen extends ConsumerWidget {
               iconColor: ov.primary,
               title: l10n.settingsImportFromOtherApps,
               subtitle: 'Bitwarden JSON, Chrome, Proton Pass',
-              onTap: () => showDialog<void>(
+              onTap: () => ovShowDialog<void>(
                 context: context,
                 builder: (_) => const _ImportBackupDialog(),
               ),
@@ -1935,14 +1959,19 @@ class SettingsBackupScreen extends ConsumerWidget {
           ],
         ),
       ),
-      confirmDismiss: (_) => confirmSettingsAction(
-        context,
-        title: l10n.settingsDeleteBackup,
-        message: bk.fileName,
-        confirmLabel: l10n.settingsDelete,
-      ),
-      onDismissed: (_) =>
-          ref.read(appSettingsProvider.notifier).deleteLocalBackup(bk.id),
+      confirmDismiss: (_) {
+        HapticFeedback.mediumImpact();
+        return confirmSettingsAction(
+          context,
+          title: l10n.settingsDeleteBackup,
+          message: bk.fileName,
+          confirmLabel: l10n.settingsDelete,
+        );
+      },
+      onDismissed: (_) {
+        HapticFeedback.mediumImpact();
+        ref.read(appSettingsProvider.notifier).deleteLocalBackup(bk.id);
+      },
       child: Material(
         color: ov.surfaceContainerLowest,
         child: Padding(
@@ -2035,7 +2064,7 @@ class SettingsBackupScreen extends ConsumerWidget {
   ) async {
     final verified = await confirmMasterPasswordReauth(context, ref);
     if (!verified || !context.mounted) return;
-    await showDialog<void>(
+    await ovShowDialog<void>(
       context: context,
       builder: (_) => const _ExportBackupDialog(),
     );
@@ -2046,7 +2075,7 @@ Future<bool> confirmMasterPasswordReauth(
   BuildContext context,
   WidgetRef ref,
 ) async {
-  final res = await showDialog<bool>(
+  final res = await ovShowDialog<bool>(
     context: context,
     builder: (_) => const _MasterPasswordReauthDialog(),
   );
@@ -2559,7 +2588,7 @@ class SettingsAboutScreen extends ConsumerWidget {
   void _showInfoDialog(BuildContext context, String title, String body) {
     final ov = context.ov;
     final l10n = context.l10n;
-    showDialog<void>(
+    ovShowDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ov.surfaceContainerLowest,

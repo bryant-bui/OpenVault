@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -1071,6 +1072,7 @@ class AuthNotifier extends Notifier<AuthState> {
     await _wipeEphemeralSecrets();
     ref.read(vaultPlusStateProvider.notifier).clearAll();
     ref.read(vaultStateProvider.notifier).clearRecentSearches();
+    await ref.read(vaultStateProvider.notifier).clearWatchtowerScanState();
     ref.read(appSettingsProvider.notifier).clearLocalBackups();
     state = state.copyWith(
       email: '',
@@ -1092,6 +1094,42 @@ class AuthNotifier extends Notifier<AuthState> {
 final authStateProvider = NotifierProvider<AuthNotifier, AuthState>(
   AuthNotifier.new,
 );
+
+/// Real server storage usage for the Home widget. Returns null in
+/// local mode (no remote server / not signed in) so the widget can
+/// say so honestly instead of inventing a number. Errors surface as
+/// AsyncError for the widget's error/retry state. Refetches when the
+/// server, sign-in or unlock state changes, and whenever Home is
+/// rebuilt after being disposed (autoDispose).
+final serverStorageProvider = FutureProvider.autoDispose<ServerStorageUsage?>((
+  ref,
+) async {
+  final session = ref.watch(
+    authStateProvider.select(
+      (s) => (s.serverUrl, s.isAuthenticated, s.isUnlocked),
+    ),
+  );
+  if (!isRemoteServerUrl(session.$1) || !session.$2) return null;
+  final auth = ref.read(authStateProvider.notifier);
+  if (auth.api.accessToken == null || auth.api.accessToken!.isEmpty) {
+    await auth.api.refreshSession();
+  }
+  if (auth.api.accessToken == null || auth.api.accessToken!.isEmpty) {
+    throw const ApiException(
+      statusCode: 401,
+      message: 'No active server session',
+    );
+  }
+  try {
+    return await auth.api.fetchServerStorage();
+  } on ApiException catch (e) {
+    // Access token may have expired since unlock: refresh once.
+    if (e.statusCode == 401 && await auth.api.refreshSession()) {
+      return auth.api.fetchServerStorage();
+    }
+    rethrow;
+  }
+});
 
 class VaultState {
   const VaultState({
@@ -1369,10 +1407,17 @@ class VaultNotifier extends Notifier<VaultState> {
     _isDemoSeeded = false;
     _defaultFoldersEnsured = false;
     _breachedItemIds.clear();
+    _breachedItemIdHashes.clear();
+    _phishingItemIds.clear();
+    _phishingItemIdHashes.clear();
+    _watchtowerPhishingScanned = false;
     _passkeySupportedDomains.clear();
     _totpSupportedDomains.clear();
     _securityIndexEtag = null;
     _watchtowerRemoteScanned = false;
+    // Force the next Watchtower visit to restore the persisted
+    // previous-scan snapshot (counts/domains/hashed breached ids).
+    _watchtowerScanStateLoaded = false;
     state = state.copyWith(
       items: const [],
       folders: const [],
@@ -2287,6 +2332,74 @@ class VaultNotifier extends Notifier<VaultState> {
     }
   }
 
+  Future<bool> syncRenameFolder(String id, String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return false;
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      state = state.copyWith(
+        folders: [
+          for (final f in state.folders)
+            f.id == id
+                ? VaultFolder(
+                    id: f.id,
+                    name: clean,
+                    revisionDate: f.revisionDate,
+                  )
+                : f,
+        ],
+      );
+      return true;
+    }
+    try {
+      final userKey = auth.userKeyB64!;
+      final res = await auth.api.updateFolder(
+        id,
+        encryptFolderName(clean, userKey),
+      );
+      final renamed = decryptVaultFolder(res, userKey);
+      state = state.copyWith(
+        folders: [for (final f in state.folders) f.id == id ? renamed : f],
+        syncStatus: 'Synced',
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> syncDeleteFolder(String id) async {
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    void applyLocal() {
+      state = state.copyWith(
+        folders: state.folders.where((f) => f.id != id).toList(),
+        // Deleting a folder never deletes its items: they become
+        // unfiled, matching the server (folder_id = NULL).
+        items: [
+          for (final i in state.items)
+            i.folderId == id ? i.copyWith(clearFolder: true) : i,
+        ],
+        syncStatus: 'Synced',
+      );
+    }
+
+    if (!auth.isRemoteAuthenticated) {
+      applyLocal();
+      return true;
+    }
+    try {
+      await auth.api.deleteFolder(id);
+      applyLocal();
+      return true;
+    } catch (e) {
+      state = state.copyWith(syncStatus: 'Sync error: $e');
+      return false;
+    }
+  }
+
   Future<bool> syncToggleFavorite(String id) async {
     final item = findById(id);
     if (item == null) return false;
@@ -2376,6 +2489,31 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   final Set<String> _breachedItemIds = <String>{};
+
+  /// SHA-256 of breached item ids, persisted so the previous scan's
+  /// results survive restarts without storing raw ids (or any secret)
+  /// on disk. Matching hashes the live item id the same way.
+  final Set<String> _breachedItemIdHashes = <String>{};
+
+  /// Logins whose domain matched the public phishing list in the
+  /// last scan. Matching is 100% local: the app downloads the
+  /// generic list from the user's server and compares vault
+  /// domains on-device — no domain/URL/password (or hash of one)
+  /// ever leaves the phone for this check.
+  final Set<String> _phishingItemIds = <String>{};
+
+  /// SHA-256 of phishing-matched item ids, persisted like the
+  /// breached hashes so the previous scan shows by default.
+  final Set<String> _phishingItemIdHashes = <String>{};
+
+  /// True only when a scan actually downloaded and matched the
+  /// phishing list (this session or a restored snapshot that
+  /// includes it). Before that the UI shows a dash, never 0.
+  bool _watchtowerPhishingScanned = false;
+  bool _watchtowerScanDueFlag = false;
+
+  static String _breachedIdHash(String id) =>
+      crypto.sha256.convert(utf8.encode(id)).toString();
   final Set<String> _passkeySupportedDomains = <String>{};
   final Set<String> _totpSupportedDomains = <String>{};
   String? _securityIndexEtag;
@@ -2383,17 +2521,38 @@ class VaultNotifier extends Notifier<VaultState> {
   DateTime? _watchtowerLastScanAt;
   bool _watchtowerScanStateLoaded = false;
 
-  /// True once a remote Watchtower scan (security-index + HIBP range)
-  /// has completed in this session, so the UI can tell "0 breached"
-  /// apart from "not scanned yet" across screen visits.
+  /// True when Watchtower has remote results to show: either a scan
+  /// ran this session or a previous scan's snapshot was restored, so
+  /// the UI can tell "0 breached" apart from "not scanned yet".
   bool get watchtowerRemoteScanned => _watchtowerRemoteScanned;
 
+  /// True when the phishing category has real results to show
+  /// (scanned this session or restored from the previous scan).
+  bool get watchtowerPhishingScanned => _watchtowerPhishingScanned;
+
   /// When the last successful remote scan finished. Persisted across
-  /// screen visits and app restarts so Watchtower never claims
-  /// "never scanned" after a scan already ran. Only the timestamp is
-  /// stored — breached item ids stay in RAM and are rebuilt by a
-  /// fresh scan after a cold start.
+  /// screen visits and app restarts, together with the scan snapshot
+  /// (supported-domain lists + hashed breached ids, never secrets),
+  /// so the comprehensive section defaults to the previous scan's
+  /// results instead of "not scanned / no data".
   DateTime? get watchtowerLastScanAt => _watchtowerLastScanAt;
+
+  /// Weekly Sunday schedule is due: the background worker left a due
+  /// flag, or the last scan predates the most recent Sunday 09:00.
+  /// A never-scanned vault is not auto-scanned; the first scan stays
+  /// manual, then the Sunday cadence takes over.
+  bool get watchtowerWeeklyScanDue {
+    if (_watchtowerScanDueFlag) return true;
+    final last = _watchtowerLastScanAt;
+    if (last == null) return false;
+    final now = DateTime.now();
+    var sunday = DateTime(now.year, now.month, now.day, 9);
+    sunday = sunday.subtract(Duration(days: now.weekday % 7));
+    if (sunday.isAfter(now)) {
+      sunday = sunday.subtract(const Duration(days: 7));
+    }
+    return last.isBefore(sunday);
+  }
 
   Future<DateTime?> loadWatchtowerScanState() async {
     if (_watchtowerScanStateLoaded) return _watchtowerLastScanAt;
@@ -2404,8 +2563,97 @@ class VaultNotifier extends Notifier<VaultState> {
       if (millis != null && _watchtowerLastScanAt == null) {
         _watchtowerLastScanAt = DateTime.fromMillisecondsSinceEpoch(millis);
       }
+      _watchtowerScanDueFlag = prefs.getBool('ov_watchtower_scan_due') ?? false;
+      // Builds before the snapshot existed persisted only the
+      // timestamp. Without snapshot keys there are no previous
+      // results to restore, so do not fake a scanned state with
+      // zeros: mark due so Watchtower rescans once (when the
+      // weekly toggle is on) and then persists a real snapshot.
+      final hasSnapshot =
+          prefs.containsKey('ov_watchtower_breached_hashes') &&
+          prefs.containsKey('ov_watchtower_passkey_domains') &&
+          prefs.containsKey('ov_watchtower_totp_domains');
+      if (_watchtowerLastScanAt != null &&
+          !hasSnapshot &&
+          !_watchtowerRemoteScanned) {
+        _watchtowerScanDueFlag = true;
+      }
+      // Snapshots from before the phishing check have no phishing
+      // results: keep showing their other counts, show a dash for
+      // phishing, and mark one rescan due so it fills in on the
+      // next Watchtower visit (weekly toggle permitting).
+      final hasPhishingSnapshot = prefs.containsKey(
+        'ov_watchtower_phishing_hashes',
+      );
+      if (_watchtowerLastScanAt != null &&
+          hasSnapshot &&
+          !hasPhishingSnapshot &&
+          !_watchtowerPhishingScanned) {
+        _watchtowerScanDueFlag = true;
+      }
+      if (_watchtowerLastScanAt != null &&
+          hasSnapshot &&
+          !_watchtowerRemoteScanned) {
+        _breachedItemIdHashes
+          ..clear()
+          ..addAll(
+            prefs.getStringList('ov_watchtower_breached_hashes') ??
+                const <String>[],
+          );
+        _passkeySupportedDomains
+          ..clear()
+          ..addAll(
+            prefs.getStringList('ov_watchtower_passkey_domains') ??
+                const <String>[],
+          );
+        _totpSupportedDomains
+          ..clear()
+          ..addAll(
+            prefs.getStringList('ov_watchtower_totp_domains') ??
+                const <String>[],
+          );
+        _securityIndexEtag = prefs.getString('ov_watchtower_index_etag');
+        if (hasPhishingSnapshot) {
+          _phishingItemIdHashes
+            ..clear()
+            ..addAll(
+              prefs.getStringList('ov_watchtower_phishing_hashes') ??
+                  const <String>[],
+            );
+          _watchtowerPhishingScanned = true;
+        }
+        _watchtowerRemoteScanned = true;
+      }
     } catch (_) {}
     return _watchtowerLastScanAt;
+  }
+
+  /// Sign-out / account switch: drop the persisted previous-scan
+  /// snapshot so the next account never sees this account's
+  /// Watchtower results.
+  Future<void> clearWatchtowerScanState() async {
+    _breachedItemIds.clear();
+    _breachedItemIdHashes.clear();
+    _phishingItemIds.clear();
+    _phishingItemIdHashes.clear();
+    _watchtowerPhishingScanned = false;
+    _passkeySupportedDomains.clear();
+    _totpSupportedDomains.clear();
+    _securityIndexEtag = null;
+    _watchtowerRemoteScanned = false;
+    _watchtowerLastScanAt = null;
+    _watchtowerScanDueFlag = false;
+    _watchtowerScanStateLoaded = false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('ov_watchtower_last_scan_at');
+      await prefs.remove('ov_watchtower_scan_due');
+      await prefs.remove('ov_watchtower_breached_hashes');
+      await prefs.remove('ov_watchtower_phishing_hashes');
+      await prefs.remove('ov_watchtower_passkey_domains');
+      await prefs.remove('ov_watchtower_totp_domains');
+      await prefs.remove('ov_watchtower_index_etag');
+    } catch (_) {}
   }
 
   Set<String> get passkeySupportedDomains =>
@@ -2413,13 +2661,19 @@ class VaultNotifier extends Notifier<VaultState> {
   Set<String> get totpSupportedDomains =>
       Set<String>.unmodifiable(_totpSupportedDomains);
 
-  /// Runs zero-knowledge Watchtower scan against `/api/directories/security-index`
-  /// and `/api/watchtower/pwned-range/:prefix5` (k-anonymity: only 5-char SHA-1 prefix leaves device).
+  /// Runs zero-knowledge Watchtower scan against
+  /// `/api/directories/security-index`,
+  /// `/api/watchtower/pwned-range/:prefix5` (k-anonymity: only the
+  /// 5-char SHA-1 prefix leaves the device) and
+  /// `/api/watchtower/phishing-domains` (generic public list
+  /// downloaded and matched locally — no vault domain, URL,
+  /// password, or hash of one is ever sent for the phishing check).
   Future<
     ({
       bool ok,
       bool ranRemote,
       int breachedCount,
+      int phishingCount,
       int indexDomains,
       String? error,
     })
@@ -2430,6 +2684,7 @@ class VaultNotifier extends Notifier<VaultState> {
         ok: false,
         ranRemote: false,
         breachedCount: _breachedItemIds.length,
+        phishingCount: _phishingItemIds.length,
         indexDomains:
             _passkeySupportedDomains.length + _totpSupportedDomains.length,
         error: state.syncStatus,
@@ -2441,6 +2696,7 @@ class VaultNotifier extends Notifier<VaultState> {
         ok: true,
         ranRemote: false,
         breachedCount: 0,
+        phishingCount: 0,
         indexDomains: 0,
         error: null,
       );
@@ -2529,9 +2785,45 @@ class VaultNotifier extends Notifier<VaultState> {
         }
       }
 
+      // Phishing: download the generic public list from the user's
+      // server and match vault domains LOCALLY. Nothing about the
+      // vault (domains, URLs, passwords, hashes) is sent out.
+      // A failed/empty list aborts the scan via the catch below so
+      // previous results stay and no fake "0 phishing" is recorded.
+      final phishingRes = await auth.api.fetchPhishingDomains();
+      final phishingDomains = <String>{};
+      for (final line in phishingRes.body.split('\n')) {
+        final domain = line.trim().toLowerCase();
+        if (domain.isNotEmpty) phishingDomains.add(domain);
+      }
+      if (phishingDomains.length < 10000) {
+        throw StateError(
+          'Phishing list implausibly small '
+          '(${phishingDomains.length} domains); scan aborted',
+        );
+      }
+      final phishingIds = <String>{};
+      for (final item in state.activeItems) {
+        if (item.kind != VaultItemKind.login) continue;
+        if (_itemMatchesPhishingList(item, phishingDomains)) {
+          phishingIds.add(item.id);
+        }
+      }
+
+      _phishingItemIds
+        ..clear()
+        ..addAll(phishingIds);
+      _phishingItemIdHashes
+        ..clear()
+        ..addAll(phishingIds.map(_breachedIdHash));
+      _watchtowerPhishingScanned = true;
       _breachedItemIds
         ..clear()
         ..addAll(breachedIds);
+      _breachedItemIdHashes
+        ..clear()
+        ..addAll(breachedIds.map(_breachedIdHash));
+      _watchtowerScanDueFlag = false;
       _watchtowerRemoteScanned = true;
       _watchtowerLastScanAt = DateTime.now();
       _watchtowerScanStateLoaded = true;
@@ -2542,12 +2834,36 @@ class VaultNotifier extends Notifier<VaultState> {
             'ov_watchtower_last_scan_at',
             _watchtowerLastScanAt!.millisecondsSinceEpoch,
           );
+          await prefs.setBool('ov_watchtower_scan_due', false);
+          await prefs.setStringList(
+            'ov_watchtower_breached_hashes',
+            _breachedItemIdHashes.toList(),
+          );
+          await prefs.setStringList(
+            'ov_watchtower_phishing_hashes',
+            _phishingItemIdHashes.toList(),
+          );
+          await prefs.setStringList(
+            'ov_watchtower_passkey_domains',
+            _passkeySupportedDomains.toList(),
+          );
+          await prefs.setStringList(
+            'ov_watchtower_totp_domains',
+            _totpSupportedDomains.toList(),
+          );
+          if (_securityIndexEtag != null) {
+            await prefs.setString(
+              'ov_watchtower_index_etag',
+              _securityIndexEtag!,
+            );
+          }
         } catch (_) {}
       }());
       return (
         ok: true,
         ranRemote: true,
         breachedCount: breachedIds.length,
+        phishingCount: phishingIds.length,
         indexDomains:
             _passkeySupportedDomains.length + _totpSupportedDomains.length,
         error: null,
@@ -2557,6 +2873,7 @@ class VaultNotifier extends Notifier<VaultState> {
         ok: false,
         ranRemote: true,
         breachedCount: _breachedItemIds.length,
+        phishingCount: _phishingItemIds.length,
         indexDomains:
             _passkeySupportedDomains.length + _totpSupportedDomains.length,
         error: e.toString(),
@@ -2572,6 +2889,42 @@ class VaultNotifier extends Notifier<VaultState> {
       if (host.endsWith('.$d')) return true;
     }
     return false;
+  }
+
+  /// Local phishing match for one host against the downloaded list
+  /// (~390k domains): exact host, or the host is a subdomain of a
+  /// listed domain. Label-suffix lookups only — O(labels), never a
+  /// scan of the whole set. A listed subdomain (shared hosting)
+  /// does NOT flag its parent domain.
+  static bool _hostMatchesPhishingList(String host, Set<String> domains) {
+    var candidate = host.trim().toLowerCase();
+    if (candidate.endsWith('.')) {
+      candidate = candidate.substring(0, candidate.length - 1);
+    }
+    if (candidate.startsWith('www.')) candidate = candidate.substring(4);
+    while (candidate.contains('.')) {
+      if (domains.contains(candidate)) return true;
+      final dot = candidate.indexOf('.');
+      candidate = candidate.substring(dot + 1);
+      // Stop at the registrable domain (2 labels): never match a
+      // bare public suffix like "com" or "co.uk" fragments.
+      if (!candidate.contains('.')) break;
+    }
+    return false;
+  }
+
+  /// True when any of the item's saved URL hosts (or its primary
+  /// domain fallback) is on the phishing list. Purely local.
+  static bool _itemMatchesPhishingList(VaultItem item, Set<String> domains) {
+    for (final uri in item.uris) {
+      final parsed = Uri.tryParse(uri.contains('://') ? uri : 'https://$uri');
+      final host = parsed?.host ?? '';
+      if (host.isNotEmpty && _hostMatchesPhishingList(host, domains)) {
+        return true;
+      }
+    }
+    final primary = item.primaryDomain;
+    return primary != null && _hostMatchesPhishingList(primary, domains);
   }
 
   /// [onlyItemIds] scopes the summary to one Home filter category;
@@ -2631,20 +2984,49 @@ class VaultNotifier extends Notifier<VaultState> {
     int weakCount = 0;
     int reusedCount = 0;
     int breachedCount = 0;
+    int phishingCount = 0;
     int missingTotpCount = 0;
     int missingPasskeyCount = 0;
+    // Uncapped score: each login earns up to 100 points and loses
+    // points only for its own issues (floored at 0 per login), then
+    // the vault total is the plain sum. A bigger healthy vault
+    // scores more; there is no fixed ceiling to hit.
+    int scorePoints = 0;
 
     for (final item in logins) {
+      var itemPenalty = 0;
       final pw = item.password ?? '';
       // Breached ids come from scanning non-empty passwords; a login whose
       // password was since cleared must not keep counting as breached.
-      if (pw.isNotEmpty && _breachedItemIds.contains(item.id)) {
+      if (pw.isNotEmpty &&
+          (_breachedItemIds.contains(item.id) ||
+              _breachedItemIdHashes.contains(_breachedIdHash(item.id)))) {
         breachedCount++;
+        itemPenalty += 80;
         findings.add(
           WatchtowerFinding(
             itemId: item.id,
             itemName: item.name,
             kind: WatchtowerIssueKind.breachedPassword,
+            domain: item.primaryDomain,
+          ),
+        );
+      }
+      // Phishing: domain matched the public list in the last scan
+      // (matched locally; see scanWatchtowerRemote). Only counted
+      // when that check actually ran — unscanned stays a dash in
+      // the UI, never a fake zero. Applies even without a password:
+      // the saved site itself is the risk.
+      if (_watchtowerPhishingScanned &&
+          (_phishingItemIds.contains(item.id) ||
+              _phishingItemIdHashes.contains(_breachedIdHash(item.id)))) {
+        phishingCount++;
+        itemPenalty += 80;
+        findings.add(
+          WatchtowerFinding(
+            itemId: item.id,
+            itemName: item.name,
+            kind: WatchtowerIssueKind.phishingRisk,
             domain: item.primaryDomain,
           ),
         );
@@ -2655,6 +3037,7 @@ class VaultNotifier extends Notifier<VaultState> {
           pw.isNotEmpty &&
           isWeakPassword(pw)) {
         weakCount++;
+        itemPenalty += 60;
         findings.add(
           WatchtowerFinding(
             itemId: item.id,
@@ -2670,6 +3053,7 @@ class VaultNotifier extends Notifier<VaultState> {
         final group = passwordGroups[pw];
         if (group != null && group.length > 1) {
           reusedCount++;
+          itemPenalty += 50;
           findings.add(
             WatchtowerFinding(
               itemId: item.id,
@@ -2688,6 +3072,7 @@ class VaultNotifier extends Notifier<VaultState> {
       if (settings.watchtower2faAlerts && pw.isNotEmpty && !item.hasTotp) {
         if (_domainInSet(item.primaryDomain, _totpSupportedDomains)) {
           missingTotpCount++;
+          itemPenalty += 20;
           findings.add(
             WatchtowerFinding(
               itemId: item.id,
@@ -2703,21 +3088,18 @@ class VaultNotifier extends Notifier<VaultState> {
       if (!item.hasPasskey &&
           _domainInSet(item.primaryDomain, _passkeySupportedDomains)) {
         missingPasskeyCount++;
+        itemPenalty += 10;
       }
+      scorePoints += max(0, 100 - itemPenalty);
     }
 
-    final penalty =
-        breachedCount * 20 +
-        weakCount * 14 +
-        reusedCount * 12 +
-        missingTotpCount * 5;
-    final score = (100 - penalty).clamp(18, 100);
     return WatchtowerSummary(
-      score: score,
+      score: scorePoints,
       totalLogins: logins.length,
       weakCount: weakCount,
       reusedCount: reusedCount,
       breachedCount: breachedCount,
+      phishingCount: phishingCount,
       missingTotpCount: missingTotpCount,
       missingPasskeyCount: missingPasskeyCount,
       findings: findings,
@@ -2840,6 +3222,7 @@ class AppSettingsState {
     this.watchtowerWeakAlerts = true,
     this.watchtowerReuseAlerts = true,
     this.watchtower2faAlerts = true,
+    this.watchtowerWeeklySundayScan = true,
     this.startTab = 'home',
     this.hapticsEnabled = true,
     this.notificationsEnabled = true,
@@ -2863,6 +3246,7 @@ class AppSettingsState {
   final bool watchtowerWeakAlerts;
   final bool watchtowerReuseAlerts;
   final bool watchtower2faAlerts;
+  final bool watchtowerWeeklySundayScan;
   final String startTab;
   final bool hapticsEnabled;
   final bool notificationsEnabled;
@@ -2886,6 +3270,7 @@ class AppSettingsState {
     bool? watchtowerWeakAlerts,
     bool? watchtowerReuseAlerts,
     bool? watchtower2faAlerts,
+    bool? watchtowerWeeklySundayScan,
     String? startTab,
     bool? hapticsEnabled,
     bool? notificationsEnabled,
@@ -2913,6 +3298,8 @@ class AppSettingsState {
       watchtowerReuseAlerts:
           watchtowerReuseAlerts ?? this.watchtowerReuseAlerts,
       watchtower2faAlerts: watchtower2faAlerts ?? this.watchtower2faAlerts,
+      watchtowerWeeklySundayScan:
+          watchtowerWeeklySundayScan ?? this.watchtowerWeeklySundayScan,
       startTab: startTab ?? this.startTab,
       hapticsEnabled: hapticsEnabled ?? this.hapticsEnabled,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
@@ -2951,6 +3338,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         watchtowerWeakAlerts: p.getBool('ov_wt_weak') ?? true,
         watchtowerReuseAlerts: p.getBool('ov_wt_reuse') ?? true,
         watchtower2faAlerts: p.getBool('ov_wt_2fa') ?? true,
+        watchtowerWeeklySundayScan: p.getBool('ov_wt_weekly_sunday') ?? true,
         startTab: p.getString('ov_start_tab') ?? 'home',
         hapticsEnabled: p.getBool('ov_haptics') ?? true,
         notificationsEnabled: p.getBool('ov_notif_enabled') ?? true,
@@ -2967,6 +3355,9 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
       );
       // Re-apply FLAG_SECURE from persisted setting on cold start.
       await NativeAndroidBridge.setFlagSecure(!state.allowScreenshots);
+      await NativeAndroidBridge.setWatchtowerWeeklyScan(
+        state.watchtowerWeeklySundayScan,
+      );
     } catch (_) {
       await NativeAndroidBridge.setFlagSecure(true);
     }
@@ -3012,6 +3403,12 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setWatchtower2faAlerts(bool v) {
     state = state.copyWith(watchtower2faAlerts: v);
     _save((p) => p.setBool('ov_wt_2fa', v));
+  }
+
+  void setWatchtowerWeeklySundayScan(bool v) {
+    state = state.copyWith(watchtowerWeeklySundayScan: v);
+    _save((p) => p.setBool('ov_wt_weekly_sunday', v));
+    unawaited(NativeAndroidBridge.setWatchtowerWeeklyScan(v));
   }
 
   void setStartTab(String tab) {

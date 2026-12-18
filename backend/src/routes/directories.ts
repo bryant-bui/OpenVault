@@ -2,6 +2,11 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env.js";
 import { requireAuth, type AuthVariables } from "../middleware/auth.js";
 import { readSecurityIndexFromR2 } from "../services/directories.js";
+import {
+  PHISHING_SOURCE_ATTRIBUTION,
+  PHISHING_SOURCE_NAME,
+  readPhishingDomainsFromR2,
+} from "../services/phishing.js";
 
 export const directoryRoutes = new Hono<{
   Bindings: AppEnv;
@@ -28,6 +33,48 @@ directoryRoutes.get("/api/directories/security-index", async (c) => {
 
   c.header("Content-Type", "application/json; charset=utf-8");
   return c.body(body, 200);
+});
+
+/**
+ * Phishing domain list (Phishing.Database, MIT License).
+ *
+ * Zero-knowledge: this serves the same generic public list to every
+ * authenticated client. The app matches vault domains against it
+ * locally on the device — user domains/URLs/passwords and hashes of
+ * user domains never reach this server or the upstream source, and
+ * there is deliberately no per-domain lookup parameter.
+ */
+directoryRoutes.get("/api/watchtower/phishing-domains", async (c) => {
+  const acceptGzip = (c.req.header("Accept-Encoding") ?? "")
+    .toLowerCase()
+    .includes("gzip");
+  const snapshot = await readPhishingDomainsFromR2(c.env, { acceptGzip });
+
+  if (snapshot.body === null) {
+    // Never synced and upstream unreachable: an honest error, not an
+    // empty list the app could mistake for "no phishing found".
+    return c.json(
+      {
+        error: "phishing_list_unavailable",
+        message: "Phishing domain list is not available yet",
+      },
+      502,
+    );
+  }
+
+  if (snapshot.etag) c.header("ETag", snapshot.etag);
+  c.header("Cache-Control", "private, max-age=86400");
+  c.header("Content-Type", "text/plain; charset=utf-8");
+  c.header("X-Phishing-Source", PHISHING_SOURCE_NAME);
+  c.header("X-Phishing-Attribution", PHISHING_SOURCE_ATTRIBUTION);
+  if (snapshot.count !== null) {
+    c.header("X-Phishing-Count", String(snapshot.count));
+  }
+  if (snapshot.updatedAt) {
+    c.header("X-Phishing-Updated-At", snapshot.updatedAt);
+  }
+  if (snapshot.gzip) c.header("Content-Encoding", "gzip");
+  return c.body(snapshot.body, 200);
 });
 
 /**

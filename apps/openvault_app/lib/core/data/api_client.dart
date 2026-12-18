@@ -385,6 +385,10 @@ class OpenVaultApiClient {
     );
   }
 
+  Future<void> deleteFolder(String id) async {
+    await _requestJson('DELETE', '/api/folders/$id');
+  }
+
   Future<List<Map<String, dynamic>>> listDevices() async {
     final res = await _requestJson('GET', '/api/accounts/devices');
     final list = (res['data'] ?? res['devices']) as List<dynamic>? ?? const [];
@@ -525,8 +529,51 @@ class OpenVaultApiClient {
     );
   }
 
+  /// Downloads the generic public phishing domain list from the
+  /// user's own server. Privacy: this is a plain authenticated GET
+  /// with no query/body — no vault domain, URL, password, or hash
+  /// of any of them is ever sent. Matching happens locally.
+  Future<({String body, int? count, String? updatedAt})>
+  fetchPhishingDomains() async {
+    final uri = Uri.parse('$_baseUrl/api/watchtower/phishing-domains');
+    final response = await _http
+        .get(uri, headers: _headers(extra: const {'Accept': 'text/plain'}))
+        // The list is ~11 MB plain (~4 MB gzipped); give a slow
+        // connection room instead of the default 20 s.
+        .timeout(const Duration(seconds: 90));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return (
+        body: response.body,
+        count: int.tryParse(response.headers['x-phishing-count'] ?? ''),
+        updatedAt: response.headers['x-phishing-updated-at'],
+      );
+    }
+    throw ApiException(
+      statusCode: response.statusCode,
+      message: 'Phishing list fetch failed (HTTP ${response.statusCode})',
+    );
+  }
+
   Future<Map<String, dynamic>> fetchSafeConfig() =>
       _requestJson('GET', '/api/openvault/safe/config');
+
+  /// Real per-user storage usage measured by the server
+  /// (`GET /api/openvault/storage`): Vault+ document blobs +
+  /// thumbnails in R2 and their encrypted metadata in D1, plus the
+  /// encrypted cipher/folder payloads in D1.
+  Future<ServerStorageUsage> fetchServerStorage() async {
+    final data = await _requestJson('GET', '/api/openvault/storage');
+    int readInt(String key) => (data[key] as num?)?.toInt() ?? 0;
+    return ServerStorageUsage(
+      totalBytes: readInt('totalBytes'),
+      documentsBytes: readInt('documentsBytes'),
+      documentsR2Bytes: readInt('documentsR2Bytes'),
+      documentCount: readInt('documentCount'),
+      documentsQuotaBytes: readInt('documentsQuotaBytes'),
+      vaultBytes: readInt('vaultBytes'),
+      vaultItemCount: readInt('vaultItemCount'),
+    );
+  }
 
   Future<Map<String, dynamic>> setupSafe({
     required int kdfType,
@@ -633,4 +680,29 @@ class OpenVaultApiClient {
   Future<void> deleteSafeItemPermanently(String id) async {
     await _requestJson('DELETE', '/api/openvault/safe/items/$id');
   }
+}
+
+/// Server-measured storage usage for the signed-in user.
+/// [documentsBytes] is Vault+ (R2 blobs/thumbnails + encrypted
+/// metadata), [vaultBytes] is the encrypted vault payloads in D1,
+/// [totalBytes] is their sum. [documentsQuotaBytes] is the Vault+
+/// per-user quota the server enforces on document uploads.
+class ServerStorageUsage {
+  const ServerStorageUsage({
+    required this.totalBytes,
+    required this.documentsBytes,
+    required this.documentsR2Bytes,
+    required this.documentCount,
+    required this.documentsQuotaBytes,
+    required this.vaultBytes,
+    required this.vaultItemCount,
+  });
+
+  final int totalBytes;
+  final int documentsBytes;
+  final int documentsR2Bytes;
+  final int documentCount;
+  final int documentsQuotaBytes;
+  final int vaultBytes;
+  final int vaultItemCount;
 }

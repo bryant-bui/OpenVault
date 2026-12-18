@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -15,6 +16,7 @@ import '../items/item_shared_widgets.dart';
 // (Cluster A); the older copies in settings_subscreens.dart were
 // deleted by Cluster C.
 import 'settings_subscreens.dart';
+import '../../core/widgets/ov_animations.dart';
 
 const String kOpenVaultAppVersion = '1.0.0';
 const String kOpenVaultBuildNumber = '1';
@@ -63,7 +65,7 @@ Future<bool> confirmSettingsAction(
 }) async {
   final ov = context.ov;
   final l10n = context.l10n;
-  final confirmed = await showDialog<bool>(
+  final confirmed = await ovShowDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(
@@ -130,35 +132,44 @@ class OvSettingsSwitch extends StatelessWidget {
     return Semantics(
       toggled: value,
       button: onChanged != null,
-      child: GestureDetector(
-        onTap: onChanged == null ? null : () => onChanged!(!value),
-        child: AnimatedContainer(
-          duration: OvMotion.stateChange,
-          curve: OvMotion.stateChangeCurve,
-          width: 44,
-          height: 24,
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: value ? ov.primaryContainer : ov.outlineVariant,
-            borderRadius: BorderRadius.circular(OvRadius.full),
-          ),
-          child: AnimatedAlign(
+      child: OvPressable(
+        enabled: onChanged != null,
+        pressedScale: 0.92,
+        child: GestureDetector(
+          onTap: onChanged == null
+              ? null
+              : () {
+                  HapticFeedback.selectionClick();
+                  onChanged!(!value);
+                },
+          child: AnimatedContainer(
             duration: OvMotion.stateChange,
             curve: OvMotion.stateChangeCurve,
-            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-            child: Container(
-              width: 20,
-              height: 20,
-              decoration: BoxDecoration(
-                color: ov.surfaceContainerLowest,
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: ov.onSurface.withValues(alpha: 0.18),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
+            width: 44,
+            height: 24,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: value ? ov.primaryContainer : ov.outlineVariant,
+              borderRadius: BorderRadius.circular(OvRadius.full),
+            ),
+            child: AnimatedAlign(
+              duration: OvMotion.stateChange,
+              curve: OvMotion.stateChangeCurve,
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLowest,
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: ov.onSurface.withValues(alpha: 0.18),
+                      blurRadius: 4,
+                      offset: const Offset(0, 1),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -451,90 +462,93 @@ class SettingsNavRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      hoverColor: ov.primary.withValues(alpha: 0.05),
-      splashColor: ov.primary.withValues(alpha: 0.08),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color:
-                      iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(OvRadius.standard),
+    return OvPressable(
+      pressedScale: 0.99,
+      child: InkWell(
+        onTap: onTap,
+        hoverColor: ov.primary.withValues(alpha: 0.05),
+        splashColor: ov.primary.withValues(alpha: 0.08),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 54),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterLg,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color:
+                        iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(OvRadius.standard),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
                 ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: titleColor ?? ov.onSurface,
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle!,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
+                        title,
+                        style: textTheme.titleSmall?.copyWith(
+                          color: titleColor ?? ov.onSurface,
                         ),
                       ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              if (badge != null && badge!.isNotEmpty) ...[
-                const SizedBox(width: OvSpacing.gutterSm),
-                Flexible(
-                  flex: 0,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 132),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterSm,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Text(
-                        badge!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.onSurfaceVariant,
+                if (badge != null && badge!.isNotEmpty) ...[
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Flexible(
+                    flex: 0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 132),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterSm,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ov.surfaceContainerLow,
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                        ),
+                        child: Text(
+                          badge!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
+                ],
+                if (showChevron) ...[
+                  const SizedBox(width: OvSpacing.gutterXs),
+                  Icon(
+                    Symbols.chevron_right,
+                    size: 20,
+                    color: ov.onSurfaceVariant,
+                  ),
+                ],
               ],
-              if (showChevron) ...[
-                const SizedBox(width: OvSpacing.gutterXs),
-                Icon(
-                  Symbols.chevron_right,
-                  size: 20,
-                  color: ov.onSurfaceVariant,
-                ),
-              ],
-            ],
+            ),
           ),
         ),
       ),
@@ -566,57 +580,60 @@ class SettingsSwitchRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onChanged == null ? null : () => onChanged!(!value),
-      hoverColor: ov.primary.withValues(alpha: 0.05),
-      splashColor: ov.primary.withValues(alpha: 0.08),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 54),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterSm,
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color:
-                      iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(OvRadius.standard),
+    return OvPressable(
+      pressedScale: 0.99,
+      child: InkWell(
+        onTap: onChanged == null ? null : () => onChanged!(!value),
+        hoverColor: ov.primary.withValues(alpha: 0.05),
+        splashColor: ov.primary.withValues(alpha: 0.08),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 54),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterLg,
+              vertical: OvSpacing.gutterSm,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color:
+                        iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(OvRadius.standard),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
                 ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: ov.onSurface,
-                      ),
-                    ),
-                    if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        subtitle!,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
+                        title,
+                        style: textTheme.titleSmall?.copyWith(
+                          color: ov.onSurface,
                         ),
                       ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: OvSpacing.gutterSm),
-              OvSettingsSwitch(value: value, onChanged: onChanged),
-            ],
+                const SizedBox(width: OvSpacing.gutterSm),
+                OvSettingsSwitch(value: value, onChanged: onChanged),
+              ],
+            ),
           ),
         ),
       ),
@@ -1102,7 +1119,7 @@ class SettingsAccountScreen extends ConsumerWidget {
               icon: Symbols.key,
               title: l10n.settingsChangeMasterPassword,
               subtitle: l10n.settingsReEncryptLocallyWithArgon2id,
-              onTap: () => showModalBottomSheet<void>(
+              onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
                 // Flush to the edges (theme sheet shape/width);
@@ -1115,7 +1132,7 @@ class SettingsAccountScreen extends ConsumerWidget {
               icon: Symbols.verified_user,
               title: l10n.settingsRecoveryKey,
               badge: hasKey ? (l10n.settings256Bit) : (l10n.settingsNotSet),
-              onTap: () => showModalBottomSheet<void>(
+              onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: false,
@@ -1126,7 +1143,7 @@ class SettingsAccountScreen extends ConsumerWidget {
               icon: Symbols.devices,
               title: l10n.settingsSignedInDevices2,
               badge: '${vault.devices.length} · ${l10n.settingsOn}',
-              onTap: () => showModalBottomSheet<void>(
+              onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
                 useSafeArea: false,
@@ -1187,7 +1204,7 @@ class SettingsAccountScreen extends ConsumerWidget {
     String initial,
   ) async {
     final l10n = context.l10n;
-    final result = await showDialog<String>(
+    final result = await ovShowDialog<String>(
       context: context,
       builder: (_) => _SingleFieldDialog(
         title: l10n.settingsEditDisplayName,
@@ -1682,7 +1699,7 @@ Future<String?> _promptMasterPasswordForAction(
 }) {
   final l10n = context.l10n;
   final ctrl = TextEditingController();
-  return showDialog<String>(
+  return ovShowDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       shape: RoundedRectangleBorder(

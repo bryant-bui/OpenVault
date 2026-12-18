@@ -9,6 +9,7 @@ import { wellKnownRoutes } from "./routes/well-known.js";
 import { validateRequiredSecrets } from "./security/env-validation.js";
 import { runAllUserBackups } from "./services/backup.js";
 import { syncSecurityDirectoriesToR2 } from "./services/directories.js";
+import { syncPhishingDomainsToR2 } from "./services/phishing.js";
 import { identityRoutes } from "./routes/identity.js";
 
 const app = new Hono<{ Bindings: AppEnv }>();
@@ -274,6 +275,25 @@ async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
     );
   }
 
+  // 2c. Refresh the public phishing domain list in R2 (Watchtower
+  // matches vault domains against it locally on-device; no user
+  // data is involved). Non-fatal: the previous snapshot stays.
+  let phishingDomainsSynced = false;
+  let phishingDomainCount = 0;
+  try {
+    const phishing = await syncPhishingDomainsToR2(env);
+    phishingDomainsSynced = true;
+    phishingDomainCount = phishing.count;
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        level: "warn",
+        message: "phishing_list_sync_failed",
+        error: err instanceof Error ? err.message : "unknown_error",
+      }),
+    );
+  }
+
   // 3. Snapshot each user's encrypted D1 vault to Cloudflare R2
   // (per-user — H-BE-2; see services/backup.ts for the honest limitation
   // that these files are NOT additionally encrypted with a user key).
@@ -293,6 +313,8 @@ async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
       safePrunedPending: safePrune.prunedPending,
       safePrunedTrash: safePrune.prunedTrash,
       directoriesSynced,
+      phishingDomainsSynced,
+      phishingDomainCount,
     }),
   );
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/ov_theme.dart';
+import 'ov_animations.dart';
 
 class SyntaxColoredPasswordText extends StatelessWidget {
   const SyntaxColoredPasswordText({
@@ -74,7 +75,7 @@ Future<void> showLargeTypePasswordDialog(
 }) {
   final ov = context.ov;
   final runes = password.runes.toList(growable: false);
-  return showDialog<void>(
+  return ovShowDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title),

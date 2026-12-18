@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Shared motion tokens + helpers for OpenVault.
 ///
@@ -110,8 +111,8 @@ abstract final class OvPageTransition {
   static const Duration fadeDuration = Duration(milliseconds: 280);
   static const Duration tabFadeDuration = Duration(milliseconds: 180);
   static const Curve curve = Curves.easeOutCubic;
-  static const Offset slideBegin = Offset(0, 0.02);
-  static const double scaleBegin = 0.99;
+  static const Offset slideBegin = Offset(0, 0.015);
+  static const double scaleBegin = 0.992;
 
   /// Fade + slight slide-up + subtle scale. Reverse plays the same in
   /// reverse (the route animation runs 1 -> 0 on pop).
@@ -152,4 +153,287 @@ abstract final class OvPageTransition {
       child: child,
     );
   }
+
+  /// Tab switch: gentle fade + barely-there scale, no slide, so the
+  /// floating dock does not travel with the page.
+  static Widget buildTab(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    final curved = CurvedAnimation(parent: animation, curve: curve);
+    return FadeTransition(
+      opacity: curved,
+      child: ScaleTransition(
+        scale: Tween<double>(begin: 0.995, end: 1).animate(curved),
+        child: child,
+      ),
+    );
+  }
 }
+
+/// [PageTransitionsBuilder] for imperative `MaterialPageRoute` pushes,
+/// so they match the go_router [OvPageTransition] feel.
+class OvPageTransitionsBuilder extends PageTransitionsBuilder {
+  const OvPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => OvPageTransition.build(context, animation, secondaryAnimation, child);
+}
+
+/// Short press feedback for shared buttons and list rows: the child
+/// scales down a touch and fades slightly while a finger is down, then
+/// springs back on release. Pointer events only ([Listener]) — taps,
+/// long-presses and scrolls keep working exactly as before, and a
+/// drag past a small threshold cancels the pressed look. One-shot and
+/// cheap (transform + opacity); honours reduce-motion.
+class OvPressable extends StatefulWidget {
+  const OvPressable({
+    super.key,
+    required this.child,
+    this.enabled = true,
+    this.pressedScale = 0.97,
+    this.pressedOpacity = 0.88,
+  });
+
+  final Widget child;
+  final bool enabled;
+  final double pressedScale;
+  final double pressedOpacity;
+
+  @override
+  State<OvPressable> createState() => _OvPressableState();
+}
+
+class _OvPressableState extends State<OvPressable> {
+  bool _pressed = false;
+  Offset? _downAt;
+
+  void _setPressed(bool value) {
+    if (_pressed != value && mounted) setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final active = _pressed && widget.enabled && !reduceMotion;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: widget.enabled
+          ? (event) {
+              _downAt = event.position;
+              _setPressed(true);
+            }
+          : null,
+      onPointerMove: (event) {
+        final downAt = _downAt;
+        if (downAt != null && (event.position - downAt).distance > 14) {
+          _setPressed(false);
+        }
+      },
+      onPointerUp: (_) {
+        _downAt = null;
+        _setPressed(false);
+      },
+      onPointerCancel: (_) {
+        _downAt = null;
+        _setPressed(false);
+      },
+      child: AnimatedScale(
+        scale: active ? widget.pressedScale : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: AnimatedOpacity(
+          opacity: active ? widget.pressedOpacity : 1,
+          duration: const Duration(milliseconds: 110),
+          curve: Curves.easeOut,
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+/// One-shot count-up number: animates 0 -> [value] on first mount and
+/// from the old value when [value] changes (e.g. after a rescan).
+/// Never loops; reduce-motion shows the final value immediately.
+class OvCountUpText extends StatelessWidget {
+  const OvCountUpText({
+    super.key,
+    required this.value,
+    this.style,
+    this.formatter,
+    this.duration = const Duration(milliseconds: 900),
+    this.textAlign,
+    this.maxLines = 1,
+  });
+
+  final int value;
+  final TextStyle? style;
+  final String Function(int value)? formatter;
+  final Duration duration;
+  final TextAlign? textAlign;
+  final int maxLines;
+
+  String _format(int v) => formatter?.call(v) ?? '$v';
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Text(
+        _format(value),
+        style: style,
+        textAlign: textAlign,
+        maxLines: maxLines,
+      );
+    }
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: value.toDouble()),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, animated, _) => Text(
+        _format(animated.round()),
+        style: style,
+        textAlign: textAlign,
+        maxLines: maxLines,
+      ),
+    );
+  }
+}
+
+/// [AnimatedSwitcher] with the shared OpenVault state-change feel:
+/// short fade + slight scale. Give the child a [ValueKey] that changes
+/// with the state. Reduce-motion swaps instantly.
+class OvSwitcher extends StatelessWidget {
+  const OvSwitcher({
+    super.key,
+    required this.child,
+    this.duration = const Duration(milliseconds: 200),
+  });
+
+  final Widget child;
+  final Duration duration;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedSwitcher(
+      duration: reduceMotion ? Duration.zero : duration,
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.94, end: 1).animate(animation),
+          child: child,
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Shared entrance for modal bottom sheets: a calm 260ms rise with the
+/// Stitch surface curve, 200ms back down. Reduce-motion = no animation.
+AnimationStyle _ovSheetAnimationStyle(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? AnimationStyle.noAnimation
+    : const AnimationStyle(
+        duration: Duration(milliseconds: 260),
+        reverseDuration: Duration(milliseconds: 200),
+        curve: Cubic(0.16, 1, 0.3, 1),
+        reverseCurve: Curves.easeInCubic,
+      );
+
+/// Shared entrance for dialogs: short fade/scale via the route's own
+/// animation style. Reduce-motion = no animation.
+AnimationStyle _ovDialogAnimationStyle(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? AnimationStyle.noAnimation
+    : const AnimationStyle(
+        duration: Duration(milliseconds: 220),
+        reverseDuration: Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+
+/// [showModalBottomSheet] with the shared OpenVault entrance.
+/// Sheet shape/flush edges still come from the app theme (or [shape]).
+Future<T?> ovShowModalBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  bool useSafeArea = false,
+  bool isDismissible = true,
+  bool enableDrag = true,
+  bool? showDragHandle,
+  Color? backgroundColor,
+  Color? barrierColor,
+  double? elevation,
+  ShapeBorder? shape,
+  Clip? clipBehavior,
+  BoxConstraints? constraints,
+  bool useRootNavigator = false,
+  RouteSettings? routeSettings,
+  Offset? anchorPoint,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    builder: builder,
+    isScrollControlled: isScrollControlled,
+    useSafeArea: useSafeArea,
+    isDismissible: isDismissible,
+    enableDrag: enableDrag,
+    showDragHandle: showDragHandle,
+    backgroundColor: backgroundColor,
+    barrierColor: barrierColor,
+    elevation: elevation,
+    shape: shape,
+    clipBehavior: clipBehavior,
+    constraints: constraints,
+    useRootNavigator: useRootNavigator,
+    routeSettings: routeSettings,
+    anchorPoint: anchorPoint,
+    sheetAnimationStyle: _ovSheetAnimationStyle(context),
+  );
+}
+
+/// [showDialog] with the shared OpenVault entrance.
+Future<T?> ovShowDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool barrierDismissible = true,
+  Color? barrierColor,
+  String? barrierLabel,
+  bool useSafeArea = true,
+  bool useRootNavigator = true,
+  RouteSettings? routeSettings,
+  Offset? anchorPoint,
+}) {
+  return showDialog<T>(
+    context: context,
+    builder: builder,
+    barrierDismissible: barrierDismissible,
+    barrierColor: barrierColor,
+    barrierLabel: barrierLabel,
+    useSafeArea: useSafeArea,
+    useRootNavigator: useRootNavigator,
+    routeSettings: routeSettings,
+    anchorPoint: anchorPoint,
+    animationStyle: _ovDialogAnimationStyle(context),
+  );
+}
+
+/// Light haptic for gesture milestones (swipe threshold, long-press).
+void ovHapticSelection() => HapticFeedback.selectionClick();
+
+/// Firmer haptic for destructive/confirming gesture milestones.
+void ovHapticMedium() => HapticFeedback.mediumImpact();

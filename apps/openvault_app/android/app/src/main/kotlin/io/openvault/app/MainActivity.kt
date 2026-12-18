@@ -15,7 +15,13 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import io.openvault.app.autofill.OpenVaultAutofillService
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import io.openvault.app.security.ClipboardClearReceiver
+import io.openvault.app.security.WatchtowerScanWorker
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +76,12 @@ class MainActivity : FlutterFragmentActivity() {
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     }
+                    result.success(true)
+                }
+
+                "setWatchtowerWeeklyScan" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: true
+                    setWatchtowerWeeklyScan(enabled)
                     result.success(true)
                 }
 
@@ -172,6 +184,42 @@ class MainActivity : FlutterFragmentActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * Weekly Sunday 09:00 Watchtower scan. WorkManager periodic work
+     * is inexact (flex window + Doze), and the worker only marks the
+     * scan due: the vault is locked/encrypted in the background, so
+     * the scan itself runs next time Watchtower opens while unlocked.
+     */
+    private fun setWatchtowerWeeklyScan(enabled: Boolean) {
+        val workManager = WorkManager.getInstance(applicationContext)
+        if (!enabled) {
+            workManager.cancelUniqueWork(WatchtowerScanWorker.UNIQUE_WORK_NAME)
+            return
+        }
+        val now = Calendar.getInstance()
+        val nextSunday = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            // Calendar.SUNDAY = 1; days until the coming Sunday.
+            val today = get(Calendar.DAY_OF_WEEK)
+            var add = (Calendar.SUNDAY - today + 7) % 7
+            if (add == 0 && timeInMillis <= now.timeInMillis) add = 7
+            add(Calendar.DAY_OF_YEAR, add)
+        }
+        val initialDelayMs = nextSunday.timeInMillis - now.timeInMillis
+        val request = PeriodicWorkRequestBuilder<WatchtowerScanWorker>(
+            7, TimeUnit.DAYS,
+            12, TimeUnit.HOURS,
+        ).setInitialDelay(initialDelayMs, TimeUnit.MILLISECONDS).build()
+        workManager.enqueueUniquePeriodicWork(
+            WatchtowerScanWorker.UNIQUE_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
     }
 
     private fun tryStartSettingsIntent(intent: Intent): Boolean =

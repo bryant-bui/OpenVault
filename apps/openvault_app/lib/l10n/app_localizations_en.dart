@@ -252,6 +252,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultNewFolder => 'New Folder';
 
   @override
+  String get vaultRenameFolder => 'Rename folder';
+
+  @override
+  String get vaultDeleteFolder => 'Delete folder';
+
+  @override
+  String get vaultDeleteFolderTitle => 'Delete this folder?';
+
+  @override
+  String vaultDeleteFolderBody(String name, int count) {
+    return 'Folder \'$name\' will be deleted. Its $count items are not deleted; they become unfiled.';
+  }
+
+  @override
+  String homeCountFolderItems(int count, String folder) {
+    return '$count items in $folder';
+  }
+
+  @override
   String get vaultEditItem => 'Edit Item';
 
   @override
@@ -311,6 +330,33 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get watchtowerWeak => 'Weak Passwords';
+
+  @override
+  String get homeAlertWeakShort => 'Weak password';
+
+  @override
+  String get homeAlertReusedShort => 'Reused password';
+
+  @override
+  String get homeAlertBreachedShort => 'Breached password';
+
+  @override
+  String get homeAlertEnable2FaShort => 'Enable 2FA';
+
+  @override
+  String get homeAlertPasskeyShort => 'Add Passkey';
+
+  @override
+  String get homeAlertPhishingShort => 'Fake website';
+
+  @override
+  String get homeZeroIssues => '0 issues';
+
+  @override
+  String get homeIssueUnit => 'issues';
+
+  @override
+  String get homeToFixUnit => 'to fix';
 
   @override
   String get watchtowerReused => 'Reused Passwords';
@@ -3788,7 +3834,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get watchtowerLocalScanOnlyHIBPNotChecked =>
-      'Local scan only — HIBP not checked without a remote session.';
+      'Local scan only — breach (HIBP) and phishing checks need a remote session.';
 
   @override
   String get watchtowerMarkAsUpdated => 'Mark as updated';
@@ -3812,8 +3858,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get watchtowerNow => 'Now';
 
   @override
-  String watchtowerNowPtsToFix(int score1000, int issuesCount) {
-    return 'Now · $score1000 pts · $issuesCount to fix';
+  String watchtowerNowPtsToFix(int score, int issuesCount) {
+    return 'Now · $score pts · $issuesCount to fix';
   }
 
   @override
@@ -3825,10 +3871,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get watchtowerPasskeyUpgradeAvailable => 'Passkey Upgrade Available';
+  String get watchtowerPasskeyUpgradeAvailable => 'Passkey support';
 
   @override
   String get watchtowerPhishingRisk => 'Phishing risk';
+
+  @override
+  String get watchtowerPhishing => 'Phishing';
 
   @override
   String get watchtowerRescan => 'Rescan';
@@ -4461,4 +4510,104 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autofillSetupStep3 => 'Confirm the system Autofill permission';
+
+  @override
+  String get settingsWatchtowerWeeklySundayScan =>
+      'Weekly Sunday Watchtower scan';
+
+  @override
+  String get settingsWatchtowerWeeklySundayScanSubtitle =>
+      'Sundays at 9 AM; scans when Watchtower opens while unlocked';
+
+  @override
+  String get watchtowerPoints => 'points';
+
+  @override
+  String watchtowerNextMilestone(String milestone) {
+    return 'Next milestone $milestone';
+  }
+
+  @override
+  String get watchtowerHowScanWorksTitle => 'Data scanning mechanism';
+
+  @override
+  String get watchtowerHowScanPasswordTitle =>
+      'Passwords never leave your system';
+
+  @override
+  String get watchtowerHowScanPasswordBody =>
+      'Your real passwords are never sent out for checking. Every check below is designed so nobody — not even your server — sees your passwords.';
+
+  @override
+  String get watchtowerHowScanBreachTitle => 'Breach check (HIBP)';
+
+  @override
+  String get watchtowerHowScanBreachBody =>
+      'The phone hashes each password (SHA-1) and sends only the first 5 characters of the hash, through your server, to Have I Been Pwned. The rest is matched on the phone — that is how a leak is detected without anyone seeing the real password.';
+
+  @override
+  String get watchtowerHowScanWeakReusedTitle => 'Weak & reused';
+
+  @override
+  String get watchtowerHowScanWeakReusedBody =>
+      'Checked entirely on the phone: how strong each password is, and whether one password is reused across accounts.';
+
+  @override
+  String get watchtowerHowScanTwoFaPasskeyTitle => '2FA & passkeys';
+
+  @override
+  String get watchtowerHowScanTwoFaPasskeyBody =>
+      'Checked against the supported-services directory from your server, to see which accounts have no 2FA yet and which services support passkeys.';
+
+  @override
+  String get watchtowerHowScanPhishingTitle => 'Phishing';
+
+  @override
+  String get watchtowerHowScanPhishingBody =>
+      'Your server downloads the public phishing domain list from Phishing.Database and sends that same generic list to the phone. The phone matches your vault domains locally, on the device: domains, page addresses and passwords — not even hashes of them — are never sent out. The list only covers recorded phishing sites, so no match does not guarantee a site is safe.';
+
+  @override
+  String get watchtowerHowScanScoreTitle => 'How the score works';
+
+  @override
+  String get watchtowerHowScanScoreBody =>
+      'Each login earns up to 100 points, minus its own issues (breached −80, phishing −80, weak −60, reused −50, missing 2FA −20, no passkey −10), summed with no cap.';
+
+  @override
+  String get homeCardsAndWallet => 'Cards & Wallet';
+
+  @override
+  String get homeNoExpiringItems => 'No expiring items';
+
+  @override
+  String get homeSwipeToLock => 'Swipe to lock';
+
+  @override
+  String get homeServerStorage => 'Server storage';
+
+  @override
+  String get homeStorageDocuments => 'Vault+ documents';
+
+  @override
+  String get homeStorageVaultItems => 'Vault items';
+
+  @override
+  String homeStorageUsedOfQuota(String used, String quota) {
+    return 'Documents using $used of $quota';
+  }
+
+  @override
+  String get homeStorageLoading => 'Loading storage…';
+
+  @override
+  String get homeStorageLocalMode => 'Local mode — no server connected';
+
+  @override
+  String get homeStorageError => 'Could not load server storage';
+
+  @override
+  String get homeStorageRetry => 'Retry';
+
+  @override
+  String get customizeServerStorage => 'Storage used on your server';
 }

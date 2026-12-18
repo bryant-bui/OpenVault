@@ -17,6 +17,20 @@ abstract final class NativeAndroidBridge {
     } catch (_) {}
   }
 
+  /// Schedules (or cancels) the weekly Sunday 09:00 Watchtower scan
+  /// reminder work. The background worker cannot decrypt the vault;
+  /// it only marks the scan due, and the scan itself runs the next
+  /// time Watchtower is opened while unlocked.
+  static Future<void> setWatchtowerWeeklyScan(bool enabled) async {
+    try {
+      await _channel.invokeMethod<bool>('setWatchtowerWeeklyScan', {
+        'enabled': enabled,
+      });
+    } on MissingPluginException {
+      // Non-Android / widget tests no-op cleanly.
+    } catch (_) {}
+  }
+
   static Future<void> copySensitive({
     required String label,
     required String value,

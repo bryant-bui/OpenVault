@@ -5,6 +5,7 @@ import '../../core/data/vault_item_models.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
+import '../../core/widgets/ov_animations.dart';
 
 class ItemGlassCircleButton extends StatelessWidget {
   const ItemGlassCircleButton({
@@ -25,21 +26,24 @@ class ItemGlassCircleButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: OvLiquidGlassSurface(
-        style: OvGlassStyle.pill,
-        showBorder: false,
-        isCircle: true,
-        tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
-        onTap: onTap,
-        child: Center(
-          child: Icon(
-            icon,
-            size: iconSize,
-            fill: fill,
-            color: iconColor ?? ov.onSurface,
+    return OvPressable(
+      pressedScale: 0.9,
+      child: SizedBox(
+        width: 40,
+        height: 40,
+        child: OvLiquidGlassSurface(
+          style: OvGlassStyle.pill,
+          showBorder: false,
+          isCircle: true,
+          tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+          onTap: onTap,
+          child: Center(
+            child: Icon(
+              icon,
+              size: iconSize,
+              fill: fill,
+              color: iconColor ?? ov.onSurface,
+            ),
           ),
         ),
       ),
@@ -164,7 +168,7 @@ Future<T?> showItemGlassSheet<T>({
   // Flush to the screen edges: full width, no side/bottom margin
   // (no SafeArea around the surface; the system bottom inset is
   // added to the inner bottom padding instead).
-  return showModalBottomSheet<T>(
+  return ovShowModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: false,

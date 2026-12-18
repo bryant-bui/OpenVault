@@ -149,19 +149,38 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/home',
-        pageBuilder: (context, state) =>
-            const NoTransitionPage(child: _ShellTabScaffold(tab: MainTab.home)),
+        // Tab switch: short fade + barely-there scale (dock included,
+        // no slide). Reduce-motion is honoured in buildTab.
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: const ValueKey('tab-home'),
+          transitionDuration: OvPageTransition.tabFadeDuration,
+          reverseTransitionDuration: OvPageTransition.tabFadeDuration,
+          transitionsBuilder: OvPageTransition.buildTab,
+          child: const _ShellTabScaffold(tab: MainTab.home),
+        ),
       ),
       GoRoute(
         path: '/vault-plus',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: _ShellTabScaffold(tab: MainTab.vaultPlus),
+        // Tab switch: short fade + barely-there scale (dock included,
+        // no slide). Reduce-motion is honoured in buildTab.
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: const ValueKey('tab-vaultPlus'),
+          transitionDuration: OvPageTransition.tabFadeDuration,
+          reverseTransitionDuration: OvPageTransition.tabFadeDuration,
+          transitionsBuilder: OvPageTransition.buildTab,
+          child: const _ShellTabScaffold(tab: MainTab.vaultPlus),
         ),
       ),
       GoRoute(
         path: '/items',
-        pageBuilder: (context, state) => const NoTransitionPage(
-          child: _ShellTabScaffold(tab: MainTab.items),
+        // Tab switch: short fade + barely-there scale (dock included,
+        // no slide). Reduce-motion is honoured in buildTab.
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: const ValueKey('tab-items'),
+          transitionDuration: OvPageTransition.tabFadeDuration,
+          reverseTransitionDuration: OvPageTransition.tabFadeDuration,
+          transitionsBuilder: OvPageTransition.buildTab,
+          child: const _ShellTabScaffold(tab: MainTab.items),
         ),
       ),
       GoRoute(
@@ -437,19 +456,6 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       },
       onNewItem: () {
         showNewItemPickerSheet(context);
-      },
-      onTriggerQuickAction: (action) {
-        switch (action) {
-          case QuickMenuAction.lock:
-            ref.read(authStateProvider.notifier).lockVault();
-            context.go('/auth/unlock');
-          case QuickMenuAction.generator:
-            context.push('/generator');
-          case QuickMenuAction.qrScanner:
-            context.push('/totp/link');
-          case QuickMenuAction.settings:
-            context.push('/settings');
-        }
       },
       body: body,
       tourOverlay: showMobileTour

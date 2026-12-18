@@ -15,6 +15,7 @@ import '../../core/widgets/liquid_glass_surface.dart';
 import '../../core/widgets/vault_door_reveal.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_animations.dart';
 
 List<BoxShadow> _royalOrbShadow(OpenVaultThemeTokens ov) => [
   BoxShadow(
@@ -128,7 +129,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
     if (_isRegister) {
       final recoveryCode = ref.read(authStateProvider).recoveryKitCode;
       if (recoveryCode != null && recoveryCode.isNotEmpty) {
-        await showDialog<void>(
+        await ovShowDialog<void>(
           context: context,
           barrierDismissible: false,
           builder: (_) => _RecoveryKitDialog(code: recoveryCode),
@@ -1803,61 +1804,68 @@ class _PrimaryActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return Material(
-      color: ov.primaryContainer,
-      borderRadius: BorderRadius.circular(borderRadius),
-      child: InkWell(
-        onTap: onTap,
+    return OvPressable(
+      pressedScale: 0.98,
+      child: Material(
+        color: ov.primaryContainer,
         borderRadius: BorderRadius.circular(borderRadius),
-        child: Ink(
-          padding: const EdgeInsets.symmetric(
-            vertical: OvSpacing.gutterMd,
-            horizontal: OvSpacing.gutterMd,
-          ),
-          decoration: BoxDecoration(
-            color: ov.primaryContainer,
-            borderRadius: BorderRadius.circular(borderRadius),
-            boxShadow: _royalOrbShadow(ov),
-          ),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              minHeight: ((height ?? 48) - OvSpacing.gutterMd * 2).clamp(
-                0.0,
-                double.infinity,
-              ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(borderRadius),
+          child: Ink(
+            padding: const EdgeInsets.symmetric(
+              vertical: OvSpacing.gutterMd,
+              horizontal: OvSpacing.gutterMd,
             ),
-            child: Center(
-              child: busy
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: ov.onPrimary,
-                      ),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (iconBefore != null) ...[
-                          Icon(iconBefore, size: 18, color: ov.onPrimary),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                        ],
-                        Flexible(
-                          child: Text(
-                            label,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(color: ov.onPrimary),
+            decoration: BoxDecoration(
+              color: ov.primaryContainer,
+              borderRadius: BorderRadius.circular(borderRadius),
+              boxShadow: _royalOrbShadow(ov),
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: ((height ?? 48) - OvSpacing.gutterMd * 2).clamp(
+                  0.0,
+                  double.infinity,
+                ),
+              ),
+              child: Center(
+                child: OvSwitcher(
+                  child: busy
+                      ? SizedBox(
+                          key: const ValueKey('busy'),
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: ov.onPrimary,
                           ),
+                        )
+                      : Row(
+                          key: const ValueKey('idle'),
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (iconBefore != null) ...[
+                              Icon(iconBefore, size: 18, color: ov.onPrimary),
+                              const SizedBox(width: OvSpacing.gutterSm),
+                            ],
+                            Flexible(
+                              child: Text(
+                                label,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(color: ov.onPrimary),
+                              ),
+                            ),
+                            if (iconAfter != null) ...[
+                              const SizedBox(width: OvSpacing.gutterSm),
+                              Icon(iconAfter, size: 18, color: ov.onPrimary),
+                            ],
+                          ],
                         ),
-                        if (iconAfter != null) ...[
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Icon(iconAfter, size: 18, color: ov.onPrimary),
-                        ],
-                      ],
-                    ),
+                ),
+              ),
             ),
           ),
         ),

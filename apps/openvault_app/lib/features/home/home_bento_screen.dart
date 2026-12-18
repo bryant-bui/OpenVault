@@ -20,7 +20,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'home_customize_sheet.dart';
 
-enum _HomeContextTab { overview, work, personal, finance, alerts }
+enum _HomeContextTab { overview, work, personal, finance, folder }
 
 class _HomeContextConfig {
   const _HomeContextConfig({
@@ -31,10 +31,6 @@ class _HomeContextConfig {
     required this.delta,
     required this.deltaIsPositive,
     required this.badge,
-    required this.leftLabel,
-    required this.leftValue,
-    required this.rightLabel,
-    required this.rightValue,
     required this.searchHint,
     required this.cardIcon,
     required this.cardIconColor,
@@ -51,10 +47,6 @@ class _HomeContextConfig {
   final String delta;
   final bool deltaIsPositive;
   final String badge;
-  final String leftLabel;
-  final String leftValue;
-  final String rightLabel;
-  final String rightValue;
   final String searchHint;
   final IconData cardIcon;
   final Color cardIconColor;
@@ -74,6 +66,9 @@ class _WavePoint {
     required this.deltaPositive,
     required this.badge,
     required this.tooltipLabel,
+    required this.label,
+    required this.healthy,
+    required this.total,
   });
 
   final double xFrac;
@@ -84,6 +79,12 @@ class _WavePoint {
   final bool deltaPositive;
   final String badge;
   final String tooltipLabel;
+
+  /// Category name + healthy/total counts, shown as the headline
+  /// number while this point is selected on the chart.
+  final String label;
+  final int healthy;
+  final int total;
 }
 
 class HomeBentoScreen extends ConsumerStatefulWidget {
@@ -95,6 +96,7 @@ class HomeBentoScreen extends ConsumerStatefulWidget {
 
 class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   _HomeContextTab _contextTab = _HomeContextTab.overview;
+  String? _selectedFolderId;
   bool _recentExpanded = true;
   bool _frequentExpanded = true;
   int _totpIndex = 0;
@@ -102,17 +104,17 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   int _scrubIndex = 4;
   bool _hasScrubbed = false;
   bool _isRescanningHero = false;
+  double _avatarDragX = 0;
+  bool _avatarDragging = false;
+  bool _avatarThresholdHit = false;
   bool _justCheckedHero = false;
 
   String? _copiedFavItemId;
   bool _totpCopied = false;
-  bool _genCopied = false;
 
-  late String _quickGenPassword;
   Timer? _totpTicker;
   Timer? _favCopyTimer;
   Timer? _totpCopyTimer;
-  Timer? _genCopyTimer;
   Timer? _rescanTimer1;
   Timer? _rescanTimer2;
   int _remainingSeconds = 30;
@@ -120,7 +122,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   @override
   void initState() {
     super.initState();
-    _quickGenPassword = _generateQuickPassword();
     _remainingSeconds = _computeRemaining();
     _totpTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -136,7 +137,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     _totpTicker?.cancel();
     _favCopyTimer?.cancel();
     _totpCopyTimer?.cancel();
-    _genCopyTimer?.cancel();
     _rescanTimer1?.cancel();
     _rescanTimer2?.cancel();
     super.dispose();
@@ -145,32 +145,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   int _computeRemaining() {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     return 30 - (nowSec % 30);
-  }
-
-  String _generateQuickPassword({bool digitsOnly = false}) {
-    if (digitsOnly) {
-      final r = math.Random.secure();
-      final p1 = (100 + r.nextInt(900)).toString();
-      final p2 = (100 + r.nextInt(900)).toString();
-      return '$p1 $p2';
-    }
-    try {
-      return RustCryptoBridge.instance.generateRandomPassword(
-        length: 10,
-        upper: true,
-        lower: true,
-        digits: true,
-        symbols: true,
-      );
-    } catch (_) {
-      const digits = '23456789';
-      const chars =
-          'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#%^&*';
-      final pool = digitsOnly ? digits : chars;
-      final len = digitsOnly ? 6 : 12;
-      final rng = math.Random.secure();
-      return List.generate(len, (_) => pool[rng.nextInt(pool.length)]).join();
-    }
   }
 
   String? _totpCodeFor(VaultItem? item) {
@@ -202,21 +176,17 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         _HomeContextTab.work => l10n.homeWork,
         _HomeContextTab.personal => l10n.homePersonal,
         _HomeContextTab.finance => l10n.homeFinance,
-        _HomeContextTab.alerts => l10n.homeTabAlerts,
+        _HomeContextTab.folder => l10n.vaultFolder,
       };
 
-  void _selectContextTab(_HomeContextTab next) {
-    if (_contextTab == next) return;
+  void _selectContextTab(_HomeContextTab next, {String? folderId}) {
+    if (_contextTab == next && _selectedFolderId == folderId) return;
     setState(() {
       _contextTab = next;
+      _selectedFolderId = folderId;
       _favPage = 0;
       _hasScrubbed = false;
       _scrubIndex = 4;
-      if (next == _HomeContextTab.finance) {
-        _quickGenPassword = _generateQuickPassword(digitsOnly: true);
-      } else {
-        _quickGenPassword = _generateQuickPassword();
-      }
     });
   }
 
@@ -252,10 +222,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         return active
             .where((i) => ids.contains(i.folderId))
             .toList(growable: false);
-      case _HomeContextTab.alerts:
-        final flaggedIds = watchtower.findings.map((f) => f.itemId).toSet();
+      case _HomeContextTab.folder:
+        // Any folder created in Vault appears here automatically:
+        // the filter is the folder itself, matched by id.
         return active
-            .where((i) => flaggedIds.contains(i.id))
+            .where((i) => i.folderId == _selectedFolderId)
             .toList(growable: false);
     }
   }
@@ -268,10 +239,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   ) {
     final active = vault.activeItems;
     final totpItems = vault.totpItems;
-    final passkeyCount = active.fold<int>(
-      0,
-      (acc, item) => acc + item.passkeys.length,
-    );
     String gradeFor(int p) {
       if (p >= 90) return l10n.homeExcellent;
       if (p >= 80) return l10n.homeScoreStrong;
@@ -280,34 +247,30 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     }
 
     final hasLogins = watchtower.totalLogins > 0;
-    final score1000 = (watchtower.score * 10).clamp(0, 1000);
-    final pct = (score1000 / 10).round();
-    final scoreLabel = hasLogins ? '$score1000' : '—';
-    final scoreBadge = hasLogins ? gradeFor(pct) : (l10n.homeNoDataYet);
+    // Uncapped points total (100 per healthy login, summed); the
+    // grade still comes from the quality share behind it.
+    final scoreLabel = hasLogins
+        ? formatWatchtowerScore(watchtower.score, l10n.localeName)
+        : '—';
+    final scoreBadge = hasLogins
+        ? gradeFor((watchtower.healthRatio * 100).round())
+        : (l10n.homeNoDataYet);
     final tabItems = _filterItemsForTab(_contextTab, vault, watchtower);
-    final weakPlusReused = watchtower.weakCount + watchtower.reusedCount;
     final contextTotp =
         tabItems.where((i) => i.hasTotp).firstOrNull ??
-        ((_contextTab == _HomeContextTab.overview ||
-                    _contextTab == _HomeContextTab.alerts) &&
-                totpItems.isNotEmpty
+        (_contextTab == _HomeContextTab.overview && totpItems.isNotEmpty
             ? totpItems[_totpIndex % totpItems.length]
             : null);
-
     switch (_contextTab) {
       case _HomeContextTab.overview:
         return _HomeContextConfig(
           subtitle: l10n.homeCountItemsProtected(active.length),
           eyebrow: l10n.homeSecurityScore,
           score: scoreLabel,
-          unit: '/ 1000',
+          unit: l10n.watchtowerPoints,
           delta: '',
           deltaIsPositive: true,
           badge: scoreBadge,
-          leftLabel: l10n.homeActionNeeded,
-          leftValue: l10n.homeWeakAndReused(weakPlusReused),
-          rightLabel: l10n.homeAuthReady,
-          rightValue: '${totpItems.length} TOTP · $passkeyCount Key',
           searchHint: l10n.homeSearchPasswordsTwoFa,
           cardIcon: Symbols.star,
           cardIconColor: ov.warning,
@@ -320,23 +283,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         );
 
       case _HomeContextTab.work:
-        final workTotps = tabItems.where((i) => i.hasTotp).length;
-        final workKeys = tabItems.fold<int>(
-          0,
-          (acc, i) => acc + i.passkeys.length,
-        );
         return _HomeContextConfig(
           subtitle: l10n.homeCountWorkItems(tabItems.length),
           eyebrow: l10n.homeWorkSecurity,
           score: scoreLabel,
-          unit: '/ 1000',
+          unit: l10n.watchtowerPoints,
           delta: '',
           deltaIsPositive: true,
           badge: scoreBadge,
-          leftLabel: l10n.homeActionNeeded,
-          leftValue: l10n.homeWeakAndReused(weakPlusReused),
-          rightLabel: l10n.homeTeamAuth,
-          rightValue: '$workTotps TOTP · $workKeys Key',
           searchHint: l10n.homeSearchSSHAPIKeyGitHub,
           cardIcon: Symbols.star,
           cardIconColor: ov.warning,
@@ -347,23 +301,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         );
 
       case _HomeContextTab.personal:
-        final personalTotps = tabItems.where((i) => i.hasTotp).length;
-        final personalKeys = tabItems.fold<int>(
-          0,
-          (acc, i) => acc + i.passkeys.length,
-        );
         return _HomeContextConfig(
           subtitle: l10n.homeCountPersonalItems(tabItems.length),
           eyebrow: l10n.homePersonalSecurity,
           score: scoreLabel,
-          unit: '/ 1000',
+          unit: l10n.watchtowerPoints,
           delta: '',
           deltaIsPositive: true,
           badge: scoreBadge,
-          leftLabel: l10n.homeReview,
-          leftValue: l10n.homeWeakCountWeak(watchtower.weakCount),
-          rightLabel: 'Passkey',
-          rightValue: '$personalTotps TOTP · $personalKeys Key',
           searchHint: l10n.homeSearchGmailWiFiDocs,
           cardIcon: Symbols.star,
           cardIconColor: ov.warning,
@@ -374,23 +319,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         );
 
       case _HomeContextTab.finance:
-        final financeTotps = tabItems.where((i) => i.hasTotp).length;
-        final financeKeys = tabItems.fold<int>(
-          0,
-          (acc, i) => acc + i.passkeys.length,
-        );
         return _HomeContextConfig(
           subtitle: l10n.homeCountFinanceItems(tabItems.length),
           eyebrow: l10n.homeFinanceProtection,
           score: scoreLabel,
-          unit: '/ 1000',
+          unit: l10n.watchtowerPoints,
           delta: '',
           deltaIsPositive: true,
           badge: scoreBadge,
-          leftLabel: l10n.homeActionNeeded,
-          leftValue: l10n.homeWeakAndReused(weakPlusReused),
-          rightLabel: l10n.homeAuthReady,
-          rightValue: '$financeTotps TOTP · $financeKeys Key',
           searchHint: l10n.homeSearchBankCardsWallets,
           cardIcon: Symbols.account_balance,
           cardIconColor: ov.primary,
@@ -400,32 +336,135 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           showFrequent: true,
         );
 
-      case _HomeContextTab.alerts:
+      case _HomeContextTab.folder:
+        final folderName =
+            vault.folders
+                .where((f) => f.id == _selectedFolderId)
+                .firstOrNull
+                ?.name ??
+            l10n.vaultFolder;
         return _HomeContextConfig(
-          subtitle: l10n.homeAlertsToResolveHighPriority(
-            watchtower.totalIssues,
-          ),
-          eyebrow: l10n.homeActionItems,
-          score: '${watchtower.totalIssues}',
-          unit: l10n.homeAlerts,
-          delta: l10n.watchtower,
-          deltaIsPositive: watchtower.totalIssues == 0,
-          badge: watchtower.totalIssues == 0
-              ? (l10n.homeAllClear)
-              : (l10n.homeActionNeededBadge),
-          leftLabel: l10n.watchtowerWeak,
-          leftValue: l10n.homeWeakCountAccounts(watchtower.weakCount),
-          rightLabel: l10n.homeReused,
-          rightValue: l10n.homeReusedCountAccounts(watchtower.reusedCount),
-          searchHint: l10n.homeSearchWeakReusedOrBreached,
-          cardIcon: Symbols.gpp_maybe,
-          cardIconColor: ov.error,
-          cardTitle: l10n.homeFixPasswords,
+          subtitle: l10n.homeCountFolderItems(tabItems.length, folderName),
+          eyebrow: folderName,
+          score: scoreLabel,
+          unit: l10n.watchtowerPoints,
+          delta: '',
+          deltaIsPositive: true,
+          badge: scoreBadge,
+          searchHint: l10n.homeSearchPasswordsTwoFa,
+          cardIcon: Symbols.folder_open,
+          cardIconColor: ov.primary,
+          cardTitle: folderName,
           items: tabItems,
           totpItem: contextTotp,
-          showFrequent: false,
+          showFrequent: true,
         );
     }
+  }
+
+  /// Smart-alert slides for the two hero footer tiles: the six
+  /// Watchtower comprehensive-check categories, in Watchtower order,
+  /// with plain counts. Categories that only a remote/phishing scan
+  /// can know stay null (shown as '—') until that scan has run —
+  /// never a fake zero.
+  List<_AlertSlide> _alertSlidesFor(
+    WatchtowerSummary watchtower,
+    AppLocalizations l10n,
+    OpenVaultThemeTokens ov, {
+    required bool remoteScanned,
+    required bool phishingScanned,
+  }) {
+    _AlertSlide slide(
+      IconData icon,
+      String label,
+      int? count,
+      Color severity,
+    ) => _AlertSlide(
+      icon: icon,
+      label: label,
+      count: count,
+      color: count == null
+          ? ov.onSurfaceVariant
+          : (count > 0 ? severity : ov.success),
+    );
+    return [
+      slide(
+        Symbols.phishing,
+        l10n.homeAlertPhishingShort,
+        phishingScanned ? watchtower.phishingCount : null,
+        ov.error,
+      ),
+      slide(
+        Symbols.verified_user,
+        l10n.homeAlertBreachedShort,
+        remoteScanned ? watchtower.breachedCount : null,
+        ov.error,
+      ),
+      slide(
+        Symbols.password,
+        l10n.homeAlertWeakShort,
+        watchtower.weakCount,
+        ov.error,
+      ),
+      slide(
+        Symbols.content_copy,
+        l10n.homeAlertReusedShort,
+        watchtower.reusedCount,
+        ov.warning,
+      ),
+      slide(
+        Symbols.phonelink_lock,
+        l10n.homeAlertEnable2FaShort,
+        remoteScanned ? watchtower.missingTotpCount : null,
+        ov.warning,
+      ),
+      slide(
+        Symbols.passkey,
+        l10n.homeAlertPasskeyShort,
+        remoteScanned ? watchtower.missingPasskeyCount : null,
+        ov.primary,
+      ),
+    ];
+  }
+
+  /// Urgent slides for the 'Cần xử lý' hero tile: the exact
+  /// findings Watchtower lists under 'Cần xử lý ngay', one slide
+  /// per affected account/issue — not a copy of the comprehensive
+  /// categories on the neighbouring tile.
+  List<_AlertSlide> _urgentSlidesFor(
+    WatchtowerSummary watchtower,
+    AppLocalizations l10n,
+    OpenVaultThemeTokens ov,
+  ) {
+    return [
+      for (final finding in watchtower.findings)
+        _AlertSlide(
+          icon: switch (finding.kind) {
+            WatchtowerIssueKind.missingTotp => Symbols.phonelink_lock,
+            WatchtowerIssueKind.missingPasskey => Symbols.passkey,
+            WatchtowerIssueKind.phishingRisk => Symbols.phishing,
+            WatchtowerIssueKind.breachedPassword => Symbols.verified_user,
+            WatchtowerIssueKind.reusedPassword => Symbols.content_copy,
+            WatchtowerIssueKind.weakPassword => Symbols.password,
+          },
+          label: switch (finding.kind) {
+            WatchtowerIssueKind.weakPassword => l10n.homeAlertWeakShort,
+            WatchtowerIssueKind.reusedPassword => l10n.homeAlertReusedShort,
+            WatchtowerIssueKind.breachedPassword => l10n.homeAlertBreachedShort,
+            WatchtowerIssueKind.missingTotp => l10n.homeAlertEnable2FaShort,
+            WatchtowerIssueKind.missingPasskey => l10n.homeAlertPasskeyShort,
+            WatchtowerIssueKind.phishingRisk => l10n.homeAlertPhishingShort,
+          },
+          count: 1,
+          value: finding.itemName,
+          color: switch (finding.kind) {
+            WatchtowerIssueKind.reusedPassword ||
+            WatchtowerIssueKind.missingTotp => ov.warning,
+            WatchtowerIssueKind.missingPasskey => ov.primary,
+            _ => ov.error,
+          },
+        ),
+    ];
   }
 
   /// Real per-category security coverage for the hero wave.
@@ -455,6 +494,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           deltaPositive: true,
           badge: l10n.homeNoDataYet,
           tooltipLabel: l10n.homeNoLoginAccountsYet,
+          label: l10n.homeNoLoginAccountsYet,
+          healthy: 0,
+          total: 0,
         ),
       ];
     }
@@ -513,9 +555,31 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               healthy,
               total,
             ),
+            label: label,
+            healthy: healthy,
+            total: total,
           );
         }(),
     ];
+  }
+
+  /// Human-readable byte size (B/KB/MB/GB/TB), locale decimal mark.
+  String _formatStorageBytes(int bytes, String locale) {
+    if (bytes < 1024) return '$bytes B';
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    var value = bytes / 1024;
+    var unit = units.first;
+    for (final u in units) {
+      unit = u;
+      if (value < 1024 || u == units.last) break;
+      value /= 1024;
+    }
+    var text = value >= 100
+        ? value.round().toString()
+        : value.toStringAsFixed(1);
+    if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
+    if (locale.startsWith('vi')) text = text.replaceAll('.', ',');
+    return '$text $unit';
   }
 
   void _triggerHeroRescan() {
@@ -541,7 +605,12 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     });
   }
 
-  void _snapWaveToX(double dx, double width, List<_WavePoint> points) {
+  void _snapWaveToX(
+    double dx,
+    double width,
+    List<_WavePoint> points, {
+    bool toggle = false,
+  }) {
     if (width <= 0) return;
     final rel = (dx / width).clamp(0.0, 1.0);
     var bestIdx = 0;
@@ -554,8 +623,13 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       }
     }
     setState(() {
-      _scrubIndex = bestIdx;
-      _hasScrubbed = true;
+      // Tapping the already-selected point again returns to the total.
+      if (toggle && _hasScrubbed && _scrubIndex == bestIdx) {
+        _hasScrubbed = false;
+      } else {
+        _scrubIndex = bestIdx;
+        _hasScrubbed = true;
+      }
     });
   }
 
@@ -589,20 +663,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     setState(() => _totpCopied = true);
     _totpCopyTimer = Timer(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _totpCopied = false);
-    });
-  }
-
-  void _triggerGenCopy(AppLocalizations l10n) {
-    ref
-        .read(clipboardCountdownProvider.notifier)
-        .copySensitive(
-          label: l10n.homeGeneratedPassword,
-          value: _quickGenPassword,
-        );
-    _genCopyTimer?.cancel();
-    setState(() => _genCopied = true);
-    _genCopyTimer = Timer(const Duration(milliseconds: 1400), () {
-      if (mounted) setState(() => _genCopied = false);
     });
   }
 
@@ -1029,13 +1089,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     final vault = ref.watch(vaultStateProvider);
     final clipboard = ref.watch(clipboardCountdownProvider);
     final homeLayout = ref.watch(homeLayoutProvider);
+    final storageAsync = ref.watch(serverStorageProvider);
     final globalWatchtower = ref
         .read(vaultStateProvider.notifier)
         .computeWatchtower();
     // Score, wave and tiles follow the selected filter category.
-    // Tổng quan and Cần xử lý are whole-vault views.
+    // Tổng quan is the whole-vault view.
     final categoryIds = switch (_contextTab) {
-      _HomeContextTab.overview || _HomeContextTab.alerts => null,
+      _HomeContextTab.overview => null,
       _ => _filterItemsForTab(
         _contextTab,
         vault,
@@ -1070,9 +1131,31 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     );
     final activePoint = wavePoints[_scrubIndex.clamp(0, wavePoints.length - 1)];
 
-    // Score + badge stay stable while scrubbing the wave; the selected
-    // metric is shown in the caption row above the chart instead.
-    final displayedScore = cfg.score;
+    // Hero footer smart alerts (both tiles): comprehensive-check
+    // categories for the selected filter tab. All-zero (and fully
+    // scanned) shows the green all-clear state instead of a carousel.
+    final wtRepo = ref.read(vaultStateProvider.notifier);
+    final alertSlides = _alertSlidesFor(
+      watchtower,
+      l10n,
+      ov,
+      remoteScanned: wtRepo.watchtowerRemoteScanned,
+      phishingScanned: wtRepo.watchtowerPhishingScanned,
+    );
+    final alertAllClear = alertSlides.every((slide) => slide.count == 0);
+    // 'Cần xử lý' tile mirrors Watchtower's 'Cần xử lý ngay' list.
+    final urgentSlides = _urgentSlidesFor(watchtower, l10n, ov);
+    final urgentAllClear = urgentSlides.isEmpty;
+
+    // Headline number: total score normally; while a chart point is
+    // selected it shows that category's healthy count (labelled by
+    // the eyebrow + '/ total' unit). Tapping the point again, or
+    // switching tab, returns to the total.
+    final displayedScoreValue = _hasScrubbed
+        ? activePoint.healthy
+        : watchtower.score;
+    final displayedEyebrow = _hasScrubbed ? activePoint.label : cfg.eyebrow;
+    final displayedUnit = _hasScrubbed ? '/ ${activePoint.total}' : cfg.unit;
     final displayedDelta = cfg.delta;
     final displayedDeltaPos = cfg.deltaIsPositive;
     final String displayedBadge;
@@ -1084,41 +1167,57 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       displayedBadge = cfg.badge;
     }
 
-    // Left Bento Card Pagination — items/page follows available height
-    // (Bùi 2026-12-17: fill the card instead of fixed 3 with empty space).
+    // Favorites pagination is computed inside the card from its real
+    // available height (LayoutBuilder), so the rows always fill the
+    // card instead of a fixed count leaving empty space.
     final screenH = MediaQuery.sizeOf(context).height;
-    final favPageSize = screenH >= 820 ? 5 : (screenH >= 700 ? 4 : 3);
     final listItems = cfg.items;
-    final pages = <List<VaultItem>>[];
-    for (var i = 0; i < listItems.length; i += favPageSize) {
-      pages.add(
-        listItems.sublist(i, math.min(i + favPageSize, listItems.length)),
-      );
-    }
-    final safePageCount = math.max(1, pages.length);
-    final currentFavPage = _favPage.clamp(0, safePageCount - 1);
 
     // 2FA Tile values
     final totpItems = vault.totpItems;
     final activeTotp =
         cfg.totpItem ??
         (totpItems.isEmpty ? null : totpItems[_totpIndex % totpItems.length]);
-    final rawTotpCode = _contextTab == _HomeContextTab.alerts
-        ? null
-        : _totpCodeFor(activeTotp);
-    final totpCodeFormatted = _contextTab == _HomeContextTab.alerts
-        ? (l10n.homeDisabled)
-        : (rawTotpCode == null ? '— —' : _formatTotp(rawTotpCode));
+    final rawTotpCode = _totpCodeFor(activeTotp);
+    final totpCodeFormatted = rawTotpCode == null
+        ? '— —'
+        : _formatTotp(rawTotpCode);
 
-    // Frequent (top 4) & Recent (top 2). Dedupe first so a duplicated
+    // Frequent & Recent (6 each). Dedupe first so a duplicated
     // vault entry never shows twice in the same widget.
     final homeItems = _dedupeHomeItems(vault.activeItems);
 
     // Frequent keeps the deduped vault order; recent is newest first.
-    final frequentItems = homeItems.take(4).toList(growable: false);
+    final frequentItems = homeItems.take(6).toList(growable: false);
     final recentSorted = List<VaultItem>.from(homeItems)
       ..sort((a, b) => (b.revisionDate ?? '').compareTo(a.revisionDate ?? ''));
-    final topRecent = recentSorted.take(2).toList(growable: false);
+    final topRecent = recentSorted.take(6).toList(growable: false);
+
+    // Every non-default folder gets its own Home filter pill, so a
+    // folder created in Vault shows up here without extra setup.
+    // The three default folders already have fixed tabs above.
+    final defaultFolderIds = <String>{};
+    for (final aliases in const [
+      ['công việc', 'work'],
+      ['cá nhân', 'personal'],
+      ['tài chính', 'finance'],
+    ]) {
+      final match = vault.folders
+          .where((f) => aliases.contains(f.name.trim().toLowerCase()))
+          .firstOrNull;
+      if (match != null) defaultFolderIds.add(match.id);
+    }
+    final extraFolders = vault.folders
+        .where((f) => !defaultFolderIds.contains(f.id))
+        .toList(growable: false);
+    // If the selected folder was renamed it stays selected (matched
+    // by id); if it was deleted, fall back to Tổng quan.
+    if (_contextTab == _HomeContextTab.folder &&
+        !vault.folders.any((f) => f.id == _selectedFolderId)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _selectContextTab(_HomeContextTab.overview);
+      });
+    }
 
     return SafeArea(
       bottom: false,
@@ -1169,23 +1268,143 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              AccountAvatar(
-                                email: auth.email,
-                                displayName: profileName,
-                                avatarBase64: auth.avatarBase64,
-                                size: 32,
+                              // Swipe avatar left->right to lock.
+                              // Avatar follows the finger; past the
+                              // 56px threshold (haptic) releasing
+                              // locks, releasing early springs back.
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragStart: (_) => setState(() {
+                                  _avatarDragging = true;
+                                  _avatarThresholdHit = false;
+                                }),
+                                onHorizontalDragUpdate: (d) {
+                                  final next = (_avatarDragX + d.delta.dx)
+                                      .clamp(0.0, 72.0);
+                                  if (next >= 56 && !_avatarThresholdHit) {
+                                    _avatarThresholdHit = true;
+                                    ovHapticMedium();
+                                  }
+                                  setState(() => _avatarDragX = next);
+                                },
+                                onHorizontalDragEnd: (_) {
+                                  final shouldLock = _avatarDragX >= 56;
+                                  setState(() {
+                                    _avatarDragging = false;
+                                    _avatarDragX = 0;
+                                    _avatarThresholdHit = false;
+                                  });
+                                  if (shouldLock) {
+                                    ref
+                                        .read(authStateProvider.notifier)
+                                        .lockVault();
+                                  }
+                                },
+                                onHorizontalDragCancel: () => setState(() {
+                                  _avatarDragging = false;
+                                  _avatarDragX = 0;
+                                  _avatarThresholdHit = false;
+                                }),
+                                child: AnimatedContainer(
+                                  duration: _avatarDragging
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 280),
+                                  curve: Curves.easeOutBack,
+                                  transform: Matrix4.translationValues(
+                                    _avatarDragX,
+                                    0,
+                                    0,
+                                  ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      AccountAvatar(
+                                        email: auth.email,
+                                        displayName: profileName,
+                                        avatarBase64: auth.avatarBase64,
+                                        size: 32,
+                                      ),
+                                      Positioned(
+                                        right: -3,
+                                        bottom: -3,
+                                        child: Container(
+                                          width: 14,
+                                          height: 14,
+                                          decoration: BoxDecoration(
+                                            color: ov.primaryContainer,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: Icon(
+                                            Symbols.lock,
+                                            size: 9,
+                                            color: ov.onPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 110,
+                              // Fade the name + swipe hint out as the
+                              // avatar drags right, so the moving avatar
+                              // never overlaps visible text. The hint
+                              // fades first (gone halfway to the 56px
+                              // lock threshold); the whole column is
+                              // gone at the threshold. Layout size is
+                              // kept, so the pill does not jump, and the
+                              // fade back matches the avatar spring.
+                              AnimatedOpacity(
+                                duration: _avatarDragging
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 280),
+                                curve: Curves.easeOut,
+                                opacity: (1 - _avatarDragX / 56).clamp(
+                                  0.0,
+                                  1.0,
                                 ),
-                                child: Text(
-                                  profileName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: ov.onSurface),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 110,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        profileName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(color: ov.onSurface),
+                                      ),
+                                      AnimatedOpacity(
+                                        duration: _avatarDragging
+                                            ? Duration.zero
+                                            : const Duration(milliseconds: 280),
+                                        curve: Curves.easeOut,
+                                        opacity: (1 - _avatarDragX / 28).clamp(
+                                          0.0,
+                                          1.0,
+                                        ),
+                                        child: Text(
+                                          l10n.homeSwipeToLock,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                fontSize: 9,
+                                                color: ov.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
@@ -1229,11 +1448,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 children: [
-                  for (
-                    var idx = 0;
-                    idx < _HomeContextTab.values.length;
-                    idx++
-                  ) ...[
+                  for (var idx = 0; idx < 4; idx++) ...[
                     if (idx > 0) const SizedBox(width: OvSpacing.gutterSm),
                     Builder(
                       builder: (context) {
@@ -1257,6 +1472,47 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                               alignment: Alignment.center,
                               child: Text(
                                 _contextTabLabel(tab, l10n),
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      color: selected
+                                          ? ov.onPrimary
+                                          : ov.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                  for (final folder in extraFolders) ...[
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    Builder(
+                      builder: (context) {
+                        final selected =
+                            _contextTab == _HomeContextTab.folder &&
+                            _selectedFolderId == folder.id;
+                        return Material(
+                          color: selected
+                              ? ov.primaryContainer
+                              : ov.surfaceContainerLowest.withValues(
+                                  alpha: 0.78,
+                                ),
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                            onTap: () => _selectContextTab(
+                              _HomeContextTab.folder,
+                              folderId: folder.id,
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterLg,
+                                vertical: OvSpacing.gutterSm,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                folder.name,
                                 style: Theme.of(context).textTheme.labelLarge
                                     ?.copyWith(
                                       color: selected
@@ -1384,7 +1640,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        cfg.eyebrow.toUpperCase(),
+                                        displayedEyebrow.toUpperCase(),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: Theme.of(context)
@@ -1406,8 +1662,21 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                               CrossAxisAlignment.baseline,
                                           textBaseline: TextBaseline.alphabetic,
                                           children: [
-                                            Text(
-                                              displayedScore,
+                                            OvCountUpText(
+                                              // One-shot count-up on first
+                                              // Home open (OvCountUpText
+                                              // honours reduce-motion);
+                                              // value changes animate
+                                              // between total/category.
+                                              value: displayedScoreValue,
+                                              formatter: (v) => _hasScrubbed
+                                                  ? '$v'
+                                                  : (watchtower.totalLogins == 0
+                                                        ? '—'
+                                                        : formatWatchtowerScore(
+                                                            v,
+                                                            l10n.localeName,
+                                                          )),
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .displayLarge
@@ -1422,7 +1691,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                               width: OvSpacing.gutterSm,
                                             ),
                                             Text(
-                                              cfg.unit,
+                                              displayedUnit,
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .bodyMedium
@@ -1583,6 +1852,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   d.localPosition.dx,
                                   constraints.maxWidth,
                                   wavePoints,
+                                  toggle: true,
                                 ),
                                 onHorizontalDragStart: (d) => _snapWaveToX(
                                   d.localPosition.dx,
@@ -1637,71 +1907,17 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             ),
                             child: IntrinsicHeight(
                               child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Expanded(
-                                    child: InkWell(
-                                      onTap: () =>
-                                          _contextTab == _HomeContextTab.alerts
-                                          ? context.push(
-                                              '/watchtower?filter=weak',
-                                            )
-                                          : _selectContextTab(
-                                              _HomeContextTab.alerts,
-                                            ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(
-                                          OvSpacing.gutterMd,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Icon(
-                                                  Symbols.gpp_maybe,
-                                                  size: 16,
-                                                  color: ov.error,
-                                                ),
-                                                const SizedBox(
-                                                  width: OvSpacing.gutterXs,
-                                                ),
-                                                Expanded(
-                                                  child: Text(
-                                                    cfg.leftLabel,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .labelSmall
-                                                        ?.copyWith(
-                                                          color: ov
-                                                              .onSurfaceVariant,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(
-                                              height: OvSpacing.gutterXs,
-                                            ),
-                                            Text(
-                                              cfg.leftValue,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium
-                                                  ?.copyWith(
-                                                    fontFeatures: const [
-                                                      FontFeature.tabularFigures(),
-                                                    ],
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                                    child: _SmartAlertTile(
+                                      slides: urgentSlides,
+                                      allClear: urgentAllClear,
+                                      allClearTitle:
+                                          l10n.watchtowerNeedsActionNow,
+                                      allClearBody: l10n.watchtowerAllStable,
+                                      startIndex: 0,
+                                      onTap: () => context.push('/watchtower'),
                                     ),
                                   ),
                                   VerticalDivider(
@@ -1711,67 +1927,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     ),
                                   ),
                                   Expanded(
-                                    child: InkWell(
-                                      onTap: () =>
-                                          _contextTab == _HomeContextTab.alerts
-                                          ? context.push(
-                                              '/watchtower?filter=reused',
-                                            )
-                                          : context.push('/totp'),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(
-                                          OvSpacing.gutterMd,
-                                        ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Row(
-                                              children: [
-                                                Icon(
-                                                  Symbols.fingerprint,
-                                                  size: 16,
-                                                  color: ov.primary,
-                                                ),
-                                                const SizedBox(
-                                                  width: OvSpacing.gutterXs,
-                                                ),
-                                                Expanded(
-                                                  child: Text(
-                                                    cfg.rightLabel,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .labelSmall
-                                                        ?.copyWith(
-                                                          color: ov
-                                                              .onSurfaceVariant,
-                                                        ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                            const SizedBox(
-                                              height: OvSpacing.gutterXs,
-                                            ),
-                                            Text(
-                                              cfg.rightValue,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium
-                                                  ?.copyWith(
-                                                    fontFeatures: const [
-                                                      FontFeature.tabularFigures(),
-                                                    ],
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
+                                    child: _SmartAlertTile(
+                                      slides: alertSlides,
+                                      allClear: alertAllClear,
+                                      allClearTitle:
+                                          l10n.watchtowerComprehensiveAudit,
+                                      allClearBody: l10n.homeZeroIssues,
+                                      hideAllClearCheck: true,
+                                      emphasizeCount: true,
+                                      startIndex: 0,
+                                      onTap: () => context.push('/watchtower'),
                                     ),
                                   ),
                                 ],
@@ -1798,8 +1963,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             customBorder: const CircleBorder(),
                             onTap: () => context.push('/generator'),
                             child: Container(
-                              width: 48,
-                              height: 48,
+                              width: 36,
+                              height: 36,
                               decoration: BoxDecoration(shape: BoxShape.circle),
                               alignment: Alignment.center,
                               child: Icon(
@@ -1903,267 +2068,316 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   ),
                 ],
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      OvSpacing.gutterLg,
-                      OvSpacing.gutterLg,
-                      OvSpacing.gutterLg,
-                      OvSpacing.gutterSm,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          cfg.cardIcon,
-                          size: 18,
-                          fill: 1.0,
-                          color: cfg.cardIconColor,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        Expanded(
-                          child: Text(
-                            cfg.cardTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.titleMedium,
+              // Rows/page follows the card's actual height: however
+              // tall the bento row is, Favorites fills it with as
+              // many rows as fit (swipe for the next page), instead
+              // of a fixed count leaving a blank gap at the bottom.
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final cardHeight = constraints.hasBoundedHeight
+                      ? constraints.maxHeight
+                      : 320.0;
+                  final textScale =
+                      MediaQuery.textScalerOf(context).scale(10) / 10;
+                  // One row: two text lines + vertical padding/divider.
+                  final rowHeight = 36 * textScale + 9;
+                  final headerHeight =
+                      OvSpacing.gutterMd + 24 * textScale + OvSpacing.gutterXs;
+                  final footerHeight = 12 + 18 * textScale;
+                  int rowsFor(double pagerHeight) =>
+                      ((cardHeight -
+                                  headerHeight -
+                                  footerHeight -
+                                  pagerHeight) /
+                              rowHeight)
+                          .floor()
+                          .clamp(3, 8);
+                  var favPageSize = rowsFor(12 + 20 * textScale);
+                  if (listItems.length <= favPageSize) {
+                    // No pager needed: reclaim its height for rows.
+                    favPageSize = rowsFor(0);
+                  }
+                  final safePageCount = math.max(
+                    1,
+                    (listItems.length / favPageSize).ceil(),
+                  );
+                  final currentFavPage = _favPage.clamp(0, safePageCount - 1);
+                  final pageItems = listItems.isEmpty
+                      ? const <VaultItem>[]
+                      : listItems.sublist(
+                          currentFavPage * favPageSize,
+                          math.min(
+                            (currentFavPage + 1) * favPageSize,
+                            listItems.length,
                           ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterSm,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: ov.secondaryContainer.withValues(
-                              alpha: 0.75,
-                            ),
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                          ),
-                          child: Text(
-                            '${listItems.length}',
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(
-                                  color: ov.primary,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Swipeable 3-item pages (auto-sizes for large font scales)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 0),
-                    child: listItems.isEmpty
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterLg,
-                                vertical: OvSpacing.gutterMd,
-                              ),
-                              child: Text(
-                                l10n.vaultEmptyTitle,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: ov.onSurfaceVariant),
-                              ),
-                            ),
-                          )
-                        : GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onHorizontalDragEnd: safePageCount <= 1
-                                ? null
-                                : (details) {
-                                    final v = details.primaryVelocity ?? 0;
-                                    if (v < -150) {
-                                      setState(() {
-                                        _favPage =
-                                            (currentFavPage + 1) %
-                                            safePageCount;
-                                      });
-                                    } else if (v > 150) {
-                                      setState(() {
-                                        _favPage =
-                                            (currentFavPage -
-                                                1 +
-                                                safePageCount) %
-                                            safePageCount;
-                                      });
-                                    }
-                                  },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterLg,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  for (
-                                    var i = 0;
-                                    i < pages[currentFavPage].length;
-                                    i++
-                                  ) ...[
-                                    if (i > 0)
-                                      Divider(
-                                        height: 1,
-                                        color: ov.outlineVariant.withValues(
-                                          alpha: 0.35,
-                                        ),
-                                      ),
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 7,
-                                      ),
-                                      child: _buildFavBentoRow(
-                                        item: pages[currentFavPage][i],
-                                        ov: ov,
-                                        isAlertMode:
-                                            _contextTab ==
-                                            _HomeContextTab.alerts,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                  ),
-
-                  // Horizontal Swipe Pager Indicator
-                  if (safePageCount > 1)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterLg,
-                        vertical: 6,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              for (var i = 0; i < safePageCount; i++) ...[
-                                if (i > 0) const SizedBox(width: 4),
-                                AnimatedContainer(
-                                  duration: OvMotion.stateChange,
-                                  width: i == currentFavPage ? 16 : 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: i == currentFavPage
-                                        ? ov.primaryContainer
-                                        : ov.outlineVariant.withValues(
-                                            alpha: 0.80,
-                                          ),
-                                    borderRadius: BorderRadius.circular(
-                                      OvRadius.full,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                            onTap: () {
-                              setState(() {
-                                _favPage = (currentFavPage + 1) % safePageCount;
-                              });
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  if (currentFavPage >= safePageCount - 1) ...[
-                                    Icon(
-                                      Symbols.chevron_left,
-                                      size: 15,
-                                      color: ov.primary,
-                                    ),
-                                    Text(
-                                      l10n.homeBack,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            fontSize: 11,
-                                            color: ov.primary,
-                                          ),
-                                    ),
-                                  ] else ...[
-                                    Text(
-                                      l10n.homeSwipe,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            fontSize: 11,
-                                            color: ov.primary,
-                                          ),
-                                    ),
-                                    Icon(
-                                      Symbols.chevron_right,
-                                      size: 15,
-                                      color: ov.primary,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  const Spacer(),
-                  // Footer Link Row: Xem tất cả
-                  Material(
-                    color: ov.surfaceContainerLow.withValues(alpha: 0.55),
-                    child: InkWell(
-                      onTap: () => context.push('/favorites'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterLg,
-                          vertical: OvSpacing.gutterSm,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            top: BorderSide(
-                              color: ov.outlineVariant.withValues(alpha: 0.35),
-                            ),
-                          ),
+                        );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          OvSpacing.gutterMd,
+                          OvSpacing.gutterMd,
+                          OvSpacing.gutterMd,
+                          OvSpacing.gutterXs,
                         ),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              l10n.homeViewAll,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(color: ov.primary),
-                            ),
                             Icon(
-                              Symbols.chevron_right,
+                              cfg.cardIcon,
                               size: 18,
-                              color: ov.primary,
+                              fill: 1.0,
+                              color: cfg.cardIconColor,
+                            ),
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            Expanded(
+                              child: Text(
+                                cfg.cardTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.titleMedium,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterSm,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ov.secondaryContainer.withValues(
+                                  alpha: 0.75,
+                                ),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
+                              ),
+                              child: Text(
+                                '${listItems.length}',
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: ov.primary,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                              ),
                             ),
                           ],
                         ),
                       ),
-                    ),
-                  ),
-                ],
+                      Expanded(
+                        child: pageItems.isEmpty
+                            ? Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: OvSpacing.gutterLg,
+                                    vertical: OvSpacing.gutterMd,
+                                  ),
+                                  child: Text(
+                                    l10n.vaultEmptyTitle,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(color: ov.onSurfaceVariant),
+                                  ),
+                                ),
+                              )
+                            : GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onHorizontalDragEnd: safePageCount <= 1
+                                    ? null
+                                    : (details) {
+                                        final v = details.primaryVelocity ?? 0;
+                                        if (v < -150) {
+                                          setState(() {
+                                            _favPage =
+                                                (currentFavPage + 1) %
+                                                safePageCount;
+                                          });
+                                        } else if (v > 150) {
+                                          setState(() {
+                                            _favPage =
+                                                (currentFavPage -
+                                                    1 +
+                                                    safePageCount) %
+                                                safePageCount;
+                                          });
+                                        }
+                                      },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: OvSpacing.gutterMd,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      for (var i = 0; i < pageItems.length; i++)
+                                        Expanded(
+                                          child: Column(
+                                            children: [
+                                              if (i > 0)
+                                                Divider(
+                                                  height: 1,
+                                                  color: ov.outlineVariant
+                                                      .withValues(alpha: 0.35),
+                                                ),
+                                              Expanded(
+                                                child: Center(
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 4,
+                                                        ),
+                                                    child: _buildFavBentoRow(
+                                                      item: pageItems[i],
+                                                      ov: ov,
+                                                      isAlertMode: false,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
+                      // Horizontal Swipe Pager Indicator
+                      if (safePageCount > 1)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterLg,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  for (var i = 0; i < safePageCount; i++) ...[
+                                    if (i > 0) const SizedBox(width: 4),
+                                    AnimatedContainer(
+                                      duration: OvMotion.stateChange,
+                                      width: i == currentFavPage ? 16 : 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: i == currentFavPage
+                                            ? ov.primaryContainer
+                                            : ov.outlineVariant.withValues(
+                                                alpha: 0.80,
+                                              ),
+                                        borderRadius: BorderRadius.circular(
+                                          OvRadius.full,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
+                                onTap: () {
+                                  setState(() {
+                                    _favPage =
+                                        (currentFavPage + 1) % safePageCount;
+                                  });
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 2,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (currentFavPage >=
+                                          safePageCount - 1) ...[
+                                        Icon(
+                                          Symbols.chevron_left,
+                                          size: 15,
+                                          color: ov.primary,
+                                        ),
+                                        Text(
+                                          l10n.homeBack,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                fontSize: 11,
+                                                color: ov.primary,
+                                              ),
+                                        ),
+                                      ] else ...[
+                                        Text(
+                                          l10n.homeSwipe,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                fontSize: 11,
+                                                color: ov.primary,
+                                              ),
+                                        ),
+                                        Icon(
+                                          Symbols.chevron_right,
+                                          size: 15,
+                                          color: ov.primary,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      // Footer Link Row: Xem tất cả
+                      Material(
+                        color: ov.surfaceContainerLow.withValues(alpha: 0.55),
+                        child: InkWell(
+                          onTap: () => context.push('/favorites'),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterMd,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                top: BorderSide(
+                                  color: ov.outlineVariant.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  l10n.homeViewAll,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(color: ov.primary),
+                                ),
+                                Icon(
+                                  Symbols.chevron_right,
+                                  size: 18,
+                                  color: ov.primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             );
 
             final totpTile = Container(
-              constraints: const BoxConstraints(minHeight: 144),
+              constraints: const BoxConstraints(minHeight: 116),
               decoration: BoxDecoration(
                 color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(OvRadius.xl),
@@ -2182,7 +2396,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   borderRadius: BorderRadius.circular(OvRadius.xl),
                   onTap: () => context.push('/totp'),
                   child: Padding(
-                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                    padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2313,127 +2527,217 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ),
             );
 
-            final quickGenTile = Container(
-              constraints: const BoxConstraints(minHeight: 144),
-              decoration: BoxDecoration(
-                color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
-                borderRadius: BorderRadius.circular(OvRadius.xl),
-                boxShadow: [
-                  BoxShadow(
-                    color: ov.secondary.withValues(alpha: 0.14),
-                    blurRadius: 32,
-                    offset: const Offset(0, 14),
+            // Server storage tile (replaces the old 'Sắp hết hạn'
+            // tile in this slot): real usage measured by the user's
+            // server — Vault+ documents (R2) + encrypted vault
+            // payloads (D1). Loading / local-mode / error states are
+            // shown honestly; no placeholder numbers.
+            Widget storageStateBody(IconData icon, String message) {
+              return Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 26, color: ov.onPrimaryContainer),
+                  const SizedBox(height: 8),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: ov.onPrimaryContainer),
                   ),
                 ],
-              ),
-              child: Material(
-                color: Colors.transparent,
+              );
+            }
+
+            final storageTile = Container(
+              constraints: const BoxConstraints(minHeight: 116),
+              decoration: BoxDecoration(
+                color: ov.primary,
                 borderRadius: BorderRadius.circular(OvRadius.xl),
-                child: InkWell(
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(OvRadius.xl),
+                child: Material(
+                  color: Colors.transparent,
                   borderRadius: BorderRadius.circular(OvRadius.xl),
-                  onTap: () => context.push('/generator'),
-                  child: Padding(
-                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: ov.secondaryContainer.withValues(
-                                    alpha: 0.75,
-                                  ),
-                                  borderRadius: BorderRadius.circular(
-                                    OvRadius.full,
-                                  ),
-                                ),
-                                child: Text(
-                                  _contextTab == _HomeContextTab.finance
-                                      ? (l10n.homePIN)
-                                      : (_contextTab == _HomeContextTab.alerts
-                                            ? (l10n.homeNew)
-                                            : (l10n.homeQuickGen)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        fontSize: 11,
-                                        color: ov.primary,
-                                      ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Container(
-                              width: 24,
-                              height: 24,
-                              decoration: BoxDecoration(
-                                color: ov.successSoft,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                Symbols.verified_user,
-                                size: 14,
-                                fill: 1.0,
-                                color: ov.success,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(OvRadius.xl),
+                    onTap: () => context.push('/vault-plus'),
+                    child: CustomPaint(
+                      painter: _StorageRadarPainter(dotColor: ov.onPrimary),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Row(
                               children: [
-                                Expanded(
-                                  child: Text(
-                                    _contextTab == _HomeContextTab.finance
-                                        ? (l10n.home6DigitRandom)
-                                        : (l10n.homeRandom),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(color: ov.onSurfaceVariant),
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: ov.surfaceBright.withValues(
+                                      alpha: 0.20,
+                                    ),
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.lg,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Symbols.cloud,
+                                    size: 18,
+                                    color: ov.onPrimary,
                                   ),
                                 ),
-                                _MiniCircleIconBtn(
-                                  icon: Symbols.refresh,
-                                  onTap: () => setState(() {
-                                    _quickGenPassword = _generateQuickPassword(
-                                      digitsOnly:
-                                          _contextTab ==
-                                          _HomeContextTab.finance,
-                                    );
-                                  }),
-                                  ov: ov,
+                                const SizedBox(width: OvSpacing.gutterSm),
+                                Expanded(
+                                  child: Text(
+                                    l10n.homeServerStorage,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(color: ov.onPrimary),
+                                  ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 2),
-                            SyntaxColoredPasswordText(
-                              password: _quickGenPassword,
-                              fontSize: 14.5,
-                              maxLines: 1,
+                            const SizedBox(height: 8),
+                            Expanded(
+                              child: storageAsync.when(
+                                loading: () => Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: ov.onPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      l10n.homeStorageLoading,
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: ov.onPrimaryContainer,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                                error: (error, _) => Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    storageStateBody(
+                                      Symbols.cloud_off,
+                                      l10n.homeStorageError,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(
+                                        OvRadius.full,
+                                      ),
+                                      onTap: () =>
+                                          ref.invalidate(serverStorageProvider),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        child: Text(
+                                          l10n.homeStorageRetry,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelLarge
+                                              ?.copyWith(color: ov.onPrimary),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                data: (usage) {
+                                  if (usage == null) {
+                                    return storageStateBody(
+                                      Symbols.cloud_off,
+                                      l10n.homeStorageLocalMode,
+                                    );
+                                  }
+                                  final quota = usage.documentsQuotaBytes;
+                                  final quotaFraction = quota > 0
+                                      ? (usage.documentsR2Bytes / quota).clamp(
+                                          0.0,
+                                          1.0,
+                                        )
+                                      : 0.0;
+                                  return Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        alignment: Alignment.centerLeft,
+                                        child: Text(
+                                          _formatStorageBytes(
+                                            usage.totalBytes,
+                                            l10n.localeName,
+                                          ),
+                                          maxLines: 1,
+                                          style: OpenVaultTheme.monoStyle(
+                                            fontSize: 26,
+                                            fontWeight: FontWeight.w800,
+                                            color: ov.onPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(
+                                          OvRadius.full,
+                                        ),
+                                        child: LinearProgressIndicator(
+                                          value: quotaFraction,
+                                          minHeight: 6,
+                                          backgroundColor: ov.onPrimary
+                                              .withValues(alpha: 0.25),
+                                          color: ov.onPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        l10n.homeStorageUsedOfQuota(
+                                          _formatStorageBytes(
+                                            usage.documentsR2Bytes,
+                                            l10n.localeName,
+                                          ),
+                                          _formatStorageBytes(
+                                            quota,
+                                            l10n.localeName,
+                                          ),
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: ov.onPrimaryContainer,
+                                            ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
                             ),
                           ],
                         ),
-                        _CopyPillButton(
-                          label: _genCopied
-                              ? (l10n.homeCopied)
-                              : (l10n.homeCopy),
-                          copied: _genCopied,
-                          onTap: () => _triggerGenCopy(l10n),
-                          ov: ov,
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -2453,10 +2757,19 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             totpTile
                           else if (id == HomeWidgetId.quickGenerator &&
                               showQuickGenTile)
-                            quickGenTile,
+                            storageTile,
                       ];
+                      // Definite bento height (scaled with font size):
+                      // Favorites fills it via LayoutBuilder, the two
+                      // right tiles split it evenly.
+                      final bentoTextScale =
+                          MediaQuery.textScalerOf(context).scale(10) / 10;
+                      final bentoHeight =
+                          (screenH * 0.46).clamp(316.0, 384.0) *
+                          bentoTextScale.clamp(1.0, 1.35);
                       if (showFavTile && rightTiles.isNotEmpty) {
-                        return IntrinsicHeight(
+                        return SizedBox(
+                          height: bentoHeight,
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -2486,7 +2799,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           ),
                         );
                       }
-                      if (showFavTile) return IntrinsicHeight(child: favCard);
+                      if (showFavTile) {
+                        return SizedBox(height: bentoHeight, child: favCard);
+                      }
                       return Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -3011,23 +3326,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
     return Column(
       children: [
-        Row(
-          children: [
-            Expanded(child: tileFor(0)),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Expanded(
-              child: items.length > 1 ? tileFor(1) : const SizedBox.shrink(),
-            ),
-          ],
-        ),
-        if (items.length > 2) ...[
-          const SizedBox(height: OvSpacing.gutterSm),
+        for (var row = 0; row * 2 < items.length; row++) ...[
+          if (row > 0) const SizedBox(height: OvSpacing.gutterSm),
           Row(
             children: [
-              Expanded(child: tileFor(2)),
+              Expanded(child: tileFor(row * 2)),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
-                child: items.length > 3 ? tileFor(3) : const SizedBox.shrink(),
+                child: items.length > row * 2 + 1
+                    ? tileFor(row * 2 + 1)
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
@@ -3152,16 +3460,19 @@ class _MiniCircleIconBtn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: ov.surfaceContainerLow,
-      shape: const CircleBorder(),
-      child: InkWell(
-        customBorder: const CircleBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          width: 20,
-          height: 20,
-          child: Icon(icon, size: 13, color: ov.onSurfaceVariant),
+    return OvPressable(
+      pressedScale: 0.88,
+      child: Material(
+        color: ov.surfaceContainerLow,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: Icon(icon, size: 13, color: ov.onSurfaceVariant),
+          ),
         ),
       ),
     );
@@ -3184,31 +3495,37 @@ class _CopyPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disabled = onTap == null;
-    return Opacity(
-      opacity: disabled ? 0.45 : 1.0,
-      child: Material(
-        color: copied ? ov.primaryContainer : ov.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-        child: InkWell(
+    return OvPressable(
+      pressedScale: 0.95,
+      child: Opacity(
+        opacity: disabled ? 0.45 : 1.0,
+        child: Material(
+          color: copied ? ov.primaryContainer : ov.surfaceContainerLow,
           borderRadius: BorderRadius.circular(OvRadius.full),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  copied ? Symbols.check : Symbols.content_copy,
-                  size: 14,
-                  color: copied ? ov.onPrimary : ov.primary,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: copied ? ov.onPrimary : ov.primary),
-                ),
-              ],
+          child: InkWell(
+            borderRadius: BorderRadius.circular(OvRadius.full),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  OvSwitcher(
+                    child: Icon(
+                      copied ? Symbols.check : Symbols.content_copy,
+                      key: ValueKey(copied),
+                      size: 14,
+                      color: copied ? ov.onPrimary : ov.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelSmall
+                        ?.copyWith(color: copied ? ov.onPrimary : ov.primary),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -3493,5 +3810,403 @@ class _HeroDualWavePainter extends CustomPainter {
       }
     }
     return false;
+  }
+}
+
+class _StorageRadarPainter extends CustomPainter {
+  const _StorageRadarPainter({required this.dotColor});
+  final Color dotColor;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dotPaint = Paint();
+    for (double y = 7; y < size.height; y += 14) {
+      for (double x = 7; x < size.width; x += 14) {
+        final fade = ((x / size.width) * 0.7 + 0.3).clamp(0.15, 0.9);
+        dotPaint.color = dotColor.withValues(alpha: 0.13 * fade);
+        canvas.drawCircle(Offset(x, y), 1.0, dotPaint);
+      }
+    }
+    final center = Offset(size.width * 0.84, size.height * 0.49);
+    for (final spec in [
+      (r: 18.0, a: 0.06, fill: true),
+      (r: 36.0, a: 0.16, fill: false),
+      (r: 62.0, a: 0.12, fill: false),
+      (r: 90.0, a: 0.08, fill: false),
+    ]) {
+      final paint = Paint()
+        ..color = dotColor.withValues(alpha: spec.a)
+        ..style = spec.fill ? PaintingStyle.fill : PaintingStyle.stroke
+        ..strokeWidth = 1.0;
+      canvas.drawCircle(center, spec.r, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StorageRadarPainter oldDelegate) =>
+      dotColor != oldDelegate.dotColor;
+}
+
+/// One comprehensive-check category on a hero smart-alert tile.
+/// [count] is null when that check has not scanned yet ('—').
+class _AlertSlide {
+  const _AlertSlide({
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.color,
+    this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final int? count;
+  final Color color;
+
+  /// Headline text when it is not the plain count (urgent findings
+  /// show the affected account name instead).
+  final String? value;
+}
+
+/// Hero footer smart-alert tile (Bùi 2026-12-18): auto-sliding
+/// carousel through the Watchtower comprehensive-check categories
+/// with counts, swipeable by hand; tap opens Watchtower. When every
+/// category is a known 0 it shows a green all-clear state instead.
+/// Auto-advance pauses while a finger is on the tile and is off
+/// under reduce-motion (swipe still works).
+class _SmartAlertTile extends StatefulWidget {
+  const _SmartAlertTile({
+    required this.slides,
+    required this.allClear,
+    required this.allClearTitle,
+    required this.allClearBody,
+    required this.startIndex,
+    required this.onTap,
+    this.emphasizeCount = false,
+    this.hideAllClearCheck = false,
+  });
+
+  final List<_AlertSlide> slides;
+  final bool allClear;
+  final String allClearTitle;
+  final String allClearBody;
+  final int startIndex;
+  final VoidCallback onTap;
+
+  /// Right tile: big count under the label, same fixed rows as
+  /// the left tile so both stay aligned slide to slide.
+  final bool emphasizeCount;
+  final bool hideAllClearCheck;
+
+  @override
+  State<_SmartAlertTile> createState() => _SmartAlertTileState();
+}
+
+class _SmartAlertTileState extends State<_SmartAlertTile> {
+  // Fixed geometry shared by both tiles (Bùi 2026-12-18): same tile
+  // height, label row and value row on every slide, so nothing jumps
+  // when labels or counts change. Labels are single-line ellipsis.
+  static const _tileHeight = 79.0;
+  static const _labelRowHeight = 18.0;
+  static const _valueRowHeight = 34.0;
+  static const _autoInterval = Duration(seconds: 5);
+
+  late final PageController _controller;
+  Timer? _timer;
+  late int _page;
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Start deep in an endless pager so swiping works both ways and
+    // the carousel loops without a jump back.
+    _page = widget.slides.length * 100 + widget.startIndex;
+    _controller = PageController(initialPage: _page);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _restartTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SmartAlertTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.allClear != widget.allClear) _restartTimer();
+  }
+
+  void _restartTimer() {
+    _timer?.cancel();
+    _timer = null;
+    if (widget.allClear || _reduceMotion || widget.slides.length < 2) return;
+    _timer = Timer.periodic(_autoInterval, (_) {
+      if (!mounted || !_controller.hasClients) return;
+      _controller.nextPage(
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+
+    if (widget.allClear) {
+      return InkWell(
+        onTap: widget.onTap,
+        child: SizedBox(
+          height: _tileHeight,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterMd),
+            child: Column(
+              children: [
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        height: _labelRowHeight,
+                        child: Row(
+                          children: [
+                            if (!widget.hideAllClearCheck) ...[
+                              Icon(
+                                Symbols.check_circle,
+                                size: 16,
+                                fill: 1,
+                                color: ov.success,
+                              ),
+                              const SizedBox(width: OvSpacing.gutterXs),
+                            ],
+                            Expanded(
+                              child: Text(
+                                widget.allClearTitle,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: OvSpacing.gutterXs),
+                      SizedBox(
+                        height: _valueRowHeight,
+                        child: Row(
+                          children: [
+                            if (!widget.hideAllClearCheck) ...[
+                              Icon(
+                                Symbols.check_circle,
+                                size: 20,
+                                fill: 1,
+                                color: ov.success,
+                              ),
+                              const SizedBox(width: OvSpacing.gutterSm),
+                            ],
+                            Expanded(
+                              child: Text(
+                                widget.allClearBody,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleMedium?.copyWith(
+                                  color: ov.success,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Reserve the carousel dots strip so all-clear content
+                // sits at the same height as sliding content.
+                const SizedBox(height: 5 + OvSpacing.gutterSm),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final activeIndex = _page % widget.slides.length;
+    return InkWell(
+      onTap: widget.onTap,
+      child: SizedBox(
+        height: _tileHeight,
+        child: Listener(
+          // Finger down pauses auto-slide; lifting restarts the
+          // interval so a manual swipe gets a full beat to read.
+          onPointerDown: (_) => _timer?.cancel(),
+          onPointerUp: (_) => _restartTimer(),
+          onPointerCancel: (_) => _restartTimer(),
+          child: Column(
+            children: [
+              Expanded(
+                child: PageView.builder(
+                  controller: _controller,
+                  onPageChanged: (page) => setState(() => _page = page),
+                  itemBuilder: (context, index) {
+                    final slide = widget.slides[index % widget.slides.length];
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OvSpacing.gutterMd,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            height: _labelRowHeight,
+                            child: Row(
+                              children: [
+                                Icon(slide.icon, size: 16, color: slide.color),
+                                const SizedBox(width: OvSpacing.gutterXs),
+                                Expanded(
+                                  child: Text(
+                                    slide.label,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: ov.onSurfaceVariant,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: OvSpacing.gutterXs),
+                          SizedBox(
+                            height: _valueRowHeight,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: widget.emphasizeCount
+                                        ? Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.baseline,
+                                            textBaseline:
+                                                TextBaseline.alphabetic,
+                                            children: [
+                                              Text(
+                                                slide.count?.toString() ?? '—',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: textTheme.headlineMedium
+                                                    ?.copyWith(
+                                                      color: slide.color,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      fontSize: 30,
+                                                      height: 1,
+                                                      fontFeatures: const [
+                                                        FontFeature.tabularFigures(),
+                                                      ],
+                                                    ),
+                                              ),
+                                              if (slide.count != null) ...[
+                                                const SizedBox(
+                                                  width: OvSpacing.gutterXs,
+                                                ),
+                                                Flexible(
+                                                  child: Text(
+                                                    slide.count == 0
+                                                        ? l10n.homeIssueUnit
+                                                        : l10n.homeToFixUnit,
+                                                    maxLines: 1,
+                                                    softWrap: false,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: textTheme.titleSmall
+                                                        ?.copyWith(
+                                                          color: slide.color,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          height: 1.15,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          )
+                                        : Text(
+                                            slide.value ??
+                                                slide.count?.toString() ??
+                                                '—',
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: textTheme.titleMedium
+                                                ?.copyWith(
+                                                  color: slide.color,
+                                                  fontWeight: FontWeight.w700,
+                                                  height: 1.15,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var i = 0; i < widget.slides.length; i++)
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        margin: const EdgeInsets.symmetric(horizontal: 2),
+                        width: i == activeIndex ? 14 : 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: i == activeIndex
+                              ? ov.primary
+                              : ov.outlineVariant,
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

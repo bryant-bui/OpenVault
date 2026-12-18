@@ -9,6 +9,7 @@ import '../../core/data/vault_item_models.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_animations.dart';
 
 /// Shared semantic category badge palette derived strictly from theme tokens.
 ({Color bg, Color fg}) ovKindPalette(
@@ -50,7 +51,7 @@ import '../../l10n/l10n_ext.dart';
 /// 1:1 Stitch Modal Bottom Sheet (`NEW_ITEM_PICKER.html` / `Thêm Mục Mới — Liquid Glass (Light)`).
 Future<void> showNewItemPickerSheet(BuildContext context) {
   final ov = context.ov;
-  return showModalBottomSheet<void>(
+  return ovShowModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: false,
@@ -349,40 +350,43 @@ class _PickerRow extends StatelessWidget {
     final palette = ovKindPalette(kind, ov);
     final textTheme = Theme.of(context).textTheme;
 
-    return InkWell(
-      onTap: onTap,
-      splashColor: Colors.transparent,
-      highlightColor: ov.primary.withValues(alpha: 0.06),
-      hoverColor: ov.primary.withValues(alpha: 0.06),
-      borderRadius: BorderRadius.circular(OvRadius.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterSm,
-          vertical: OvSpacing.gutterMd,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: palette.bg,
-                borderRadius: BorderRadius.circular(OvRadius.md),
+    return OvPressable(
+      pressedScale: 0.99,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: Colors.transparent,
+        highlightColor: ov.primary.withValues(alpha: 0.06),
+        hoverColor: ov.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(OvRadius.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterSm,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: palette.bg,
+                  borderRadius: BorderRadius.circular(OvRadius.md),
+                ),
+                alignment: Alignment.center,
+                child: Icon(kind.icon, size: 16, color: palette.fg),
               ),
-              alignment: Alignment.center,
-              child: Icon(kind.icon, size: 16, color: palette.fg),
-            ),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Expanded(
-              child: Text(
-                kind.labelL10n(l10n),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.labelLarge?.copyWith(color: ov.onSurface),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Text(
+                  kind.labelL10n(l10n),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelLarge?.copyWith(color: ov.onSurface),
+                ),
               ),
-            ),
-            Icon(Symbols.chevron_right, size: 16, color: ov.onSurfaceVariant),
-          ],
+              Icon(Symbols.chevron_right, size: 16, color: ov.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );

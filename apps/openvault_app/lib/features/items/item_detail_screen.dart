@@ -17,6 +17,7 @@ import '../../core/widgets/totp_countdown_ring.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'item_shared_widgets.dart';
+import '../../core/widgets/ov_animations.dart';
 
 Uri? parseLaunchableHttpUri(String raw) {
   final parsed = Uri.tryParse(raw.trim());
@@ -1153,7 +1154,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                           shape: const StadiumBorder(),
                         ),
                         onPressed: () async {
-                          final confirmed = await showDialog<bool>(
+                          final confirmed = await ovShowDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
                               shape: RoundedRectangleBorder(

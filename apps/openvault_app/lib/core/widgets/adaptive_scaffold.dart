@@ -14,7 +14,6 @@ class AdaptiveScaffold extends StatefulWidget {
     required this.onNewItem,
     required this.body,
     this.secondaryPane,
-    this.onTriggerQuickAction,
     this.showNavBar = true,
     this.backgroundMode = DynamicBackgroundMode.wave,
     this.backgroundEnabled = true,
@@ -26,7 +25,7 @@ class AdaptiveScaffold extends StatefulWidget {
   final VoidCallback onNewItem;
   final Widget body;
   final Widget? secondaryPane;
-  final ValueChanged<QuickMenuAction>? onTriggerQuickAction;
+
   final bool showNavBar;
   final DynamicBackgroundMode backgroundMode;
   final bool backgroundEnabled;
@@ -37,17 +36,12 @@ class AdaptiveScaffold extends StatefulWidget {
 }
 
 class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
-  bool _quickMenuOpen = false;
-  QuickMenuAction? _hoveredQuickAction;
-  Offset _addBtnCenter = Offset.zero;
-
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final width = MediaQuery.sizeOf(context).width;
     final isTwoPane = width >= 580;
-
     if (isTwoPane) {
       return Scaffold(
         backgroundColor: ov.background,
@@ -116,13 +110,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
         child: Stack(
           children: [
             Positioned.fill(child: widget.body),
-            if (widget.showNavBar) ...[
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: OpenVaultFooterBlurScrim(isNarrowCover: width < 360),
-              ),
+            if (widget.showNavBar)
               Positioned(
                 left: 0,
                 right: 0,
@@ -132,43 +120,9 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                     selectedTab: widget.selectedTab,
                     onSelect: widget.onSelectTab,
                     onNewItem: widget.onNewItem,
-                    quickMenuOpen: _quickMenuOpen,
-                    hoveredQuickAction: _hoveredQuickAction,
-                    onHoveredQuickActionChange: (action) =>
-                        setState(() => _hoveredQuickAction = action),
-                    onQuickMenuOpenChange: (open) => setState(() {
-                      _quickMenuOpen = open;
-                      if (!open) _hoveredQuickAction = null;
-                    }),
-                    onTriggerQuickAction: (action) {
-                      setState(() {
-                        _quickMenuOpen = false;
-                        _hoveredQuickAction = null;
-                      });
-                      widget.onTriggerQuickAction?.call(action);
-                    },
-                    onAddButtonCenterPositioned: (center) =>
-                        _addBtnCenter = center,
                   ),
                 ),
               ),
-              AddItemsRadialMenuOverlay(
-                visible: _quickMenuOpen,
-                anchorCenter: _addBtnCenter,
-                hoveredAction: _hoveredQuickAction,
-                onSelectAction: (action) {
-                  setState(() {
-                    _quickMenuOpen = false;
-                    _hoveredQuickAction = null;
-                  });
-                  widget.onTriggerQuickAction?.call(action);
-                },
-                onDismiss: () => setState(() {
-                  _quickMenuOpen = false;
-                  _hoveredQuickAction = null;
-                }),
-              ),
-            ],
             if (widget.tourOverlay != null) widget.tourOverlay!,
           ],
         ),

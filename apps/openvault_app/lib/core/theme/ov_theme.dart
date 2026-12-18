@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'ov_tokens.g.dart';
+import '../widgets/ov_animations.dart';
 
 export 'ov_tokens.g.dart';
 
@@ -314,6 +315,26 @@ abstract final class OpenVaultTheme {
         constraints: const BoxConstraints(maxWidth: double.infinity),
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        ),
+      ),
+      // Imperative MaterialPageRoute pushes share the go_router
+      // transition feel; dialogs stay flat white, no grey border.
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: OvPageTransitionsBuilder(),
+          TargetPlatform.iOS: OvPageTransitionsBuilder(),
+          TargetPlatform.macOS: OvPageTransitionsBuilder(),
+          TargetPlatform.windows: OvPageTransitionsBuilder(),
+          TargetPlatform.linux: OvPageTransitionsBuilder(),
+          TargetPlatform.fuchsia: OvPageTransitionsBuilder(),
+        },
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: tokens.surfaceContainerLowest,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(OvRadius.xl),
         ),
       ),
       dividerTheme: DividerThemeData(

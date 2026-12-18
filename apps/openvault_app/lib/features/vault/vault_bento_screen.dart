@@ -59,7 +59,7 @@ Future<bool> _confirmPermanentDelete(
   required String confirmLabel,
 }) async {
   final ov = context.ov;
-  final confirmed = await showDialog<bool>(
+  final confirmed = await ovShowDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: ov.surfaceContainerLowest,
@@ -95,19 +95,21 @@ class _CreateFolderDialog extends StatefulWidget {
     required this.labelText,
     required this.cancelText,
     required this.createText,
+    this.initialValue = '',
   });
 
   final String title;
   final String labelText;
   final String cancelText;
   final String createText;
+  final String initialValue;
 
   @override
   State<_CreateFolderDialog> createState() => _CreateFolderDialogState();
 }
 
 class _CreateFolderDialogState extends State<_CreateFolderDialog> {
-  final _ctrl = TextEditingController();
+  late final _ctrl = TextEditingController(text: widget.initialValue);
 
   @override
   void dispose() {
@@ -235,22 +237,25 @@ class _VaultAddOrb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return Material(
-      color: ov.primaryContainer,
-      shape: const CircleBorder(),
-      child: InkWell(
-        onTap: onTap,
-        customBorder: const CircleBorder(),
-        child: Ink(
-          width: 40,
-          height: 40,
-          decoration: BoxDecoration(
-            color: ov.primaryContainer,
-            shape: BoxShape.circle,
-            boxShadow: _vaultOrbShadow(ov),
-          ),
-          child: Center(
-            child: Icon(Symbols.add, size: 22, color: ov.onPrimary),
+    return OvPressable(
+      pressedScale: 0.92,
+      child: Material(
+        color: ov.primaryContainer,
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: Ink(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: ov.primaryContainer,
+              shape: BoxShape.circle,
+              boxShadow: _vaultOrbShadow(ov),
+            ),
+            child: Center(
+              child: Icon(Symbols.add, size: 22, color: ov.onPrimary),
+            ),
           ),
         ),
       ),
@@ -272,24 +277,27 @@ class _VaultFilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return Material(
-      color: selected
-          ? ov.primaryContainer
-          : ov.surfaceContainerLowest.withValues(alpha: 0.85),
-      borderRadius: BorderRadius.circular(OvRadius.full),
-      child: InkWell(
+    return OvPressable(
+      pressedScale: 0.95,
+      child: Material(
+        color: selected
+            ? ov.primaryContainer
+            : ov.surfaceContainerLowest.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(OvRadius.full),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterMd,
-            vertical: 6,
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(OvRadius.full),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterMd,
+              vertical: 6,
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+              ),
             ),
           ),
         ),
@@ -321,108 +329,111 @@ class _VaultItemRow extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final payload = _itemCopyPayload(item);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => context.push('/items/detail/${item.id}'),
-        onLongPress: () => _copyAndNotify(
-          context,
-          ref,
-          payload,
-          context.l10n.vaultNameCopied(item.name),
-        ),
-        borderRadius: BorderRadius.circular(OvRadius.lg),
-        highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
-        splashColor: Colors.transparent,
-        hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterSm,
-            vertical: OvSpacing.gutterMd,
+    return OvPressable(
+      pressedScale: 0.99,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => context.push('/items/detail/${item.id}'),
+          onLongPress: () => _copyAndNotify(
+            context,
+            ref,
+            payload,
+            context.l10n.vaultNameCopied(item.name),
           ),
-          child: Row(
-            children: [
-              BrandAvatar(
-                title: item.name,
-                customIconBase64: item.ovIcon,
-                domain: item.primaryDomain,
-                fallbackIcon: item.kind.icon,
-                preferKindIcon: item.kind != VaultItemKind.login,
-                size: 40,
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleMedium?.copyWith(
-                              color: ov.onSurface,
-                            ),
-                          ),
-                        ),
-                        if (item.hasPasskey) ...[
-                          const SizedBox(width: OvSpacing.gutterXs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: ov.secondaryContainer.withValues(
-                                alpha: 0.75,
-                              ),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              'Passkey',
-                              style: textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: ov.primary,
-                              ),
-                            ),
-                          ),
-                        ] else if (item.hasTotp) ...[
-                          const SizedBox(width: OvSpacing.gutterXs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: ov.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              '2FA',
-                              style: textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: ov.success,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.subtitleL10n(context.l10n),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: ov.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+          borderRadius: BorderRadius.circular(OvRadius.lg),
+          highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
+          splashColor: Colors.transparent,
+          hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterSm,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
+              children: [
+                BrandAvatar(
+                  title: item.name,
+                  customIconBase64: item.ovIcon,
+                  domain: item.primaryDomain,
+                  fallbackIcon: item.kind.icon,
+                  preferKindIcon: item.kind != VaultItemKind.login,
+                  size: 40,
                 ),
-              ),
-            ],
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: ov.onSurface,
+                              ),
+                            ),
+                          ),
+                          if (item.hasPasskey) ...[
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ov.secondaryContainer.withValues(
+                                  alpha: 0.75,
+                                ),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                'Passkey',
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: ov.primary,
+                                ),
+                              ),
+                            ),
+                          ] else if (item.hasTotp) ...[
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ov.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                '2FA',
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: ov.success,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        item.subtitleL10n(context.l10n),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -440,6 +451,9 @@ class VaultBentoScreen extends ConsumerStatefulWidget {
 
 class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
   int _cardIndex = 0;
+  double _avatarDragX = 0;
+  bool _avatarDragging = false;
+  bool _avatarThresholdHit = false;
 
   String _cardTail(VaultItem item) {
     final raw = item.cardNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
@@ -451,7 +465,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
 
   Future<void> _createFolderDialog() async {
     final l10n = AppLocalizations.of(context);
-    final name = await showDialog<String>(
+    final name = await ovShowDialog<String>(
       context: context,
       builder: (_) => _CreateFolderDialog(
         title: l10n.vaultNewFolder,
@@ -470,6 +484,101 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
         );
       }
     }
+  }
+
+  Future<void> _renameFolderDialog(VaultFolder folder) async {
+    final l10n = AppLocalizations.of(context);
+    final name = await ovShowDialog<String>(
+      context: context,
+      builder: (_) => _CreateFolderDialog(
+        title: l10n.vaultRenameFolder,
+        labelText: l10n.vaultFolderName,
+        cancelText: l10n.vaultCancel,
+        createText: l10n.vaultSaveItem,
+        initialValue: folder.name,
+      ),
+    );
+    if (name == null || name.isEmpty || name == folder.name) return;
+    final ok = await ref
+        .read(vaultStateProvider.notifier)
+        .syncRenameFolder(folder.id, name);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
+      );
+    }
+  }
+
+  Future<void> _deleteFolderDialog(VaultFolder folder, int count) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await _confirmPermanentDelete(
+      context,
+      title: l10n.vaultDeleteFolderTitle,
+      message: l10n.vaultDeleteFolderBody(folder.name, count),
+      confirmLabel: l10n.vaultDeleteFolder,
+    );
+    if (!confirmed) return;
+    final ok = await ref
+        .read(vaultStateProvider.notifier)
+        .syncDeleteFolder(folder.id);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
+      );
+    }
+  }
+
+  Future<void> _showFolderActions(VaultFolder folder, int count) async {
+    final ov = context.ov;
+    final l10n = AppLocalizations.of(context);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: ov.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(OvRadius.xl)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.gutterLg,
+            OvSpacing.gutterMd,
+            OvSpacing.gutterLg,
+            OvSpacing.gutterLg,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                folder.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(ctx).textTheme.titleMedium,
+              ),
+              const SizedBox(height: OvSpacing.gutterSm),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Symbols.edit, color: ov.primary),
+                title: Text(l10n.vaultRenameFolder),
+                onTap: () => Navigator.of(ctx).pop('rename'),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Symbols.delete, color: ov.error),
+                title: Text(
+                  l10n.vaultDeleteFolder,
+                  style: TextStyle(color: ov.error),
+                ),
+                onTap: () => Navigator.of(ctx).pop('delete'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'rename') await _renameFolderDialog(folder);
+    if (action == 'delete') await _deleteFolderDialog(folder, count);
   }
 
   String _profileFirstName(String email, AppLocalizations l10n) {
@@ -753,21 +862,122 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AccountAvatar(
-                      email: auth.email,
-                      displayName: firstName,
-                      avatarBase64: auth.avatarBase64,
-                      size: 32,
+                    // Swipe avatar left->right to lock, same as Home:
+                    // avatar follows the finger, past 56px (haptic)
+                    // releasing locks, releasing early springs back.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragStart: (_) => setState(() {
+                        _avatarDragging = true;
+                        _avatarThresholdHit = false;
+                      }),
+                      onHorizontalDragUpdate: (d) {
+                        final next = (_avatarDragX + d.delta.dx).clamp(
+                          0.0,
+                          72.0,
+                        );
+                        if (next >= 56 && !_avatarThresholdHit) {
+                          _avatarThresholdHit = true;
+                          ovHapticMedium();
+                        }
+                        setState(() => _avatarDragX = next);
+                      },
+                      onHorizontalDragEnd: (_) {
+                        final shouldLock = _avatarDragX >= 56;
+                        setState(() {
+                          _avatarDragging = false;
+                          _avatarDragX = 0;
+                          _avatarThresholdHit = false;
+                        });
+                        if (shouldLock) {
+                          ref.read(authStateProvider.notifier).lockVault();
+                        }
+                      },
+                      onHorizontalDragCancel: () => setState(() {
+                        _avatarDragging = false;
+                        _avatarDragX = 0;
+                        _avatarThresholdHit = false;
+                      }),
+                      child: AnimatedContainer(
+                        duration: _avatarDragging
+                            ? Duration.zero
+                            : const Duration(milliseconds: 280),
+                        curve: Curves.easeOutBack,
+                        transform: Matrix4.translationValues(
+                          _avatarDragX,
+                          0,
+                          0,
+                        ),
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            AccountAvatar(
+                              email: auth.email,
+                              displayName: firstName,
+                              avatarBase64: auth.avatarBase64,
+                              size: 32,
+                            ),
+                            Positioned(
+                              right: -3,
+                              bottom: -3,
+                              child: Container(
+                                width: 14,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  color: ov.primaryContainer,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Symbols.lock,
+                                  size: 9,
+                                  color: ov.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 96),
-                      child: Text(
-                        firstName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurface,
+                    // Name + hint fade out as the avatar drags right
+                    // so the moving avatar never overlaps visible text.
+                    AnimatedOpacity(
+                      duration: _avatarDragging
+                          ? Duration.zero
+                          : const Duration(milliseconds: 280),
+                      curve: Curves.easeOut,
+                      opacity: (1 - _avatarDragX / 56).clamp(0.0, 1.0),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 96),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              firstName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.onSurface,
+                              ),
+                            ),
+                            AnimatedOpacity(
+                              duration: _avatarDragging
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 280),
+                              curve: Curves.easeOut,
+                              opacity: (1 - _avatarDragX / 28).clamp(0.0, 1.0),
+                              child: Text(
+                                context.l10n.homeSwipeToLock,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 9,
+                                  color: ov.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -1340,6 +1550,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
       color: Colors.transparent,
       child: InkWell(
         onTap: () => context.push('/items/folder/${folder.id}'),
+        onLongPress: () => _showFolderActions(folder, count),
         borderRadius: BorderRadius.circular(OvRadius.xl),
         splashColor: Colors.transparent,
         highlightColor: ov.primary.withValues(alpha: 0.04),
@@ -1379,7 +1590,17 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   color: ov.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(width: OvSpacing.gutterXs),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                icon: Icon(
+                  Symbols.more_vert,
+                  size: 20,
+                  color: ov.onSurfaceVariant,
+                ),
+                onPressed: () => _showFolderActions(folder, count),
+              ),
               Icon(Symbols.chevron_right, size: 20, color: ov.onSurfaceVariant),
             ],
           ),
@@ -1461,18 +1682,21 @@ class _MiniCycleBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(OvRadius.full),
-      child: Container(
-        width: 24,
-        height: 24,
-        decoration: BoxDecoration(
-          color: ov.secondaryContainer.withValues(alpha: 0.60),
-          shape: BoxShape.circle,
+    return OvPressable(
+      pressedScale: 0.88,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        child: Container(
+          width: 24,
+          height: 24,
+          decoration: BoxDecoration(
+            color: ov.secondaryContainer.withValues(alpha: 0.60),
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(Symbols.chevron_right, size: 16, color: ov.primary),
         ),
-        alignment: Alignment.center,
-        child: Icon(Symbols.chevron_right, size: 16, color: ov.primary),
       ),
     );
   }

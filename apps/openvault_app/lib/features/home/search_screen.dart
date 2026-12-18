@@ -15,6 +15,7 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
 import '../items/item_shared_widgets.dart';
+import '../../core/widgets/ov_animations.dart';
 
 class VaultSearchScreen extends ConsumerStatefulWidget {
   const VaultSearchScreen({super.key});
@@ -1421,67 +1422,73 @@ class _CategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.secondary.withValues(alpha: 0.14),
-            blurRadius: 32,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-        child: InkWell(
+    return OvPressable(
+      pressedScale: 0.98,
+      child: Container(
+        decoration: BoxDecoration(
+          color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
           borderRadius: BorderRadius.circular(OvRadius.xl),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(OvSpacing.gutterMd),
-            child: Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: bg,
-                    borderRadius: BorderRadius.circular(OvRadius.standard),
+          boxShadow: [
+            BoxShadow(
+              color: ov.secondary.withValues(alpha: 0.14),
+              blurRadius: 32,
+              offset: const Offset(0, 14),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(OvRadius.xl),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(OvSpacing.gutterMd),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(OvRadius.standard),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      fill: fillIcon ? 1.0 : 0.0,
+                      color: fg,
+                    ),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    icon,
-                    size: 20,
-                    fill: fillIcon ? 1.0 : 0.0,
-                    color: fg,
-                  ),
-                ),
-                const SizedBox(width: OvSpacing.gutterSm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      Text(
-                        count,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelLarge,
                         ),
-                      ),
-                    ],
+                        Text(
+                          count,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: ov.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

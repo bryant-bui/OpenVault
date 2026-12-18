@@ -15,6 +15,7 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_animations.dart';
 
 /// 1:1 Stitch 3D Depth Wallet Stack supporting all 4 Financial categories:
 /// Payment Cards, Bank Accounts, Crypto Wallets, and 3D Membership Cards.
@@ -67,7 +68,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
 
   Future<void> _confirmDelete(VaultItem item) async {
     final l10n = context.l10n;
-    final ok = await showDialog<bool>(
+    final ok = await ovShowDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.walletDeleteThisCard),
@@ -426,8 +427,10 @@ class _VerticalSwipeRegionState extends State<_VerticalSwipeRegion>
             : avgVelocity;
         if (_verticalAxis == true) {
           if (dy < -30 || (dy < -12 && velocity < -500)) {
+            HapticFeedback.selectionClick();
             widget.onSwipeUp();
           } else if (dy > 30 || (dy > 12 && velocity > 500)) {
+            HapticFeedback.selectionClick();
             widget.onSwipeDown?.call();
           }
         }
@@ -474,6 +477,7 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
     with SingleTickerProviderStateMixin {
   late final AnimationController _spring;
   bool _dragging = false;
+  bool _thresholdBuzzed = false;
 
   double get _dx => _spring.value;
 
@@ -553,6 +557,7 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
           behavior: HitTestBehavior.translucent,
           onHorizontalDragStart: (_) {
             _dragging = true;
+            _thresholdBuzzed = false;
             _spring.stop();
           },
           onHorizontalDragUpdate: (details) {
@@ -563,6 +568,10 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
               next = next.sign * (76 + over * 0.35);
             }
             _spring.value = next.clamp(-110.0, 110.0);
+            if (!_thresholdBuzzed && _dx.abs() > 48) {
+              _thresholdBuzzed = true;
+              HapticFeedback.selectionClick();
+            }
             widget.onFocusChanged(_dx.abs() > 12);
           },
           onHorizontalDragEnd: (details) {
@@ -575,6 +584,9 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
               target = -76;
             } else {
               target = 0;
+            }
+            if (target != 0 && !widget.open) {
+              HapticFeedback.mediumImpact();
             }
             _springTo(target, velocity);
             widget.onOpenChanged(target != 0);
@@ -1596,18 +1608,21 @@ class _BackActionBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(OvRadius.full),
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: ov.surfaceContainerLow,
-          shape: BoxShape.circle,
+    return OvPressable(
+      pressedScale: 0.9,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        child: Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: ov.surfaceContainerLow,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 16, color: color),
         ),
-        alignment: Alignment.center,
-        child: Icon(icon, size: 16, color: color),
       ),
     );
   }

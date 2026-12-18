@@ -16,6 +16,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'item_avatar_sheet.dart';
 import 'item_shared_widgets.dart';
+import '../../core/widgets/ov_animations.dart';
 
 class ItemEditorScreen extends ConsumerStatefulWidget {
   const ItemEditorScreen({
@@ -2669,7 +2670,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     if (hasContent) {
       final l10n = context.l10n;
       final ov = context.ov;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await ovShowDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: ov.surfaceContainerLowest,
@@ -2963,7 +2964,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         entry.valueCtrl.text.trim().isNotEmpty;
     if (hasContent) {
       final ov = context.ov;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await ovShowDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: ov.surfaceContainerLowest,
@@ -3015,10 +3016,13 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
   static const double _actionWidth = 88;
   double _offset = 0;
   bool _dragging = false;
+  bool _thresholdBuzzed = false;
 
   void _snap() {
+    final open = _offset < -_actionWidth / 2;
+    if (open) HapticFeedback.selectionClick();
     setState(() {
-      _offset = _offset < -_actionWidth / 2 ? -_actionWidth : 0;
+      _offset = open ? -_actionWidth : 0;
     });
   }
 
@@ -3056,7 +3060,10 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
           ),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: (_) => _dragging = true,
+            onHorizontalDragStart: (_) {
+              _dragging = true;
+              _thresholdBuzzed = false;
+            },
             onHorizontalDragUpdate: (details) {
               setState(() {
                 _offset = (_offset + details.delta.dx).clamp(
@@ -3064,6 +3071,10 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
                   0.0,
                 );
               });
+              if (!_thresholdBuzzed && _offset < -_actionWidth / 2) {
+                _thresholdBuzzed = true;
+                HapticFeedback.selectionClick();
+              }
             },
             onHorizontalDragEnd: (_) {
               _dragging = false;

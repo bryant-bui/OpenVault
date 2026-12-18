@@ -1158,23 +1158,26 @@ class _InlineCopyButtonState extends State<_InlineCopyButton> {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Material(
-        color: _hovered ? ov.primaryContainer : ov.surfaceContainerLowest,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          hoverColor: Colors.transparent,
-          onTap: widget.onTap,
-          child: SizedBox(
-            width: 36,
-            height: 36,
-            child: Icon(
-              Symbols.content_copy,
-              size: 18,
-              color: _hovered ? ov.onPrimary : ov.primary,
+    return OvPressable(
+      pressedScale: 0.9,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          color: _hovered ? ov.primaryContainer : ov.surfaceContainerLowest,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            hoverColor: Colors.transparent,
+            onTap: widget.onTap,
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(
+                Symbols.content_copy,
+                size: 18,
+                color: _hovered ? ov.onPrimary : ov.primary,
+              ),
             ),
           ),
         ),
@@ -1193,19 +1196,22 @@ class _StepButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return Opacity(
-      opacity: onTap == null ? 0.4 : 1,
-      child: Material(
-        color: ov.surfaceContainerLow,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
-          onTap: onTap,
-          child: SizedBox(
-            width: 32,
-            height: 32,
-            child: Icon(icon, size: 18, color: ov.onSurface),
+    return OvPressable(
+      pressedScale: 0.88,
+      child: Opacity(
+        opacity: onTap == null ? 0.4 : 1,
+        child: Material(
+          color: ov.surfaceContainerLow,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
+            onTap: onTap,
+            child: SizedBox(
+              width: 32,
+              height: 32,
+              child: Icon(icon, size: 18, color: ov.onSurface),
+            ),
           ),
         ),
       ),
@@ -1231,55 +1237,58 @@ class _PresetChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return AnimatedContainer(
-      duration: OvMotion.stateChange,
-      decoration: BoxDecoration(
-        color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: ov.primaryContainer.withValues(alpha: 0.35),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : const [],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-        child: InkWell(
+    return OvPressable(
+      pressedScale: 0.95,
+      child: AnimatedContainer(
+        duration: OvMotion.stateChange,
+        decoration: BoxDecoration(
+          color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
           borderRadius: BorderRadius.circular(OvRadius.full),
-          hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: selected ? ov.onPrimary : ov.onSurface,
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: ov.primaryContainer.withValues(alpha: 0.35),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : const [],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(OvRadius.full),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(OvRadius.full),
+            hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: selected ? ov.onPrimary : ov.onSurface,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  value,
-                  maxLines: 1,
-                  style: OpenVaultTheme.monoStyle(
-                    fontSize: 12,
-                    color: selected
-                        ? ov.onPrimary.withValues(alpha: 0.9)
-                        : ov.onSurfaceVariant,
+                  const SizedBox(width: 4),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    style: OpenVaultTheme.monoStyle(
+                      fontSize: 12,
+                      color: selected
+                          ? ov.onPrimary.withValues(alpha: 0.9)
+                          : ov.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1302,25 +1311,28 @@ class _ModeChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return Material(
-      color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(OvRadius.full),
-      child: InkWell(
+    return OvPressable(
+      pressedScale: 0.95,
+      child: Material(
+        color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
         borderRadius: BorderRadius.circular(OvRadius.full),
-        hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterSm,
-            vertical: 6,
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(OvRadius.full),
+          hoverColor: ov.primaryContainer.withValues(alpha: 0.08),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterSm,
+              vertical: 6,
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+              ),
             ),
           ),
         ),

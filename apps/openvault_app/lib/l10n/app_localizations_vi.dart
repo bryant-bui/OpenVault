@@ -252,6 +252,25 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultNewFolder => 'Tạo thư mục mới';
 
   @override
+  String get vaultRenameFolder => 'Đổi tên thư mục';
+
+  @override
+  String get vaultDeleteFolder => 'Xóa thư mục';
+
+  @override
+  String get vaultDeleteFolderTitle => 'Xóa thư mục này?';
+
+  @override
+  String vaultDeleteFolderBody(String name, int count) {
+    return 'Thư mục \'$name\' sẽ bị xóa. $count mục bên trong không bị xóa mà chuyển thành không thuộc thư mục.';
+  }
+
+  @override
+  String homeCountFolderItems(int count, String folder) {
+    return '$count mục trong $folder';
+  }
+
+  @override
   String get vaultEditItem => 'Chỉnh sửa mục';
 
   @override
@@ -311,6 +330,33 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get watchtowerWeak => 'Mật khẩu yếu';
+
+  @override
+  String get homeAlertWeakShort => 'Mật khẩu yếu';
+
+  @override
+  String get homeAlertReusedShort => 'Mật khẩu trùng';
+
+  @override
+  String get homeAlertBreachedShort => 'Mật khẩu rò rỉ';
+
+  @override
+  String get homeAlertEnable2FaShort => 'Bật xác thực';
+
+  @override
+  String get homeAlertPasskeyShort => 'Thêm Passkey';
+
+  @override
+  String get homeAlertPhishingShort => 'Giả mạo web';
+
+  @override
+  String get homeZeroIssues => '0 Vấn đề';
+
+  @override
+  String get homeIssueUnit => 'Vấn đề';
+
+  @override
+  String get homeToFixUnit => 'cần xử lý';
 
   @override
   String get watchtowerReused => 'Dùng lại mật khẩu';
@@ -3794,7 +3840,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get watchtowerLocalScanOnlyHIBPNotChecked =>
-      'Đã quét cục bộ (chưa kiểm tra HIBP do chưa kết nối máy chủ).';
+      'Đã quét cục bộ (chưa kiểm tra rò rỉ HIBP và lừa đảo do chưa kết nối máy chủ).';
 
   @override
   String get watchtowerMarkAsUpdated => 'Đánh dấu đã cập nhật';
@@ -3819,8 +3865,8 @@ class AppLocalizationsVi extends AppLocalizations {
   String get watchtowerNow => 'Nay';
 
   @override
-  String watchtowerNowPtsToFix(int score1000, int issuesCount) {
-    return 'Nay · $score1000 điểm · $issuesCount cần sửa';
+  String watchtowerNowPtsToFix(int score, int issuesCount) {
+    return 'Nay · $score điểm · $issuesCount cần sửa';
   }
 
   @override
@@ -3832,10 +3878,13 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get watchtowerPasskeyUpgradeAvailable => 'Hỗ trợ nâng cấp Passkey';
+  String get watchtowerPasskeyUpgradeAvailable => 'Hỗ trợ Passkey';
 
   @override
   String get watchtowerPhishingRisk => 'Nguy cơ lừa đảo (Phishing)';
+
+  @override
+  String get watchtowerPhishing => 'Chống giả mạo website';
 
   @override
   String get watchtowerRescan => 'Quét lại';
@@ -4463,4 +4512,103 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get autofillSetupStep3 => 'Xác nhận quyền Tự động điền của hệ thống';
+
+  @override
+  String get settingsWatchtowerWeeklySundayScan =>
+      'Quét Watchtower mỗi Chủ nhật';
+
+  @override
+  String get settingsWatchtowerWeeklySundayScanSubtitle =>
+      '9 giờ sáng Chủ nhật hằng tuần, quét khi mở Watchtower lúc kho đang mở';
+
+  @override
+  String get watchtowerPoints => 'điểm';
+
+  @override
+  String watchtowerNextMilestone(String milestone) {
+    return 'Mốc tiếp theo $milestone';
+  }
+
+  @override
+  String get watchtowerHowScanWorksTitle => 'Cơ chế quét dữ liệu';
+
+  @override
+  String get watchtowerHowScanPasswordTitle => 'Mật khẩu không rời hệ thống';
+
+  @override
+  String get watchtowerHowScanPasswordBody =>
+      'Mật khẩu thật không bao giờ được gửi ra ngoài để đối chiếu. Mọi kiểm tra bên dưới đều được thiết kế để không ai — kể cả máy chủ của bạn — thấy mật khẩu của bạn.';
+
+  @override
+  String get watchtowerHowScanBreachTitle => 'Kiểm tra rò rỉ (HIBP)';
+
+  @override
+  String get watchtowerHowScanBreachBody =>
+      'Điện thoại băm mật khẩu (SHA-1) rồi chỉ gửi 5 ký tự đầu của mã băm, qua máy chủ của bạn, tới Have I Been Pwned. Phần còn lại được đối chiếu ngay trên điện thoại — đó là cách biết mật khẩu từng lộ mà không ai thấy mật khẩu thật.';
+
+  @override
+  String get watchtowerHowScanWeakReusedTitle => 'Yếu & dùng lại';
+
+  @override
+  String get watchtowerHowScanWeakReusedBody =>
+      'Kiểm tra hoàn toàn trên điện thoại: độ mạnh của từng mật khẩu và việc dùng trùng một mật khẩu cho nhiều tài khoản.';
+
+  @override
+  String get watchtowerHowScanTwoFaPasskeyTitle => '2FA & Passkey';
+
+  @override
+  String get watchtowerHowScanTwoFaPasskeyBody =>
+      'Đối chiếu với danh mục dịch vụ hỗ trợ 2FA/Passkey do máy chủ của bạn cung cấp, để biết tài khoản nào chưa bật 2FA và dịch vụ nào đã hỗ trợ Passkey.';
+
+  @override
+  String get watchtowerHowScanPhishingTitle => 'Lừa đảo (phishing)';
+
+  @override
+  String get watchtowerHowScanPhishingBody =>
+      'Máy chủ của bạn tải danh sách domain lừa đảo công khai từ Phishing.Database rồi gửi nguyên danh sách chung đó xuống điện thoại. Điện thoại tự đối chiếu domain trong kho ngay trên máy: domain, địa chỉ trang, mật khẩu — kể cả mã băm của chúng — không bao giờ được gửi đi. Danh sách chỉ gồm các trang lừa đảo đã được ghi nhận nên không trùng không có nghĩa là chắc chắn an toàn.';
+
+  @override
+  String get watchtowerHowScanScoreTitle => 'Cách tính điểm';
+
+  @override
+  String get watchtowerHowScanScoreBody =>
+      'Mỗi đăng nhập tối đa 100 điểm, trừ theo lỗi của chính mục đó (rò rỉ −80, lừa đảo −80, yếu −60, dùng lại −50, thiếu 2FA −20, chưa có Passkey −10), cộng dồn không giới hạn.';
+
+  @override
+  String get homeCardsAndWallet => 'Thẻ & Ví';
+
+  @override
+  String get homeNoExpiringItems => 'Không có mục sắp hết hạn';
+
+  @override
+  String get homeSwipeToLock => 'Vuốt để khóa';
+
+  @override
+  String get homeServerStorage => 'Dung lượng máy chủ';
+
+  @override
+  String get homeStorageDocuments => 'Tài liệu Vault+';
+
+  @override
+  String get homeStorageVaultItems => 'Mục kho';
+
+  @override
+  String homeStorageUsedOfQuota(String used, String quota) {
+    return 'Tài liệu đã dùng $used / $quota';
+  }
+
+  @override
+  String get homeStorageLoading => 'Đang tải dung lượng…';
+
+  @override
+  String get homeStorageLocalMode => 'Chế độ cục bộ — chưa kết nối máy chủ';
+
+  @override
+  String get homeStorageError => 'Không tải được dung lượng máy chủ';
+
+  @override
+  String get homeStorageRetry => 'Thử lại';
+
+  @override
+  String get customizeServerStorage => 'Dung lượng lưu trữ trên máy chủ';
 }
