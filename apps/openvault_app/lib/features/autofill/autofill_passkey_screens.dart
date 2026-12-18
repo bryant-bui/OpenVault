@@ -1,9 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_item_models.dart';
@@ -153,319 +153,653 @@ VaultItem? findExistingLoginForSave({
   return null;
 }
 
-void _syncNativeSafetyState(VaultState vault) {
-  NativeAndroidBridge.syncAutofillSnapshot(
-    entries: vault.activeItems
-        .where((i) => i.kind == VaultItemKind.login)
-        .map(
-          (i) => {
-            'title': i.name,
-            'domain': i.primaryDomain ?? '',
-            'username': i.username ?? '',
-            'password': i.password ?? '',
-          },
-        )
-        .toList(growable: false),
-    antiPhishingEnabled: vault.antiPhishingEnabled,
-    neverSaveDomains: vault.neverSaveDomains,
+void _syncNativeSafetyState(WidgetRef ref) {
+  // Must go through the repository snapshot builder: a hand-rolled
+  // map here previously overwrote the native snapshot with entries
+  // missing id/domains/packages/passkeys, silently breaking
+  // Credential Manager matching after any save/phishing action.
+  ref.read(vaultStateProvider.notifier).syncAutofillSnapshot();
+}
+
+/// Ends a system-launched autofill/credential flow: reset navigation
+/// to a normal screen first (the Flutter engine stays cached while
+/// MainActivity finishes), then hand control back to the calling app.
+Future<void> _finishExternalFlow(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool success,
+}) async {
+  final unlocked = ref.read(authStateProvider).isUnlocked;
+  context.go(
+    unlocked
+        ? startTabRoute(ref.read(appSettingsProvider).startTab)
+        : '/auth/unlock',
   );
+  await NativeAndroidBridge.finishExternalAuth(success: success);
 }
 
 // ---------------------------------------------------------------------------
 // Screen 1 — Android · Tự Động Điền Trên Ứng Dụng (Autofill Picker)
 // ---------------------------------------------------------------------------
 
-class AutofillPickerScreen extends ConsumerWidget {
+class AutofillPickerScreen extends ConsumerStatefulWidget {
   const AutofillPickerScreen({
     super.key,
     this.targetDomain,
     this.targetPackage,
     this.onSelectItem,
+    this.authToken,
   });
 
   final String? targetDomain;
   final String? targetPackage;
   final ValueChanged<VaultItem>? onSelectItem;
 
+  /// Set when Android launched this picker as a dataset-authentication
+  /// activity: selecting an item fills it directly in the calling app
+  /// (EXTRA_AUTHENTICATION_RESULT) instead of just popping.
+  final String? authToken;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AutofillPickerScreen> createState() =>
+      _AutofillPickerScreenState();
+}
+
+class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
+  String _query = '';
+  bool _selecting = false;
+
+  // Build cache: lookalike detection (Levenshtein over every saved
+  // URI), matching and sorting the whole vault ran on every build
+  // (each search keystroke, each parent rebuild), which made the
+  // picker feel sluggish with 150+ logins. Recompute only when the
+  // inputs actually change.
+  (int, String, bool, String, String?, bool)? _cacheKey;
+  String? _cachedSpoofedFrom;
+  List<VaultItem> _cachedMatches = const [];
+  List<VaultItem> _cachedAllLogins = const [];
+
+  Future<void> _selectItem(VaultItem item, {required bool isMatch}) async {
+    if (_selecting) return;
+    final onSelectItem = widget.onSelectItem;
+    if (onSelectItem != null) {
+      onSelectItem(item);
+      return;
+    }
+    _selecting = true;
+    try {
+      var selected = item;
+      Future<VaultItem?>? linkFuture;
+      if (!isMatch) {
+        final pkg = widget.targetPackage?.trim().toLowerCase() ?? '';
+        final domain = normalizeAutofillHost(widget.targetDomain ?? '');
+        final uri = domain.isNotEmpty
+            ? 'https://$domain'
+            : (pkg.isNotEmpty ? 'androidapp://$pkg' : '');
+        if (uri.isNotEmpty &&
+            !item.uris.any((u) => u.trim().toLowerCase() == uri)) {
+          // Linking is best-effort and must not sit on the fill
+          // critical path: awaiting the server round-trip here
+          // made tapping an account hang for seconds before the
+          // field filled (and a slow/failed save looked like a
+          // broken picker). Start it now, fill first below; the
+          // cached engine keeps Dart alive after the auth activity
+          // finishes, so the link still lands. Native explicit-id
+          // fill does not require the link to exist yet.
+          linkFuture = ref
+              .read(vaultStateProvider.notifier)
+              .syncUpsertItem(item.copyWith(uris: [...item.uris, uri]));
+        }
+      }
+      final token = widget.authToken;
+      if (token != null && token.isNotEmpty) {
+        final filled = await NativeAndroidBridge.completeAutofillAuth(
+          token: token,
+          itemId: selected.id,
+        );
+        if (!mounted) return;
+        if (filled) {
+          if (linkFuture != null) unawaited(linkFuture);
+          context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
+          return;
+        }
+        // One retry after the link save + snapshot refresh land:
+        // the first attempt can race the snapshot sync that
+        // follows unlock/link, and native then has no entry yet.
+        if (linkFuture != null) {
+          final saved = await linkFuture;
+          if (!mounted) return;
+          if (saved != null) selected = saved;
+          await ref
+              .read(vaultStateProvider.notifier)
+              .syncAutofillSnapshotAndWait();
+          if (!mounted) return;
+          final retried = await NativeAndroidBridge.completeAutofillAuth(
+            token: token,
+            itemId: selected.id,
+          );
+          if (!mounted) return;
+          if (retried) {
+            context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
+            return;
+          }
+        }
+        // Native could not build the fill dataset (stale request,
+        // account has nothing for this field, vault locked). Stay
+        // in the picker and say so instead of popping silently,
+        // which dropped the authentication result with no fill
+        // and no explanation.
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.autofillFillFailed)),
+        );
+        return;
+      }
+      if (linkFuture != null) {
+        final saved = await linkFuture;
+        if (saved != null) selected = saved;
+      }
+      if (mounted) Navigator.of(context).maybePop(selected);
+    } finally {
+      _selecting = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final targetDomain = widget.targetDomain;
+    final targetPackage = widget.targetPackage;
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
     final vault = ref.watch(vaultStateProvider);
     final normDomain = normalizeAutofillHost(targetDomain ?? '');
-    final spoofedFrom =
-        (auth.isUnlocked && vault.antiPhishingEnabled && normDomain.isNotEmpty)
-        ? detectLookalikeDomain(
-            normDomain,
-            vault.activeItems
+    final cacheKey = (
+      identityHashCode(vault.items),
+      _query,
+      auth.isUnlocked,
+      normDomain,
+      targetPackage,
+      vault.antiPhishingEnabled,
+    );
+    if (_cacheKey != cacheKey) {
+      _cacheKey = cacheKey;
+      final activeItems = vault.activeItems;
+      _cachedSpoofedFrom =
+          (auth.isUnlocked &&
+              vault.antiPhishingEnabled &&
+              normDomain.isNotEmpty)
+          ? detectLookalikeDomain(
+              normDomain,
+              activeItems
+                  .where((i) => i.kind == VaultItemKind.login)
+                  .expand((i) => i.uris),
+            )
+          : null;
+      _cachedMatches = (!auth.isUnlocked || _cachedSpoofedFrom != null)
+          ? const <VaultItem>[]
+          : matchAutofillLogins(
+              activeItems: activeItems,
+              targetDomain: targetDomain,
+              targetPackage: targetPackage,
+            );
+      // Top section: every login in the vault, searchable and
+      // selectable even when it does not match this app/domain yet.
+      // Bottom section: only matched suggestions. Selecting a
+      // non-matched login links this exact app/domain to it
+      // (explicit user choice), then fills immediately.
+      _cachedAllLogins = (!auth.isUnlocked || _cachedSpoofedFrom != null)
+          ? const <VaultItem>[]
+          : (activeItems
                 .where((i) => i.kind == VaultItemKind.login)
-                .expand((i) => i.uris),
-          )
-        : null;
-    final matches = (!auth.isUnlocked || spoofedFrom != null)
-        ? const <VaultItem>[]
-        : matchAutofillLogins(
-            activeItems: vault.activeItems,
-            targetDomain: targetDomain,
-            targetPackage: targetPackage,
-          );
+                .where((i) {
+                  final q = _query.trim().toLowerCase();
+                  if (q.isEmpty) return true;
+                  return i.name.toLowerCase().contains(q) ||
+                      (i.username ?? '').toLowerCase().contains(q) ||
+                      i.uris.any((u) => u.toLowerCase().contains(q));
+                })
+                .toList(growable: false)
+              ..sort(
+                (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+              ));
+    }
+    final spoofedFrom = _cachedSpoofedFrom;
+    final matches = _cachedMatches;
+    final matchIds = matches.map((i) => i.id).toSet();
+    final allLogins = _cachedAllLogins;
     final targetLabel = (targetDomain?.trim().isNotEmpty ?? false)
         ? targetDomain!.trim()
         : (targetPackage?.trim() ?? '');
 
     return _OvSheetScaffold(
-      title: l10n.autofillOpenVaultAutofill2,
+      // Full-screen Activity (not an overlay on the calling app): the
+      // sheet fills the space under the header so the match list sits
+      // directly below the domain pill instead of being bottom-anchored
+      // under a giant blank area that reads as an empty list.
+      fullScreen: true,
+      // Short title only: "Tự động điền OpenVault" clipped on the
+      // narrow cover screen (Bùi, 2026-12-18).
+      title: l10n.settingsAutofillTitle,
       headerExtra: targetLabel.isEmpty
           ? null
+          // Stitch 125 URL bar: h-10 pill, surface-container-low, lock+host.
           : Container(
+              height: 40,
               padding: const EdgeInsets.symmetric(
                 horizontal: OvSpacing.gutterMd,
-                vertical: OvSpacing.gutterSm,
               ),
               decoration: BoxDecoration(
-                color: ov.surfaceContainerLowest,
+                color: ov.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(OvRadius.full),
               ),
               child: Row(
-          children: [
-            Icon(Symbols.lock, size: 16, color: ov.success),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Expanded(
-              child: Text(
-                targetLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textTheme.labelMedium?.copyWith(
-                  color: ov.onSurface,
-                ),
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Flexible(
-              flex: 0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: OvSpacing.gutterSm,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: ov.accentSoft,
-                  borderRadius: BorderRadius.circular(OvRadius.full),
-                ),
-                child: Text(
-                  l10n.autofillAndroidAutofill,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: ov.primary,
+                children: [
+                  Icon(Symbols.lock, size: 18, color: ov.success),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Expanded(
+                    child: Text(
+                      targetLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ),
-          ],
-        ),
             ),
       child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      _OvIconBadge(icon: Symbols.shield),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.autofillOpenVaultSuggestions,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleSmall,
-                            ),
-                            Text(
-                              l10n.autofillMatchingItems(matches.length),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // TOP: full selectable login list with search.
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.pageMargin,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.totpAllAccounts,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                  ),
+                ),
+                Text(
+                  l10n.searchCountAccounts(allLogins.length),
+                  maxLines: 1,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          if (auth.isUnlocked && spoofedFrom == null) ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.pageMargin,
+              ),
+              child: TextField(
+                onChanged: (v) => setState(() => _query = v),
+                textAlignVertical: TextAlignVertical.center,
+                style: textTheme.bodyMedium?.copyWith(color: ov.onSurface),
+                decoration: InputDecoration(
+                  hintText: l10n.searchPlaceholder,
+                  hintStyle: textTheme.bodyMedium?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
+                  prefixIcon: Icon(
+                    Symbols.search,
+                    size: 20,
+                    color: ov.onSurfaceVariant,
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  filled: true,
+                  fillColor: ov.surfaceContainerLow,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    borderSide: BorderSide.none,
+                  ),
+                  disabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: OvSpacing.gutterSm),
+          ],
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.pageMargin,
+              ),
+              child: !auth.isUnlocked
+                  ? _PickerNotice(
+                      icon: Symbols.lock,
+                      text: l10n
+                          .autofillVaultIsLockedUnlockToViewAutofillSuggestions,
+                      actionLabel: l10n.autofillUnlockToAutofill,
+                      actionIcon: Symbols.fingerprint,
+                      onAction: () {
+                        final q = Uri(
+                          queryParameters: {
+                            'origin': 'internal',
+                            if (normDomain.isNotEmpty) 'domain': normDomain,
+                            if ((targetPackage ?? '').isNotEmpty)
+                              'package': targetPackage!,
+                          },
+                        ).query;
+                        context.push('/autofill/auth?$q');
+                      },
+                    )
+                  : spoofedFrom != null
+                  ? _PickerNotice(
+                      icon: Symbols.gpp_maybe,
+                      text: l10n
+                          .autofillSuspiciousDomainLooksLikeAutofillSuggestions(
+                            normDomain,
+                            spoofedFrom,
+                          ),
+                      isError: true,
+                      actionLabel: l10n.autofillViewWarning,
+                      actionIcon: Symbols.shield,
+                      onAction: () => context.push(
+                        '/autofill/phishing?suspicious=${Uri.encodeQueryComponent(normDomain)}&saved=${Uri.encodeQueryComponent(spoofedFrom)}',
+                      ),
+                    )
+                  : allLogins.isEmpty
+                  ? _PickerNotice(
+                      icon: Symbols.key_off,
+                      text: l10n.homeNoLoginAccountsYet,
+                    )
+                  : ListView.separated(
+                      itemCount: allLogins.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: OvSpacing.gutterSm),
+                      itemBuilder: (context, i) {
+                        final item = allLogins[i];
+                        return _AutofillMatchTile(
+                          item: item,
+                          onTap: () => _selectItem(
+                            item,
+                            isMatch: matchIds.contains(item.id),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          // BOTTOM: matched suggestions grouped in a flat white
+          // sheet flush to the left, right and bottom edges, so the
+          // section reads clearly separate from the full list above.
+          // No border, shadow or gradient (design rules).
+          Container(
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLowest,
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(OvRadius.xl),
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(
+              OvSpacing.pageMargin,
+              OvSpacing.gutterMd,
+              OvSpacing.pageMargin,
+              OvSpacing.gutterMd + MediaQuery.viewPaddingOf(context).bottom,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerHigh,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: OvSpacing.gutterMd),
+                Row(
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        color: ov.primaryContainer,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Symbols.shield,
+                        size: 13,
+                        color: ov.onPrimary,
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterXs),
+                    Expanded(
+                      child: Text(
+                        l10n.autofillOpenVaultSuggestions,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  if (!auth.isUnlocked)
-                    Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    Text(
+                      l10n.autofillMatchingItems(matches.length),
+                      maxLines: 1,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
                       ),
-                      child: Column(
-                        children: [
-                          Icon(Symbols.lock, size: 28, color: ov.primary),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: OvSpacing.gutterSm),
+                if (matches.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.md),
+                    ),
+                    child: Text(
+                      (normDomain.isEmpty &&
+                              (targetPackage?.trim().isNotEmpty ?? false))
+                          ? l10n.autofillNoMatchForApp(targetPackage!.trim())
+                          : l10n.autofillNoSavedLoginsMatchThisAppOrDomain,
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 168),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: matches.length,
+                      separatorBuilder: (_, _) =>
                           const SizedBox(height: OvSpacing.gutterSm),
-                          Text(
-                            l10n.autofillVaultIsLockedUnlockToViewAutofillSuggestions,
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: OvSpacing.gutterMd),
-                          FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                            onPressed: () {
-                              final q = normDomain.isNotEmpty
-                                  ? '?domain=${Uri.encodeQueryComponent(normDomain)}'
-                                  : '';
-                              context.push('/autofill/unlock$q');
-                            },
-                            icon: const Icon(Symbols.fingerprint, size: 18),
-                            label: Text(
-                              l10n.autofillUnlockToAutofill,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (spoofedFrom != null)
-                    Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                      decoration: BoxDecoration(
-                        color: ov.errorContainer,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(Symbols.gpp_maybe, size: 28, color: ov.error),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          Text(
-                            l10n.autofillSuspiciousDomainLooksLikeAutofillSuggestions(
-                              normDomain,
-                              spoofedFrom,
-                            ),
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.error,
-                            ),
-                          ),
-                          const SizedBox(height: OvSpacing.gutterMd),
-                          FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                            onPressed: () => context.push(
-                              '/autofill/phishing?suspicious=${Uri.encodeQueryComponent(normDomain)}&saved=${Uri.encodeQueryComponent(spoofedFrom)}',
-                            ),
-                            icon: const Icon(Symbols.shield, size: 18),
-                            label: Text(
-                              l10n.autofillViewWarning,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (matches.isEmpty)
-                    Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      child: Column(
-                        children: [
-                          Icon(
-                            Symbols.key_off,
-                            size: 28,
-                            color: ov.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          Text(
-                            l10n.autofillNoSavedLoginsMatchThisAppOrDomain,
-                            textAlign: TextAlign.center,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    for (var i = 0; i < matches.length; i++) ...[
-                      if (i > 0) const SizedBox(height: OvSpacing.gutterSm),
-                      _AutofillMatchTile(
+                      itemBuilder: (context, i) => _AutofillMatchTile(
                         item: matches[i],
-                        onTap: () {
-                          if (onSelectItem != null) {
-                            onSelectItem!(matches[i]);
-                          } else {
-                            Navigator.of(context).maybePop(matches[i]);
-                          }
-                        },
+                        // All suggestions sit on the flat tinted surface so
+                        // the section reads separately from the plain list.
+                        highlighted: true,
+                        onTap: () => _selectItem(matches[i], isMatch: true),
                       ),
-                    ],
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  LayoutBuilder(
+                    ),
+                  ),
+                const SizedBox(height: OvSpacing.gutterSm),
+                // Stitch 125 footer: plain text links, open-vault left
+                // (primary), create-password right (variant). No pills.
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterXs,
+                  ),
+                  child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final scale = MediaQuery.textScalerOf(context).scale(1);
-                      final stacked = constraints.maxWidth < 300 || scale > 1.3;
-                      final openVaultBtn = OutlinedButton.icon(
-                        style: _ovSecondaryButtonStyle(ov),
+                      final openVaultBtn = TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: ov.primary,
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: textTheme.labelSmall,
+                        ),
                         onPressed: () => context.go('/items'),
-                        icon: const Icon(Symbols.open_in_new, size: 18),
+                        icon: const Icon(Symbols.open_in_new, size: 16),
                         label: Text(
                           l10n.autofillOpenOpenVault,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       );
-                      final genBtn = FilledButton.icon(
-                        style: _ovSecondaryButtonStyle(ov),
+                      final createBtn = TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: ov.onSurfaceVariant,
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          textStyle: textTheme.bodySmall,
+                        ),
                         onPressed: () => context.push('/generator'),
-                        icon: const Icon(Symbols.password, size: 18),
-                        label: Text(
+                        child: Text(
                           l10n.autofillNewPassword,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       );
-                      if (stacked) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            openVaultBtn,
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            genBtn,
-                          ],
-                        );
-                      }
+                      // Both actions always share one row (Bùi, 2026-12-18):
+                      // open-vault left, create-password right, each half
+                      // truncates its own label instead of stacking.
                       return Row(
                         children: [
-                          Expanded(child: openVaultBtn),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(child: genBtn),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: openVaultBtn,
+                            ),
+                          ),
+                          const SizedBox(width: OvSpacing.gutterMd),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: createBtn,
+                            ),
+                          ),
                         ],
                       );
                     },
                   ),
-                ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PickerNotice extends StatelessWidget {
+  const _PickerNotice({
+    required this.icon,
+    required this.text,
+    this.isError = false,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final String text;
+  final bool isError;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(OvSpacing.gutterLg),
+        decoration: BoxDecoration(
+          color: isError ? ov.errorContainer : ov.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(OvRadius.md),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 28, color: isError ? ov.error : ov.primary),
+            const SizedBox(height: OvSpacing.gutterSm),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: textTheme.bodySmall?.copyWith(
+                color: isError ? ov.error : ov.onSurfaceVariant,
+              ),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: OvSpacing.gutterMd),
+              FilledButton.icon(
+                style: _ovPrimaryButtonStyle(ov),
+                onPressed: onAction,
+                icon: Icon(actionIcon ?? Symbols.arrow_forward, size: 18),
+                label: Text(
+                  actionLabel!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
 }
 
 class _AutofillMatchTile extends StatelessWidget {
-  const _AutofillMatchTile({required this.item, required this.onTap});
+  const _AutofillMatchTile({
+    required this.item,
+    required this.onTap,
+    this.highlighted = false,
+  });
 
   final VaultItem item;
   final VoidCallback onTap;
+
+  /// Stitch 125: first option sits on surface-container-low, rest on white.
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
@@ -473,22 +807,22 @@ class _AutofillMatchTile extends StatelessWidget {
     final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     return Material(
-      color: ov.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(OvRadius.md),
+      color: highlighted ? ov.surfaceContainerLow : Colors.transparent,
+      borderRadius: BorderRadius.circular(OvRadius.lg),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(OvRadius.md),
+        borderRadius: BorderRadius.circular(OvRadius.lg),
         child: Padding(
-          padding: const EdgeInsets.all(OvSpacing.gutterMd),
+          padding: const EdgeInsets.all(OvSpacing.gutterSm),
           child: Row(
             children: [
               BrandAvatar(
                 title: item.name,
                 customIconBase64: item.ovIcon,
                 domain: item.primaryDomain,
-                size: 40,
+                size: 36,
               ),
-              const SizedBox(width: OvSpacing.gutterMd),
+              const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -497,9 +831,8 @@ class _AutofillMatchTile extends StatelessWidget {
                       item.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.titleSmall,
+                      style: textTheme.labelLarge,
                     ),
-                    const SizedBox(height: 2),
                     Text(
                       item.subtitleL10n(l10n),
                       maxLines: 1,
@@ -521,20 +854,22 @@ class _AutofillMatchTile extends StatelessWidget {
                       vertical: 3,
                     ),
                     decoration: BoxDecoration(
-                      color: ov.secondaryContainer,
+                      color: ov.secondaryContainer.withValues(alpha: 0.6),
                       borderRadius: BorderRadius.circular(OvRadius.full),
                     ),
                     child: Text(
                       item.hasPasskey ? 'Passkey' : '2FA',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: ov.onSecondaryContainer,
+                      ),
                     ),
                   ),
                 ),
               ],
               const SizedBox(width: OvSpacing.gutterXs),
-              Icon(Symbols.arrow_forward, size: 18, color: ov.onSurfaceVariant),
+              Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
             ],
           ),
         ),
@@ -544,32 +879,62 @@ class _AutofillMatchTile extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 2 — Android · Mở Khóa Nhanh Tự Động Điền (Quick Unlock)
+// Screen 2 — System-auth gate (replaces the old quick-unlock page)
 // ---------------------------------------------------------------------------
 
-class AutofillQuickUnlockScreen extends ConsumerStatefulWidget {
-  const AutofillQuickUnlockScreen({
+/// No intermediate page to tap through: entering this route fires the
+/// Android system biometric prompt immediately (one prompt only —
+/// [AuthNotifier.unlockWithBiometrics] owns it, with device-PIN
+/// fallback on warm lock). The master-password form below is only a
+/// fallback for when biometric unlock is unavailable, not enrolled,
+/// or cancelled. On success the flow continues by [origin]:
+/// autofill fills directly (single match) or opens the picker,
+/// credential returns to Credential Manager, save persists the
+/// pending password the system dialog already confirmed.
+class AutofillUnlockGateScreen extends ConsumerStatefulWidget {
+  const AutofillUnlockGateScreen({
     super.key,
     this.targetDomain,
-    this.biometricAuthenticator,
+    this.targetPackage,
+    this.origin = 'internal',
+    this.authToken,
+    this.external = false,
+    this.biometricUnlocker,
     this.onUnlocked,
   });
 
   final String? targetDomain;
-  final Future<bool> Function(String reason)? biometricAuthenticator;
+  final String? targetPackage;
+
+  /// internal | autofill | credential | save
+  final String origin;
+  final String? authToken;
+
+  /// True when Android launched us: finish MainActivity on completion
+  /// so the user lands back in the calling app.
+  final bool external;
+
+  /// Test seam replacing the real biometric unlock.
+  final Future<bool> Function()? biometricUnlocker;
   final VoidCallback? onUnlocked;
 
   @override
-  ConsumerState<AutofillQuickUnlockScreen> createState() =>
-      _AutofillQuickUnlockScreenState();
+  ConsumerState<AutofillUnlockGateScreen> createState() =>
+      _AutofillUnlockGateScreenState();
 }
 
-class _AutofillQuickUnlockScreenState
-    extends ConsumerState<AutofillQuickUnlockScreen> {
+class _AutofillUnlockGateScreenState
+    extends ConsumerState<AutofillUnlockGateScreen> {
   final _pwCtrl = TextEditingController();
-  bool _showMasterPassword = false;
-  bool _busy = false;
+  bool _busy = true;
+  bool _showPassword = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
 
   @override
   void dispose() {
@@ -577,72 +942,62 @@ class _AutofillQuickUnlockScreenState
     super.dispose();
   }
 
-  Future<void> _unlockWithBiometric() async {
-    if (_busy) return;
-    final l10n = context.l10n;
+  Future<void> _start() async {
+    await ref.read(authStateProvider.notifier).prefsReady;
+    if (!mounted) return;
     final auth = ref.read(authStateProvider);
-    if (!auth.biometricEnabled) {
-      setState(() {
-        _error = l10n.autofillBiometricUnlockIsNotEnabledInSettings;
-      });
+    if (auth.isUnlocked) {
+      await _afterUnlock();
       return;
     }
+    if (auth.biometricEnabled || widget.biometricUnlocker != null) {
+      await _tryBiometric();
+    } else {
+      setState(() {
+        _busy = false;
+        _showPassword = true;
+        _error = context.l10n.autofillBiometricUnlockIsNotEnabledInSettings;
+      });
+    }
+  }
 
+  Future<void> _tryBiometric() async {
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
     });
-
-    final reason = l10n.autofillAuthenticateToAutofillFromOpenVault;
-    bool passed = false;
+    bool ok = false;
     try {
-      if (widget.biometricAuthenticator != null) {
-        passed = await widget.biometricAuthenticator!(reason);
-      } else {
-        final localAuth = LocalAuthentication();
-        final supported = await localAuth.isDeviceSupported();
-        if (supported) {
-          passed = await localAuth.authenticate(localizedReason: reason);
-        }
-      }
+      ok = widget.biometricUnlocker != null
+          ? await widget.biometricUnlocker!()
+          : await ref.read(authStateProvider.notifier).unlockWithBiometrics();
     } catch (_) {
-      passed = false;
+      ok = false;
     }
-
     if (!mounted) return;
-    if (!passed) {
-      setState(() {
-        _busy = false;
-        _error = l10n.autofillBiometricAuthenticationFailed;
-      });
+    if (ok) {
+      await _afterUnlock();
       return;
     }
-
-    final ok = await ref
-        .read(authStateProvider.notifier)
-        .unlockWithBiometrics();
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (!ok) {
-      setState(() {
-        _error = l10n.autofillUnableToUnlockVault;
-      });
-      return;
-    }
-    _finishUnlock();
+    setState(() {
+      _busy = false;
+      _showPassword = true;
+      _error =
+          ref.read(authStateProvider).lastError ??
+          context.l10n.autofillBiometricAuthenticationFailed;
+    });
   }
 
   Future<void> _unlockWithPassword() async {
     if (_busy) return;
-    final l10n = context.l10n;
     final pw = _pwCtrl.text;
     if (pw.isEmpty) {
       setState(() {
-        _error = l10n.settingsPleaseEnterYourMasterPassword;
+        _error = context.l10n.settingsPleaseEnterYourMasterPassword;
       });
       return;
     }
-
     setState(() {
       _busy = true;
       _error = null;
@@ -651,23 +1006,138 @@ class _AutofillQuickUnlockScreenState
         .read(authStateProvider.notifier)
         .unlockWithMasterPassword(pw);
     if (!mounted) return;
-    setState(() => _busy = false);
     if (!ok) {
       setState(() {
+        _busy = false;
         _error =
             ref.read(authStateProvider).lastError ??
-            (l10n.autofillIncorrectMasterPassword);
+            context.l10n.autofillIncorrectMasterPassword;
       });
       return;
     }
-    _finishUnlock();
+    await _afterUnlock();
   }
 
-  void _finishUnlock() {
+  Future<void> _afterUnlock() async {
+    // Awaited: native must hold the unlocked snapshot before
+    // _continueAutofill asks it to build the fill dataset,
+    // otherwise it answers no_single_match from an empty snapshot
+    // and the user lands in the picker for no reason.
+    await ref.read(vaultStateProvider.notifier).syncAutofillSnapshotAndWait();
+    if (!mounted) return;
     if (widget.onUnlocked != null) {
       widget.onUnlocked!();
+      return;
+    }
+    switch (widget.origin) {
+      case 'credential':
+        await _finishExternalFlow(context, ref, success: true);
+      case 'save':
+        await _autoSavePending();
+      case 'autofill':
+        await _continueAutofill();
+      default:
+        if (!await Navigator.of(context).maybePop(true) && mounted) {
+          context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
+        }
+    }
+  }
+
+  Future<void> _continueAutofill() async {
+    final vault = ref.read(vaultStateProvider);
+    final lookalike =
+        vault.antiPhishingEnabled &&
+        detectLookalikeDomain(
+              widget.targetDomain ?? '',
+              vault.activeItems
+                  .where((i) => i.kind == VaultItemKind.login)
+                  .expand((i) => i.uris),
+            ) !=
+            null;
+    final matches = lookalike
+        ? const <VaultItem>[]
+        : matchAutofillLogins(
+            activeItems: vault.activeItems,
+            targetDomain: widget.targetDomain,
+            targetPackage: widget.targetPackage,
+          );
+    final token = widget.authToken;
+    if (token != null && token.isNotEmpty && matches.length == 1) {
+      // Fill the one Dart-matched login by explicit id. The old
+      // empty-itemId path made native re-run its own matching,
+      // which can disagree with Dart (www/subdomain/package
+      // rules) and answer no_single_match despite one clear match.
+      final filled = await NativeAndroidBridge.completeAutofillAuth(
+        token: token,
+        itemId: matches.first.id,
+      );
+      if (!mounted) return;
+      if (filled) {
+        context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
+        return;
+      }
+    }
+    if (!mounted) return;
+    final q = Uri(
+      queryParameters: {
+        if ((widget.targetDomain ?? '').isNotEmpty)
+          'domain': widget.targetDomain!,
+        if ((widget.targetPackage ?? '').isNotEmpty)
+          'package': widget.targetPackage!,
+        if (token != null && token.isNotEmpty) 'token': token,
+      },
+    ).query;
+    context.pushReplacement('/autofill/picker?$q');
+  }
+
+  Future<void> _autoSavePending() async {
+    final pending = await NativeAndroidBridge.peekPendingAutofillSave();
+    if (!mounted) return;
+    if (pending == null) {
+      await _finishSaveFlow(success: true);
+      return;
+    }
+    final rawDomain = (pending['domain'] ?? '').trim();
+    final isPackage = rawDomain.startsWith('androidapp://');
+    final domain = isPackage ? '' : normalizeAutofillHost(rawDomain);
+    final packageName = isPackage
+        ? rawDomain.substring('androidapp://'.length).split('/').first
+        : '';
+    final password = pending['password'] ?? '';
+    if (password.isEmpty || (domain.isEmpty && packageName.isEmpty)) {
+      context.pushReplacement('/autofill/save');
+      return;
+    }
+    final saved = await ref
+        .read(vaultStateProvider.notifier)
+        .persistNativePassword({
+          'domain': domain,
+          'packageName': packageName,
+          'username': pending['username'] ?? '',
+          'password': password,
+        });
+    if (!mounted) return;
+    if (saved) {
+      await NativeAndroidBridge.consumePendingAutofillSave();
+      if (mounted) await _finishSaveFlow(success: true);
     } else {
-      Navigator.of(context).maybePop(true);
+      context.pushReplacement('/autofill/save');
+    }
+  }
+
+  Future<void> _finishSaveFlow({required bool success}) async {
+    if (widget.external) {
+      await _finishExternalFlow(context, ref, success: success);
+    } else if (!await Navigator.of(context).maybePop(success) && mounted) {
+      context.go(startTabRoute(ref.read(appSettingsProvider).startTab));
+    }
+  }
+
+  Future<void> _cancel() async {
+    if (widget.external || widget.origin == 'credential') {
+      await _finishExternalFlow(context, ref, success: false);
+    } else {
+      await Navigator.of(context).maybePop(false);
     }
   }
 
@@ -677,208 +1147,95 @@ class _AutofillQuickUnlockScreenState
     final textTheme = Theme.of(context).textTheme;
     final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
-    final domain = widget.targetDomain?.trim() ?? '';
+
+    if (!_showPassword) {
+      return Scaffold(
+        backgroundColor: ov.background,
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 28,
+                height: 28,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.5,
+                  color: ov.primary,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterMd),
+              Text(
+                l10n.autofillOpenVaultAutofill,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return _OvSheetScaffold(
-      title: l10n.autofillQuickUnlock,
+      title: l10n.autofillUnlockToAutofill,
       child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      _OvIconBadge(icon: Symbols.shield),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.autofillOpenVaultAutofill,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleSmall,
-                            ),
-                            if (auth.email.isNotEmpty)
-                              Text(
-                                auth.email,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: ov.onSurfaceVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (domain.isNotEmpty) ...[
-                    const SizedBox(height: OvSpacing.gutterMd),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterMd,
-                        vertical: OvSpacing.gutterSm,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Symbols.public, size: 16, color: ov.primary),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(
-                            child: Text(
-                              domain,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelMedium,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: OvSpacing.gutterXl),
-                  Center(
-                    child: InkWell(
-                      onTap: _busy ? null : _unlockWithBiometric,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                      child: Container(
-                        width: 96,
-                        height: 96,
-                        decoration: BoxDecoration(
-                          color: ov.surfaceContainerLow,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Container(
-                          width: 64,
-                          height: 64,
-                          decoration: BoxDecoration(
-                            color: ov.primary,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: _busy
-                            ? SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  color: ov.onPrimary,
-                                ),
-                              )
-                            : Icon(
-                                Symbols.fingerprint,
-                                size: 32,
-                                color: ov.onPrimary,
-                              ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Text(
-                    l10n.autofillUnlockToAutofill,
-                    textAlign: TextAlign.center,
-                    style: textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: OvSpacing.gutterXs),
-                  Text(
-                    domain.isNotEmpty
-                        ? (l10n
-                              .autofillTouchTheFingerprintSensorToUnlockAndFill(
-                                domain,
-                              ))
-                        : (l10n
-                              .autofillTouchTheFingerprintSensorForQuickUnlock),
-                    textAlign: TextAlign.center,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: OvSpacing.gutterMd),
-                    Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                      decoration: BoxDecoration(
-                        color: ov.errorContainer,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      child: Text(
-                        _error!,
-                        style: textTheme.bodySmall?.copyWith(color: ov.error),
-                      ),
-                    ),
-                  ],
-                  if (_showMasterPassword) ...[
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    _OvFlatField(
-                      label: l10n.autofillOpenVaultMasterPassword,
-                      controller: _pwCtrl,
-                      icon: Symbols.lock,
-                      obscureText: true,
-                      enabled: !_busy,
-                      onSubmitted: (_) => _unlockWithPassword(),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterMd),
-                    FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                      onPressed: _busy ? null : _unlockWithPassword,
-                      icon: const Icon(Symbols.lock, size: 18),
-                      label: Text(l10n.autofillUnlockFill),
-                    ),
-                  ],
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final scale = MediaQuery.textScalerOf(context).scale(1);
-                      final stacked = constraints.maxWidth < 300 || scale > 1.3;
-                      final cancelBtn = OutlinedButton(
-                        style: _ovSecondaryButtonStyle(ov),
-                        onPressed: _busy
-                            ? null
-                            : () => Navigator.of(context).maybePop(false),
-                        child: Text(l10n.vaultCancel),
-                      );
-                      final toggleBtn = TextButton.icon(
-                        style: _ovSecondaryButtonStyle(ov),
-                        onPressed: _busy
-                            ? null
-                            : () => setState(() {
-                                _showMasterPassword = !_showMasterPassword;
-                                _error = null;
-                              }),
-                        icon: const Icon(Symbols.password, size: 18),
-                        label: Text(
-                          _showMasterPassword
-                              ? (l10n.autofillHidePassword2)
-                              : (l10n.autofillUseMasterPassword),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                      if (stacked) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            toggleBtn,
-                            const SizedBox(height: OvSpacing.gutterXs),
-                            cancelBtn,
-                          ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          cancelBtn,
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(child: toggleBtn),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (auth.email.isNotEmpty) ...[
+            Text(
+              auth.email,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+          ],
+          if (_error != null) ...[
+            Container(
+              padding: const EdgeInsets.all(OvSpacing.gutterMd),
+              decoration: BoxDecoration(
+                color: ov.errorContainer,
+                borderRadius: BorderRadius.circular(OvRadius.md),
+              ),
+              child: Text(
+                _error!,
+                style: textTheme.bodySmall?.copyWith(color: ov.error),
+              ),
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+          ],
+          _OvFlatField(
+            label: l10n.autofillOpenVaultMasterPassword,
+            controller: _pwCtrl,
+            icon: Symbols.lock,
+            obscureText: true,
+            enabled: !_busy,
+            onSubmitted: (_) => _unlockWithPassword(),
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          FilledButton(
+            style: _ovPrimaryButtonStyle(ov),
+            onPressed: _busy ? null : _unlockWithPassword,
+            child: Text(l10n.autofillUnlockToAutofill),
+          ),
+          if (auth.biometricEnabled) ...[
+            const SizedBox(height: OvSpacing.gutterSm),
+            FilledButton.icon(
+              style: _ovSecondaryButtonStyle(ov),
+              onPressed: _busy ? null : _tryBiometric,
+              icon: const Icon(Symbols.fingerprint, size: 18),
+              label: Text(l10n.autofillUnlockVault),
+            ),
+          ],
+          const SizedBox(height: OvSpacing.gutterSm),
+          FilledButton(
+            style: _ovSecondaryButtonStyle(ov).copyWith(
+              foregroundColor: WidgetStatePropertyAll(ov.onSurfaceVariant),
+            ),
+            onPressed: _busy ? null : _cancel,
+            child: Text(l10n.vaultCancel),
+          ),
+        ],
       ),
     );
   }
@@ -999,7 +1356,7 @@ class _AutofillSavePasswordScreenState
       return;
     }
 
-    _syncNativeSafetyState(ref.read(vaultStateProvider));
+    _syncNativeSafetyState(ref);
 
     if (widget.onSaved != null) {
       widget.onSaved!(saved);
@@ -1012,9 +1369,72 @@ class _AutofillSavePasswordScreenState
     final domain = _domainCtrl.text.trim();
     if (domain.isNotEmpty) {
       ref.read(vaultStateProvider.notifier).addNeverSaveDomain(domain);
-      _syncNativeSafetyState(ref.read(vaultStateProvider));
+      _syncNativeSafetyState(ref);
     }
     Navigator.of(context).maybePop(false);
+  }
+
+  /// Stitch 127 folder row opens a picker; sheet is flush (theme), flat
+  /// white, top radius only. Returns '' for no-folder, null on dismiss.
+  Future<void> _pickFolder(List<VaultFolder> folders) async {
+    final l10n = context.l10n;
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) {
+        final ov = sheetContext.ov;
+        Widget row(String? id, String label, IconData icon) {
+          final selected = _selectedFolderId == id;
+          return ListTile(
+            leading: Icon(
+              icon,
+              color: selected ? ov.primary : ov.onSurfaceVariant,
+            ),
+            title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: selected
+                ? Icon(Symbols.check_circle, color: ov.primary)
+                : null,
+            onTap: () => Navigator.of(sheetContext).pop(id ?? ''),
+          );
+        }
+
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.pageMargin,
+              OvSpacing.gutterMd,
+              OvSpacing.pageMargin,
+              OvSpacing.gutterLg,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.autofillFolder,
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+                const SizedBox(height: OvSpacing.gutterSm),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        row(null, l10n.autofillNoFolder, Symbols.folder_off),
+                        for (final f in folders)
+                          row(f.id, f.name, Symbols.folder),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (!mounted || picked == null) return;
+    setState(() => _selectedFolderId = picked.isEmpty ? null : picked);
   }
 
   @override
@@ -1031,189 +1451,261 @@ class _AutofillSavePasswordScreenState
           username: _userCtrl.text,
         ) !=
         null;
+    var selectedFolderLabel = l10n.autofillNoFolder;
+    for (final f in folders) {
+      if (f.id == _selectedFolderId) selectedFolderLabel = f.name;
+    }
 
     return _OvSheetScaffold(
       title: l10n.autofillSaveNewPassword,
       child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      _OvIconBadge(icon: Symbols.shield),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.autofillSaveToOpenVault2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleSmall,
-                            ),
-                            Text(
-                              l10n.autofillEndToEndEncryptedBeforeSync,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Flexible(
-                        flex: 0,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterSm,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: ov.accentSoft,
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                          ),
-                          child: Text(
-                            isDuplicate
-                                ? (l10n.autofillUpdate)
-                                : (l10n.autofillNewItem),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: ov.primary,
-                            ),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: l10n.settingsClose,
-                        onPressed: () => Navigator.of(context).maybePop(false),
-                        icon: const Icon(Symbols.close),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  _OvFlatField(
-                    label: l10n.autofillSiteApp,
-                    controller: _domainCtrl,
-                    icon: Symbols.public,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  _OvFlatField(
-                    label: l10n.autofillUsername,
-                    controller: _userCtrl,
-                    icon: Symbols.person,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  _OvFlatField(
-                    label: l10n.autofillPassword,
-                    controller: _pwCtrl,
-                    icon: Symbols.password,
-                    obscureText: _obscurePw,
-                    trailing: IconButton(
-                      tooltip: _obscurePw
-                          ? (l10n.autofillShowPassword)
-                          : (l10n.autofillHidePassword),
-                      onPressed: () => setState(() => _obscurePw = !_obscurePw),
-                      icon: Icon(
-                        _obscurePw
-                            ? Symbols.visibility
-                            : Symbols.visibility_off,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      l10n.autofillFolder,
-                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterXs),
-                  Wrap(
-                    spacing: OvSpacing.gutterSm,
-                    runSpacing: OvSpacing.gutterSm,
-                    children: [
-                      _OvSelectPill(
-                        icon: Symbols.folder_off,
-                        label: l10n.autofillNoFolder,
-                        selected: _selectedFolderId == null,
-                        onTap: () => setState(() => _selectedFolderId = null),
-                      ),
-                      for (final f in folders)
-                        _OvSelectPill(
-                          icon: Symbols.folder,
-                          label: f.name,
-                          selected: _selectedFolderId == f.id,
-                          onTap: () => setState(() => _selectedFolderId = f.id),
-                        ),
-                    ],
-                  ),
-                  if (_error != null) ...[
-                    const SizedBox(height: OvSpacing.gutterSm),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Stitch 127 header: 44px shield badge, headline-md title,
+          // body-sm subtitle, 36px surface-low close disc.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _OvIconBadge(icon: Symbols.shield),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      _error!,
-                      style: textTheme.bodySmall?.copyWith(color: ov.error),
+                      l10n.autofillSaveToOpenVault2,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.headlineMedium,
+                    ),
+                    Text(
+                      l10n.autofillEndToEndEncryptedBeforeSync,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ],
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                    onPressed: _saveToVault,
-                    icon: const Icon(Symbols.check_circle, size: 18),
-                    label: Text(
-                      isDuplicate
-                          ? (l10n.autofillUpdateInOpenVault)
-                          : (l10n.autofillSaveToOpenVault),
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Material(
+                color: ov.surfaceContainerLow,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => Navigator.of(context).maybePop(false),
+                  child: Tooltip(
+                    message: l10n.settingsClose,
+                    child: SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        Symbols.close,
+                        size: 20,
+                        color: ov.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final scale = MediaQuery.textScalerOf(context).scale(1);
-                      final stacked = constraints.maxWidth < 300 || scale > 1.3;
-                      final notNowBtn = OutlinedButton(
-                        style: _ovSecondaryButtonStyle(ov),
-                        onPressed: () => Navigator.of(context).maybePop(false),
-                        child: Text(
-                          l10n.autofillNotNow,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                      final neverBtn = TextButton(
-                        style: _ovSecondaryButtonStyle(ov),
-                        onPressed: _neverSave,
-                        child: Text(
-                          l10n.autofillNeverSave,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                      if (stacked) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            notNowBtn,
-                            const SizedBox(height: OvSpacing.gutterXs),
-                            neverBtn,
-                          ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: notNowBtn),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(child: neverBtn),
-                        ],
-                      );
-                    },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          // Stitch 127 summary card: rounded-xl surface-low p-lg.
+          // Fields stay editable (pending-save values can be wrong),
+          // drawn white inside the card; new/update pill top-right.
+          Container(
+            padding: const EdgeInsets.all(OvSpacing.gutterLg),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterSm,
+                      vertical: OvSpacing.gutterXs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.secondaryContainer.withValues(alpha: 0.6),
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Text(
+                      isDuplicate ? l10n.autofillUpdate : l10n.autofillNewItem,
+                      maxLines: 1,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: ov.onSecondaryContainer,
+                      ),
+                    ),
                   ),
+                ),
+                const SizedBox(height: OvSpacing.gutterSm),
+                _OvFlatField(
+                  label: l10n.autofillSiteApp,
+                  controller: _domainCtrl,
+                  icon: Symbols.public,
+                  backgroundColor: ov.surfaceContainerLowest,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: OvSpacing.gutterMd),
+                _OvFlatField(
+                  label: l10n.autofillUsername,
+                  controller: _userCtrl,
+                  icon: Symbols.person,
+                  backgroundColor: ov.surfaceContainerLowest,
+                  onChanged: (_) => setState(() {}),
+                ),
+                const SizedBox(height: OvSpacing.gutterMd),
+                _OvFlatField(
+                  label: l10n.autofillPassword,
+                  controller: _pwCtrl,
+                  icon: Symbols.password,
+                  backgroundColor: ov.surfaceContainerLowest,
+                  obscureText: _obscurePw,
+                  trailing: IconButton(
+                    tooltip: _obscurePw
+                        ? l10n.autofillShowPassword
+                        : l10n.autofillHidePassword,
+                    onPressed: () => setState(() => _obscurePw = !_obscurePw),
+                    icon: Icon(
+                      _obscurePw ? Symbols.visibility : Symbols.visibility_off,
+                      size: 18,
+                      color: ov.primary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          // Stitch 127 folder row: folder icon + label left,
+          // surface-low selector pill + arrow-down right.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
+            child: Row(
+              children: [
+                Icon(Symbols.folder, size: 20, color: ov.primary),
+                const SizedBox(width: OvSpacing.gutterSm),
+                Expanded(
+                  child: Text(
+                    l10n.autofillFolder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium,
+                  ),
+                ),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Flexible(
+                  flex: 0,
+                  child: Material(
+                    color: ov.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                      onTap: () => _pickFolder(folders),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterMd,
+                          vertical: OvSpacing.gutterXs,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                selectedFolderLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurface,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            Icon(
+                              Symbols.expand_more,
+                              size: 18,
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: OvSpacing.gutterSm),
+            Text(
+              _error!,
+              style: textTheme.bodySmall?.copyWith(color: ov.error),
+            ),
+          ],
+          const SizedBox(height: OvSpacing.gutterLg),
+          FilledButton.icon(
+            style: _ovPrimaryButtonStyle(ov),
+            onPressed: _saveToVault,
+            icon: const Icon(Symbols.check_circle, size: 20),
+            label: Text(
+              isDuplicate
+                  ? (l10n.autofillUpdateInOpenVault)
+                  : (l10n.autofillSaveToOpenVault),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(1);
+              final stacked = constraints.maxWidth < 300 || scale > 1.3;
+              final notNowBtn = FilledButton(
+                style: _ovSecondaryButtonStyle(ov),
+                onPressed: () => Navigator.of(context).maybePop(false),
+                child: Text(
+                  l10n.autofillNotNow,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+              // Stitch 127: never-save is surface-low, variant text.
+              final neverBtn = FilledButton(
+                style: _ovSecondaryButtonStyle(ov).copyWith(
+                  foregroundColor: WidgetStatePropertyAll(ov.onSurfaceVariant),
+                ),
+                onPressed: _neverSave,
+                child: Text(
+                  l10n.autofillNeverSave,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              );
+              if (stacked) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    notNowBtn,
+                    const SizedBox(height: OvSpacing.gutterXs),
+                    neverBtn,
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: notNowBtn),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Expanded(child: neverBtn),
                 ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -1266,25 +1758,196 @@ class _PasskeyProviderEntryScreenState
     return _OvSheetScaffold(
       title: l10n.settingsPasskeyProvider,
       child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Stitch 128 order: segmented tabs first, then header.
+          // Tab labels stay Saved/System (create-passkey is not
+          // available yet, so Stitch 'Tạo Passkey mới' would fake it).
+          Container(
+            padding: const EdgeInsets.all(OvSpacing.gutterXs),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(OvRadius.full),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _PasskeyTabPill(
+                    label: l10n.autofillSavedPasskeys,
+                    selected: _tabIndex == 0,
+                    onTap: () => setState(() => _tabIndex = 0),
+                  ),
+                ),
+                const SizedBox(width: OvSpacing.gutterXs),
+                Expanded(
+                  child: _PasskeyTabPill(
+                    label: l10n.autofillSystemSetup,
+                    selected: _tabIndex == 1,
+                    onTap: () => setState(() => _tabIndex = 1),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          Row(
+            children: [
+              const _OvIconBadge(icon: Symbols.key),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.autofillSignInWithPasskey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.headlineMedium,
+                    ),
+                    Text(
+                      l10n.autofillPasskeyNotYetAvailableTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterSm,
+                  vertical: OvSpacing.gutterXs,
+                ),
+                decoration: BoxDecoration(
+                  color: ov.secondaryContainer.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(OvRadius.full),
+                ),
+                child: Text(
+                  'FIDO2',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: ov.onSecondaryContainer,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterMd,
+              vertical: OvSpacing.gutterSm,
+            ),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainer,
+              borderRadius: BorderRadius.circular(OvRadius.lg),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Symbols.shield, size: 18, color: ov.primary),
+                const SizedBox(width: OvSpacing.gutterSm),
+                Expanded(
+                  child: Text(
+                    l10n.autofillPasskeyNotYetAvailableBody,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          if (_tabIndex == 0) ...[
+            if (!isUnlocked)
+              Container(
+                padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(OvRadius.md),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Symbols.lock, size: 28, color: ov.primary),
+                    const SizedBox(height: OvSpacing.gutterSm),
+                    Text(
+                      l10n.autofillVaultIsLockedUnlockToViewSavedPasskeys,
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    FilledButton.icon(
+                      style: _ovPrimaryButtonStyle(ov),
+                      onPressed: () =>
+                          context.push('/autofill/auth?origin=internal'),
+                      icon: const Icon(Symbols.fingerprint, size: 18),
+                      label: Text(
+                        l10n.autofillUnlockVault,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else if (passkeyItems.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(OvRadius.md),
+                ),
+                child: Column(
+                  children: [
+                    Icon(Symbols.passkey, size: 28, color: ov.onSurfaceVariant),
+                    const SizedBox(height: OvSpacing.gutterSm),
+                    Text(
+                      l10n.autofillNoSavedPasskeysInYourVaultYet,
+                      textAlign: TextAlign.center,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (var i = 0; i < passkeyItems.length; i++) ...[
+                if (i > 0) const SizedBox(height: OvSpacing.gutterSm),
+                Container(
+                  padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                  decoration: BoxDecoration(
+                    color: ov.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(OvRadius.xl),
+                  ),
+                  child: Row(
                     children: [
-                      _OvIconBadge(icon: Symbols.key),
+                      BrandAvatar(
+                        title: passkeyItems[i].name,
+                        customIconBase64: passkeyItems[i].ovIcon,
+                        domain: passkeyItems[i].primaryDomain,
+                        size: 40,
+                      ),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              l10n.autofillSignInWithPasskey,
+                              passkeyItems[i].name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleSmall,
+                              style: textTheme.labelLarge,
                             ),
                             Text(
-                              l10n.autofillPasskeyNotYetAvailableTitle,
-                              maxLines: 2,
+                              passkeyItems[i].primaryDomain ??
+                                  passkeyItems[i].subtitleL10n(l10n),
+                              maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: textTheme.bodySmall?.copyWith(
                                 color: ov.onSurfaceVariant,
@@ -1293,234 +1956,71 @@ class _PasskeyProviderEntryScreenState
                           ],
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Container(
-                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.md),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Symbols.info, size: 20, color: ov.primary),
-                        const SizedBox(width: OvSpacing.gutterMd),
-                        Expanded(
-                          child: Text(
-                            l10n.autofillPasskeyNotYetAvailableBody,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Container(
-                    padding: const EdgeInsets.all(OvSpacing.gutterXs),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                    ),
-                    child: Row(
-                    children: [
-                      Expanded(
-                        child: _PasskeyTabPill(
-                          label: l10n.autofillSavedPasskeys,
-                          selected: _tabIndex == 0,
-                          onTap: () => setState(() => _tabIndex = 0),
-                        ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Expanded(
-                        child: _PasskeyTabPill(
-                          label: l10n.autofillSystemSetup,
-                          selected: _tabIndex == 1,
-                          onTap: () => setState(() => _tabIndex = 1),
-                        ),
+                      Icon(
+                        Symbols.fingerprint,
+                        size: 20,
+                        color: ov.onSurfaceVariant,
                       ),
                     ],
+                  ),
+                ),
+              ],
+          ] else ...[
+            Container(
+              padding: const EdgeInsets.all(OvSpacing.gutterMd),
+              decoration: BoxDecoration(
+                color: ov.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(OvRadius.md),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l10n.settingsAutofillSetup, style: textTheme.titleSmall),
+                  const SizedBox(height: OvSpacing.gutterXs),
+                  Text(
+                    l10n.settingsOpenVaultAutofillsUsernamesPasswordsAnd2FA,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  if (_tabIndex == 0) ...[
-                    if (!isUnlocked)
-                      Container(
-                        padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                        decoration: BoxDecoration(
-                          color: ov.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(OvRadius.md),
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(Symbols.lock, size: 28, color: ov.primary),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            Text(
-                              l10n.autofillVaultIsLockedUnlockToViewSavedPasskeys,
-                              textAlign: TextAlign.center,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: OvSpacing.gutterMd),
-                            FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                              onPressed: () => context.push('/autofill/unlock'),
-                              icon: const Icon(Symbols.fingerprint, size: 18),
-                              label: Text(
-                                l10n.autofillUnlockVault,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else if (passkeyItems.isEmpty)
-                      Container(
-                        padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                        decoration: BoxDecoration(
-                          color: ov.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(OvRadius.md),
-                        ),
-                        child: Column(
-                          children: [
-                            Icon(
-                              Symbols.passkey,
-                              size: 28,
-                              color: ov.onSurfaceVariant,
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            Text(
-                              l10n.autofillNoSavedPasskeysInYourVaultYet,
-                              textAlign: TextAlign.center,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      for (var i = 0; i < passkeyItems.length; i++) ...[
-                        if (i > 0) const SizedBox(height: OvSpacing.gutterSm),
-                        Container(
-                          padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                          decoration: BoxDecoration(
-                            color: ov.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(OvRadius.md),
-                          ),
-                          child: Row(
-                            children: [
-                              BrandAvatar(
-                                title: passkeyItems[i].name,
-                                customIconBase64: passkeyItems[i].ovIcon,
-                                domain: passkeyItems[i].primaryDomain,
-                                size: 40,
-                              ),
-                              const SizedBox(width: OvSpacing.gutterMd),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      passkeyItems[i].name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.titleSmall,
-                                    ),
-                                    Text(
-                                      passkeyItems[i].primaryDomain ??
-                                          passkeyItems[i].subtitleL10n(l10n),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.bodySmall?.copyWith(
-                                        color: ov.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Icon(
-                                Symbols.passkey,
-                                size: 18,
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                  ] else ...[
-                    Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.settingsAutofillSetup,
-                            style: textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: OvSpacing.gutterXs),
-                          Text(
-                            l10n.settingsOpenVaultAutofillsUsernamesPasswordsAnd2FA,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: OvSpacing.gutterMd),
-                          _OvSetupStep(
-                            number: 1,
-                            label: l10n.autofillSetupStep1,
-                          ),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          _OvSetupStep(
-                            number: 2,
-                            label: l10n.autofillSetupStep2,
-                          ),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          _OvSetupStep(
-                            number: 3,
-                            label: l10n.autofillSetupStep3,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_statusMessage != null) ...[
-                    const SizedBox(height: OvSpacing.gutterMd),
-                    Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                      ),
-                      child: Text(
-                        _statusMessage!,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                    onPressed: () => _openCredentialSettings(),
-                    icon: const Icon(Symbols.settings, size: 18),
-                    label: Text(
-                      l10n.autofillOpenCredentialManagerSettings,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                  const SizedBox(height: OvSpacing.gutterMd),
+                  _OvSetupStep(number: 1, label: l10n.autofillSetupStep1),
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  _OvSetupStep(number: 2, label: l10n.autofillSetupStep2),
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  _OvSetupStep(number: 3, label: l10n.autofillSetupStep3),
                 ],
+              ),
+            ),
+          ],
+          if (_statusMessage != null) ...[
+            const SizedBox(height: OvSpacing.gutterMd),
+            Container(
+              padding: const EdgeInsets.all(OvSpacing.gutterMd),
+              decoration: BoxDecoration(
+                color: ov.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(OvRadius.md),
+              ),
+              child: Text(
+                _statusMessage!,
+                style: textTheme.bodySmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: OvSpacing.gutterLg),
+          FilledButton.icon(
+            style: _ovPrimaryButtonStyle(ov),
+            onPressed: () => _openCredentialSettings(),
+            icon: const Icon(Symbols.settings, size: 18),
+            label: Text(
+              l10n.autofillOpenCredentialManagerSettings,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1544,12 +2044,10 @@ class _PasskeyTabPill extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(OvRadius.full),
       child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterSm,
-          vertical: OvSpacing.gutterSm,
-        ),
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterSm),
         decoration: BoxDecoration(
-          color: selected ? ov.primary : Colors.transparent,
+          color: selected ? ov.primaryContainer : Colors.transparent,
           borderRadius: BorderRadius.circular(OvRadius.full),
         ),
         alignment: Alignment.center,
@@ -1574,10 +2072,15 @@ class AntiPhishingWarningScreen extends ConsumerStatefulWidget {
     super.key,
     this.suspiciousDomain,
     this.savedDomain,
+    this.external = false,
   });
 
   final String? suspiciousDomain;
   final String? savedDomain;
+
+  /// Launched from the autofill warning dataset: closing returns to
+  /// the calling app instead of staying in OpenVault.
+  final bool external;
 
   @override
   ConsumerState<AntiPhishingWarningScreen> createState() =>
@@ -1599,120 +2102,144 @@ class _AntiPhishingWarningScreenState
     return _OvSheetScaffold(
       title: l10n.autofillSecurityWarning,
       child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(
-                        color: ov.errorContainer,
-                        shape: BoxShape.circle,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(Symbols.gpp_maybe, size: 32, color: ov.error),
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Text(
-                    l10n.autofillSecurityWarning,
-                    textAlign: TextAlign.center,
-                    style: textTheme.labelLarge?.copyWith(color: ov.error),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterXs),
-                  Text(
-                    l10n.autofillSuspiciousDomainAutofillBlocked,
-                    textAlign: TextAlign.center,
-                    style: textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  Text(
-                    _blocked
-                        ? (l10n
-                              .autofillOpenVaultHasBlockedPasswordAndPasskeyAutofill)
-                        : (l10n.autofillTheCurrentPageLooksLikeALookalikeAnd),
-                    textAlign: TextAlign.center,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  Container(
-                    padding: const EdgeInsets.all(OvSpacing.gutterSm),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                    ),
-                    child: Column(
-                      children: [
-                  _DomainComparisonCard(
-                    icon: Symbols.warning,
-                    iconColor: ov.error,
-                    label: l10n.autofillCurrentPage,
-                    domain: suspicious.isNotEmpty
-                        ? suspicious
-                        : (l10n.autofillUnverifiedDomain),
-                    badge: l10n.autofillSuspicious,
-                    badgeBg: ov.errorContainer,
-                    badgeFg: ov.error,
-                  ),
-                  Divider(
-                    height: OvSpacing.gutterMd,
-                    color: ov.surfaceContainerHigh,
-                  ),
-                  _DomainComparisonCard(
-                    icon: Symbols.verified_user,
-                    iconColor: ov.success,
-                    label: l10n.autofillSavedDomain,
-                    domain: saved.isNotEmpty
-                        ? saved
-                        : (l10n.autofillSavedDomainNotIdentified),
-                    badge: saved.isNotEmpty
-                        ? (l10n.autofillTrusted)
-                        : (l10n.autofillUnverified),
-                    badgeBg: saved.isNotEmpty
-                        ? ov.accentSoft
-                        : ov.surfaceContainerHigh,
-                    badgeFg: saved.isNotEmpty
-                        ? ov.success
-                        : ov.onSurfaceVariant,
-                  ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  FilledButton.icon(
-                          style: _ovPrimaryButtonStyle(ov),
-                    onPressed: () {
-                      if (suspicious.isNotEmpty) {
-                        ref
-                            .read(vaultStateProvider.notifier)
-                            .addNeverSaveDomain(suspicious);
-                        _syncNativeSafetyState(ref.read(vaultStateProvider));
-                      }
-                      setState(() => _blocked = true);
-                      Navigator.of(context).maybePop(true);
-                    },
-                    icon: const Icon(Symbols.shield, size: 18),
-                    label: Text(
-                      _blocked
-                          ? (l10n.autofillAutofillBlocked)
-                          : (l10n.autofillCloseStaySafe),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  OutlinedButton(
-                    style: _ovSecondaryButtonStyle(ov),
-                    onPressed: () => context.go('/items'),
-                    child: Text(
-                      l10n.autofillOpenVaultToInspect,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: ov.errorContainer,
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                Symbols.gpp_maybe,
+                size: 32,
+                color: ov.onErrorContainer,
+              ),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          // Stitch 129: error-container uppercase warning pill.
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterMd,
+                vertical: OvSpacing.gutterXs,
+              ),
+              decoration: BoxDecoration(
+                color: ov.errorContainer,
+                borderRadius: BorderRadius.circular(OvRadius.full),
+              ),
+              child: Text(
+                l10n.autofillSecurityWarning.toUpperCase(),
+                maxLines: 1,
+                style: textTheme.labelSmall?.copyWith(
+                  color: ov.onErrorContainer,
+                  letterSpacing: 0.8,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Text(
+            l10n.autofillSuspiciousDomainAutofillBlocked,
+            textAlign: TextAlign.center,
+            style: textTheme.headlineMedium,
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Text(
+            _blocked
+                ? (l10n.autofillOpenVaultHasBlockedPasswordAndPasskeyAutofill)
+                : (l10n.autofillTheCurrentPageLooksLikeALookalikeAnd),
+            textAlign: TextAlign.center,
+            style: textTheme.bodyMedium?.copyWith(color: ov.onSurfaceVariant),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          Container(
+            padding: const EdgeInsets.all(OvSpacing.gutterLg),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+            ),
+            child: Column(
+              children: [
+                _DomainComparisonCard(
+                  icon: Symbols.warning,
+                  iconColor: ov.error,
+                  iconBg: ov.errorContainer,
+                  domainColor: ov.error,
+                  label: l10n.autofillCurrentPage,
+                  domain: suspicious.isNotEmpty
+                      ? suspicious
+                      : l10n.autofillUnverifiedDomain,
+                  badge: l10n.autofillSuspicious,
+                  badgeBg: ov.errorContainer,
+                  badgeFg: ov.onErrorContainer,
+                ),
+                const SizedBox(height: OvSpacing.gutterMd),
+                _DomainComparisonCard(
+                  icon: Symbols.verified_user,
+                  iconColor: ov.success,
+                  iconBg: ov.secondaryContainer.withValues(alpha: 0.7),
+                  domainColor: ov.onSurface,
+                  label: l10n.autofillSavedDomain,
+                  domain: saved.isNotEmpty
+                      ? saved
+                      : l10n.autofillSavedDomainNotIdentified,
+                  badge: saved.isNotEmpty
+                      ? l10n.autofillTrusted
+                      : l10n.autofillUnverified,
+                  badgeBg: saved.isNotEmpty
+                      ? ov.secondaryContainer.withValues(alpha: 0.6)
+                      : ov.surfaceContainerHigh,
+                  badgeFg: saved.isNotEmpty
+                      ? ov.onSecondaryContainer
+                      : ov.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          FilledButton.icon(
+            style: _ovPrimaryButtonStyle(ov),
+            onPressed: () async {
+              if (suspicious.isNotEmpty) {
+                ref
+                    .read(vaultStateProvider.notifier)
+                    .addNeverSaveDomain(suspicious);
+                _syncNativeSafetyState(ref);
+              }
+              setState(() => _blocked = true);
+              if (widget.external) {
+                await _finishExternalFlow(context, ref, success: false);
+              } else {
+                await Navigator.of(context).maybePop(true);
+              }
+            },
+            icon: const Icon(Symbols.shield, size: 20),
+            label: Text(
+              _blocked
+                  ? (l10n.autofillAutofillBlocked)
+                  : (l10n.autofillCloseStaySafe),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          FilledButton(
+            style: _ovSecondaryButtonStyle(ov).copyWith(
+              foregroundColor: WidgetStatePropertyAll(ov.onSurfaceVariant),
+            ),
+            onPressed: () => context.go('/items'),
+            child: Text(
+              l10n.autofillOpenVaultToInspect,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1722,6 +2249,8 @@ class _DomainComparisonCard extends StatelessWidget {
   const _DomainComparisonCard({
     required this.icon,
     required this.iconColor,
+    required this.iconBg,
+    required this.domainColor,
     required this.label,
     required this.domain,
     required this.badge,
@@ -1731,6 +2260,8 @@ class _DomainComparisonCard extends StatelessWidget {
 
   final IconData icon;
   final Color iconColor;
+  final Color iconBg;
+  final Color domainColor;
   final String label;
   final String domain;
   final String badge;
@@ -1741,82 +2272,82 @@ class _DomainComparisonCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-      decoration: BoxDecoration(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(OvRadius.md),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 20, color: iconColor),
-          const SizedBox(width: OvSpacing.gutterMd),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                  ),
-                ),
-                Text(
-                  domain,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.titleSmall,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: OvSpacing.gutterSm),
-          Flexible(
-            flex: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterSm,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: badgeBg,
-                borderRadius: BorderRadius.circular(OvRadius.full),
-              ),
-              child: Text(
-                badge,
+    return Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 20, color: iconColor),
+        ),
+        const SizedBox(width: OvSpacing.gutterSm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: textTheme.labelSmall?.copyWith(color: badgeFg),
+                style: textTheme.bodySmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
               ),
+              Text(
+                domain,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: OpenVaultTheme.monoStyle(color: domainColor),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: OvSpacing.gutterSm),
+        Flexible(
+          flex: 0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterSm,
+              vertical: 3,
+            ),
+            decoration: BoxDecoration(
+              color: badgeBg,
+              borderRadius: BorderRadius.circular(OvRadius.full),
+            ),
+            child: Text(
+              badge,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(color: badgeFg),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-/// Flat primary button (Stitch royal-blue pill, no gradient, no border).
+/// Flat primary button (Stitch royal-blue pill h-12, no gradient/border/shadow).
+/// Royal blue is `primaryContainer` (#2454E8); `primary` is the darker #003BC3.
 ButtonStyle _ovPrimaryButtonStyle(OpenVaultThemeTokens ov) {
   return FilledButton.styleFrom(
-    backgroundColor: ov.primary,
+    backgroundColor: ov.primaryContainer,
     foregroundColor: ov.onPrimary,
     elevation: 0,
-    minimumSize: const Size(0, 52),
+    minimumSize: const Size(0, 48),
     padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
     shape: const StadiumBorder(),
   );
 }
 
-/// Flat secondary button (Stitch surface-container-low pill, no border).
+/// Flat secondary button (Stitch surface-container-low pill h-11, no border).
 ButtonStyle _ovSecondaryButtonStyle(OpenVaultThemeTokens ov) {
   return FilledButton.styleFrom(
     backgroundColor: ov.surfaceContainerLow,
     foregroundColor: ov.onSurface,
     elevation: 0,
-    minimumSize: const Size(0, 48),
+    minimumSize: const Size(0, 44),
     padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
     shape: const StadiumBorder(),
     side: BorderSide.none,
@@ -1835,7 +2366,10 @@ class _OvIconBadge extends StatelessWidget {
     return Container(
       width: 44,
       height: 44,
-      decoration: BoxDecoration(color: ov.primary, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: ov.primaryContainer,
+        shape: BoxShape.circle,
+      ),
       alignment: Alignment.center,
       child: Icon(icon, size: 22, color: ov.onPrimary),
     );
@@ -1859,15 +2393,14 @@ class _OvSetupStep extends StatelessWidget {
           width: 28,
           height: 28,
           decoration: BoxDecoration(
-            color: ov.secondaryContainer,
+            color: ov.secondaryContainer.withValues(alpha: 0.7),
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Text(
             '$number',
-            style: Theme.of(
-              context,
-            ).textTheme.labelMedium?.copyWith(color: ov.primary),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: ov.onSecondaryContainer),
           ),
         ),
         const SizedBox(width: OvSpacing.gutterMd),
@@ -1891,11 +2424,15 @@ class _OvSheetScaffold extends StatelessWidget {
     required this.title,
     required this.child,
     this.headerExtra,
+    this.fullScreen = false,
   });
 
   final String title;
   final Widget child;
   final Widget? headerExtra;
+
+  /// True: plain full-screen page (no sheet card/handle/radius).
+  final bool fullScreen;
 
   @override
   Widget build(BuildContext context) {
@@ -1926,22 +2463,32 @@ class _OvSheetScaffold extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  return SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [_OvFlushSheet(child: child)],
-                      ),
+              child: fullScreen
+                  ? Padding(
+                      // Bottom 0: the picker suggestions sheet sits
+                      // flush to the bottom edge (it pads itself).
+                      // No horizontal padding: picker pads its top
+                      // content itself and the suggestions sheet must
+                      // sit flush full-width (Transform hacks offset it).
+                      padding: EdgeInsets.zero,
+                      child: child,
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: constraints.maxHeight,
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [_OvFlushSheet(child: child)],
+                            ),
+                          ),
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
             ),
           ],
         ),
@@ -1964,15 +2511,14 @@ class _OvFlushSheet extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest,
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(OvRadius.xl),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(OvRadius.xl)),
       ),
+      // Stitch 127-129 sheet padding is gutter-xl on all sides.
       padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
-        OvSpacing.gutterSm,
-        OvSpacing.pageMargin,
-        OvSpacing.gutterLg + bottomInset,
+        OvSpacing.gutterXl,
+        OvSpacing.gutterMd,
+        OvSpacing.gutterXl,
+        OvSpacing.gutterXl + bottomInset,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2004,6 +2550,7 @@ class _OvOverlayHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         Material(
           color: ov.surfaceContainerLowest,
@@ -2012,8 +2559,8 @@ class _OvOverlayHeader extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: () => Navigator.of(context).maybePop(),
             child: const SizedBox(
-              width: 40,
-              height: 40,
+              width: 44,
+              height: 44,
               child: Icon(Symbols.arrow_back, size: 20),
             ),
           ),
@@ -2024,7 +2571,11 @@ class _OvOverlayHeader extends StatelessWidget {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.headlineMedium,
+            // height 1 + strut: title optical centre aligns with the
+            // back disc instead of sitting low in its line box.
+            strutStyle: const StrutStyle(height: 1, forceStrutHeight: true),
+            style: Theme.of(context).textTheme.headlineMedium
+                ?.copyWith(height: 1),
           ),
         ),
       ],
@@ -2043,6 +2594,7 @@ class _OvFlatField extends StatelessWidget {
     this.trailing,
     this.onChanged,
     this.onSubmitted,
+    this.backgroundColor,
   });
 
   final String label;
@@ -2051,6 +2603,9 @@ class _OvFlatField extends StatelessWidget {
   final bool obscureText;
   final bool enabled;
   final Widget? trailing;
+
+  /// Defaults to surface-container-low; white when inside the 127 card.
+  final Color? backgroundColor;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -2065,17 +2620,17 @@ class _OvFlatField extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: textTheme.labelSmall?.copyWith(color: ov.primary),
+          style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
         ),
         const SizedBox(height: OvSpacing.gutterXs),
         Container(
           padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
+            horizontal: OvSpacing.gutterMd,
             vertical: OvSpacing.gutterXs,
           ),
           decoration: BoxDecoration(
-            color: ov.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(OvRadius.lg),
+            color: backgroundColor ?? ov.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(OvRadius.md),
           ),
           child: Row(
             children: [
@@ -2103,60 +2658,6 @@ class _OvFlatField extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _OvSelectPill extends StatelessWidget {
-  const _OvSelectPill({
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    return Material(
-      color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(OvRadius.full),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterMd,
-            vertical: OvSpacing.gutterSm,
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

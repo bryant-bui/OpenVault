@@ -12,6 +12,73 @@ String? _decOpt(dynamic raw, String userKeyB64, RustCryptoBridge bridge) {
   return bridge.decryptStringAuto(str, userKeyB64);
 }
 
+/// Optional-field variant: a legacy/plain/corrupt optional value
+/// (e.g. passkey rpName/userHandle written by another client) must
+/// degrade to empty, never fail decrypting the whole cipher — and
+/// with it the whole sync/login.
+String? _decOptSafe(dynamic raw, String userKeyB64, RustCryptoBridge bridge) {
+  try {
+    return _decOpt(raw, userKeyB64, bridge);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Canonical base64url credential id: other clients may hand back
+/// standard base64 (`+`/`/`/padding) for the same bytes; WebAuthn
+/// and allow/exclude comparisons expect the url-safe, unpadded form.
+String _normalizeCredentialId(String value) {
+  var out = value.trim().replaceAll('+', '-').replaceAll('/', '_');
+  while (out.endsWith('=')) {
+    out = out.substring(0, out.length - 1);
+  }
+  return out;
+}
+
+/// Legacy/Bitwarden form: counter is a CipherString of the decimal
+/// int. Also accept the plain num/string this app briefly wrote.
+int _parsePasskeyCounter(
+  dynamic raw,
+  String userKeyB64,
+  RustCryptoBridge bridge,
+) {
+  if (raw is num) return raw.toInt();
+  final str = raw?.toString().trim() ?? '';
+  if (str.isEmpty) return 0;
+  final plain = int.tryParse(str);
+  if (plain != null) return plain;
+  final dec = _decOptSafe(str, userKeyB64, bridge);
+  return int.tryParse(dec?.trim() ?? '') ?? 0;
+}
+
+/// Legacy/Bitwarden form: discoverable is a CipherString of
+/// "true"/"false". Also accept the plain bool/string this app
+/// briefly wrote. Missing/unreadable keeps the old default: true.
+bool _parsePasskeyDiscoverable(
+  dynamic raw,
+  String userKeyB64,
+  RustCryptoBridge bridge,
+) {
+  if (raw is bool) return raw;
+  final str = raw?.toString().trim().toLowerCase() ?? '';
+  if (str.isEmpty) return true;
+  if (str == 'true') return true;
+  if (str == 'false') return false;
+  final dec = _decOptSafe(raw, userKeyB64, bridge)?.trim().toLowerCase();
+  if (dec == 'true') return true;
+  if (dec == 'false') return false;
+  return true;
+}
+
+/// Server schema wants a non-null creationDate; never send null.
+String _passkeyCreationDate(String? value, [String? fallback]) {
+  final v = value?.trim() ?? '';
+  if (v.isNotEmpty) return v;
+  final f = fallback?.trim() ?? '';
+  if (f.isNotEmpty) return f;
+  return DateTime.now().toUtc().toIso8601String();
+}
+
 /// Encrypts a [VaultItem] into a Bitwarden/OpenVault v2 `cipherInputSchema`
 /// JSON payload using [userKeyB64] (Type 2 CipherStrings). Plaintext secrets
 /// never leave the client device.
@@ -47,6 +114,49 @@ Map<String, dynamic> encryptVaultItem(VaultItem item, String userKeyB64) {
   final existingFido2 = item.rawEncryptedJson?['login'] is Map
       ? (item.rawEncryptedJson!['login'] as Map)['fido2Credentials']
       : null;
+  // Re-encrypt from the model when every passkey carries its private
+  // key (normal after decrypt / native creation). If a summary lacks
+  // keyValue but raw encrypted credentials exist, pass the raw block
+  // through untouched so an edit can never destroy a private key.
+  final modelHasKeys =
+      item.passkeys.isNotEmpty &&
+      item.passkeys.every((p) => p.keyValue.isNotEmpty);
+  final fido2Credentials = modelHasKeys
+      ? item.passkeys
+            .map(
+              (p) => <String, dynamic>{
+                'credentialId': bridge.encryptString(
+                  _normalizeCredentialId(p.credentialId),
+                  userKeyB64,
+                ),
+                'keyType': bridge.encryptString('public-key', userKeyB64),
+                'keyAlgorithm': bridge.encryptString('ECDSA', userKeyB64),
+                'keyCurve': bridge.encryptString('P-256', userKeyB64),
+                'keyValue': bridge.encryptString(p.keyValue, userKeyB64),
+                'rpId': bridge.encryptString(p.rpId, userKeyB64),
+                'rpName': _encOpt(p.rpName, userKeyB64, bridge),
+                'userHandle': _encOpt(p.userHandle, userKeyB64, bridge),
+                'userName': _encOpt(p.userName, userKeyB64, bridge),
+                'userDisplayName': _encOpt(
+                  p.userDisplayName,
+                  userKeyB64,
+                  bridge,
+                ),
+                // Legacy/Bitwarden: CipherStrings, not plain
+                // int/bool (server schema rejects those).
+                'counter': bridge.encryptString(
+                  p.counter.toString(),
+                  userKeyB64,
+                ),
+                'discoverable': bridge.encryptString(
+                  p.discoverable.toString(),
+                  userKeyB64,
+                ),
+                'creationDate': _passkeyCreationDate(p.creationDate),
+              },
+            )
+            .toList(growable: false)
+      : existingFido2;
   final existingHistory = item.rawEncryptedJson?['passwordHistory'];
   Map<String, dynamic>? login;
   if (cipherType == 1) {
@@ -63,7 +173,7 @@ Map<String, dynamic> encryptVaultItem(VaultItem item, String userKeyB64) {
             },
           )
           .toList(growable: false),
-      'fido2Credentials': ?existingFido2,
+      'fido2Credentials': ?fido2Credentials,
     };
   }
 
@@ -180,8 +290,28 @@ VaultItem decryptVaultItem(Map<String, dynamic> cipherJson, String userKeyB64) {
         VaultPasskeySummary(
           rpId: rpId,
           userName: userName,
-          credentialId: credId,
-          creationDate: rawCred['creationDate']?.toString(),
+          credentialId: _normalizeCredentialId(credId),
+          creationDate: _passkeyCreationDate(
+            rawCred['creationDate']?.toString(),
+            cipherJson['revisionDate']?.toString(),
+          ),
+          counter: _parsePasskeyCounter(
+            rawCred['counter'],
+            userKeyB64,
+            bridge,
+          ),
+          keyValue: _decOptSafe(rawCred['keyValue'], userKeyB64, bridge) ?? '',
+          userHandle:
+              _decOptSafe(rawCred['userHandle'], userKeyB64, bridge) ?? '',
+          rpName: _decOptSafe(rawCred['rpName'], userKeyB64, bridge) ?? '',
+          userDisplayName:
+              _decOptSafe(rawCred['userDisplayName'], userKeyB64, bridge) ??
+              '',
+          discoverable: _parsePasskeyDiscoverable(
+            rawCred['discoverable'],
+            userKeyB64,
+            bridge,
+          ),
         ),
       );
     }

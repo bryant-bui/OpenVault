@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +14,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../l10n/l10n_ext.dart';
 import 'settings_screens.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 
 // ---------------------------------------------------------------------------
 // Screen 3 — Security (`Cài Đặt · Bảo Mật`, Stitch 005)
@@ -109,12 +113,14 @@ class _BSwitchRow extends StatelessWidget {
   }
 }
 
-enum _BPickerMenu { inlineList, floating }
-
-/// Stitch dropdown row: tinted-circle icon, title-md, value pill with
-/// expand_more. Security (005) expands a full-width tinted option list;
-/// General (007) expands a right-aligned floating-look menu. The menu
-/// expands inline (no overlay) so it scrolls with the page.
+/// Dropdown row: tinted-circle icon, title-md, value pill with
+/// expand_more. Tapping opens a real overlay dropdown menu anchored
+/// under the pill instead of expanding inline and pushing the rest
+/// of the page down. The menu is flat white with a drop shadow
+/// (dropdowns only — cards/buttons stay flat) so it stands out
+/// from the content underneath.
+/// [disabledValues] render muted with [disabledSuffix] and cannot be
+/// selected (honest "coming soon" entries, never fake-applied).
 class _BPickerRow<T> extends StatefulWidget {
   const _BPickerRow({
     super.key,
@@ -124,7 +130,8 @@ class _BPickerRow<T> extends StatefulWidget {
     required this.selectedValue,
     required this.options,
     required this.onSelected,
-    this.menu = _BPickerMenu.inlineList,
+    this.disabledValues = const {},
+    this.disabledSuffix,
   });
 
   final IconData icon;
@@ -133,14 +140,105 @@ class _BPickerRow<T> extends StatefulWidget {
   final T selectedValue;
   final List<({T value, String label})> options;
   final ValueChanged<T> onSelected;
-  final _BPickerMenu menu;
+  final Set<T> disabledValues;
+  final String? disabledSuffix;
 
   @override
   State<_BPickerRow<T>> createState() => _BPickerRowState<T>();
 }
 
 class _BPickerRowState<T> extends State<_BPickerRow<T>> {
-  bool _expanded = false;
+  final GlobalKey _pillKey = GlobalKey();
+  bool _menuOpen = false;
+
+  Future<void> _openMenu() async {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final pillBox = _pillKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlayBox =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (pillBox == null || overlayBox == null) return;
+    final pillRect = Rect.fromPoints(
+      pillBox.localToGlobal(Offset.zero, ancestor: overlayBox),
+      pillBox.localToGlobal(
+        pillBox.size.bottomRight(Offset.zero),
+        ancestor: overlayBox,
+      ),
+    );
+    setState(() => _menuOpen = true);
+    final picked = await showMenu<T>(
+      context: context,
+      color: ov.surfaceContainerLowest,
+      surfaceTintColor: Colors.transparent,
+      elevation: 8,
+      shadowColor: ov.onSurface.withValues(alpha: 0.22),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(OvRadius.standard),
+      ),
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
+      position: RelativeRect.fromRect(
+        Rect.fromLTRB(
+          pillRect.right - 220,
+          pillRect.bottom + OvSpacing.gutterXs,
+          pillRect.right,
+          pillRect.bottom + OvSpacing.gutterXs,
+        ),
+        Offset.zero & overlayBox.size,
+      ),
+      items: [
+        for (final (index, opt) in widget.options.indexed) ...[
+          if (index > 0)
+            PopupMenuDivider(
+              height: 1,
+              color: ov.outlineVariant.withValues(alpha: 0.45),
+            ),
+          PopupMenuItem<T>(
+            value: opt.value,
+            enabled: !widget.disabledValues.contains(opt.value),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    opt.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: widget.disabledValues.contains(opt.value)
+                          ? ov.onSurfaceVariant
+                          : (opt.value == widget.selectedValue
+                                ? ov.primary
+                                : ov.onSurface),
+                    ),
+                  ),
+                ),
+                if (widget.disabledValues.contains(opt.value) &&
+                    widget.disabledSuffix != null)
+                  Text(
+                    widget.disabledSuffix!,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  )
+                else
+                  Icon(
+                    Symbols.check,
+                    size: 18,
+                    color: opt.value == widget.selectedValue
+                        ? ov.primary
+                        : Colors.transparent,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+    if (!mounted) return;
+    setState(() => _menuOpen = false);
+    if (picked != null && !widget.disabledValues.contains(picked)) {
+      widget.onSelected(picked);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -152,185 +250,64 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
           orElse: () => widget.options.first,
         )
         .label;
-    final floating = widget.menu == _BPickerMenu.floating;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: () => setState(() => _expanded = !_expanded),
-            hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterLg,
-                vertical: OvSpacing.gutterMd,
-              ),
-              child: Row(
-                children: [
-                  _BIconBadge(icon: widget.icon, color: widget.iconColor),
-                  const SizedBox(width: OvSpacing.gutterMd),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: ov.onSurface,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterMd),
-                  Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: floating
-                          ? OvSpacing.gutterSm
-                          : OvSpacing.gutterMd,
-                      vertical: OvSpacing.gutterXs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(
-                        floating ? OvRadius.standard : OvRadius.full,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            currentLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: ov.primary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        AnimatedRotation(
-                          turns: _expanded ? 0.5 : 0,
-                          duration: OvMotion.stateChange,
-                          curve: OvMotion.stateChangeCurve,
-                          child: Icon(
-                            Symbols.expand_more,
-                            size: 18,
-                            color: ov.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (_expanded && !floating)
-          Container(
-            color: ov.surfaceContainerLow.withValues(alpha: 0.6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < widget.options.length; i++) ...[
-                  Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: ov.outlineVariant.withValues(alpha: 0.3),
-                  ),
-                  _optionRow(widget.options[i], floating: false),
-                ],
-              ],
-            ),
-          ),
-        if (_expanded && floating)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.gutterLg,
-              0,
-              OvSpacing.gutterLg,
-              OvSpacing.gutterMd,
-            ),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                width: 176,
-                padding: const EdgeInsets.all(OvSpacing.gutterXs),
-                decoration: BoxDecoration(
-                  color: ov.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(OvRadius.standard),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ov.onSurface.withValues(alpha: 0.12),
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final opt in widget.options)
-                      _optionRow(opt, floating: true),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _optionRow(({T value, String label}) opt, {required bool floating}) {
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-    final selected = opt.value == widget.selectedValue;
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: () {
-          widget.onSelected(opt.value);
-          setState(() => _expanded = false);
-        },
-        hoverColor: floating
-            ? ov.surfaceContainerLow
-            : ov.surfaceContainerLowest.withValues(alpha: 0.7),
-        borderRadius: floating ? BorderRadius.circular(OvRadius.sm) : null,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: floating ? OvSpacing.gutterMd : OvSpacing.gutterLg,
-            vertical: floating ? OvSpacing.gutterXs : OvSpacing.gutterSm,
+        onTap: _openMenu,
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
           ),
-          decoration: floating && selected
-              ? BoxDecoration(
-                  color: ov.secondaryContainer.withValues(alpha: 0.55),
-                  borderRadius: BorderRadius.circular(OvRadius.sm),
-                )
-              : (!floating && selected
-                    ? BoxDecoration(
-                        color: ov.surfaceContainerLowest.withValues(alpha: 0.7),
-                      )
-                    : null),
           child: Row(
             children: [
+              _BIconBadge(icon: widget.icon, color: widget.iconColor),
+              const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
                 child: Text(
-                  opt.label,
-                  style: floating
-                      ? textTheme.labelSmall?.copyWith(
-                          color: selected ? ov.primary : ov.onSurface,
-                        )
-                      : (selected
-                            ? textTheme.labelLarge?.copyWith(color: ov.primary)
-                            : textTheme.bodyMedium?.copyWith(
-                                color: ov.onSurface,
-                              )),
+                  widget.title,
+                  style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
                 ),
               ),
-              Icon(
-                Symbols.check,
-                size: 18,
-                color: selected ? ov.primary : Colors.transparent,
+              const SizedBox(width: OvSpacing.gutterMd),
+              Container(
+                key: _pillKey,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterMd,
+                  vertical: OvSpacing.gutterXs,
+                ),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(OvRadius.full),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        currentLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterXs),
+                    AnimatedRotation(
+                      turns: _menuOpen ? 0.5 : 0,
+                      duration: OvMotion.stateChange,
+                      curve: OvMotion.stateChangeCurve,
+                      child: Icon(
+                        Symbols.expand_more,
+                        size: 18,
+                        color: ov.primary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -340,12 +317,103 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
   }
 }
 
-class SettingsSecurityScreen extends ConsumerWidget {
+/// Clipboard countdown notification toggle. Turning it ON requests the
+/// Android 13+ POST_NOTIFICATIONS runtime permission through the
+/// native channel and WAITS for the system dialog's answer (the
+/// native side completes only from onRequestPermissionsResult); the
+/// setting is only stored ON when the system grants it. When Android
+/// will no longer show the dialog (permanently denied, or
+/// notifications switched off for the app), a dialog guides the user
+/// to the app's system notification settings. No fake ON, ever.
+Future<void> _setClipboardNotification(
+  BuildContext context,
+  WidgetRef ref,
+  bool enable,
+  bool isVi,
+) async {
+  final notifier = ref.read(appSettingsProvider.notifier);
+  if (!enable) {
+    notifier.setClipboardBanner(false);
+    return;
+  }
+  final status = await NativeAndroidBridge.requestNotificationPermission();
+  if (!context.mounted) return;
+  if (status == 'granted') {
+    notifier.setClipboardBanner(true);
+    return;
+  }
+  notifier.setClipboardBanner(false);
+  if (status == 'permanentlyDenied' || status == 'disabled') {
+    await ovShowDialog<void>(
+      context: context,
+      builder: (ctx) => OvPopupDialog(
+        icon: Symbols.notifications_active,
+        title: isVi ? 'Cần quyền thông báo' : 'Notification permission needed',
+        message: isVi
+            ? 'Android không hiện lại hộp thoại xin quyền nữa. Hãy mở '
+                  'Cài đặt thông báo của OpenVault và bật "Cho phép thông báo", '
+                  'rồi quay lại bật tính năng này.'
+            : 'Android will not show the permission dialog again. Open '
+                  "OpenVault's notification settings, allow notifications, "
+                  'then come back and turn this on.',
+        actions: [
+          OvPopupAction.secondary(
+            label: isVi ? 'Để sau' : 'Later',
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+          OvPopupAction.primary(
+            label: isVi ? 'Mở Cài đặt' : 'Open Settings',
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              NativeAndroidBridge.openNotificationSettings();
+            },
+          ),
+        ],
+      ),
+    );
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        isVi
+            ? 'Chưa được cấp quyền thông báo nên tính năng vẫn tắt.'
+            : 'Notification permission was not granted, so this stays off.',
+      ),
+    ),
+  );
+}
+
+class SettingsSecurityScreen extends ConsumerStatefulWidget {
   const SettingsSecurityScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsSecurityScreen> createState() =>
+      _SettingsSecurityScreenState();
+}
+
+class _SettingsSecurityScreenState
+    extends ConsumerState<SettingsSecurityScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Honest toggle: if the stored clipboard-notification setting is
+    // ON but Android notifications are not actually allowed (never
+    // granted, or revoked in system Settings), show it OFF so
+    // tapping it runs the real permission request.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (!ref.read(appSettingsProvider).clipboardBannerEnabled) return;
+      final allowed = await NativeAndroidBridge.areNotificationsEnabled();
+      if (!mounted || allowed) return;
+      ref.read(appSettingsProvider.notifier).setClipboardBanner(false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final auth = ref.watch(authStateProvider);
     final settings = ref.watch(appSettingsProvider);
 
@@ -425,7 +493,7 @@ class SettingsSecurityScreen extends ConsumerWidget {
               subtitle: l10n.settingsLiveCountdownInTheStatusBar,
               value: settings.clipboardBannerEnabled,
               onChanged: (v) =>
-                  ref.read(appSettingsProvider.notifier).setClipboardBanner(v),
+                  _setClipboardNotification(context, ref, v, isVi),
             ),
           ],
         ),
@@ -792,14 +860,43 @@ class SettingsGeneralScreen extends ConsumerWidget {
               icon: Symbols.translate,
               iconColor: const Color(0xFF4F46E5),
               title: l10n.settingsLanguage,
-              selectedValue: l10n.settingsEn,
-              menu: _BPickerMenu.floating,
-              // Stitch also lists 日本語/한국어; the app only ships
-              // vi/en translations, so those stay out (no fake locales).
+              // Real current locale (was l10n.settingsEn, which never
+              // matched 'vi'/'en' and always showed the first option).
+              selectedValue: isVi ? 'vi' : 'en',
+              // Popular languages listed for discoverability; only
+              // vi/en ship translations today, the rest are honestly
+              // disabled as "coming soon" instead of fake-applying.
               options: const [
                 (value: 'vi', label: 'Tiếng Việt'),
                 (value: 'en', label: 'English'),
+                (value: 'zh', label: '中文 (简体)'),
+                (value: 'ja', label: '日本語'),
+                (value: 'ko', label: '한국어'),
+                (value: 'es', label: 'Español'),
+                (value: 'fr', label: 'Français'),
+                (value: 'de', label: 'Deutsch'),
+                (value: 'pt', label: 'Português'),
+                (value: 'ru', label: 'Русский'),
+                (value: 'hi', label: 'हिन्दी'),
+                (value: 'ar', label: 'العربية'),
+                (value: 'id', label: 'Bahasa Indonesia'),
+                (value: 'th', label: 'ไทย'),
               ],
+              disabledValues: const {
+                'zh',
+                'ja',
+                'ko',
+                'es',
+                'fr',
+                'de',
+                'pt',
+                'ru',
+                'hi',
+                'ar',
+                'id',
+                'th',
+              },
+              disabledSuffix: isVi ? 'Sắp có' : 'Soon',
               onSelected: (code) =>
                   ref.read(appLocaleProvider.notifier).select(Locale(code)),
             ),
@@ -838,17 +935,6 @@ class SettingsGeneralScreen extends ConsumerWidget {
                   Row(
                     children: OpenVaultAppIcon.values.map((ic) {
                       final active = auth.appIcon == ic;
-                      final tileBg = switch (ic) {
-                        OpenVaultAppIcon.classicRoyal => ov.primaryContainer,
-                        OpenVaultAppIcon.stealthMonochrome =>
-                          ov.surfaceContainer,
-                        OpenVaultAppIcon.auroraGlass => ov.inverseSurface,
-                      };
-                      final tileFg = switch (ic) {
-                        OpenVaultAppIcon.classicRoyal => ov.onPrimary,
-                        OpenVaultAppIcon.stealthMonochrome => ov.primary,
-                        OpenVaultAppIcon.auroraGlass => ov.inverseOnSurface,
-                      };
                       return Expanded(
                         child: Padding(
                           padding: EdgeInsets.only(
@@ -887,20 +973,63 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
+                                      // Correct app icon: the real legacy
+                                      // OpenVault logo asset (same artwork
+                                      // as @mipmap/ic_launcher for all 3
+                                      // launcher aliases), not a generic
+                                      // shield glyph. Stealth renders it
+                                      // monochrome to match its alias.
+                                      // Rounded-square tile like the
+                                      // launcher icon, dial inside.
                                       Container(
-                                        width: 40,
-                                        height: 40,
+                                        width: 44,
+                                        height: 44,
+                                        padding: const EdgeInsets.all(4),
                                         decoration: BoxDecoration(
-                                          color: tileBg,
+                                          color:
+                                              ic ==
+                                                  OpenVaultAppIcon
+                                                      .stealthMonochrome
+                                              ? const Color(0xFF334155)
+                                              : const Color(0xFF1A56DB),
                                           borderRadius: BorderRadius.circular(
-                                            OvRadius.md,
+                                            12,
                                           ),
                                         ),
-                                        alignment: Alignment.center,
-                                        child: Icon(
-                                          Symbols.shield,
-                                          size: 20,
-                                          color: tileFg,
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            9,
+                                          ),
+                                          child:
+                                              ic ==
+                                                  OpenVaultAppIcon
+                                                      .stealthMonochrome
+                                              ? ColorFiltered(
+                                                  colorFilter:
+                                                      const ColorFilter.matrix(
+                                                        <double>[
+                                                          0.2126, 0.7152,
+                                                          0.0722, 0, 0, //
+                                                          0.2126, 0.7152,
+                                                          0.0722, 0, 0, //
+                                                          0.2126, 0.7152,
+                                                          0.0722, 0, 0, //
+                                                          0, 0, 0, 1, 0,
+                                                        ],
+                                                      ),
+                                                  child: Image.asset(
+                                                    'assets/images/openvault_logo.png',
+                                                    width: 32,
+                                                    height: 32,
+                                                    fit: BoxFit.contain,
+                                                  ),
+                                                )
+                                              : Image.asset(
+                                                  'assets/images/openvault_logo.png',
+                                                  width: 32,
+                                                  height: 32,
+                                                  fit: BoxFit.contain,
+                                                ),
                                         ),
                                       ),
                                       const SizedBox(
@@ -934,7 +1063,6 @@ class SettingsGeneralScreen extends ConsumerWidget {
               iconColor: const Color(0xFF059669),
               title: l10n.settingsStartScreen,
               selectedValue: settings.startTab,
-              menu: _BPickerMenu.floating,
               options: [
                 (value: 'home', label: l10n.tabHome),
                 (value: 'vault_plus', label: 'Vault+'),
@@ -949,8 +1077,12 @@ class SettingsGeneralScreen extends ConsumerWidget {
               title: l10n.settingsHapticFeedback,
               subtitle: l10n.settingsSubtleVibrationOnCopyOrUnlock,
               value: settings.hapticsEnabled,
-              onChanged: (v) =>
-                  ref.read(appSettingsProvider.notifier).setHapticsEnabled(v),
+              onChanged: (v) {
+                ref.read(appSettingsProvider.notifier).setHapticsEnabled(v);
+                // Immediate proof it works: one real vibration when
+                // turning haptics ON (none when turning it off).
+                if (v) ovHapticMedium();
+              },
             ),
           ],
         ),
@@ -1170,11 +1302,10 @@ class _BgPreviewPainter extends CustomPainter {
 
 /// Flat white Stitch card (same fill/shadow as SettingsGlassGroup).
 class _CCard extends StatelessWidget {
-  const _CCard({required this.child, this.padding, this.onTap});
+  const _CCard({required this.child, this.padding});
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
-  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1184,29 +1315,14 @@ class _CCard extends StatelessWidget {
       child: child,
     );
     return Container(
+      // Flat white, no shadow/border/gradient.
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.onSurface.withValues(alpha: 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        child: Material(
-          color: Colors.transparent,
-          child: onTap == null
-              ? content
-              : InkWell(
-                  onTap: onTap,
-                  hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-                  child: content,
-                ),
-        ),
+        child: Material(color: Colors.transparent, child: content),
       ),
     );
   }
@@ -1346,47 +1462,16 @@ class _CTextRow extends StatelessWidget {
 // Screen 6 — Autofill & Passkey (`Cài Đặt · Tự Động Điền & Passkey`, 010)
 // ---------------------------------------------------------------------------
 
-class SettingsAutofillScreen extends ConsumerStatefulWidget {
+class SettingsAutofillScreen extends ConsumerWidget {
   const SettingsAutofillScreen({super.key});
 
   @override
-  ConsumerState<SettingsAutofillScreen> createState() =>
-      _SettingsAutofillScreenState();
-}
-
-class _SettingsAutofillScreenState
-    extends ConsumerState<SettingsAutofillScreen> {
-  final _domainCtrl = TextEditingController();
-  String? _domainError;
-
-  @override
-  void dispose() {
-    _domainCtrl.dispose();
-    super.dispose();
-  }
-
-  void _addDomain() {
-    final l10n = context.l10n;
-    final added = ref
-        .read(vaultStateProvider.notifier)
-        .addNeverSaveDomain(_domainCtrl.text);
-    if (added) {
-      _domainCtrl.clear();
-      setState(() => _domainError = null);
-    } else {
-      setState(() {
-        _domainError = l10n.settingsEnterAValidDomainEGExampleCom;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
+    final isVi = ref.watch(appLocaleProvider).languageCode == 'vi';
     final vault = ref.watch(vaultStateProvider);
-    final passkeyCount = vault.activeItems.where((i) => i.hasPasskey).length;
 
     return SettingsPageScaffold(
       title: l10n.settingsAutofillTitle,
@@ -1426,22 +1511,37 @@ class _SettingsAutofillScreenState
               Text(
                 l10n.settingsAutofillSetup,
                 textAlign: TextAlign.center,
-                style: textTheme.titleLarge?.copyWith(color: ov.onSurface),
+                style: textTheme.headlineMedium?.copyWith(color: ov.onSurface),
               ),
               const SizedBox(height: OvSpacing.gutterXs),
               Text(
                 l10n.settingsOpenVaultAutofillsUsernamesPasswordsAnd2FA,
                 textAlign: TextAlign.center,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterSm),
+              // One switch covers both: enabling OpenVault as the
+              // autofill / credential provider also enables passkeys
+              // (Android Credential Manager) — there is no separate
+              // passkey provider toggle to turn on.
+              Text(
+                isVi
+                    ? 'Bật tự động điền cũng bật luôn Passkey: OpenVault '
+                          'dùng chung một dịch vụ hệ thống cho mật khẩu '
+                          'và Passkey, không cần bật riêng.'
+                    : 'Enabling autofill also enables passkeys: OpenVault '
+                          'uses one system service for passwords and '
+                          'passkeys, with no separate toggle.',
+                textAlign: TextAlign.center,
                 style: textTheme.bodySmall?.copyWith(
                   color: ov.onSurfaceVariant,
                 ),
               ),
+              // Stitch 010 has a hairline here; flat rule replaces it with
+              // the same vertical rhythm (gutter-lg + gutter-lg).
               const SizedBox(height: OvSpacing.gutterLg),
-              Divider(
-                height: 1,
-                thickness: 1,
-                color: ov.outlineVariant.withValues(alpha: 0.35),
-              ),
               const SizedBox(height: OvSpacing.gutterLg),
               _NumberedStep(
                 number: '1',
@@ -1462,9 +1562,12 @@ class _SettingsAutofillScreenState
                 style: FilledButton.styleFrom(
                   backgroundColor: ov.primaryContainer,
                   foregroundColor: ov.onPrimary,
+                  elevation: 0,
                   padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterLg,
                     vertical: OvSpacing.gutterMd,
                   ),
+                  textStyle: textTheme.labelLarge,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(OvRadius.xl),
                   ),
@@ -1484,49 +1587,6 @@ class _SettingsAutofillScreenState
         ),
         const SizedBox(height: OvSpacing.gutterLg),
 
-        // Passkey provider card (real saved-passkey count, taps through).
-        _CCard(
-          onTap: () => context.push('/autofill/passkey'),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: ov.primaryContainer,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Icon(Symbols.key, size: 20, color: ov.onPrimary),
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      l10n.settingsPasskeyProvider,
-                      style: textTheme.titleMedium?.copyWith(
-                        color: ov.onSurface,
-                      ),
-                    ),
-                    Text(
-                      l10n.settingsAndroid14CredentialManagerSavedPasskeys(
-                        passkeyCount,
-                      ),
-                      style: textTheme.bodySmall?.copyWith(
-                        color: ov.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(Symbols.chevron_right, size: 20, color: ov.onSurfaceVariant),
-            ],
-          ),
-        ),
-
         // Real extra controls Stitch 010 does not draw; kept below.
         SettingsSectionLabel(l10n.settingsAntiPhishingProtection),
         SettingsGlassGroup(
@@ -1543,108 +1603,22 @@ class _SettingsAutofillScreenState
             ),
           ],
         ),
-
-        SettingsSectionLabel(l10n.settingsNeverSaveDomains2),
-        _CCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _domainCtrl,
-                      keyboardType: TextInputType.url,
-                      onSubmitted: (_) => _addDomain(),
-                      decoration: ovSettingsInputDecoration(
-                        context,
-                        hintText: 'example.com',
-                        errorText: _domainError,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  IconButton.filled(
-                    onPressed: () => _addDomain(),
-                    icon: const Icon(Symbols.add),
-                  ),
-                ],
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              if (vault.neverSaveDomains.isEmpty)
-                Text(
-                  l10n.settingsNoExcludedDomains,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: OvSpacing.gutterSm,
-                  runSpacing: OvSpacing.gutterXs,
-                  children: vault.neverSaveDomains.map((d) {
-                    return Container(
-                      padding: const EdgeInsets.fromLTRB(
-                        OvSpacing.gutterMd,
-                        OvSpacing.gutterXs,
-                        OvSpacing.gutterSm,
-                        OvSpacing.gutterXs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              d,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall,
-                            ),
-                          ),
-                          const SizedBox(width: OvSpacing.gutterXs),
-                          InkWell(
-                            onTap: () => ref
-                                .read(vaultStateProvider.notifier)
-                                .removeNeverSaveDomain(d),
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                            child: Icon(
-                              Symbols.close,
-                              size: 14,
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }).toList(),
-                ),
-            ],
-          ),
-        ),
       ],
     );
   }
 
   void _showVerificationGuide(BuildContext context) {
     final l10n = context.l10n;
-    final ov = context.ov;
     ovShowDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ov.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-        ),
-        title: Text(l10n.settingsVerifyAutofillService),
-        content: Text(l10n.settings1AndroidSettingsPasswordsPasskeysAccounts),
+      builder: (ctx) => OvPopupDialog(
+        icon: Symbols.verified_user,
+        title: l10n.settingsVerifyAutofillService,
+        message: l10n.settings1AndroidSettingsPasswordsPasskeysAccounts,
         actions: [
-          FilledButton(
+          OvPopupAction.primary(
+            label: l10n.settingsGotIt,
             onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.settingsGotIt),
           ),
         ],
       ),
@@ -1674,8 +1648,8 @@ class _NumberedStep extends StatelessWidget {
           alignment: Alignment.center,
           child: Text(
             number,
-            style: Theme.of(context).textTheme.labelMedium
-                ?.copyWith(color: ov.primary),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: ov.onSecondaryContainer),
           ),
         ),
         const SizedBox(width: OvSpacing.gutterMd),
@@ -1695,8 +1669,55 @@ class _NumberedStep extends StatelessWidget {
 // Screen 8 — Backup & Import/Export (`Cài Đặt · Sao Lưu & Nhập/Xuất`, 008)
 // ---------------------------------------------------------------------------
 
-class SettingsBackupScreen extends ConsumerWidget {
+class SettingsBackupScreen extends ConsumerStatefulWidget {
   const SettingsBackupScreen({super.key});
+
+  @override
+  ConsumerState<SettingsBackupScreen> createState() =>
+      _SettingsBackupScreenState();
+}
+
+class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
+  List<Map<String, dynamic>> _serverBackups = const [];
+  bool _serverBackupsLoading = false;
+  bool _serverBackupsLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Re-read the on-device backup store every time this screen
+    // opens, so backups filed in an earlier session (or before the
+    // initial settings load finished) always show in the list.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(appSettingsProvider.notifier).refreshLocalBackups();
+        _refreshServerBackups();
+      }
+    });
+  }
+
+  /// Pulls the server-side backup list (scheduled R2 snapshots +
+  /// client-encrypted uploads) so backups made on the server or
+  /// another device actually sync back into this list. Previously
+  /// only on-device exports were shown, so the list looked empty
+  /// even though the server held backups.
+  Future<void> _refreshServerBackups() async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) return;
+    if (mounted) setState(() => _serverBackupsLoading = true);
+    try {
+      final items = await auth.api.listServerBackups();
+      if (!mounted) return;
+      setState(() {
+        _serverBackups = items;
+        _serverBackupsLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _serverBackupsLoaded = true);
+    } finally {
+      if (mounted) setState(() => _serverBackupsLoading = false);
+    }
+  }
 
   String _backupDateLabel(String iso) {
     final parsed = DateTime.tryParse(iso)?.toLocal();
@@ -1709,7 +1730,7 @@ class SettingsBackupScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
@@ -1729,84 +1750,81 @@ class SettingsBackupScreen extends ConsumerWidget {
                 horizontal: OvSpacing.gutterLg,
                 vertical: OvSpacing.gutterMd,
               ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final scale = MediaQuery.textScalerOf(context).scale(1);
-                  final stacked = constraints.maxWidth < 330 || scale > 1.3;
-                  final syncButton = FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: ov.primaryContainer,
-                      foregroundColor: ov.onPrimary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterMd,
-                        vertical: OvSpacing.gutterXs,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
+              // Always ONE row, even on the 320dp Z Fold cover
+              // screen: the status text flexes/ellipsizes and the
+              // Sync button is compact, so nothing wraps or jumps
+              // to a second row.
+              child: Row(
+                children: [
+                  const _BIconBadge(
+                    icon: Symbols.cloud_done,
+                    color: Color(0xFF0284C7),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Cloudflare Sync',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.titleMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
+                        ),
+                        Text(
+                          signedIn
+                              ? '${vault.syncStatus} · ${vault.activeItems.length} ${l10n.settingsItems}'
+                              : l10n.settingsNotSignedIn,
+                          // One fixed line: a longer status must not
+                          // grow the row and shift the button.
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: signedIn ? ov.success : ov.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
-                    onPressed: () =>
-                        ref.read(vaultStateProvider.notifier).triggerSyncNow(),
-                    icon: const Icon(Symbols.sync, size: 16),
-                    label: Text(
-                      l10n.settingsSync2,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 92,
+                      maxWidth: 118,
+                      minHeight: 40,
+                      maxHeight: 40,
                     ),
-                  );
-                  final headerRow = Row(
-                    children: [
-                      const _BIconBadge(
-                        icon: Symbols.cloud_done,
-                        color: Color(0xFF0284C7),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Cloudflare Sync',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleMedium?.copyWith(
-                                color: ov.onSurface,
-                              ),
-                            ),
-                            Text(
-                              signedIn
-                                  ? '${vault.syncStatus} · ${vault.activeItems.length} ${l10n.settingsItems}'
-                                  : l10n.settingsNotSignedIn,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: signedIn
-                                    ? ov.success
-                                    : ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: ov.primaryContainer,
+                        foregroundColor: ov.onPrimary,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterSm,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(OvRadius.full),
                         ),
                       ),
-                      if (!stacked) ...[
-                        const SizedBox(width: OvSpacing.gutterSm),
-                        syncButton,
-                      ],
-                    ],
-                  );
-                  if (!stacked) return headerRow;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      headerRow,
-                      const SizedBox(height: OvSpacing.gutterSm),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: syncButton,
+                      onPressed: () {
+                        ref.read(vaultStateProvider.notifier).triggerSyncNow();
+                        ref
+                            .read(appSettingsProvider.notifier)
+                            .refreshLocalBackups();
+                        _refreshServerBackups();
+                      },
+                      icon: const Icon(Symbols.sync, size: 16),
+                      label: Text(
+                        l10n.settingsSync2,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    ],
-                  );
-                },
+                    ),
+                  ),
+                ],
               ),
             ),
             _BSwitchRow(
@@ -1858,18 +1876,31 @@ class SettingsBackupScreen extends ConsumerWidget {
               icon: Symbols.restore,
               iconColor: const Color(0xFFD97706),
               title: l10n.settingsRestoreFromOvbkBackup,
-              onTap: () => ovShowDialog<void>(
-                context: context,
-                builder: (_) => const _ImportBackupDialog(),
-              ),
+              onTap: () => _pickBackupFileAndRestore(context),
             ),
           ],
         ),
 
-        SettingsSectionLabel(l10n.settingsBackupList),
+        SettingsSectionLabel(
+          settings.localBackups.isEmpty && _serverBackups.isEmpty
+              ? l10n.settingsBackupList
+              : '${l10n.settingsBackupList} (${settings.localBackups.length + _serverBackups.length})',
+        ),
         SettingsGlassGroup(
           children: [
-            if (settings.localBackups.isEmpty)
+            if (_serverBackupsLoading && _serverBackups.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterLg,
+                  vertical: OvSpacing.gutterMd,
+                ),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            for (final bk in _serverBackups) _serverBackupRow(context, bk),
+            if (settings.localBackups.isEmpty &&
+                _serverBackups.isEmpty &&
+                !_serverBackupsLoading &&
+                (_serverBackupsLoaded || !signedIn))
               Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: OvSpacing.gutterLg,
@@ -1883,11 +1914,16 @@ class SettingsBackupScreen extends ConsumerWidget {
                 ),
               )
             else
-              for (var i = 0; i < settings.localBackups.length; i++)
-                _backupRow(context, ref, settings.localBackups[i], i),
+              // Newest first so the "latest" badge is always row 0.
+              for (final (i, bk)
+                  in ([...settings.localBackups]..sort(
+                        (a, b) => b.createdAtIso.compareTo(a.createdAtIso),
+                      ))
+                      .indexed)
+                _backupRow(context, ref, bk, i),
           ],
         ),
-        if (settings.localBackups.isNotEmpty)
+        if (settings.localBackups.isNotEmpty || _serverBackups.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(
               OvSpacing.gutterXs,
@@ -1896,8 +1932,7 @@ class SettingsBackupScreen extends ConsumerWidget {
               0,
             ),
             child: Text(
-              '${l10n.settingsSessionExportsNotSavedToDisk} · '
-              '${l10n.settingsSwipeToDelete}',
+              l10n.settingsSwipeToDelete,
               style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
             ),
           ),
@@ -1910,10 +1945,7 @@ class SettingsBackupScreen extends ConsumerWidget {
               iconColor: ov.primary,
               title: l10n.settingsImportFromOtherApps,
               subtitle: 'Bitwarden JSON, Chrome, Proton Pass',
-              onTap: () => ovShowDialog<void>(
-                context: context,
-                builder: (_) => const _ImportBackupDialog(),
-              ),
+              onTap: () => _pickBackupFileAndRestore(context),
             ),
             _CNavRow(
               icon: Symbols.file_export,
@@ -1925,6 +1957,122 @@ class SettingsBackupScreen extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+
+  /// Server backup row: swipe-left-to-delete like local backups.
+  /// Deleting calls the server API first; the row only leaves the
+  /// list after the server confirms, and a failure keeps the row
+  /// with an honest error instead of pretending it was deleted.
+  Widget _serverBackupRow(BuildContext context, Map<String, dynamic> bk) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
+    final uploaded = bk['uploaded']?.toString() ?? '';
+    final key = bk['key']?.toString() ?? '';
+    final size = (bk['size'] as num?)?.toInt() ?? 0;
+    final sizeLabel = size >= 1048576
+        ? '${(size / 1048576).toStringAsFixed(1)} MB'
+        : '${(size / 1024).toStringAsFixed(1)} KB';
+    final mode = bk['mode']?.toString() == 'client-encrypted'
+        ? 'OVBK'
+        : 'Cloudflare R2';
+    final dateLabel = _backupDateLabel(uploaded);
+    final row = Material(
+      color: ov.surfaceContainerLowest,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterLg,
+          vertical: OvSpacing.gutterMd,
+        ),
+        child: Row(
+          children: [
+            const _BIconBadge(
+              icon: Symbols.cloud_done,
+              color: Color(0xFF0284C7),
+            ),
+            const SizedBox(width: OvSpacing.gutterMd),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    dateLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+                  ),
+                  Text(
+                    '$mode · $sizeLabel',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (key.isNotEmpty)
+              Icon(Symbols.chevron_left, size: 20, color: ov.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+    if (key.isEmpty) return row;
+    return Dismissible(
+      key: ValueKey('server-backup-$key'),
+      direction: DismissDirection.horizontal,
+      background: _swipeRestoreBackground(context),
+      secondaryBackground: _swipeDeleteBackground(context),
+      confirmDismiss: (direction) async {
+        if (direction == DismissDirection.startToEnd) {
+          await _restoreServerBackup(context, bk);
+          return false;
+        }
+        if (ref.read(appSettingsProvider).hapticsEnabled) {
+          HapticFeedback.mediumImpact();
+        }
+        final ok = await confirmSettingsAction(
+          context,
+          title: l10n.settingsDeleteBackup,
+          message: dateLabel.isEmpty ? mode : '$dateLabel · $mode',
+          confirmLabel: l10n.settingsDelete,
+        );
+        if (!ok || !context.mounted) return false;
+        try {
+          await ref
+              .read(authStateProvider.notifier)
+              .api
+              .deleteServerBackup(key);
+        } catch (_) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n.settingsBackupDeleteFailed)),
+            );
+          }
+          return false;
+        }
+        if (context.mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(l10n.settingsBackupDeleted)));
+        }
+        return true;
+      },
+      onDismissed: (_) {
+        if (ref.read(appSettingsProvider).hapticsEnabled) {
+          HapticFeedback.mediumImpact();
+        }
+        setState(() {
+          _serverBackups = _serverBackups
+              .where((e) => e['key']?.toString() != key)
+              .toList(growable: false);
+        });
+        _refreshServerBackups();
+      },
+      child: row,
     );
   }
 
@@ -1943,24 +2091,17 @@ class SettingsBackupScreen extends ConsumerWidget {
     final sizeLabel = '${(bk.sizeBytes / 1024).toStringAsFixed(1)} KB';
     return Dismissible(
       key: ValueKey(bk.id),
-      direction: DismissDirection.endToStart,
-      background: Container(
-        color: ov.error,
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Symbols.delete, size: 20, color: Colors.white),
-            Text(
-              l10n.settingsDelete,
-              style: textTheme.labelSmall?.copyWith(color: Colors.white),
-            ),
-          ],
-        ),
-      ),
-      confirmDismiss: (_) {
-        HapticFeedback.mediumImpact();
+      direction: DismissDirection.horizontal,
+      background: _swipeRestoreBackground(context),
+      secondaryBackground: _swipeDeleteBackground(context),
+      confirmDismiss: (direction) async {
+        if (ref.read(appSettingsProvider).hapticsEnabled) {
+          HapticFeedback.mediumImpact();
+        }
+        if (direction == DismissDirection.startToEnd) {
+          await _restoreLocalBackup(context, bk);
+          return false;
+        }
         return confirmSettingsAction(
           context,
           title: l10n.settingsDeleteBackup,
@@ -1969,7 +2110,9 @@ class SettingsBackupScreen extends ConsumerWidget {
         );
       },
       onDismissed: (_) {
-        HapticFeedback.mediumImpact();
+        if (ref.read(appSettingsProvider).hapticsEnabled) {
+          HapticFeedback.mediumImpact();
+        }
         ref.read(appSettingsProvider.notifier).deleteLocalBackup(bk.id);
       },
       child: Material(
@@ -2058,6 +2201,171 @@ class SettingsBackupScreen extends ConsumerWidget {
     );
   }
 
+  Widget _swipeRestoreBackground(BuildContext context) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    return Container(
+      color: ov.primary,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Symbols.restore, size: 20, color: Colors.white),
+          Text(
+            l10n.vaultRestore,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _swipeDeleteBackground(BuildContext context) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    return Container(
+      color: ov.error,
+      alignment: Alignment.centerRight,
+      padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(Symbols.delete, size: 20, color: Colors.white),
+          Text(
+            l10n.settingsDelete,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: Colors.white),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showRestoreResult(
+    BuildContext context,
+    ({bool ok, int importedCount, String? error}) res,
+  ) {
+    if (!context.mounted) return;
+    final l10n = context.l10n;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.ok
+              ? l10n.settingsImportedItemsIntoVault(res.importedCount)
+              : (res.error ?? l10n.settingsImportFailed),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _promptBackupPassword(
+    BuildContext context, {
+    required String title,
+    required String label,
+  }) {
+    return ovShowDialog<String>(
+      context: context,
+      builder: (_) => _BackupPasswordDialog(title: title, label: label),
+    );
+  }
+
+  /// Swipe-right restore of an on-device backup: backup-password
+  /// prompt is the confirmation, then the payload is decrypted and
+  /// merged into the vault (and synced when signed in).
+  Future<void> _restoreLocalBackup(
+    BuildContext context,
+    LocalBackupRecord bk,
+  ) async {
+    final l10n = context.l10n;
+    final pw = await _promptBackupPassword(
+      context,
+      title: bk.fileName,
+      label: l10n.settingsBackupPassword,
+    );
+    if (pw == null || !context.mounted) return;
+    final res = await ref
+        .read(vaultStateProvider.notifier)
+        .importBackupBytes(Uint8List.fromList(utf8.encode(bk.payload)), pw);
+    if (context.mounted) _showRestoreResult(context, res);
+  }
+
+  /// Swipe-right restore of a server backup: master-password prompt
+  /// (step-up download), then decrypt + merge locally.
+  Future<void> _restoreServerBackup(
+    BuildContext context,
+    Map<String, dynamic> bk,
+  ) async {
+    final l10n = context.l10n;
+    final key = bk['key']?.toString() ?? '';
+    if (key.isEmpty) return;
+    final pw = await _promptBackupPassword(
+      context,
+      title: l10n.settingsVerifyMasterPassword,
+      label: l10n.masterPassword,
+    );
+    if (pw == null || !context.mounted) return;
+    try {
+      final bytes = await ref
+          .read(authStateProvider.notifier)
+          .downloadServerBackup(key, pw);
+      if (!context.mounted) return;
+      if (bytes == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.settingsIncorrectMasterPassword)),
+        );
+        return;
+      }
+      final parts = key.split('/');
+      final res = await ref
+          .read(vaultStateProvider.notifier)
+          .importBackupBytes(
+            bytes,
+            '',
+            ovbkUserId: parts.length > 2 ? parts[1] : null,
+          );
+      if (context.mounted) _showRestoreResult(context, res);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  /// File-picker restore: choose a `.ovbk` / `.json` backup file,
+  /// then a compact backup-password prompt. No paste-JSON anymore.
+  Future<void> _pickBackupFileAndRestore(BuildContext context) async {
+    final l10n = context.l10n;
+    const typeGroup = XTypeGroup(
+      label: 'OpenVault backup',
+      extensions: ['ovbk', 'json'],
+      mimeTypes: ['application/octet-stream', 'application/json', 'text/plain'],
+    );
+    final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+    if (file == null || !context.mounted) return;
+    final name = file.name;
+    final lower = name.toLowerCase();
+    if (!lower.endsWith('.ovbk') && !lower.endsWith('.json')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n.settingsImportFailed} ($name)')),
+      );
+      return;
+    }
+    final bytes = await file.readAsBytes();
+    if (!context.mounted) return;
+    final pw = await _promptBackupPassword(
+      context,
+      title: name,
+      label: l10n.settingsBackupPassword,
+    );
+    if (pw == null || !context.mounted) return;
+    final res = await ref
+        .read(vaultStateProvider.notifier)
+        .importBackupBytes(bytes, pw);
+    if (context.mounted) _showRestoreResult(context, res);
+  }
+
   Future<void> _openExportWithReauth(
     BuildContext context,
     WidgetRef ref,
@@ -2133,13 +2441,21 @@ class _MasterPasswordReauthDialogState
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AlertDialog(
-      backgroundColor: context.ov.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(l10n.settingsVerifyMasterPassword),
-      content: TextField(
+    return OvPopupDialog(
+      icon: Symbols.lock,
+      title: l10n.settingsVerifyMasterPassword,
+      actions: [
+        OvPopupAction.secondary(
+          label: l10n.vaultCancel,
+          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+        ),
+        OvPopupAction.primary(
+          label: l10n.settingsVerify,
+          busy: _busy,
+          onPressed: _busy ? null : _verify,
+        ),
+      ],
+      child: TextField(
         controller: _pwCtrl,
         obscureText: true,
         autofocus: true,
@@ -2151,22 +2467,6 @@ class _MasterPasswordReauthDialogState
           errorText: _error,
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: Text(l10n.vaultCancel),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _verify,
-          child: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.settingsVerify),
-        ),
-      ],
     );
   }
 }
@@ -2209,7 +2509,8 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
           .read(vaultStateProvider.notifier)
           .exportEncryptedBackup(pw);
       if (!mounted) return;
-      ref.read(appSettingsProvider.notifier).addLocalBackup(payload);
+      await ref.read(appSettingsProvider.notifier).addLocalBackup(payload);
+      if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.settingsCreatedOVBKV1EncryptedBackup)),
@@ -2226,13 +2527,21 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AlertDialog(
-      backgroundColor: context.ov.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(l10n.settingsCreateEncryptedBackup),
-      content: TextField(
+    return OvPopupDialog(
+      icon: Symbols.encrypted,
+      title: l10n.settingsCreateEncryptedBackup,
+      actions: [
+        OvPopupAction.secondary(
+          label: l10n.vaultCancel,
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+        ),
+        OvPopupAction.primary(
+          label: l10n.settingsExportOVBK,
+          busy: _busy,
+          onPressed: _busy ? null : _export,
+        ),
+      ],
+      child: TextField(
         controller: _pwCtrl,
         obscureText: true,
         autofocus: true,
@@ -2244,133 +2553,56 @@ class _ExportBackupDialogState extends ConsumerState<_ExportBackupDialog> {
           errorText: _error,
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.vaultCancel),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _export,
-          child: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.settingsExportOVBK),
-        ),
-      ],
     );
   }
 }
 
-class _ImportBackupDialog extends ConsumerStatefulWidget {
-  const _ImportBackupDialog();
+/// Compact password prompt for backup restore (file picker, local
+/// swipe-restore, server swipe-restore). Returns the typed password,
+/// or null when cancelled. Validation happens in the restore path so
+/// plaintext `.json` / binary OVBK files may submit an empty field.
+class _BackupPasswordDialog extends StatefulWidget {
+  const _BackupPasswordDialog({required this.title, required this.label});
+
+  final String title;
+  final String label;
 
   @override
-  ConsumerState<_ImportBackupDialog> createState() =>
-      _ImportBackupDialogState();
+  State<_BackupPasswordDialog> createState() => _BackupPasswordDialogState();
 }
 
-class _ImportBackupDialogState extends ConsumerState<_ImportBackupDialog> {
-  final _jsonCtrl = TextEditingController();
+class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
   final _pwCtrl = TextEditingController();
-  String? _error;
-  bool _busy = false;
 
   @override
   void dispose() {
-    _jsonCtrl.dispose();
     _pwCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _import() async {
-    if (_busy) return;
-    final l10n = context.l10n;
-    final raw = _jsonCtrl.text.trim();
-    if (raw.isEmpty) {
-      setState(() {
-        _error = l10n.settingsPleasePasteJSONOVBKBackupContent;
-      });
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final res = await ref
-        .read(vaultStateProvider.notifier)
-        .importEncryptedBackup(raw, _pwCtrl.text);
-    if (!mounted) return;
-    if (!res.ok) {
-      setState(() {
-        _busy = false;
-        _error = res.error ?? (l10n.settingsImportFailed);
-      });
-      return;
-    }
-    Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l10n.settingsImportedItemsIntoVault(res.importedCount)),
-      ),
-    );
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    return AlertDialog(
-      backgroundColor: context.ov.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(l10n.settingsImportRestore),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _jsonCtrl,
-              maxLines: 4,
-              enabled: !_busy,
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: l10n.settingsJSONOvbkPayload,
-              ),
-            ),
-            const SizedBox(height: OvSpacing.gutterSm),
-            TextField(
-              controller: _pwCtrl,
-              obscureText: true,
-              enabled: !_busy,
-              onSubmitted: (_) => _import(),
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: l10n.settingsBackupPassword,
-                errorText: _error,
-              ),
-            ),
-          ],
-        ),
-      ),
+    return OvPopupDialog(
+      icon: Symbols.encrypted,
+      title: widget.title,
       actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: Text(l10n.vaultCancel),
+        OvPopupAction.secondary(
+          label: l10n.vaultCancel,
+          onPressed: () => Navigator.of(context).pop(),
         ),
-        FilledButton(
-          onPressed: _busy ? null : _import,
-          child: _busy
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.vaultRestore),
+        OvPopupAction.primary(
+          label: l10n.vaultRestore,
+          onPressed: () => Navigator.of(context).pop(_pwCtrl.text),
         ),
       ],
+      child: TextField(
+        controller: _pwCtrl,
+        obscureText: true,
+        autofocus: true,
+        onSubmitted: (v) => Navigator.of(context).pop(v),
+        decoration: ovSettingsInputDecoration(context, labelText: widget.label),
+      ),
     );
   }
 }
@@ -2586,21 +2818,17 @@ class SettingsAboutScreen extends ConsumerWidget {
   }
 
   void _showInfoDialog(BuildContext context, String title, String body) {
-    final ov = context.ov;
     final l10n = context.l10n;
     ovShowDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ov.surfaceContainerLowest,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-        ),
-        title: Text(title),
-        content: Text(body),
+      builder: (ctx) => OvPopupDialog(
+        icon: Symbols.info,
+        title: title,
+        message: body,
         actions: [
-          FilledButton(
+          OvPopupAction.primary(
+            label: l10n.settingsClose,
             onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(l10n.settingsClose),
           ),
         ],
       ),
@@ -2647,7 +2875,7 @@ class SettingsAboutScreen extends ConsumerWidget {
               Text(
                 l10n.settingsBuildZeroKnowledge(kOpenVaultBuildNumber),
                 style: OpenVaultTheme.monoStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: ov.primary,
                 ),
               ),
@@ -2728,7 +2956,7 @@ class SettingsAboutScreen extends ConsumerWidget {
             _CTextRow(
               title: l10n.settingsReplayWelcomeOnboarding,
               chevronColor: ov.primary,
-              onTap: () => context.go('/onboarding'),
+              onTap: () => context.push('/welcome-tour'),
             ),
           ],
         ),

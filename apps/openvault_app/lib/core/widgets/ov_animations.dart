@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../platform/native_android_bridge.dart';
+
 /// Shared motion tokens + helpers for OpenVault.
 ///
 /// - [OvEntrance]: one-shot staggered fade + slide-up for list/card content.
@@ -432,8 +434,28 @@ Future<T?> ovShowDialog<T>({
   );
 }
 
+/// Central haptics gate, kept in sync with the persisted
+/// `hapticsEnabled` app setting by `AppSettingsNotifier`
+/// (load / toggle / reset). All haptic call sites should go through
+/// [ovHapticSelection] / [ovHapticMedium] so the Settings toggle
+/// actually silences the app; direct `HapticFeedback.*` calls bypass it.
+abstract final class OvHaptics {
+  static bool enabled = true;
+}
+
 /// Light haptic for gesture milestones (swipe threshold, long-press).
-void ovHapticSelection() => HapticFeedback.selectionClick();
+/// Goes through the native vibrator: Flutter's HapticFeedback is a
+/// touch-feedback hint that Samsung silences when system touch
+/// feedback is off, so the toggle appeared to do nothing.
+void ovHapticSelection() {
+  if (!OvHaptics.enabled) return;
+  NativeAndroidBridge.vibrate(18);
+  HapticFeedback.selectionClick();
+}
 
 /// Firmer haptic for destructive/confirming gesture milestones.
-void ovHapticMedium() => HapticFeedback.mediumImpact();
+void ovHapticMedium() {
+  if (!OvHaptics.enabled) return;
+  NativeAndroidBridge.vibrate(45);
+  HapticFeedback.mediumImpact();
+}

@@ -45,6 +45,7 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.0
   image_picker: ^1.1.2
+  file_selector: ^1.0.3
   url_launcher: ^6.3.3
   path_provider: ^2.1.6
   ffi: ^2.2.0

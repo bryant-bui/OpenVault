@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
+    <!-- Clipboard-clear / reminder notifications (runtime-requested
+         on Android 13+ only when the user enables them in Settings). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
     <application
@@ -98,6 +102,19 @@
                 android:name="android.credentials.provider"
                 android:resource="@xml/credential_provider" />
         </service>
+
+        <!-- Final phase of a Credential Manager password get.
+             exported=false on purpose: only our own entry
+             PendingIntent (sent by the system with our identity) may
+             start it, so other apps cannot launch it directly to
+             harvest a credential. Translucent/no-history: it just
+             returns the result and finishes. -->
+        <activity
+            android:name=".passkey.CredentialResultActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver
             android:name=".security.ClipboardClearReceiver"

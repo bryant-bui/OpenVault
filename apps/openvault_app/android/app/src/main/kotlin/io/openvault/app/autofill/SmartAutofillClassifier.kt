@@ -19,6 +19,10 @@ data class NodeSignal(
     val text: String? = null,
     val contentDescription: String? = null,
     val isFocused: Boolean = false,
+    // Appended last to keep positional construction compatible.
+    val htmlId: String? = null,
+    val htmlPlaceholder: String? = null,
+    val htmlAriaLabel: String? = null,
 )
 
 enum class AutofillFieldKind {
@@ -73,9 +77,12 @@ object SmartAutofillClassifier {
         "password",
         "passwd",
         "passphrase",
-        "secret",
         "mật khẩu",
         "mat khau",
+        "matkhau",
+        "pwd",
+        "_pass",
+        "pass_",
     )
 
     private val emailTokens = listOf(
@@ -88,13 +95,38 @@ object SmartAutofillClassifier {
     private val usernameTokens = listOf(
         "username",
         "user_name",
+        "user-name",
         "userid",
+        "user_id",
+        "user-id",
+        "login_id",
+        "login-id",
+        "loginid",
         "login",
-        "account",
         "tên đăng nhập",
         "ten dang nhap",
         "tài khoản",
         "tai khoan",
+        "tên tài khoản",
+        "ten tai khoan",
+        "login_name",
+        "loginname",
+        "account_name",
+        "accountname",
+        // Many Vietnamese apps log in with a phone number as the
+        // username; Android's phoneNumber autofill hint lands here too.
+        "số điện thoại",
+        "so dien thoai",
+        "phonenumber",
+        "phone_number",
+        "mobile_number",
+        "msisdn",
+        "mã khách hàng",
+        "ma khach hang",
+        "customer_id",
+        "customerid",
+        "member_id",
+        "memberid",
     )
 
     private val cardNumberTokens = listOf(
@@ -130,6 +162,13 @@ object SmartAutofillClassifier {
             if (acLower.isNotEmpty()) add(acLower)
             signal.htmlType?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
             signal.htmlName?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
+            // Many web forms carry the only field semantics in the
+            // html id / placeholder / aria-label (no name, no
+            // autocomplete): id="login-email", placeholder="Mật khẩu",
+            // aria-label="Username".
+            signal.htmlId?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
+            signal.htmlPlaceholder?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
+            signal.htmlAriaLabel?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
             signal.idEntry?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
             signal.hint?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
             signal.contentDescription?.trim()?.lowercase()?.let { if (it.isNotEmpty()) add(it) }
@@ -190,7 +229,15 @@ object SmartAutofillClassifier {
         if (current.isEmpty()) return null
 
         val normalizedSaved = savedDomains.map(::normalizeHost).filter { it.isNotEmpty() }.distinct()
-        if (normalizedSaved.any { current == it || current.endsWith(".$it") }) {
+        // Same registrable (base) domain is the same site operator:
+        // auth.example.com vs auth2.example.com is not a lookalike.
+        val currentBase = AutofillSnapshot.registrableDomain(current)
+        if (normalizedSaved.any {
+                current == it || current.endsWith(".$it") ||
+                    (currentBase.isNotEmpty() &&
+                        currentBase == AutofillSnapshot.registrableDomain(it))
+            }
+        ) {
             return null
         }
 

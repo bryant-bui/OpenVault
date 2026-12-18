@@ -93,6 +93,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     initialLocation: '/splash',
     refreshListenable: refreshListenable,
+    // Unknown locations (e.g. a stale external deep link) must never
+    // surface a GoException screen; splash re-resolves auth state.
+    errorBuilder: (context, state) => const SplashScreen(),
     redirect: (context, state) {
       final auth = ref.read(authStateProvider);
       final loc = state.matchedLocation;
@@ -122,6 +125,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/onboarding',
         pageBuilder: (context, state) =>
             _ovFadePage(state, const OnboardingScreen()),
+      ),
+      // Replay of the welcome tour from Settings > About while
+      // unlocked. Separate from '/onboarding', which the redirect
+      // above bounces to the start tab once unlocked (that bounce
+      // is why "Xem lại hướng dẫn chào mừng" appeared to do
+      // nothing). Locked/signed-out users are still redirected
+      // away by the guards above.
+      GoRoute(
+        path: '/welcome-tour',
+        pageBuilder: (context, state) =>
+            _ovFadePage(state, const OnboardingScreen(replay: true)),
       ),
       GoRoute(
         path: '/auth/login',
@@ -356,15 +370,24 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           AutofillPickerScreen(
             targetDomain: state.uri.queryParameters['domain'],
             targetPackage: state.uri.queryParameters['package'],
+            authToken: state.uri.queryParameters['token'],
           ),
         ),
       ),
+      // System-auth gate: no page to tap through, it fires the
+      // Android biometric prompt on entry (master password only as
+      // fallback). The old quick-unlock page/route are gone;
+      // MainActivity maps legacy intents here.
       GoRoute(
-        path: '/autofill/unlock',
-        pageBuilder: (context, state) => _ovPage(
+        path: '/autofill/auth',
+        pageBuilder: (context, state) => _ovFadePage(
           state,
-          AutofillQuickUnlockScreen(
+          AutofillUnlockGateScreen(
             targetDomain: state.uri.queryParameters['domain'],
+            targetPackage: state.uri.queryParameters['package'],
+            origin: state.uri.queryParameters['origin'] ?? 'internal',
+            authToken: state.uri.queryParameters['token'],
+            external: state.uri.queryParameters['external'] == '1',
           ),
         ),
       ),
@@ -390,6 +413,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           AntiPhishingWarningScreen(
             suspiciousDomain: state.uri.queryParameters['suspicious'],
             savedDomain: state.uri.queryParameters['saved'],
+            external: state.uri.queryParameters['external'] == '1',
           ),
         ),
       ),

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/api_client.dart';
 import '../../core/data/vault_repository.dart';
@@ -17,9 +18,29 @@ import '../items/item_shared_widgets.dart';
 // deleted by Cluster C.
 import 'settings_subscreens.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 
 const String kOpenVaultAppVersion = '1.0.0';
 const String kOpenVaultBuildNumber = '1';
+
+/// Stitch settings icon chips (003/004/099/011): 36px circle,
+/// `bg-<hue>-500/15` fill with `text-<hue>-600` glyph (slate: -700).
+abstract final class OvStitchIcon {
+  static const emeraldBg = Color(0x2610B981);
+  static const emeraldFg = Color(0xFF059669);
+  static const tealBg = Color(0x2614B8A6);
+  static const tealFg = Color(0xFF0D9488);
+  static const violetBg = Color(0x268B5CF6);
+  static const violetFg = Color(0xFF7C3AED);
+  static const amberBg = Color(0x26F59E0B);
+  static const amberFg = Color(0xFFD97706);
+  static const indigoBg = Color(0x266366F1);
+  static const indigoFg = Color(0xFF4F46E5);
+  static const skyBg = Color(0x260EA5E9);
+  static const skyFg = Color(0xFF0284C7);
+  static const slateBg = Color(0x2664748B);
+  static const slateFg = Color(0xFF334155);
+}
 
 enum SettingsSection {
   account,
@@ -63,28 +84,28 @@ Future<bool> confirmSettingsAction(
   required String confirmLabel,
   bool destructive = true,
 }) async {
-  final ov = context.ov;
   final l10n = context.l10n;
   final confirmed = await ovShowDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(title),
-      content: Text(message),
+    builder: (ctx) => OvPopupDialog(
+      icon: destructive ? Symbols.warning : Symbols.info,
+      tone: destructive ? OvPopupTone.destructive : OvPopupTone.primary,
+      title: title,
+      message: message,
       actions: [
-        TextButton(
+        OvPopupAction.secondary(
+          label: l10n.vaultCancel,
           onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(l10n.vaultCancel),
         ),
-        FilledButton(
-          style: destructive
-              ? FilledButton.styleFrom(backgroundColor: ov.error)
-              : null,
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(confirmLabel),
-        ),
+        destructive
+            ? OvPopupAction.destructive(
+                label: confirmLabel,
+                onPressed: () => Navigator.of(ctx).pop(true),
+              )
+            : OvPopupAction.primary(
+                label: confirmLabel,
+                onPressed: () => Navigator.of(ctx).pop(true),
+              ),
       ],
     ),
   );
@@ -162,13 +183,6 @@ class OvSettingsSwitch extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: ov.surfaceContainerLowest,
                   shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: ov.onSurface.withValues(alpha: 0.18),
-                      blurRadius: 4,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
                 ),
               ),
             ),
@@ -246,17 +260,21 @@ class _SettingsSheetHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    // Stitch 004 sheet chips: key amber, verified_user emerald, devices sky.
+    final (chipBg, chipFg) = switch (icon) {
+      Symbols.key => (OvStitchIcon.amberBg, OvStitchIcon.amberFg),
+      Symbols.verified_user => (OvStitchIcon.emeraldBg, OvStitchIcon.emeraldFg),
+      Symbols.devices => (OvStitchIcon.skyBg, OvStitchIcon.skyFg),
+      _ => (ov.accentSoft, ov.primary),
+    };
     return Row(
       children: [
         Container(
           width: 36,
           height: 36,
-          decoration: BoxDecoration(
-            color: ov.accentSoft,
-            borderRadius: BorderRadius.circular(OvRadius.standard),
-          ),
+          decoration: BoxDecoration(color: chipBg, shape: BoxShape.circle),
           alignment: Alignment.center,
-          child: Icon(icon, size: 19, color: ov.primary),
+          child: Icon(icon, size: 19, color: chipFg),
         ),
         const SizedBox(width: OvSpacing.gutterMd),
         Expanded(
@@ -378,9 +396,9 @@ class SettingsSectionLabel extends StatelessWidget {
         OvSpacing.gutterSm,
       ),
       child: Text(
-        text.toUpperCase(),
+        text,
         style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: ov.onSurfaceVariant, letterSpacing: 0.8),
+            ?.copyWith(color: ov.onSurfaceVariant),
       ),
     );
   }
@@ -397,16 +415,10 @@ class SettingsGlassGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Container(
+      // Flat white: no outline border, no gradient, no drop shadow.
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.onSurface.withValues(alpha: 0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(OvRadius.xl),
@@ -444,6 +456,11 @@ class SettingsNavRow extends StatelessWidget {
     this.iconBg,
     this.iconColor,
     this.titleColor,
+    this.badgeColor,
+    this.badgePill = true,
+    this.chevronIcon = Symbols.chevron_right,
+    this.bareIcon = false,
+    this.chipSize = 36,
     this.showChevron = true,
     this.onTap,
   });
@@ -455,6 +472,13 @@ class SettingsNavRow extends StatelessWidget {
   final Color? iconBg;
   final Color? iconColor;
   final Color? titleColor;
+  final Color? badgeColor;
+  final bool badgePill;
+  final IconData chevronIcon;
+
+  /// Stitch 004 security rows: coloured glyph only, no tinted chip.
+  final bool bareIcon;
+  final double chipSize;
   final bool showChevron;
   final VoidCallback? onTap;
 
@@ -477,17 +501,24 @@ class SettingsNavRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color:
-                        iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(OvRadius.standard),
+                if (bareIcon)
+                  SizedBox(
+                    width: chipSize,
+                    child: Icon(icon, size: 20, color: iconColor ?? ov.primary),
+                  )
+                else
+                  Container(
+                    width: chipSize,
+                    height: chipSize,
+                    decoration: BoxDecoration(
+                      color:
+                          iconBg ??
+                          ov.secondaryContainer.withValues(alpha: 0.65),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
-                ),
                 const SizedBox(width: OvSpacing.gutterMd),
                 Expanded(
                   child: Column(
@@ -496,7 +527,7 @@ class SettingsNavRow extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: textTheme.titleSmall?.copyWith(
+                        style: textTheme.titleMedium?.copyWith(
                           color: titleColor ?? ov.onSurface,
                         ),
                       ),
@@ -519,21 +550,29 @@ class SettingsNavRow extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 132),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterSm,
-                          vertical: 3,
-                        ),
+                        padding: badgePill
+                            ? const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterSm,
+                                vertical: 3,
+                              )
+                            : EdgeInsets.zero,
                         decoration: BoxDecoration(
-                          color: ov.surfaceContainerLow,
+                          color: badgePill
+                              ? ov.surfaceContainerLow
+                              : Colors.transparent,
                           borderRadius: BorderRadius.circular(OvRadius.full),
                         ),
                         child: Text(
                           badge!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ov.onSurfaceVariant,
-                          ),
+                          style:
+                              (badgePill
+                                      ? textTheme.labelSmall
+                                      : textTheme.labelLarge)
+                                  ?.copyWith(
+                                    color: badgeColor ?? ov.onSurfaceVariant,
+                                  ),
                         ),
                       ),
                     ),
@@ -541,11 +580,7 @@ class SettingsNavRow extends StatelessWidget {
                 ],
                 if (showChevron) ...[
                   const SizedBox(width: OvSpacing.gutterXs),
-                  Icon(
-                    Symbols.chevron_right,
-                    size: 20,
-                    color: ov.onSurfaceVariant,
-                  ),
+                  Icon(chevronIcon, size: 20, color: ov.onSurfaceVariant),
                 ],
               ],
             ),
@@ -566,6 +601,7 @@ class SettingsSwitchRow extends StatelessWidget {
     required this.onChanged,
     this.iconBg,
     this.iconColor,
+    this.chipSize = 36,
   });
 
   final IconData icon;
@@ -575,6 +611,7 @@ class SettingsSwitchRow extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final Color? iconBg;
   final Color? iconColor;
+  final double chipSize;
 
   @override
   Widget build(BuildContext context) {
@@ -596,12 +633,12 @@ class SettingsSwitchRow extends StatelessWidget {
             child: Row(
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: chipSize,
+                  height: chipSize,
                   decoration: BoxDecoration(
                     color:
-                        iconBg ?? ov.secondaryContainer.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(OvRadius.standard),
+                        iconBg ?? ov.secondaryContainer.withValues(alpha: 0.65),
+                    shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
                   child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
@@ -614,7 +651,7 @@ class SettingsSwitchRow extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: textTheme.titleSmall?.copyWith(
+                        style: textTheme.titleMedium?.copyWith(
                           color: ov.onSurface,
                         ),
                       ),
@@ -650,11 +687,15 @@ class SettingsExpandablePicker<T> extends StatefulWidget {
     required this.options,
     required this.onSelected,
     this.subtitle,
+    this.iconBg,
+    this.iconColor,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
+  final Color? iconBg;
+  final Color? iconColor;
   final T selectedValue;
   final List<({T value, String label})> options;
   final ValueChanged<T> onSelected;
@@ -699,11 +740,17 @@ class _SettingsExpandablePickerState<T>
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: ov.secondaryContainer.withValues(alpha: 0.72),
-                      borderRadius: BorderRadius.circular(OvRadius.standard),
+                      color:
+                          widget.iconBg ??
+                          ov.secondaryContainer.withValues(alpha: 0.65),
+                      shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(widget.icon, size: 19, color: ov.primary),
+                    child: Icon(
+                      widget.icon,
+                      size: 19,
+                      color: widget.iconColor ?? ov.primary,
+                    ),
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(
@@ -713,7 +760,7 @@ class _SettingsExpandablePickerState<T>
                       children: [
                         Text(
                           widget.title,
-                          style: textTheme.titleSmall?.copyWith(
+                          style: textTheme.titleMedium?.copyWith(
                             color: ov.onSurface,
                           ),
                         ),
@@ -768,7 +815,13 @@ class _SettingsExpandablePickerState<T>
                       height: 1,
                       color: ov.outlineVariant.withValues(alpha: 0.35),
                     ),
-                    for (final opt in widget.options)
+                    for (final (index, opt) in widget.options.indexed) ...[
+                      if (index > 0)
+                        Divider(
+                          height: 1,
+                          indent: 68,
+                          color: ov.outlineVariant.withValues(alpha: 0.35),
+                        ),
                       InkWell(
                         hoverColor: ov.primary.withValues(alpha: 0.05),
                         splashColor: ov.primary.withValues(alpha: 0.08),
@@ -809,6 +862,7 @@ class _SettingsExpandablePickerState<T>
                           ),
                         ),
                       ),
+                    ],
                   ],
                 )
               : const SizedBox(width: double.infinity),
@@ -912,17 +966,22 @@ class SettingsHubScreen extends ConsumerWidget {
           children: [
             SettingsNavRow(
               icon: Symbols.lock,
+              iconBg: OvStitchIcon.emeraldBg,
+              iconColor: OvStitchIcon.emeraldFg,
               title: l10n.settingsSecurity2,
-              badge: auth.biometricEnabled ? (l10n.settingsBiometrics) : null,
               onTap: () => context.push('/settings/security'),
             ),
             SettingsNavRow(
               icon: Symbols.verified_user,
+              iconBg: OvStitchIcon.tealBg,
+              iconColor: OvStitchIcon.tealFg,
               title: l10n.settingsPrivacy,
               onTap: () => context.push('/settings/privacy'),
             ),
             SettingsNavRow(
               icon: Symbols.auto_fix_high,
+              iconBg: OvStitchIcon.violetBg,
+              iconColor: OvStitchIcon.violetFg,
               title: l10n.settingsAutofillPasskey,
               onTap: () => context.push('/settings/autofill'),
             ),
@@ -934,6 +993,8 @@ class SettingsHubScreen extends ConsumerWidget {
           children: [
             SettingsNavRow(
               icon: Symbols.notifications_active,
+              iconBg: OvStitchIcon.amberBg,
+              iconColor: OvStitchIcon.amberFg,
               title: l10n.settingsRemindersNotifications,
               badge: settings.notificationsEnabled
                   ? (l10n.settingsOn)
@@ -942,22 +1003,31 @@ class SettingsHubScreen extends ConsumerWidget {
             ),
             SettingsNavRow(
               icon: Symbols.tune,
+              iconBg: OvStitchIcon.indigoBg,
+              iconColor: OvStitchIcon.indigoFg,
               title: l10n.settingsGeneral,
               badge: l10n.settingsLight,
               onTap: () => context.push('/settings/general'),
             ),
             SettingsNavRow(
               icon: Symbols.cloud_upload,
+              iconBg: OvStitchIcon.skyBg,
+              iconColor: OvStitchIcon.skyFg,
               title: l10n.settingsBackupImportExport,
               onTap: () => context.push('/settings/backup'),
             ),
             SettingsNavRow(
               icon: Symbols.display_settings,
+              iconBg: OvStitchIcon.slateBg,
+              iconColor: OvStitchIcon.slateFg,
               title: l10n.settingsAdvanced,
               onTap: () => context.push('/settings/advanced'),
             ),
             SettingsNavRow(
               icon: Symbols.info,
+              // Stitch 003: secondary-container/65 chip, primary glyph.
+              iconBg: ov.secondaryContainer.withValues(alpha: 0.65),
+              iconColor: ov.primary,
               title: l10n.settingsAbout2,
               badge: 'v$kOpenVaultAppVersion',
               onTap: () => context.push('/settings/about'),
@@ -965,6 +1035,201 @@ class SettingsHubScreen extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Stitch 004/011 hero banner: solid royal-blue (gradient dropped per
+/// flat design rule), rounded bottom, translucent circle buttons.
+class _SettingsHeroScaffold extends ConsumerWidget {
+  const _SettingsHeroScaffold({
+    required this.title,
+    required this.hero,
+    required this.children,
+    this.trailing,
+    this.centerTitle = false,
+  });
+
+  final String title;
+  final Widget hero;
+  final List<Widget> children;
+  final Widget? trailing;
+  final bool centerTitle;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return Scaffold(
+      backgroundColor: ov.background,
+      body: DotWaveBackground(
+        mode: ref.watch(dynamicBackgroundProvider),
+        enabled: ref.watch(dynamicBgEnabledProvider),
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: ov.primaryContainer,
+                borderRadius: BorderRadius.vertical(
+                  bottom: Radius.circular(OvRadius.xl),
+                ),
+              ),
+              padding: EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                MediaQuery.paddingOf(context).top + OvSpacing.gutterMd,
+                OvSpacing.pageMargin,
+                OvSpacing.gutterLg,
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      _HeroCircleButton(
+                        icon: Symbols.arrow_back,
+                        onTap: () {
+                          if (context.canPop()) {
+                            context.pop();
+                          } else {
+                            context.go('/settings');
+                          }
+                        },
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: centerTitle
+                              ? TextAlign.center
+                              : TextAlign.start,
+                          style:
+                              (centerTitle
+                                      ? textTheme.labelLarge
+                                      : textTheme.headlineMedium)
+                                  ?.copyWith(color: ov.onPrimary),
+                        ),
+                      ),
+                      if (trailing != null)
+                        trailing!
+                      else if (centerTitle)
+                        const SizedBox(width: 40),
+                    ],
+                  ),
+                  const SizedBox(height: OvSpacing.gutterLg),
+                  hero,
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterSm,
+                OvSpacing.pageMargin,
+                OvSpacing.gutterXl,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = 0; i < children.length; i++)
+                    _OvEntrance(index: i, child: children[i]),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HeroCircleButton extends StatelessWidget {
+  const _HeroCircleButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Material(
+      color: ov.surfaceContainerLowest.withValues(alpha: 0.2),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Icon(icon, size: 20, color: ov.onPrimary),
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch 004 basic-info row: muted label left, value right, optional copy.
+class _AccountInfoRow extends ConsumerWidget {
+  const _AccountInfoRow({
+    required this.label,
+    required this.value,
+    this.onTap,
+    this.copyValue,
+  });
+
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+  final String? copyValue;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      hoverColor: ov.primary.withValues(alpha: 0.05),
+      splashColor: ov.primary.withValues(alpha: 0.08),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterLg,
+          vertical: OvSpacing.gutterMd,
+        ),
+        child: Row(
+          children: [
+            Text(
+              label,
+              style: textTheme.bodyMedium?.copyWith(color: ov.onSurfaceVariant),
+            ),
+            const SizedBox(width: OvSpacing.gutterMd),
+            Expanded(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+              ),
+            ),
+            if (copyValue != null && copyValue!.isNotEmpty)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Symbols.content_copy,
+                  size: 18,
+                  color: ov.onSurfaceVariant,
+                ),
+                onPressed: () async {
+                  await ref
+                      .read(clipboardCountdownProvider.notifier)
+                      .copySensitive(label: label, value: copyValue!);
+                  ovHapticSelection();
+                },
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -989,125 +1254,185 @@ class SettingsAccountScreen extends ConsumerWidget {
     final hasKey =
         auth.recoveryKitCode != null && auth.recoveryKitCode!.trim().isNotEmpty;
 
-    return SettingsPageScaffold(
+    return _SettingsHeroScaffold(
       title: l10n.settingsAccount,
-      trailing: ItemGlassCircleButton(
+      centerTitle: true,
+      trailing: _HeroCircleButton(
         icon: Symbols.edit,
-        iconSize: 19,
         onTap: () => _openEditNameDialog(context, ref, auth.displayName),
       ),
-      children: [
-        // Profile Hero Card (no Pro badge)
-        SettingsGlassGroup(
-          children: [
-            Padding(
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      AccountAvatar(
-                        email: auth.email,
-                        displayName: displayName,
-                        avatarBase64: auth.avatarBase64,
-                        size: 56,
+      // Stitch 004 hero: centred 96px avatar, name, email, sync pill,
+      // 3-metric strip. No fake Pro badge; real sync status only.
+      hero: Column(
+        children: [
+          Stack(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLowest.withValues(alpha: 0.3),
+                  shape: BoxShape.circle,
+                ),
+                child: AccountAvatar(
+                  email: auth.email,
+                  displayName: displayName,
+                  avatarBase64: auth.avatarBase64,
+                  size: 96,
+                ),
+              ),
+              Positioned(
+                right: 2,
+                bottom: 2,
+                child: Material(
+                  color: ov.surfaceContainerLowest,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    // Avatar picker is not wired in this file yet;
+                    // opens the existing profile edit dialog.
+                    onTap: () =>
+                        _openEditNameDialog(context, ref, auth.displayName),
+                    child: SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: Icon(
+                        Symbols.photo_camera,
+                        size: 18,
+                        color: ov.primary,
                       ),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleLarge?.copyWith(
-                                color: ov.onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              emailText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                            if (auth.email.trim().isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Symbols.sync,
-                                    size: 14,
-                                    color: ov.success,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      vault.syncStatus,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: ov.success,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Text(
+            displayName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: textTheme.headlineLarge?.copyWith(color: ov.onPrimary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            emailText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: textTheme.bodyMedium?.copyWith(
+              color: ov.onPrimary.withValues(alpha: 0.85),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Material(
+            color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+            borderRadius: BorderRadius.circular(OvRadius.full),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(OvRadius.full),
+              onTap: () => context.push('/settings/backup'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.gutterLg,
+                  vertical: OvSpacing.gutterXs,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: ov.success,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    Flexible(
+                      child: Text(
+                        vault.syncStatus,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
                         ),
                       ),
-                    ],
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    Icon(Symbols.sync, size: 18, color: ov.primary),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterLg),
+          Container(
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(OvRadius.md),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
+            child: IntrinsicHeight(
+              child: Row(
+                children: [
+                  _AccountStatTile(
+                    value: '${vault.activeItems.length}',
+                    label: l10n.settingsSavedItems,
+                    valueColor: ov.primary,
                   ),
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  Row(
-                    children: [
-                      _AccountStatTile(
-                        value: '${vault.activeItems.length}',
-                        label: l10n.settingsSavedItems,
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      const _AccountStatTile(
-                        value: 'Argon2id',
-                        label: '64 MiB',
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      _AccountStatTile(
-                        value: '${vault.devices.length}',
-                        label: l10n.settingsDevices2,
-                      ),
-                    ],
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: ov.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                  _AccountStatTile(
+                    value: 'Argon2id',
+                    label: '64 MiB',
+                    valueColor: ov.onSurface,
+                    mono: true,
+                  ),
+                  VerticalDivider(
+                    width: 1,
+                    thickness: 1,
+                    color: ov.outlineVariant.withValues(alpha: 0.4),
+                  ),
+                  _AccountStatTile(
+                    value: '${vault.devices.length}',
+                    label: l10n.settingsDevices2,
+                    valueColor: ov.success,
                   ),
                 ],
               ),
             ),
-          ],
-        ),
-
+          ),
+        ],
+      ),
+      children: [
         SettingsSectionLabel(l10n.settingsBasicInfo),
         SettingsGlassGroup(
           children: [
-            SettingsNavRow(
-              icon: Symbols.person,
-              title: l10n.settingsDisplayName,
-              subtitle: displayName,
+            _AccountInfoRow(
+              label: l10n.settingsDisplayName,
+              value: displayName,
               onTap: () => _openEditNameDialog(context, ref, auth.displayName),
             ),
-            SettingsNavRow(
-              icon: Symbols.mail,
-              title: 'Email',
-              subtitle: emailText,
-              showChevron: false,
+            _AccountInfoRow(
+              label: l10n.settingsUsername,
+              value: auth.username.trim().isNotEmpty
+                  ? auth.username.trim()
+                  : l10n.settingsNotSet,
+              copyValue: auth.username.trim(),
+              onTap: () => _openEditUsernameDialog(context, ref, auth.username),
             ),
-            SettingsNavRow(
-              icon: Symbols.dns,
-              title: l10n.settingsSyncServer,
-              subtitle: auth.serverUrl.isNotEmpty ? auth.serverUrl : '—',
-              showChevron: false,
+            _AccountInfoRow(
+              label: 'Email',
+              value: emailText,
+              copyValue: auth.email.trim(),
+            ),
+            _AccountInfoRow(
+              label: l10n.settingsSyncServer,
+              value: auth.serverUrl.isNotEmpty ? auth.serverUrl : '—',
+              copyValue: auth.serverUrl,
             ),
           ],
         ),
@@ -1117,8 +1442,12 @@ class SettingsAccountScreen extends ConsumerWidget {
           children: [
             SettingsNavRow(
               icon: Symbols.key,
+              bareIcon: true,
+              chipSize: 20,
+              iconColor: OvStitchIcon.amberFg,
               title: l10n.settingsChangeMasterPassword,
-              subtitle: l10n.settingsReEncryptLocallyWithArgon2id,
+              badge: 'Argon2id',
+              badgeColor: ov.success,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
@@ -1130,8 +1459,12 @@ class SettingsAccountScreen extends ConsumerWidget {
             ),
             SettingsNavRow(
               icon: Symbols.verified_user,
+              bareIcon: true,
+              chipSize: 20,
+              iconColor: OvStitchIcon.emeraldFg,
               title: l10n.settingsRecoveryKey,
               badge: hasKey ? (l10n.settings256Bit) : (l10n.settingsNotSet),
+              badgeColor: hasKey ? ov.success : ov.error,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
@@ -1141,8 +1474,12 @@ class SettingsAccountScreen extends ConsumerWidget {
             ),
             SettingsNavRow(
               icon: Symbols.devices,
+              bareIcon: true,
+              chipSize: 20,
+              iconColor: OvStitchIcon.skyFg,
               title: l10n.settingsSignedInDevices2,
               badge: '${vault.devices.length} · ${l10n.settingsOn}',
+              badgeColor: ov.success,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 isScrollControlled: true,
@@ -1152,45 +1489,55 @@ class SettingsAccountScreen extends ConsumerWidget {
             ),
             SettingsNavRow(
               icon: Symbols.enhanced_encryption,
+              bareIcon: true,
+              chipSize: 20,
+              iconColor: OvStitchIcon.indigoFg,
               title: l10n.settingsEndToEndEncryption,
-              subtitle: 'Zero-Knowledge',
+              badge: 'Zero-Knowledge',
               showChevron: false,
             ),
           ],
         ),
 
         const SizedBox(height: OvSpacing.gutterLg),
-        SettingsGlassGroup(
+        // Stitch 004: lock / sign-out as a 2-column button pair.
+        Row(
           children: [
-            SettingsNavRow(
-              icon: Symbols.lock,
-              title: l10n.quickLock,
-              showChevron: false,
-              onTap: () {
-                ref.read(authStateProvider.notifier).lockVault();
-                context.go('/auth/unlock');
-              },
+            Expanded(
+              child: _AccountActionButton(
+                icon: Symbols.lock,
+                label: l10n.quickLock,
+                background: ov.surfaceContainerLowest,
+                foreground: ov.onSurface,
+                iconColor: ov.primary,
+                onTap: () {
+                  ref.read(authStateProvider.notifier).lockVault();
+                  context.go('/auth/unlock');
+                },
+              ),
             ),
-            SettingsNavRow(
-              icon: Symbols.logout,
-              title: l10n.settingsSignOut,
-              iconBg: ov.errorContainer.withValues(alpha: 0.65),
-              iconColor: ov.error,
-              titleColor: ov.error,
-              showChevron: false,
-              onTap: () async {
-                final ok = await confirmSettingsAction(
-                  context,
-                  title: l10n.settingsSignOut2,
-                  message: l10n.settingsInMemoryDecryptionKeysWillBeWipedYou,
-                  confirmLabel: l10n.settingsSignOut,
-                );
-                if (!ok || !context.mounted) return;
-                await ref.read(authStateProvider.notifier).signOut();
-                if (context.mounted) {
-                  context.go('/auth/login');
-                }
-              },
+            const SizedBox(width: OvSpacing.gutterSm),
+            Expanded(
+              child: _AccountActionButton(
+                icon: Symbols.logout,
+                label: l10n.settingsSignOut,
+                background: ov.errorContainer.withValues(alpha: 0.8),
+                foreground: ov.error,
+                iconColor: ov.error,
+                onTap: () async {
+                  final ok = await confirmSettingsAction(
+                    context,
+                    title: l10n.settingsSignOut2,
+                    message: l10n.settingsInMemoryDecryptionKeysWillBeWipedYou,
+                    confirmLabel: l10n.settingsSignOut,
+                  );
+                  if (!ok || !context.mounted) return;
+                  await ref.read(authStateProvider.notifier).signOut();
+                  if (context.mounted) {
+                    context.go('/auth/login');
+                  }
+                },
+              ),
             ),
           ],
         ),
@@ -1218,45 +1565,121 @@ class SettingsAccountScreen extends ConsumerWidget {
       await ref.read(authStateProvider.notifier).setDisplayName(result);
     }
   }
+
+  Future<void> _openEditUsernameDialog(
+    BuildContext context,
+    WidgetRef ref,
+    String initial,
+  ) async {
+    final l10n = context.l10n;
+    final result = await ovShowDialog<String>(
+      context: context,
+      builder: (_) => _SingleFieldDialog(
+        title: l10n.settingsEditUsername,
+        label: l10n.settingsUsername,
+        initialValue: initial,
+        confirmLabel: l10n.vaultSaveItem,
+        cancelLabel: l10n.vaultCancel,
+      ),
+    );
+    if (result != null) {
+      await ref.read(authStateProvider.notifier).setUsername(result);
+    }
+  }
+}
+
+class _AccountActionButton extends StatelessWidget {
+  const _AccountActionButton({
+    required this.icon,
+    required this.label,
+    required this.background,
+    required this.foreground,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color background;
+  final Color foreground;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterMd,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 20, color: iconColor),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(color: foreground),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _AccountStatTile extends StatelessWidget {
-  const _AccountStatTile({required this.value, required this.label});
+  const _AccountStatTile({
+    required this.value,
+    required this.label,
+    required this.valueColor,
+    this.mono = false,
+  });
 
   final String value;
   final String label;
+  final Color valueColor;
+  final bool mono;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterSm,
-          vertical: OvSpacing.gutterSm,
-        ),
-        decoration: BoxDecoration(
-          color: ov.surfaceContainerLow.withValues(alpha: 0.78),
-          borderRadius: BorderRadius.circular(OvRadius.md),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
         child: Column(
           children: [
             Text(
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: textTheme.titleSmall?.copyWith(color: ov.primary),
+              style: mono
+                  ? OpenVaultTheme.monoStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: valueColor,
+                    )
+                  : textTheme.titleMedium?.copyWith(color: valueColor),
             ),
             const SizedBox(height: 2),
             Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(
-                fontSize: 11,
-                color: ov.onSurfaceVariant,
-              ),
+              style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
             ),
           ],
         ),
@@ -1301,26 +1724,24 @@ class _SingleFieldDialogState extends State<_SingleFieldDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(widget.title),
-      content: TextField(
+    return OvPopupDialog(
+      icon: Symbols.edit,
+      title: widget.title,
+      actions: [
+        OvPopupAction.secondary(
+          label: widget.cancelLabel,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        OvPopupAction.primary(
+          label: widget.confirmLabel,
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+        ),
+      ],
+      child: TextField(
         controller: _ctrl,
         autofocus: true,
         decoration: ovSettingsInputDecoration(context, labelText: widget.label),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(widget.cancelLabel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
-          child: Text(widget.confirmLabel),
-        ),
-      ],
     );
   }
 }
@@ -1570,7 +1991,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                 child: SelectableText(
                   _revealed ? code : _maskKey(code),
                   style: OpenVaultTheme.monoStyle(
-                    fontSize: 13.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: ov.primaryContainer,
                   ),
@@ -1701,12 +2122,20 @@ Future<String?> _promptMasterPasswordForAction(
   final ctrl = TextEditingController();
   return ovShowDialog<String>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(title),
-      content: TextField(
+    builder: (ctx) => OvPopupDialog(
+      icon: Symbols.lock,
+      title: title,
+      actions: [
+        OvPopupAction.secondary(
+          label: l10n.vaultCancel,
+          onPressed: () => Navigator.of(ctx).pop(),
+        ),
+        OvPopupAction.primary(
+          label: l10n.settingsConfirm,
+          onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+        ),
+      ],
+      child: TextField(
         controller: ctrl,
         obscureText: true,
         autofocus: true,
@@ -1715,16 +2144,6 @@ Future<String?> _promptMasterPasswordForAction(
           labelText: l10n.settingsMasterPassword,
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: Text(l10n.vaultCancel),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(ctrl.text),
-          child: Text(l10n.settingsConfirm),
-        ),
-      ],
     ),
   ).whenComplete(ctrl.dispose);
 }
@@ -1936,6 +2355,7 @@ class SettingsRemindersScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final ov = context.ov;
     final l10n = context.l10n;
     final settings = ref.watch(appSettingsProvider);
     final notifier = ref.read(appSettingsProvider.notifier);
@@ -1948,6 +2368,10 @@ class SettingsRemindersScreen extends ConsumerWidget {
           children: [
             SettingsSwitchRow(
               icon: Symbols.notifications_active,
+              // Stitch 099 master row: solid royal chip, white glyph.
+              chipSize: 40,
+              iconBg: ov.primaryContainer,
+              iconColor: ov.onPrimary,
               title: l10n.settingsEnableNotifications,
               subtitle: enabled
                   ? (l10n.settingsSecurityExpiryRemindersActive)
@@ -1968,6 +2392,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
               children: [
                 SettingsSwitchRow(
                   icon: Symbols.gpp_maybe,
+                  iconBg: ov.errorContainer.withValues(alpha: 0.7),
+                  iconColor: ov.error,
                   title: l10n.settingsPasswordBreachAlerts,
                   subtitle: l10n
                       .settingsAlertImmediatelyWhenWatchtowerDetectsExposure,
@@ -1976,6 +2402,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
                 ),
                 SettingsSwitchRow(
                   icon: Symbols.devices,
+                  iconBg: OvStitchIcon.skyBg,
+                  iconColor: OvStitchIcon.skyFg,
                   title: l10n.settingsUnrecognizedSignIns,
                   subtitle: l10n.settingsNotifyOnNewDeviceLoginOrSyncSession,
                   value: settings.newDeviceAlertsEnabled,
@@ -1985,6 +2413,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
                 ),
                 SettingsExpandablePicker<String>(
                   icon: Symbols.event_repeat,
+                  iconBg: OvStitchIcon.indigoBg,
+                  iconColor: OvStitchIcon.indigoFg,
                   title: l10n.settingsPeriodicCheckup,
                   selectedValue: settings.auditCadence,
                   options: [
@@ -2009,6 +2439,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
               children: [
                 SettingsSwitchRow(
                   icon: Symbols.badge,
+                  iconBg: OvStitchIcon.amberBg,
+                  iconColor: OvStitchIcon.amberFg,
                   title: l10n.settingsCardsDocuments,
                   subtitle: l10n.settingsPassportsDriverLicensesPaymentCards,
                   value: settings.expiryAlertsEnabled,
@@ -2016,6 +2448,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
                 ),
                 SettingsExpandablePicker<int>(
                   icon: Symbols.schedule,
+                  iconBg: OvStitchIcon.tealBg,
+                  iconColor: OvStitchIcon.tealFg,
                   title: l10n.settingsRemindBeforeExpiry,
                   selectedValue: settings.expiryLeadDays,
                   options: [
@@ -2027,6 +2461,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
                 ),
                 SettingsSwitchRow(
                   icon: Symbols.delete_history,
+                  iconBg: ov.errorContainer.withValues(alpha: 0.6),
+                  iconColor: ov.error,
                   title: l10n.settingsRecentlyDeletedItems,
                   subtitle: l10n.settingsNotify3DaysBeforePermanentPurge,
                   value: settings.trashPurgeReminder,
@@ -2047,6 +2483,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
               children: [
                 SettingsSwitchRow(
                   icon: Symbols.visibility_off,
+                  iconBg: OvStitchIcon.violetBg,
+                  iconColor: OvStitchIcon.violetFg,
                   title: l10n.settingsHideSensitiveDetails,
                   subtitle: l10n.settingsRedactAccountNamesOnTheLockScreen,
                   value: settings.hideSensitiveLockScreen,
@@ -2056,6 +2494,8 @@ class SettingsRemindersScreen extends ConsumerWidget {
                 ),
                 SettingsSwitchRow(
                   icon: Symbols.bedtime,
+                  iconBg: OvStitchIcon.slateBg,
+                  iconColor: OvStitchIcon.slateFg,
                   title: l10n.settingsQuietHours,
                   subtitle: l10n.settingsPauseAlertsFrom22000700,
                   value: settings.quietHoursEnabled,
@@ -2066,6 +2506,214 @@ class SettingsRemindersScreen extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Stitch 011 — About (moved into this file; the older copy in
+// settings_subscreens.dart is no longer routed to from here)
+// ---------------------------------------------------------------------------
+
+class SettingsAboutStitchScreen extends ConsumerWidget {
+  const SettingsAboutStitchScreen({super.key});
+
+  Future<void> _launchHttps(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme != 'https') return;
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  void _showInfoDialog(BuildContext context, String title, String body) {
+    final l10n = context.l10n;
+    ovShowDialog<void>(
+      context: context,
+      builder: (ctx) => OvPopupDialog(
+        icon: Symbols.info,
+        title: title,
+        message: body,
+        actions: [
+          OvPopupAction.primary(
+            label: l10n.settingsClose,
+            onPressed: () => Navigator.of(ctx).pop(),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
+    return _SettingsHeroScaffold(
+      title: l10n.settingsAbout2,
+      hero: Column(
+        children: [
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+              borderRadius: BorderRadius.circular(OvRadius.xl),
+            ),
+            alignment: Alignment.center,
+            child: Icon(Symbols.shield_lock, size: 32, color: ov.primary),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Text(
+            'OpenVault',
+            textAlign: TextAlign.center,
+            style: textTheme.headlineLarge?.copyWith(color: ov.onPrimary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            l10n.settingsOpenVaultForAndroid(kOpenVaultAppVersion),
+            textAlign: TextAlign.center,
+            style: textTheme.bodyMedium?.copyWith(
+              color: ov.onPrimary.withValues(alpha: 0.85),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            l10n.settingsBuildZeroKnowledge(kOpenVaultBuildNumber),
+            textAlign: TextAlign.center,
+            style: OpenVaultTheme.monoStyle(
+              fontSize: 13,
+              color: ov.onPrimary.withValues(alpha: 0.9),
+            ),
+          ),
+        ],
+      ),
+      children: [
+        const SizedBox(height: OvSpacing.gutterSm),
+        SettingsGlassGroup(
+          children: [
+            SettingsNavRow(
+              icon: Symbols.new_releases,
+              iconBg: OvStitchIcon.emeraldBg,
+              iconColor: OvStitchIcon.emeraldFg,
+              title: l10n.settingsVersionLabel(kOpenVaultAppVersion),
+              badge: l10n.settingsReleaseNotes,
+              badgeColor: ov.primary,
+              badgePill: false,
+              showChevron: false,
+              onTap: () => _launchHttps(
+                'https://github.com/bryant-bui/OpenVault/releases',
+              ),
+            ),
+            SettingsNavRow(
+              icon: Symbols.code,
+              iconBg: OvStitchIcon.indigoBg,
+              iconColor: OvStitchIcon.indigoFg,
+              title: l10n.settingsBuiltByOpenVaultCommunity,
+              subtitle: 'github.com/bryant-bui/OpenVault',
+              chevronIcon: Symbols.open_in_new,
+              onTap: () =>
+                  _launchHttps('https://github.com/bryant-bui/OpenVault'),
+            ),
+          ],
+        ),
+        const SizedBox(height: OvSpacing.gutterLg),
+        SettingsGlassGroup(
+          children: [
+            _AboutTextRow(
+              title: l10n.settingsTermsOfService,
+              onTap: () => _showInfoDialog(
+                context,
+                l10n.settingsTermsOfService,
+                l10n.settingsTermsBody,
+              ),
+            ),
+            _AboutTextRow(
+              title: l10n.settingsPrivacyPolicy,
+              onTap: () => _showInfoDialog(
+                context,
+                l10n.settingsPrivacyPolicy,
+                l10n.settingsMasterPasswordsDecryptionKeysAndVaultRecords,
+              ),
+            ),
+            _AboutTextRow(
+              title: l10n.settingsOpenSourceLicenses,
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: 'OpenVault',
+                applicationVersion: kOpenVaultAppVersion,
+              ),
+            ),
+            _AboutTextRow(
+              title: l10n.settingsReplayQuickTour,
+              primary: true,
+              onTap: () async {
+                final notifier = ref.read(authStateProvider.notifier);
+                await notifier.markMobileTourSeen(false);
+                await notifier.markVaultPlusTourSeen(false);
+                if (context.mounted) context.go('/home');
+              },
+            ),
+            _AboutTextRow(
+              title: l10n.settingsReplayWelcomeOnboarding,
+              primary: true,
+              onTap: () => context.push('/welcome-tour'),
+            ),
+          ],
+        ),
+        const SizedBox(height: OvSpacing.gutterLg),
+        Center(
+          child: Text(
+            l10n.settingsCopyrightMit,
+            textAlign: TextAlign.center,
+            style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Stitch 011 legal/support row: title only + chevron.
+class _AboutTextRow extends StatelessWidget {
+  const _AboutTextRow({
+    required this.title,
+    required this.onTap,
+    this.primary = false,
+  });
+
+  final String title;
+  final VoidCallback onTap;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final color = primary ? ov.primary : ov.onSurface;
+    return InkWell(
+      onTap: onTap,
+      hoverColor: ov.primary.withValues(alpha: 0.05),
+      splashColor: ov.primary.withValues(alpha: 0.08),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterLg,
+          vertical: OvSpacing.gutterMd,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: color),
+              ),
+            ),
+            Icon(
+              Symbols.chevron_right,
+              size: 20,
+              color: primary ? ov.primary : ov.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -2087,7 +2735,7 @@ class SettingsDetailScreen extends StatelessWidget {
       SettingsSection.reminders => const SettingsRemindersScreen(),
       SettingsSection.backup => const SettingsBackupScreen(),
       SettingsSection.advanced => const SettingsAdvancedScreen(),
-      SettingsSection.about => const SettingsAboutScreen(),
+      SettingsSection.about => const SettingsAboutStitchScreen(),
     };
   }
 }

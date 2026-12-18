@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -15,6 +14,7 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
@@ -40,7 +40,7 @@ void _copyAndNotify(
   ref
       .read(clipboardCountdownProvider.notifier)
       .copySensitive(label: label, value: value);
-  HapticFeedback.selectionClick();
+  ovHapticSelection();
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
     ..showSnackBar(
@@ -58,30 +58,21 @@ Future<bool> _confirmPermanentDelete(
   required String message,
   required String confirmLabel,
 }) async {
-  final ov = context.ov;
   final confirmed = await ovShowDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: ov.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(title),
-      content: Text(message),
+    builder: (ctx) => OvPopupDialog(
+      icon: Symbols.delete_forever,
+      tone: OvPopupTone.destructive,
+      title: title,
+      message: message,
       actions: [
-        TextButton(
-          style: TextButton.styleFrom(shape: const StadiumBorder()),
+        OvPopupAction.secondary(
+          label: ctx.l10n.vaultCancel,
           onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(ctx.l10n.vaultCancel),
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: ov.error,
-            foregroundColor: ov.onError,
-            shape: const StadiumBorder(),
-          ),
+        OvPopupAction.destructive(
+          label: confirmLabel,
           onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(confirmLabel),
         ),
       ],
     ),
@@ -121,13 +112,20 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return AlertDialog(
-      backgroundColor: ov.surfaceContainerLowest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(widget.title),
-      content: Column(
+    return OvPopupDialog(
+      icon: Symbols.create_new_folder,
+      title: widget.title,
+      actions: [
+        OvPopupAction.secondary(
+          label: widget.cancelText,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        OvPopupAction.primary(
+          label: widget.createText,
+          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
+        ),
+      ],
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -162,22 +160,6 @@ class _CreateFolderDialogState extends State<_CreateFolderDialog> {
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          style: TextButton.styleFrom(shape: const StadiumBorder()),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(widget.cancelText),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: ov.primaryContainer,
-            foregroundColor: ov.onPrimary,
-            shape: const StadiumBorder(),
-          ),
-          onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
-          child: Text(widget.createText),
-        ),
-      ],
     );
   }
 }

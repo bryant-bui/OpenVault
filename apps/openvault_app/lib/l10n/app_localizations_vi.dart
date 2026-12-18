@@ -492,10 +492,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get autofillAndroidAutofill => 'Tự động điền Android';
 
   @override
-  String get autofillAuthenticateToAutofillFromOpenVault =>
-      'Xác thực để tự động điền từ OpenVault';
-
-  @override
   String get autofillAutofillBlocked => 'Đã chặn tự động điền';
 
   @override
@@ -517,13 +513,14 @@ class AppLocalizationsVi extends AppLocalizations {
       'Mã hóa đầu cuối trước khi đồng bộ';
 
   @override
+  String get autofillFillFailed =>
+      'Chưa điền được tài khoản này. Chạm lại vào ô nhập rồi chọn gợi ý.';
+
+  @override
   String get autofillFolder => 'Thư mục lưu trữ';
 
   @override
   String get autofillHidePassword => 'Ẩn mật khẩu';
-
-  @override
-  String get autofillHidePassword2 => 'Ẩn mật khẩu chính';
 
   @override
   String get autofillIncorrectMasterPassword =>
@@ -602,9 +599,6 @@ class AppLocalizationsVi extends AppLocalizations {
       'Vui lòng nhập tên miền và mật khẩu.';
 
   @override
-  String get autofillQuickUnlock => 'Mở khóa nhanh';
-
-  @override
   String get autofillSaveNewPassword => 'Lưu mật khẩu mới';
 
   @override
@@ -662,22 +656,10 @@ class AppLocalizationsVi extends AppLocalizations {
       'Trang đang mở có dấu hiệu giả mạo và không khớp với tên miền đã lưu trong OpenVault.';
 
   @override
-  String get autofillTouchTheFingerprintSensorForQuickUnlock =>
-      'Chạm cảm biến vân tay để mở khóa nhanh.';
-
-  @override
-  String autofillTouchTheFingerprintSensorToUnlockAndFill(String domain) {
-    return 'Chạm cảm biến vân tay để mở khóa và điền vào $domain.';
-  }
-
-  @override
   String get autofillTrusted => 'An toàn';
 
   @override
   String get autofillUnableToUnlockVault => 'Không thể mở khóa kho.';
-
-  @override
-  String get autofillUnlockFill => 'Mở khóa & Điền ngay';
 
   @override
   String get autofillUnlockToAutofill => 'Mở khóa để tự động điền';
@@ -696,9 +678,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get autofillUpdateInOpenVault => 'Cập nhật trong OpenVault';
-
-  @override
-  String get autofillUseMasterPassword => 'Dùng Mật khẩu chính';
 
   @override
   String get autofillUsername => 'Tài khoản';
@@ -797,7 +776,7 @@ class AppLocalizationsVi extends AppLocalizations {
       'Cảnh báo giả mạo (Anti-Phishing)';
 
   @override
-  String get settingsAppIcon2 => 'Biểu tượng ứng dụng';
+  String get settingsAppIcon2 => 'Biểu tượng';
 
   @override
   String get settingsAppearance => 'Chế độ hiển thị';
@@ -1100,7 +1079,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get settingsNoBackupsExportedInThisSessionYet =>
-      'Chưa có bản sao lưu nào được tạo trong phiên này.';
+      'Chưa có bản sao lưu nào trên máy này. Tạo bản sao lưu mã hoá ở trên, danh sách sẽ hiện tại đây.';
 
   @override
   String get settingsNoExcludedDomains => 'Chưa có tên miền loại trừ.';
@@ -1855,6 +1834,22 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get itemWebsite => 'Trang web';
+
+  @override
+  String get itemAndroidApp => 'Ứng dụng Android';
+
+  @override
+  String get itemAndroidAppHint =>
+      'Tên gói của app để tự động điền, ví dụ com.facebook.katana. Nhiều app cách nhau bằng dấu phẩy.';
+
+  @override
+  String get itemAndroidAppInvalid =>
+      'Tên gói ứng dụng chưa đúng. Ví dụ đúng: com.facebook.katana';
+
+  @override
+  String autofillNoMatchForApp(String packageName) {
+    return 'Chưa có mục nào gắn với app này ($packageName). Mở mục đăng nhập, bấm Sửa và nhập tên gói này vào ô Ứng dụng Android.';
+  }
 
   @override
   String itemWifiQrScanHint(String ssid) {
@@ -4483,7 +4478,8 @@ class AppLocalizationsVi extends AppLocalizations {
       'Chọn OpenVault làm dịch vụ Tự động điền';
 
   @override
-  String get settingsSwipeToDelete => 'Vuốt sang trái để xóa';
+  String get settingsSwipeToDelete =>
+      'Vuốt sang phải để khôi phục · vuốt sang trái để xóa';
 
   @override
   String get settingsTermsBody =>
@@ -4611,4 +4607,17 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get customizeServerStorage => 'Dung lượng lưu trữ trên máy chủ';
+
+  @override
+  String get settingsUsername => 'Tên đăng nhập';
+
+  @override
+  String get settingsEditUsername => 'Sửa tên đăng nhập';
+
+  @override
+  String get settingsBackupDeleted => 'Đã xóa bản sao lưu';
+
+  @override
+  String get settingsBackupDeleteFailed =>
+      'Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.';
 }

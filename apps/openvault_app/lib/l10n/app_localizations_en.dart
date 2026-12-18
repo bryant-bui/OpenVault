@@ -490,10 +490,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autofillAndroidAutofill => 'Android Autofill';
 
   @override
-  String get autofillAuthenticateToAutofillFromOpenVault =>
-      'Authenticate to autofill from OpenVault';
-
-  @override
   String get autofillAutofillBlocked => 'Autofill Blocked';
 
   @override
@@ -515,13 +511,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'End-to-end encrypted before sync';
 
   @override
+  String get autofillFillFailed =>
+      'Could not fill this account. Tap the field again and choose a suggestion.';
+
+  @override
   String get autofillFolder => 'Folder';
 
   @override
   String get autofillHidePassword => 'Hide password';
-
-  @override
-  String get autofillHidePassword2 => 'Hide password';
 
   @override
   String get autofillIncorrectMasterPassword => 'Incorrect Master Password.';
@@ -599,9 +596,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Please enter both domain and password.';
 
   @override
-  String get autofillQuickUnlock => 'Quick Unlock';
-
-  @override
   String get autofillSaveNewPassword => 'Save New Password';
 
   @override
@@ -658,22 +652,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The current page looks like a lookalike and does not match your saved domain in OpenVault.';
 
   @override
-  String get autofillTouchTheFingerprintSensorForQuickUnlock =>
-      'Touch the fingerprint sensor for quick unlock.';
-
-  @override
-  String autofillTouchTheFingerprintSensorToUnlockAndFill(String domain) {
-    return 'Touch the fingerprint sensor to unlock and fill into $domain.';
-  }
-
-  @override
   String get autofillTrusted => 'Trusted';
 
   @override
   String get autofillUnableToUnlockVault => 'Unable to unlock vault.';
-
-  @override
-  String get autofillUnlockFill => 'Unlock & Fill';
 
   @override
   String get autofillUnlockToAutofill => 'Unlock to Autofill';
@@ -692,9 +674,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autofillUpdateInOpenVault => 'Update in OpenVault';
-
-  @override
-  String get autofillUseMasterPassword => 'Use Master Password';
 
   @override
   String get autofillUsername => 'Username';
@@ -792,7 +771,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAntiPhishingProtection => 'Anti-Phishing Protection';
 
   @override
-  String get settingsAppIcon2 => 'App Icon';
+  String get settingsAppIcon2 => 'Icon';
 
   @override
   String get settingsAppearance => 'Appearance';
@@ -1094,7 +1073,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsNoBackupsExportedInThisSessionYet =>
-      'No backups exported in this session yet.';
+      'No backups on this device yet. Create an encrypted backup above and it will be listed here.';
 
   @override
   String get settingsNoExcludedDomains => 'No excluded domains.';
@@ -1851,6 +1830,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get itemWebsite => 'Website';
+
+  @override
+  String get itemAndroidApp => 'Android app';
+
+  @override
+  String get itemAndroidAppHint =>
+      'App package name for autofill, e.g. com.facebook.katana. Separate multiple apps with commas.';
+
+  @override
+  String get itemAndroidAppInvalid =>
+      'That app package name is not valid. Example: com.facebook.katana';
+
+  @override
+  String autofillNoMatchForApp(String packageName) {
+    return 'No login is linked to this app yet ($packageName). Open the login, tap Edit and enter this package name in the Android app field.';
+  }
 
   @override
   String itemWifiQrScanHint(String ssid) {
@@ -4480,7 +4475,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Select OpenVault as the Autofill service';
 
   @override
-  String get settingsSwipeToDelete => 'Swipe left to delete';
+  String get settingsSwipeToDelete =>
+      'Swipe right to restore · swipe left to delete';
 
   @override
   String get settingsTermsBody =>
@@ -4610,4 +4606,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get customizeServerStorage => 'Storage used on your server';
+
+  @override
+  String get settingsUsername => 'Username';
+
+  @override
+  String get settingsEditUsername => 'Edit username';
+
+  @override
+  String get settingsBackupDeleted => 'Backup deleted';
+
+  @override
+  String get settingsBackupDeleteFailed =>
+      'Could not delete the backup. Check your connection and try again.';
 }

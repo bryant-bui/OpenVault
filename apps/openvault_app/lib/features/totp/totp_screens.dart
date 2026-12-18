@@ -471,7 +471,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
         child: InkWell(
           onTap: copy,
           onLongPress: () {
-            HapticFeedback.mediumImpact();
+            ovHapticMedium();
             context.push('/items/detail/${item.id}');
           },
           hoverColor: ov.onPrimary.withValues(alpha: 0.08),
@@ -610,7 +610,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
     return InkWell(
       onTap: copy,
       onLongPress: () {
-        HapticFeedback.mediumImpact();
+        ovHapticMedium();
         context.push('/items/detail/${item.id}');
       },
       hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.6),
@@ -2057,9 +2057,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                   controller: _uriCtrl,
                                   onChanged: (_) =>
                                       setState(() => _editingUri = true),
-                                  style: OpenVaultTheme.monoStyle(
-                                    fontSize: 12.5,
-                                  ),
+                                  style: OpenVaultTheme.monoStyle(fontSize: 13),
                                   decoration: const InputDecoration(
                                     filled: false,
                                     isDense: true,

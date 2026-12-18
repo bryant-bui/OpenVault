@@ -16,6 +16,7 @@ import '../../core/widgets/vault_door_reveal.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 
 List<BoxShadow> _royalOrbShadow(OpenVaultThemeTokens ov) => [
   BoxShadow(
@@ -117,6 +118,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
             email: _emailCtrl.text,
             masterPassword: _passwordCtrl.text,
             displayName: _displayNameCtrl.text.trim(),
+            username: _usernameCtrl.text.trim(),
             passwordHint: _hintCtrl.text.trim(),
           )
         : await notifier.signIn(
@@ -760,17 +762,33 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = context.l10n;
-    return AlertDialog(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-      ),
-      title: Text(l10n.authRecoveryKitSavedTitle),
-      content: Column(
+    return OvPopupDialog(
+      icon: Symbols.key,
+      title: l10n.authRecoveryKitSavedTitle,
+      message: l10n.authRecoveryKitSavedBody,
+      actions: [
+        OvPopupAction.secondary(
+          label: _copied ? (context.l10n.copied) : l10n.copyCode,
+          icon: _copied ? Symbols.check : Symbols.content_copy,
+          onPressed: () {
+            ref
+                .read(clipboardCountdownProvider.notifier)
+                .copySensitive(
+                  label: context.l10n.authRecoveryKeyLabel,
+                  value: widget.code,
+                );
+            setState(() => _copied = true);
+          },
+        ),
+        OvPopupAction.primary(
+          label: l10n.tourDone,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
+      child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l10n.authRecoveryKitSavedBody),
-          const SizedBox(height: OvSpacing.gutterMd),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(OvSpacing.gutterMd),
@@ -789,25 +807,6 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
           ),
         ],
       ),
-      actions: [
-        TextButton.icon(
-          onPressed: () {
-            ref
-                .read(clipboardCountdownProvider.notifier)
-                .copySensitive(
-                  label: context.l10n.authRecoveryKeyLabel,
-                  value: widget.code,
-                );
-            setState(() => _copied = true);
-          },
-          icon: Icon(_copied ? Symbols.check : Symbols.content_copy, size: 18),
-          label: Text(_copied ? (context.l10n.copied) : l10n.copyCode),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.tourDone),
-        ),
-      ],
     );
   }
 }

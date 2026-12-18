@@ -58,6 +58,19 @@ object PasskeyOriginResolver {
         return certBytes?.let(::computeAndroidApkKeyHashOrigin)
     }
 
+    /** Verified web origin from a privileged browser, or null for a
+     * native-app caller. Passkey create/get only proceeds for web
+     * origins: native-app rpId use requires Digital Asset Links
+     * verification, which is not implemented, so those requests are
+     * rejected instead of signing for an unverified rpId. */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    fun resolveWebOrigin(context: Context, callingAppInfo: CallingAppInfo): String? {
+        val origin = runCatching {
+            callingAppInfo.getOrigin(getAllowlistJson(context))
+        }.getOrNull()?.trimEnd('/')
+        return origin?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+    }
+
     fun selectClientDataDigestInput(
         suppliedClientDataHash: ByteArray?,
         fallbackClientDataJson: ByteArray,

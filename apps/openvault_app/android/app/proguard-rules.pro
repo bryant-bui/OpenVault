@@ -12,3 +12,12 @@
 -keep class io.openvault.app.security.WatchtowerScanWorker { *; }
 -dontwarn androidx.work.**
 -dontwarn androidx.room.**
+# Credential Manager binds to the provider service over IPC and
+# AndroidX Credentials dispatches callbacks through library internals.
+# R8 must not strip/obfuscate the provider, autofill service, or
+# their entry activities, otherwise the system selects OpenVault
+# but never successfully calls it for passkeys/autofill.
+-keep class androidx.credentials.** { *; }
+-keep class io.openvault.app.passkey.** { *; }
+-keep class io.openvault.app.autofill.** { *; }
+-dontwarn androidx.credentials.**

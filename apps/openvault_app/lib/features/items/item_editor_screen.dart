@@ -17,6 +17,7 @@ import '../../l10n/l10n_ext.dart';
 import 'item_avatar_sheet.dart';
 import 'item_shared_widgets.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 
 class ItemEditorScreen extends ConsumerStatefulWidget {
   const ItemEditorScreen({
@@ -81,6 +82,15 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   late TextEditingController _passwordCtrl;
   late TextEditingController _totpCtrl;
   late TextEditingController _uriCtrl;
+  late TextEditingController _appPackageCtrl;
+
+  /// Web URIs beyond the first. These used to be preserved hidden
+  /// on save, so a link added by the autofill picker (e.g. a second
+  /// website) was invisible in the editor and could never be
+  /// removed there — swiping the empty Android-app field deleted
+  /// nothing and the hidden link stayed. Each extra website is now
+  /// its own editable, swipe-deletable row.
+  final List<TextEditingController> _extraUriCtrls = [];
   late TextEditingController _cardHolderCtrl;
   late TextEditingController _cardNumberCtrl;
   late TextEditingController _cardExpMonthCtrl;
@@ -138,7 +148,34 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     _usernameCtrl = TextEditingController(text: existing?.username ?? '');
     _passwordCtrl = TextEditingController(text: existing?.password ?? '');
     _totpCtrl = TextEditingController(text: existing?.totp ?? '');
-    _uriCtrl = TextEditingController(text: existing?.uris.firstOrNull ?? '');
+    // Split stored URIs: androidapp://<package> entries are the linked
+    // Android apps (Bitwarden-standard URI form, encrypted with the
+    // item); everything else is a website. Previously an androidapp
+    // URI showed up raw in the Website field, or stayed invisible
+    // when it was not the first URI, so there was no way to link an
+    // app to a login from the editor.
+    final existingUris = existing?.uris ?? const <String>[];
+    bool isAppUri(String u) =>
+        u.trim().toLowerCase().startsWith('androidapp://');
+    final webUris = existingUris.where((u) => !isAppUri(u)).toList();
+    _extraUriCtrls.addAll(
+      webUris.skip(1).map((u) => TextEditingController(text: u)),
+    );
+    _uriCtrl = TextEditingController(text: webUris.firstOrNull ?? '');
+    _appPackageCtrl = TextEditingController(
+      text: existingUris
+          .where(isAppUri)
+          .map(
+            (u) => u
+                .trim()
+                .substring('androidapp://'.length)
+                .split('/')
+                .first
+                .trim(),
+          )
+          .where((p) => p.isNotEmpty)
+          .join(', '),
+    );
     _cardHolderCtrl = TextEditingController(
       text: existing?.cardHolderName ?? '',
     );
@@ -439,6 +476,10 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     _passwordCtrl.dispose();
     _totpCtrl.dispose();
     _uriCtrl.dispose();
+    for (final ctrl in _extraUriCtrls) {
+      ctrl.dispose();
+    }
+    _appPackageCtrl.dispose();
     _cardHolderCtrl.dispose();
     _cardNumberCtrl.dispose();
     _cardExpMonthCtrl.dispose();
@@ -486,11 +527,104 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     return _cardBrand;
   }
 
+  /// Browser packages can never be an autofill target (native refuses
+  /// package-only matching for them: without a web host the site is
+  /// unknown), so linking one would silently never fill. Reject it
+  /// here instead of storing a dead link. Keep in sync with
+  /// AutofillSnapshot.BROWSER_PACKAGES.
+  static const _browserPackages = {
+    'com.android.chrome',
+    'com.chrome.beta',
+    'com.chrome.dev',
+    'com.chrome.canary',
+    'org.chromium.chrome',
+    'com.microsoft.emmx',
+    'com.microsoft.emmx.beta',
+    'com.microsoft.emmx.dev',
+    'com.microsoft.emmx.canary',
+    'com.brave.browser',
+    'com.brave.browser_beta',
+    'com.brave.browser_nightly',
+    'com.sec.android.app.sbrowser',
+    'com.sec.android.app.sbrowser.beta',
+    'org.mozilla.firefox',
+    'org.mozilla.firefox_beta',
+    'org.mozilla.fenix',
+    'org.mozilla.focus',
+    'org.mozilla.klar',
+    'com.opera.browser',
+    'com.opera.browser.beta',
+    'com.opera.mini.native',
+    'com.opera.gx',
+    'com.vivaldi.browser',
+    'com.duckduckgo.mobile.android',
+    'com.kiwibrowser.browser',
+    'com.coccoc.trinhduyet',
+    'com.yandex.browser',
+    'com.naver.whale',
+    'net.quetta.browser',
+    'net.waterfox.android.release',
+    'com.amazon.cloud9',
+  };
+
+  /// Parses the Android-app field into exact package names, or null
+  /// when any entry is not a valid package. Accepts a bare package
+  /// (com.example.app), an androidapp:// URI, or a Play Store link
+  /// (the id= parameter is the package). Matching stays exact
+  /// package equality natively; nothing here widens it.
+  List<String>? _parseAppPackages(String raw) {
+    final packages = <String>[];
+    final seen = <String>{};
+    for (final token in raw.split(RegExp(r'[\s,;]+'))) {
+      var value = token.trim();
+      if (value.isEmpty) continue;
+      if (value.toLowerCase().startsWith('androidapp://')) {
+        value = value.substring('androidapp://'.length).split('/').first;
+      } else if (value.contains('play.google.com')) {
+        value = Uri.tryParse(value)?.queryParameters['id'] ?? '';
+      }
+      final valid = RegExp(r'^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$')
+          .hasMatch(value);
+      if (!valid || _browserPackages.contains(value.toLowerCase())) {
+        return null;
+      }
+      if (seen.add(value.toLowerCase())) packages.add(value);
+    }
+    return packages;
+  }
+
   Future<void> _save() async {
     final title = _nameCtrl.text.trim();
     if (title.isEmpty) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(context.l10n.vaultItemName)));
+      return;
+    }
+
+    // An androidapp:// value typed into Website is a linked app, not
+    // a website: move it to the package list instead of storing it
+    // as a broken web URI.
+    var webUri = _uriCtrl.text.trim();
+    var appPackagesRaw = _appPackageCtrl.text;
+    if (webUri.toLowerCase().startsWith('androidapp://')) {
+      appPackagesRaw = '$appPackagesRaw $webUri';
+      webUri = '';
+    }
+    final extraWebUris = <String>[];
+    for (final ctrl in _extraUriCtrls) {
+      final value = ctrl.text.trim();
+      if (value.isEmpty) continue;
+      if (value.toLowerCase().startsWith('androidapp://')) {
+        appPackagesRaw = '$appPackagesRaw $value';
+      } else if (!extraWebUris.contains(value)) {
+        extraWebUris.add(value);
+      }
+    }
+    final appPackages = _parseAppPackages(appPackagesRaw);
+    if (appPackages == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.itemAndroidAppInvalid)),
+      );
       return;
     }
 
@@ -566,15 +700,13 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 : _usernameCtrl.text.trim(),
             password: _passwordCtrl.text.isEmpty ? null : _passwordCtrl.text,
             totp: _totpCtrl.text.trim().isEmpty ? null : _totpCtrl.text.trim(),
-            uris: _uriCtrl.text.trim().isEmpty
-                ? (_existing != null && _existing!.uris.length > 1
-                      ? _existing!.uris.skip(1).toList()
-                      : const [])
-                : [
-                    _uriCtrl.text.trim(),
-                    if ((_existing?.uris.length ?? 0) > 1)
-                      ..._existing!.uris.skip(1),
-                  ],
+            uris: [
+              if (webUri.isNotEmpty) webUri,
+              ...extraWebUris,
+              // Linked Android apps, Bitwarden-standard form; native
+              // autofill exact-matches these package names.
+              for (final pkg in appPackages) 'androidapp://$pkg',
+            ],
             passkeys: _passkeys,
             cardHolderName: _cardHolderCtrl.text.trim().isEmpty
                 ? null
@@ -641,6 +773,50 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         router.push('/items/detail/${saved.id}');
       });
     }
+  }
+
+  /// Move-to-trash from the editor (existing items only). The
+  /// editor previously had no item delete at all — only the
+  /// detail screen did — so deleting from the login edit screen
+  /// was impossible. Same confirm/sync/error contract as detail.
+  Future<void> _confirmDeleteItem() async {
+    final itemId = widget.itemId;
+    if (itemId == null) return;
+    final l10n = context.l10n;
+    final confirmed = await ovShowDialog<bool>(
+      context: context,
+      builder: (ctx) => OvPopupDialog(
+        icon: Symbols.delete_outline,
+        tone: OvPopupTone.destructive,
+        title: l10n.itemMoveToTrashTitle,
+        message: l10n.itemMoveToTrashBody,
+        actions: [
+          OvPopupAction.secondary(
+            label: l10n.vaultCancel,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          OvPopupAction.destructive(
+            label: l10n.itemDelete,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await ref
+        .read(vaultStateProvider.notifier)
+        .syncSoftDelete(itemId);
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
+      );
+      return;
+    }
+    // Editor sits above the detail screen, which would still
+    // render the trashed item: land on the vault list instead of
+    // popping once back into it.
+    context.go('/items');
   }
 
   Future<void> _openFolderPicker(List<VaultFolder> folders) async {
@@ -1412,6 +1588,34 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         ),
                       ),
                     ],
+                    // Flat delete action, existing items only (same
+                    // look as the detail screen footer: plain error
+                    // text, no border/shadow/gradient).
+                    if (widget.itemId != null) ...[
+                      const SizedBox(height: OvSpacing.gutterLg),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          style: TextButton.styleFrom(
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterMd,
+                              vertical: OvSpacing.gutterSm,
+                            ),
+                            shape: const StadiumBorder(),
+                          ),
+                          onPressed: _confirmDeleteItem,
+                          icon: Icon(Symbols.delete, size: 14, color: ov.error),
+                          label: Text(
+                            l10n.itemMoveToTrash,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ov.error,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1561,6 +1765,15 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           keyboardType: TextInputType.url,
         ),
         _formDivider(ov),
+        _FormInputRow(
+          controller: _appPackageCtrl,
+          label: l10n.itemAndroidApp,
+          helper: l10n.itemAndroidAppHint,
+          keyboardType: TextInputType.visiblePassword,
+          monospace: true,
+          autocorrect: false,
+        ),
+        _formDivider(ov),
         _switchRow(
           context,
           label: l10n.vaultAllowSubdomain,
@@ -1640,8 +1853,35 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           onDelete: () => setState(_uriCtrl.clear),
           child: loginRows[6],
         ),
+        for (var i = 0; i < _extraUriCtrls.length; i++) ...[
+          _formDivider(ov),
+          _fieldSwipe(
+            keyId: 'website-extra-$i',
+            label: l10n.itemWebsite,
+            hasContent: _extraUriCtrls[i].text.trim().isNotEmpty,
+            onDelete: () => setState(() {
+              final removed = _extraUriCtrls.removeAt(i);
+              WidgetsBinding.instance.addPostFrameCallback(
+                (_) => removed.dispose(),
+              );
+            }),
+            child: _FormInputRow(
+              controller: _extraUriCtrls[i],
+              label: l10n.itemWebsite,
+              keyboardType: TextInputType.url,
+            ),
+          ),
+        ],
         loginRows[7],
-        loginRows[8],
+        _fieldSwipe(
+          keyId: 'android-app',
+          label: l10n.itemAndroidApp,
+          hasContent: _appPackageCtrl.text.trim().isNotEmpty,
+          onDelete: () => setState(_appPackageCtrl.clear),
+          child: loginRows[8],
+        ),
+        loginRows[9],
+        loginRows[10],
       ]);
     } else if (_kind == VaultItemKind.paymentCard) {
       final detected = _detectCardBrand(_cardNumberCtrl.text) ?? _cardBrand;
@@ -2669,22 +2909,21 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   ) async {
     if (hasContent) {
       final l10n = context.l10n;
-      final ov = context.ov;
       final confirmed = await ovShowDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: ov.surfaceContainerLowest,
-          title: Text(l10n.itemDeleteFieldTitle),
-          content: Text(l10n.itemDeleteFieldBody(label)),
+        builder: (ctx) => OvPopupDialog(
+          icon: Symbols.delete_outline,
+          tone: OvPopupTone.destructive,
+          title: l10n.itemDeleteFieldTitle,
+          message: l10n.itemDeleteFieldBody(label),
           actions: [
-            TextButton(
+            OvPopupAction.secondary(
+              label: l10n.vaultCancel,
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.vaultCancel),
             ),
-            TextButton(
+            OvPopupAction.destructive(
+              label: l10n.itemDelete,
               onPressed: () => Navigator.of(ctx).pop(true),
-              style: TextButton.styleFrom(foregroundColor: ov.error),
-              child: Text(l10n.itemDelete),
             ),
           ],
         ),
@@ -2963,22 +3202,21 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         entry.labelCtrl.text.trim().isNotEmpty ||
         entry.valueCtrl.text.trim().isNotEmpty;
     if (hasContent) {
-      final ov = context.ov;
       final confirmed = await ovShowDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: ov.surfaceContainerLowest,
-          title: Text(l10n.itemDeleteFieldTitle),
-          content: Text(l10n.itemDeleteFieldBody(entry.labelCtrl.text.trim())),
+        builder: (ctx) => OvPopupDialog(
+          icon: Symbols.delete_outline,
+          tone: OvPopupTone.destructive,
+          title: l10n.itemDeleteFieldTitle,
+          message: l10n.itemDeleteFieldBody(entry.labelCtrl.text.trim()),
           actions: [
-            TextButton(
+            OvPopupAction.secondary(
+              label: l10n.vaultCancel,
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l10n.vaultCancel),
             ),
-            TextButton(
+            OvPopupAction.destructive(
+              label: l10n.itemDelete,
               onPressed: () => Navigator.of(ctx).pop(true),
-              style: TextButton.styleFrom(foregroundColor: ov.error),
-              child: Text(l10n.itemDelete),
             ),
           ],
         ),
@@ -3020,7 +3258,7 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
 
   void _snap() {
     final open = _offset < -_actionWidth / 2;
-    if (open) HapticFeedback.selectionClick();
+    if (open) ovHapticSelection();
     setState(() {
       _offset = open ? -_actionWidth : 0;
     });
@@ -3037,10 +3275,16 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
               alignment: Alignment.centerRight,
               child: SizedBox(
                 width: _actionWidth,
+                // Full row height: only the icon/label column was
+                // tappable before, the rest of the red strip was dead.
+                height: double.infinity,
                 child: Material(
                   color: ov.error,
                   child: InkWell(
-                    onTap: widget.onDelete,
+                    onTap: () {
+                      setState(() => _offset = 0);
+                      widget.onDelete();
+                    },
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -3059,7 +3303,13 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
             ),
           ),
           GestureDetector(
-            behavior: HitTestBehavior.opaque,
+            // deferToChild, never opaque: the detector spans the
+            // full row width, so opaque claimed every hit across
+            // the row and the red delete action underneath never
+            // received its tap (swipe revealed Xóa, tapping it did
+            // nothing). The transformed foreground still claims
+            // hits where it actually covers the row.
+            behavior: HitTestBehavior.deferToChild,
             onHorizontalDragStart: (_) {
               _dragging = true;
               _thresholdBuzzed = false;
@@ -3073,7 +3323,7 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
               });
               if (!_thresholdBuzzed && _offset < -_actionWidth / 2) {
                 _thresholdBuzzed = true;
-                HapticFeedback.selectionClick();
+                ovHapticSelection();
               }
             },
             onHorizontalDragEnd: (_) {
@@ -3257,12 +3507,16 @@ class _FormInputRow extends StatelessWidget {
     required this.label,
     this.keyboardType,
     this.monospace = false,
+    this.helper,
+    this.autocorrect = true,
   });
 
   final TextEditingController controller;
   final String label;
   final TextInputType? keyboardType;
   final bool monospace;
+  final String? helper;
+  final bool autocorrect;
 
   @override
   Widget build(BuildContext context) {
@@ -3280,6 +3534,8 @@ class _FormInputRow extends StatelessWidget {
           TextField(
             controller: controller,
             keyboardType: keyboardType,
+            autocorrect: autocorrect,
+            enableSuggestions: autocorrect,
             textInputAction: TextInputAction.next,
             style: monospace
                 ? OpenVaultTheme.monoStyle(fontSize: 13, color: ov.onSurface)
@@ -3294,6 +3550,14 @@ class _FormInputRow extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
             ),
           ),
+          if (helper != null) ...[
+            const SizedBox(height: OvSpacing.gutterXs),
+            Text(
+              helper!,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: ov.onSurfaceVariant),
+            ),
+          ],
         ],
       ),
     );

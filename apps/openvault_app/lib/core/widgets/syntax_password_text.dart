@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:material_symbols_icons/symbols.dart';
+
 import '../theme/ov_theme.dart';
 import 'ov_animations.dart';
+import 'ov_popup_dialog.dart';
 
 class SyntaxColoredPasswordText extends StatelessWidget {
   const SyntaxColoredPasswordText({
@@ -77,56 +80,55 @@ Future<void> showLargeTypePasswordDialog(
   final runes = password.runes.toList(growable: false);
   return ovShowDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: SingleChildScrollView(
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: List.generate(runes.length, (idx) {
-            final ch = String.fromCharCode(runes[idx]);
-            final rune = runes[idx];
-            final isDigit = rune >= 48 && rune <= 57;
-            final isLetter =
-                (rune >= 65 && rune <= 90) || (rune >= 97 && rune <= 122);
-            final color = isDigit
-                ? ov.passwordDigit
-                : (!isLetter ? ov.passwordSymbol : ov.onSurface);
-            return Container(
-              width: 42,
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              decoration: BoxDecoration(
-                color: ov.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(OvRadius.sm),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    ch,
-                    style: OpenVaultTheme.monoStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                    ),
-                  ),
-                  Text(
-                    '${idx + 1}',
-                    style: Theme.of(ctx).textTheme.labelSmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            );
-          }),
-        ),
-      ),
+    builder: (ctx) => OvPopupDialog(
+      icon: Symbols.password,
+      title: title,
       actions: [
-        TextButton(
+        OvPopupAction.primary(
+          label: 'OK',
           onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('OK'),
         ),
       ],
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: List.generate(runes.length, (idx) {
+          final ch = String.fromCharCode(runes[idx]);
+          final rune = runes[idx];
+          final isDigit = rune >= 48 && rune <= 57;
+          final isLetter =
+              (rune >= 65 && rune <= 90) || (rune >= 97 && rune <= 122);
+          final color = isDigit
+              ? ov.passwordDigit
+              : (!isLetter ? ov.passwordSymbol : ov.onSurface);
+          return Container(
+            width: 42,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            decoration: BoxDecoration(
+              color: ov.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(OvRadius.sm),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  ch,
+                  style: OpenVaultTheme.monoStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+                Text(
+                  '${idx + 1}',
+                  style: Theme.of(ctx).textTheme.labelSmall
+                      ?.copyWith(color: ov.onSurfaceVariant),
+                ),
+              ],
+            ),
+          );
+        }),
+      ),
     ),
   );
 }

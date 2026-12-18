@@ -16,6 +16,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 
 /// 1:1 Stitch 3D Depth Wallet Stack supporting all 4 Financial categories:
 /// Payment Cards, Bank Accounts, Crypto Wallets, and 3D Membership Cards.
@@ -70,17 +71,19 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     final l10n = context.l10n;
     final ok = await ovShowDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.walletDeleteThisCard),
-        content: Text(l10n.walletWillBeMovedToTrash(item.name)),
+      builder: (context) => OvPopupDialog(
+        icon: Symbols.delete_outline,
+        tone: OvPopupTone.destructive,
+        title: l10n.walletDeleteThisCard,
+        message: l10n.walletWillBeMovedToTrash(item.name),
         actions: [
-          TextButton(
+          OvPopupAction.secondary(
+            label: l10n.walletCancel,
             onPressed: () => Navigator.pop(context, false),
-            child: Text(l10n.walletCancel),
           ),
-          FilledButton(
+          OvPopupAction.destructive(
+            label: l10n.walletDelete,
             onPressed: () => Navigator.pop(context, true),
-            child: Text(l10n.walletDelete),
           ),
         ],
       ),

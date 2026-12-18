@@ -1129,6 +1129,10 @@ class VaultCustomField {
   }
 }
 
+/// One Bitwarden-compatible FIDO2 credential (`login.fido2Credentials[]`).
+/// [keyValue] is the base64url PKCS#8 ES256 private key; it only ever
+/// exists decrypted in RAM while the vault is unlocked (and in the
+/// in-RAM autofill snapshot pushed to native), never on disk plaintext.
 class VaultPasskeySummary {
   const VaultPasskeySummary({
     required this.credentialId,
@@ -1136,13 +1140,41 @@ class VaultPasskeySummary {
     required this.userName,
     this.creationDate,
     this.counter = 0,
+    this.keyValue = '',
+    this.userHandle = '',
+    this.rpName = '',
+    this.userDisplayName = '',
+    this.discoverable = true,
   });
 
+  /// Base64url credential id.
   final String credentialId;
   final String rpId;
   final String userName;
   final String? creationDate;
   final int counter;
+  final String keyValue;
+
+  /// Base64url user handle from creation options.
+  final String userHandle;
+  final String rpName;
+  final String userDisplayName;
+  final bool discoverable;
+
+  VaultPasskeySummary copyWith({int? counter}) {
+    return VaultPasskeySummary(
+      credentialId: credentialId,
+      rpId: rpId,
+      userName: userName,
+      creationDate: creationDate,
+      counter: counter ?? this.counter,
+      keyValue: keyValue,
+      userHandle: userHandle,
+      rpName: rpName,
+      userDisplayName: userDisplayName,
+      discoverable: discoverable,
+    );
+  }
 }
 
 class VaultItem {

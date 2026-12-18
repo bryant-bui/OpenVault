@@ -1142,6 +1142,31 @@ vaultRoutes.get("/api/openvault/backups", async (c) => {
   return c.json({ backups: items });
 });
 
+/**
+ * Delete one backup file (either mode). POST with the key in the body,
+ * mirroring backup download: the key must be inside the caller's own
+ * `backups/<userId>/` prefix; anything else is a generic 404 (no
+ * cross-user oracle). Authenticated session required by the route
+ * middleware, same as listing backups.
+ */
+vaultRoutes.post("/api/openvault/backup/delete", async (c) => {
+  const user = c.get("user");
+  const body = (await c.req.json().catch(() => null)) as
+    | { key?: unknown }
+    | null;
+  const key = typeof body?.key === "string" ? body.key : "";
+  const prefix = `backups/${user.id}/`;
+  if (!key.startsWith(prefix) || key.includes("..")) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  const existing = await c.env.BACKUPS.head(key);
+  if (!existing) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  await c.env.BACKUPS.delete(key);
+  return c.json({ ok: true });
+});
+
 type BoundedBackupReadResult =
   | { ok: true; bytes: Uint8Array }
   | { ok: false; status: 400 | 413; error: string; message: string };

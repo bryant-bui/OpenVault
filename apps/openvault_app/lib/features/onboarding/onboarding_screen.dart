@@ -11,7 +11,13 @@ import '../../l10n/l10n_ext.dart';
 
 /// 1:1 Stitch Onboarding Flow (`ONBOARDING_1..5.html` / `Onboarding 1–5 (Light)`).
 class OnboardingScreen extends ConsumerStatefulWidget {
-  const OnboardingScreen({super.key});
+  const OnboardingScreen({super.key, this.replay = false});
+
+  /// True when reopened from Settings > About ("Xem lại hướng dẫn
+  /// chào mừng") while already signed in and unlocked: finishing
+  /// returns to About instead of going to register/login, and the
+  /// onboarding-completed flag is left untouched.
+  final bool replay;
 
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -36,6 +42,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Future<void> _finishTo(String route) async {
+    if (widget.replay) {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/settings/about');
+      }
+      return;
+    }
     await ref.read(authStateProvider.notifier).completeOnboarding();
     if (mounted) {
       context.go(route);
@@ -50,6 +64,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
     final primaryLabel = switch (_page) {
       0 => context.l10n.onboardingStartButton,
+      4 when widget.replay => context.l10n.settingsClose,
       4 => context.l10n.authCreateAccountTitle,
       _ => context.l10n.tourNext,
     };
@@ -215,7 +230,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ),
                         ),
                       ),
-                      if (_page == 4) ...[
+                      if (_page == 4 && !widget.replay) ...[
                         const SizedBox(height: OvSpacing.gutterLg),
                         InkWell(
                           onTap: () => _finishTo('/auth/login'),

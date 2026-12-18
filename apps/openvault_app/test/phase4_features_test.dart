@@ -2274,7 +2274,7 @@ void main() {
 
       final screens = <Widget>[
         const AutofillPickerScreen(),
-        const AutofillQuickUnlockScreen(),
+        AutofillUnlockGateScreen(biometricUnlocker: () async => false),
         const AutofillSavePasswordScreen(),
         const PasskeyProviderEntryScreen(),
         const AntiPhishingWarningScreen(),
@@ -2310,7 +2310,7 @@ void main() {
   );
 
   testWidgets(
-    'Group 9 regression: AutofillQuickUnlock fails closed on biometric failure and unlocks with real master password',
+    'Group 11 regression: auth gate auto-fires biometric, fails closed to master password, unlocks with real master password',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final container = ProviderContainer();
@@ -2332,32 +2332,30 @@ void main() {
       var unlockedCallbackCount = 0;
       await pumpViScreen(
         tester,
-        AutofillQuickUnlockScreen(
+        AutofillUnlockGateScreen(
           targetDomain: 'example.com',
-          biometricAuthenticator: (_) async => false,
+          biometricUnlocker: () async => false,
           onUnlocked: () => unlockedCallbackCount++,
         ),
         container: container,
       );
 
-      // Biometric fails closed and stays locked
-      await tester.tap(find.byIcon(Symbols.fingerprint));
-      await tester.pump();
+      // No intermediate page/tap: biometric was attempted on entry,
+      // failed closed, and the master-password fallback is shown
+      // directly (no toggle step).
       expect(container.read(authStateProvider).isUnlocked, isFalse);
       expect(unlockedCallbackCount, 0);
       expect(
         find.text('Xác thực sinh trắc học không thành công.'),
         findsOneWidget,
       );
+      expect(find.byType(TextField), findsOneWidget);
 
       // Master password fallback: wrong password stays locked, right password unlocks
-      await tester.ensureVisible(find.text('Dùng Mật khẩu chính'));
-      await tester.tap(find.text('Dùng Mật khẩu chính'));
-      await tester.pump();
       await tester.ensureVisible(find.byType(TextField));
       await tester.enterText(find.byType(TextField), 'WrongMaster!1');
-      await tester.ensureVisible(find.text('Mở khóa & Điền ngay'));
-      await tester.tap(find.text('Mở khóa & Điền ngay'));
+      await tester.ensureVisible(find.text('Mở khóa để tự động điền').last);
+      await tester.tap(find.text('Mở khóa để tự động điền').last);
       for (
         var i = 0;
         i < 150 && find.text('Incorrect master password').evaluate().isEmpty;
@@ -2372,8 +2370,8 @@ void main() {
       expect(unlockedCallbackCount, 0);
 
       await tester.enterText(find.byType(TextField), 'AutofillMaster!2026');
-      await tester.ensureVisible(find.text('Mở khóa & Điền ngay'));
-      await tester.tap(find.text('Mở khóa & Điền ngay'));
+      await tester.ensureVisible(find.text('Mở khóa để tự động điền').last);
+      await tester.tap(find.text('Mở khóa để tự động điền').last);
       for (
         var i = 0;
         i < 150 && !container.read(authStateProvider).isUnlocked;

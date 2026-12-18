@@ -1247,7 +1247,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           l10n.appName,
                           style: Theme.of(context).textTheme.titleLarge
                               ?.copyWith(
-                                fontSize: 15,
+                                fontSize: 16,
                                 fontWeight: FontWeight.w600,
                               ),
                         ),
@@ -2444,7 +2444,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   Text(
                                     '${_remainingSeconds}s',
                                     style: OpenVaultTheme.monoStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12,
                                       fontWeight: FontWeight.w600,
                                       color: _remainingSeconds <= 5
                                           ? ov.error
@@ -2691,7 +2691,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                           maxLines: 1,
                                           style: OpenVaultTheme.monoStyle(
                                             fontSize: 26,
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w700,
                                             color: ov.onPrimary,
                                           ),
                                         ),
@@ -4120,8 +4120,8 @@ class _SmartAlertTileState extends State<_SmartAlertTile> {
                                                     ?.copyWith(
                                                       color: slide.color,
                                                       fontWeight:
-                                                          FontWeight.w800,
-                                                      fontSize: 30,
+                                                          FontWeight.w700,
+                                                      fontSize: 28,
                                                       height: 1,
                                                       fontFeatures: const [
                                                         FontFeature.tabularFigures(),

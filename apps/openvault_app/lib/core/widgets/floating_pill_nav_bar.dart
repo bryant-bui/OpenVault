@@ -2,11 +2,11 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
+import 'ov_animations.dart';
 
 enum MainTab {
   home(Symbols.home),
@@ -352,7 +352,7 @@ class _OpenVaultFloatingPillNavBarState
                   _dragFingerX = d.localPosition.dx;
                   _hoveredTab = tabs[idx];
                 });
-                HapticFeedback.selectionClick();
+                ovHapticSelection();
               },
               onHorizontalDragUpdate: (d) {
                 if (!_isDragging || innerW <= 0) return;
@@ -363,7 +363,7 @@ class _OpenVaultFloatingPillNavBarState
                   _dragFingerX = d.localPosition.dx;
                   if (tabs[idx] != _hoveredTab) {
                     _hoveredTab = tabs[idx];
-                    HapticFeedback.selectionClick();
+                    ovHapticSelection();
                   }
                 });
               },
@@ -443,7 +443,7 @@ class _OpenVaultFloatingPillNavBarState
       onTapUp: (_) => setState(() => _isPressingAdd = false),
       onTapCancel: () => setState(() => _isPressingAdd = false),
       onTap: () {
-        HapticFeedback.selectionClick();
+        ovHapticSelection();
         widget.onNewItem();
       },
       child: SizedBox(
@@ -521,7 +521,7 @@ class _OpenVaultFloatingPillNavBarState
         text: label,
         style: TextStyle(
           fontFamily: OpenVaultTheme.sansFontFamily,
-          fontSize: isNarrow ? 14.0 : 17.0,
+          fontSize: isNarrow ? 14.0 : 16.0,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -581,7 +581,7 @@ class _OpenVaultFloatingPillNavBarState
         behavior: HitTestBehavior.opaque,
         onTap: () {
           if (tab != widget.selectedTab) {
-            HapticFeedback.selectionClick();
+            ovHapticSelection();
             widget.onSelect(tab);
           }
         },
@@ -615,7 +615,7 @@ class _OpenVaultFloatingPillNavBarState
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontFamily: OpenVaultTheme.sansFontFamily,
-                      fontSize: isNarrow ? 14.0 : 17.0,
+                      fontSize: isNarrow ? 14.0 : 16.0,
                       fontWeight: FontWeight.w600,
                       color: _LegacyNavColors.activeFg(ov.isDark),
                     ),

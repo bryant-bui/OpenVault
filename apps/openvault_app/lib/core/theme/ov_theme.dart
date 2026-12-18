@@ -21,27 +21,39 @@ final accentPresetProvider =
       AccentPresetNotifier.new,
     );
 
+/// The only locales with real translations shipped in `lib/l10n`
+/// (app_vi.arb template + app_en.arb). Settings language pickers must
+/// offer exactly these — adding a row here without an ARB file would
+/// silently fall back, so new languages land by adding the ARB,
+/// regenerating localizations, then extending this list. Matches
+/// `AppLocalizations.supportedLocales` used in `app.dart`.
+const openVaultSupportedLocales = <Locale>[Locale('vi'), Locale('en')];
+
 class AppLocaleNotifier extends Notifier<Locale> {
   static const _key = 'ov_locale';
 
   @override
   Locale build() {
     _load();
-    return const Locale('vi');
+    return openVaultSupportedLocales.first;
   }
 
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final code = prefs.getString(_key);
-      if (code == 'vi' || code == 'en') {
+      if (openVaultSupportedLocales.any((l) => l.languageCode == code)) {
         state = Locale(code!);
       }
     } catch (_) {}
   }
 
+  /// Selects [locale] if it is in [openVaultSupportedLocales];
+  /// unsupported codes are ignored (no fake locale state).
   void select(Locale locale) {
-    if (locale.languageCode == 'vi' || locale.languageCode == 'en') {
+    if (openVaultSupportedLocales.any(
+      (l) => l.languageCode == locale.languageCode,
+    )) {
       state = Locale(locale.languageCode);
       SharedPreferences.getInstance()
           .then((p) => p.setString(_key, locale.languageCode))
@@ -191,6 +203,22 @@ abstract final class OpenVaultTheme {
         letterSpacing: -0.5,
         color: tokens.onSurface,
       ),
+      displayMedium: TextStyle(
+        fontFamily: displayFontFamily,
+        fontSize: 32,
+        fontWeight: FontWeight.w700,
+        height: 36 / 32,
+        letterSpacing: -0.5,
+        color: tokens.onSurface,
+      ),
+      displaySmall: TextStyle(
+        fontFamily: displayFontFamily,
+        fontSize: 28,
+        fontWeight: FontWeight.w700,
+        height: 34 / 28,
+        letterSpacing: -0.4,
+        color: tokens.onSurface,
+      ),
       headlineLarge: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 28,
@@ -200,6 +228,14 @@ abstract final class OpenVaultTheme {
         color: tokens.onSurface,
       ),
       headlineMedium: TextStyle(
+        fontFamily: displayFontFamily,
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        height: 26 / 20,
+        letterSpacing: -0.2,
+        color: tokens.onSurface,
+      ),
+      headlineSmall: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w600,
@@ -220,6 +256,14 @@ abstract final class OpenVaultTheme {
         fontSize: 16,
         fontWeight: FontWeight.w600,
         height: 22 / 16,
+        letterSpacing: -0.1,
+        color: tokens.onSurface,
+      ),
+      titleSmall: TextStyle(
+        fontFamily: sansFontFamily,
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        height: 20 / 14,
         letterSpacing: -0.1,
         color: tokens.onSurface,
       ),
@@ -335,6 +379,35 @@ abstract final class OpenVaultTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(OvRadius.xl),
+        ),
+      ),
+      // Dropdown / popup menus ONLY get a drop shadow so they stand
+      // out from the content underneath (explicit design call);
+      // cards, buttons and sheets above stay flat with no shadow.
+      popupMenuTheme: PopupMenuThemeData(
+        color: tokens.surfaceContainerLowest,
+        surfaceTintColor: Colors.transparent,
+        elevation: 8,
+        shadowColor: tokens.onSurface.withValues(alpha: 0.22),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(OvRadius.standard),
+        ),
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(
+            tokens.surfaceContainerLowest,
+          ),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          elevation: const WidgetStatePropertyAll(8),
+          shadowColor: WidgetStatePropertyAll(
+            tokens.onSurface.withValues(alpha: 0.22),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(OvRadius.standard),
+            ),
+          ),
         ),
       ),
       dividerTheme: DividerThemeData(

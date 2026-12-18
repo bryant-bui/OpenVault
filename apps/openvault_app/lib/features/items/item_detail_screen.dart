@@ -18,6 +18,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'item_shared_widgets.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_popup_dialog.dart';
 
 Uri? parseLaunchableHttpUri(String raw) {
   final parsed = Uri.tryParse(raw.trim());
@@ -1156,33 +1157,19 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                         onPressed: () async {
                           final confirmed = await ovShowDialog<bool>(
                             context: context,
-                            builder: (ctx) => AlertDialog(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.xl,
-                                ),
-                              ),
-                              title: Text(
-                                l10n.itemMoveToTrashTitle,
-                                style: textTheme.headlineMedium,
-                              ),
-                              content: Text(
-                                l10n.itemMoveToTrashBody,
-                                style: textTheme.bodyMedium,
-                              ),
+                            builder: (ctx) => OvPopupDialog(
+                              icon: Symbols.delete_outline,
+                              tone: OvPopupTone.destructive,
+                              title: l10n.itemMoveToTrashTitle,
+                              message: l10n.itemMoveToTrashBody,
                               actions: [
-                                TextButton(
+                                OvPopupAction.secondary(
+                                  label: l10n.vaultCancel,
                                   onPressed: () => Navigator.of(ctx).pop(false),
-                                  child: Text(l10n.vaultCancel),
                                 ),
-                                FilledButton(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: ov.error,
-                                    foregroundColor: ov.onPrimary,
-                                    shape: const StadiumBorder(),
-                                  ),
+                                OvPopupAction.destructive(
+                                  label: l10n.itemDelete,
                                   onPressed: () => Navigator.of(ctx).pop(true),
-                                  child: Text(l10n.itemDelete),
                                 ),
                               ],
                             ),
@@ -1418,15 +1405,33 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           ],
           for (final uri in uris) ...[
             _detailDivider(ov),
-            _DetailFieldRow(
-              label: l10n.itemWebsite,
-              value: uri,
-              monospace: true,
-              onCopy: () => _copy('URL', uri),
-              onOpenExternal: parseLaunchableHttpUri(uri) != null
-                  ? () => _launchWebsite(uri)
-                  : null,
-            ),
+            if (uri.trim().toLowerCase().startsWith('androidapp://'))
+              // Linked Android app for autofill: show the package
+              // name plainly instead of a raw androidapp:// URI
+              // mislabeled as a website.
+              _DetailFieldRow(
+                label: l10n.itemAndroidApp,
+                value: uri
+                    .trim()
+                    .substring('androidapp://'.length)
+                    .split('/')
+                    .first,
+                monospace: true,
+                onCopy: () => _copy(
+                  l10n.itemAndroidApp,
+                  uri.trim().substring('androidapp://'.length).split('/').first,
+                ),
+              )
+            else
+              _DetailFieldRow(
+                label: l10n.itemWebsite,
+                value: uri,
+                monospace: true,
+                onCopy: () => _copy('URL', uri),
+                onOpenExternal: parseLaunchableHttpUri(uri) != null
+                    ? () => _launchWebsite(uri)
+                    : null,
+              ),
           ],
         ];
 

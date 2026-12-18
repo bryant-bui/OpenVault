@@ -1016,12 +1016,6 @@ abstract class AppLocalizations {
   /// **'Tự động điền Android'**
   String get autofillAndroidAutofill;
 
-  /// No description provided for @autofillAuthenticateToAutofillFromOpenVault.
-  ///
-  /// In vi, this message translates to:
-  /// **'Xác thực để tự động điền từ OpenVault'**
-  String get autofillAuthenticateToAutofillFromOpenVault;
-
   /// No description provided for @autofillAutofillBlocked.
   ///
   /// In vi, this message translates to:
@@ -1058,6 +1052,12 @@ abstract class AppLocalizations {
   /// **'Mã hóa đầu cuối trước khi đồng bộ'**
   String get autofillEndToEndEncryptedBeforeSync;
 
+  /// No description provided for @autofillFillFailed.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chưa điền được tài khoản này. Chạm lại vào ô nhập rồi chọn gợi ý.'**
+  String get autofillFillFailed;
+
   /// No description provided for @autofillFolder.
   ///
   /// In vi, this message translates to:
@@ -1069,12 +1069,6 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Ẩn mật khẩu'**
   String get autofillHidePassword;
-
-  /// No description provided for @autofillHidePassword2.
-  ///
-  /// In vi, this message translates to:
-  /// **'Ẩn mật khẩu chính'**
-  String get autofillHidePassword2;
 
   /// No description provided for @autofillIncorrectMasterPassword.
   ///
@@ -1208,12 +1202,6 @@ abstract class AppLocalizations {
   /// **'Vui lòng nhập tên miền và mật khẩu.'**
   String get autofillPleaseEnterBothDomainAndPassword;
 
-  /// No description provided for @autofillQuickUnlock.
-  ///
-  /// In vi, this message translates to:
-  /// **'Mở khóa nhanh'**
-  String get autofillQuickUnlock;
-
   /// No description provided for @autofillSaveNewPassword.
   ///
   /// In vi, this message translates to:
@@ -1313,18 +1301,6 @@ abstract class AppLocalizations {
   /// **'Trang đang mở có dấu hiệu giả mạo và không khớp với tên miền đã lưu trong OpenVault.'**
   String get autofillTheCurrentPageLooksLikeALookalikeAnd;
 
-  /// No description provided for @autofillTouchTheFingerprintSensorForQuickUnlock.
-  ///
-  /// In vi, this message translates to:
-  /// **'Chạm cảm biến vân tay để mở khóa nhanh.'**
-  String get autofillTouchTheFingerprintSensorForQuickUnlock;
-
-  /// No description provided for @autofillTouchTheFingerprintSensorToUnlockAndFill.
-  ///
-  /// In vi, this message translates to:
-  /// **'Chạm cảm biến vân tay để mở khóa và điền vào {domain}.'**
-  String autofillTouchTheFingerprintSensorToUnlockAndFill(String domain);
-
   /// No description provided for @autofillTrusted.
   ///
   /// In vi, this message translates to:
@@ -1336,12 +1312,6 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Không thể mở khóa kho.'**
   String get autofillUnableToUnlockVault;
-
-  /// No description provided for @autofillUnlockFill.
-  ///
-  /// In vi, this message translates to:
-  /// **'Mở khóa & Điền ngay'**
-  String get autofillUnlockFill;
 
   /// No description provided for @autofillUnlockToAutofill.
   ///
@@ -1378,12 +1348,6 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Cập nhật trong OpenVault'**
   String get autofillUpdateInOpenVault;
-
-  /// No description provided for @autofillUseMasterPassword.
-  ///
-  /// In vi, this message translates to:
-  /// **'Dùng Mật khẩu chính'**
-  String get autofillUseMasterPassword;
 
   /// No description provided for @autofillUsername.
   ///
@@ -1562,7 +1526,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAppIcon2.
   ///
   /// In vi, this message translates to:
-  /// **'Biểu tượng ứng dụng'**
+  /// **'Biểu tượng'**
   String get settingsAppIcon2;
 
   /// No description provided for @settingsAppearance.
@@ -2126,7 +2090,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsNoBackupsExportedInThisSessionYet.
   ///
   /// In vi, this message translates to:
-  /// **'Chưa có bản sao lưu nào được tạo trong phiên này.'**
+  /// **'Chưa có bản sao lưu nào trên máy này. Tạo bản sao lưu mã hoá ở trên, danh sách sẽ hiện tại đây.'**
   String get settingsNoBackupsExportedInThisSessionYet;
 
   /// No description provided for @settingsNoExcludedDomains.
@@ -3532,6 +3496,30 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Trang web'**
   String get itemWebsite;
+
+  /// No description provided for @itemAndroidApp.
+  ///
+  /// In vi, this message translates to:
+  /// **'Ứng dụng Android'**
+  String get itemAndroidApp;
+
+  /// No description provided for @itemAndroidAppHint.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tên gói của app để tự động điền, ví dụ com.facebook.katana. Nhiều app cách nhau bằng dấu phẩy.'**
+  String get itemAndroidAppHint;
+
+  /// No description provided for @itemAndroidAppInvalid.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tên gói ứng dụng chưa đúng. Ví dụ đúng: com.facebook.katana'**
+  String get itemAndroidAppInvalid;
+
+  /// No description provided for @autofillNoMatchForApp.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chưa có mục nào gắn với app này ({packageName}). Mở mục đăng nhập, bấm Sửa và nhập tên gói này vào ô Ứng dụng Android.'**
+  String autofillNoMatchForApp(String packageName);
 
   /// No description provided for @itemWifiQrScanHint.
   ///
@@ -8245,7 +8233,7 @@ abstract class AppLocalizations {
   /// settings cluster C (Stitch 008-011)
   ///
   /// In vi, this message translates to:
-  /// **'Vuốt sang trái để xóa'**
+  /// **'Vuốt sang phải để khôi phục · vuốt sang trái để xóa'**
   String get settingsSwipeToDelete;
 
   /// settings cluster C (Stitch 008-011)
@@ -8469,6 +8457,30 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Dung lượng lưu trữ trên máy chủ'**
   String get customizeServerStorage;
+
+  /// account username row
+  ///
+  /// In vi, this message translates to:
+  /// **'Tên đăng nhập'**
+  String get settingsUsername;
+
+  /// edit username dialog
+  ///
+  /// In vi, this message translates to:
+  /// **'Sửa tên đăng nhập'**
+  String get settingsEditUsername;
+
+  /// backup deleted confirmation
+  ///
+  /// In vi, this message translates to:
+  /// **'Đã xóa bản sao lưu'**
+  String get settingsBackupDeleted;
+
+  /// backup delete failed
+  ///
+  /// In vi, this message translates to:
+  /// **'Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.'**
+  String get settingsBackupDeleteFailed;
 }
 
 class _AppLocalizationsDelegate

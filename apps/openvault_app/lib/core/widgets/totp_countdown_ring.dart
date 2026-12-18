@@ -3,10 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../../l10n/app_localizations.dart';
+import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
+
+import '../../l10n/app_localizations.dart';
 
 /// How [TotpCountdownRing] arranges the code and the countdown.
 ///
@@ -139,7 +142,11 @@ class _TotpCountdownRingState extends State<TotpCountdownRing> {
       // Caller copies through the sensitive-clipboard countdown.
       widget.onCopied!.call();
     } else {
-      Clipboard.setData(ClipboardData(text: widget.code));
+      // Same sensitive-copy path as everywhere else: auto-clear +
+      // copy notification, never a plain clipboard write.
+      ProviderScope.containerOf(context)
+          .read(clipboardCountdownProvider.notifier)
+          .copySensitive(label: '2FA', value: widget.code);
     }
   }
 

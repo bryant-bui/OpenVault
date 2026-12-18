@@ -9,6 +9,35 @@ abstract final class NativeAndroidBridge {
     'io.openvault.app/native',
   );
 
+  /// Registers the native -> Dart direction on the same channel:
+  /// Credential Manager activities ask Dart to persist a passkey /
+  /// password / counter through the vault repository before they
+  /// return a credential, and MainActivity forwards deep-link routes
+  /// (autofill auth/picker/save/phishing) via `openRoute`.
+  static void registerNativeRequestHandler(
+    Future<dynamic> Function(String method, Map<String, dynamic> args) handler,
+  ) {
+    _channel.setMethodCallHandler((call) async {
+      final raw = call.arguments;
+      final args = raw is Map
+          ? raw.map((k, v) => MapEntry(k.toString(), v))
+          : <String, dynamic>{};
+      return handler(call.method, args);
+    });
+  }
+
+  /// Route MainActivity was launched with (autofill/passkey intent
+  /// extra) before Dart was ready, consumed once at startup.
+  static Future<String?> consumePendingRoute() async {
+    try {
+      return await _channel.invokeMethod<String>('consumePendingRoute');
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static Future<void> setFlagSecure(bool enabled) async {
     try {
       await _channel.invokeMethod<bool>('setFlagSecure', {'enabled': enabled});
@@ -31,19 +60,112 @@ abstract final class NativeAndroidBridge {
     } catch (_) {}
   }
 
+  /// Copies [value] as a sensitive clip. [seconds] <= 0 means the
+  /// user disabled clipboard auto-clear: native must NOT schedule a
+  /// clear (it previously coerced 0 up to 5s and cleared anyway).
+  /// [notifyOnClear] posts a generic system notification (no label,
+  /// no secret) when the scheduled clear fires, even if the app was
+  /// killed meanwhile; needs POST_NOTIFICATIONS on Android 13+.
   static Future<void> copySensitive({
     required String label,
     required String value,
     int seconds = 30,
+    bool notifyOnClear = false,
   }) async {
     try {
       await _channel.invokeMethod<bool>('copySensitive', {
         'label': label,
         'value': value,
         'seconds': seconds,
+        'notifyOnClear': notifyOnClear,
       });
     } on MissingPluginException {
       // Widget test / desktop fallback already sets Clipboard.setData in Flutter.
+    } catch (_) {}
+  }
+
+  /// Cancels any pending native clipboard-clear alarm (and its
+  /// notification) without touching the current clip. Call after a
+  /// manual clear / lock so the stale alarm cannot wipe whatever
+  /// the user copies next.
+  static Future<void> cancelClipboardClear() async {
+    try {
+      await _channel.invokeMethod<bool>('cancelClipboardClear');
+    } on MissingPluginException {
+      // No-op in tests / non-Android.
+    } catch (_) {}
+  }
+
+  /// Whether system notifications are currently allowed for the app
+  /// (Android 13+ runtime permission + channel/app toggle). True on
+  /// older Android where no runtime permission exists, unless the
+  /// user disabled notifications for the app.
+  static Future<bool> areNotificationsEnabled() async {
+    try {
+      return await _channel.invokeMethod<bool>('areNotificationsEnabled') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Requests the Android 13+ POST_NOTIFICATIONS runtime permission
+  /// and completes with the SYSTEM DIALOG's answer (native holds the
+  /// result until onRequestPermissionsResult). Returns one of:
+  /// 'granted' (notifications allowed), 'denied' (user said no, the
+  /// dialog can be shown again), 'permanentlyDenied' (Android will
+  /// not show the dialog again — guide to system Settings via
+  /// [openNotificationSettings]), 'disabled' (permission held but
+  /// notifications switched off for the app), or 'unavailable'
+  /// (non-Android / handler missing). Pre-13 needs no request.
+  static Future<String> requestNotificationPermission() async {
+    try {
+      return await _channel.invokeMethod<String>(
+            'requestNotificationPermission',
+          ) ??
+          'unavailable';
+    } on MissingPluginException {
+      return 'unavailable';
+    } catch (_) {
+      return 'unavailable';
+    }
+  }
+
+  /// Opens this app's system notification settings page, for when
+  /// the runtime dialog can no longer be shown.
+  static Future<void> openNotificationSettings() async {
+    try {
+      await _channel.invokeMethod<bool>('openNotificationSettings');
+    } on MissingPluginException {
+      // No-op in tests / non-Android.
+    } catch (_) {}
+  }
+
+  /// Real device name for the signed-in devices list
+  /// (e.g. "Samsung SM-F926B"), never a generic app label.
+  static Future<String?> getDeviceName() async {
+    try {
+      return await _channel.invokeMethod<String>('getDeviceName');
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Direct vibrator pulse. Flutter's HapticFeedback is only a
+  /// touch-feedback hint and stays silent when the system touch
+  /// feedback setting is off (common on Samsung), which made the
+  /// haptics toggle look broken.
+  static Future<void> vibrate(int milliseconds) async {
+    try {
+      await _channel.invokeMethod<bool>('vibrate', {
+        'milliseconds': milliseconds,
+      });
+    } on MissingPluginException {
+      // Non-Android / tests: caller falls back to HapticFeedback.
     } catch (_) {}
   }
 
@@ -80,8 +202,8 @@ abstract final class NativeAndroidBridge {
   /// Diagnostic status from native: sdkInt, autofillSupported,
   /// autofillEnabledForUser, isOwnAutofillServiceEnabled,
   /// credentialProviderSupported, isCredentialProviderEnabled (bool?),
-  /// passkeyProviderImplemented (currently false: provider is registered
-  /// but FIDO2 signing is not implemented), autofillSnapshotEntryCount
+  /// passkeyProviderImplemented (FIDO2 create/get for web origins),
+  /// autofillSnapshotEntryCount
   /// (0 while locked / before the snapshot is synced from Flutter).
   static Future<Map<String, dynamic>?> getNativeAutofillStatus() async {
     try {
@@ -139,16 +261,91 @@ abstract final class NativeAndroidBridge {
     }
   }
 
+  /// Peeks at the pending autofill save without consuming it, so the
+  /// auth gate can auto-save after unlock and only clear the entry
+  /// once the save really succeeded.
+  static Future<Map<String, String>?> peekPendingAutofillSave() async {
+    try {
+      final raw = await _channel.invokeMethod<String>(
+        'peekPendingAutofillSave',
+      );
+      if (raw == null || raw.trim().isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      return {
+        'domain': decoded['domain']?.toString() ?? '',
+        'username': decoded['username']?.toString() ?? '',
+        'password': decoded['password']?.toString() ?? '',
+      };
+    } on MissingPluginException {
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Completes a dataset-authentication autofill: native builds the
+  /// result dataset for [itemId] (empty = single native match) from
+  /// the unlocked snapshot, returns it to Android
+  /// (EXTRA_AUTHENTICATION_RESULT) and finishes MainActivity so the
+  /// calling app is filled directly.
+  static Future<bool> completeAutofillAuth({
+    required String token,
+    required String itemId,
+  }) async {
+    try {
+      return await _channel.invokeMethod<bool>('completeAutofillAuth', {
+            'token': token,
+            'itemId': itemId,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Finishes MainActivity after a system-launched flow (Credential
+  /// Manager authentication action, save, phishing warning) so the
+  /// user returns to the calling app / system re-queries providers.
+  static Future<void> finishExternalAuth({required bool success}) async {
+    try {
+      await _channel.invokeMethod<bool>('finishExternalAuth', {
+        'success': success,
+      });
+    } on MissingPluginException {
+      // Non-Android / tests: nothing to finish.
+    } catch (_) {}
+  }
+
+  /// Non-consuming check: is an autofill save waiting in native RAM?
+  /// The save screen itself consumes it via [consumePendingAutofillSave].
+  static Future<bool> hasPendingAutofillSave() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasPendingAutofillSave') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> syncAutofillSnapshot({
     required List<Map<String, dynamic>> entries,
     required bool antiPhishingEnabled,
     required List<String> neverSaveDomains,
+    bool vaultUnlocked = true,
   }) async {
     try {
       await _channel.invokeMethod<bool>('syncAutofillSnapshot', {
         'entriesJson': jsonEncode(entries),
         'antiPhishingEnabled': antiPhishingEnabled,
         'neverSaveDomains': neverSaveDomains,
+        // Distinguishes locked from unlocked-but-empty vault, so
+        // passkey creation does not loop through unlock forever.
+        'vaultUnlocked': vaultUnlocked,
       });
     } on MissingPluginException {
       // No-op in tests.

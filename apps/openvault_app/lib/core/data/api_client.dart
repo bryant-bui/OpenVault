@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:io' show GZipCodec;
 import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
+
+import '../platform/native_android_bridge.dart';
 
 const String _envServerUrl = String.fromEnvironment(
   'OPENVAULT_SERVER_URL',
@@ -150,6 +153,21 @@ class OpenVaultApiClient {
     _refreshToken = token;
   }
 
+  /// Decodes a text response from raw bytes, tolerating a body
+  /// that is still gzip-compressed after transport decoding
+  /// (the Worker serves a pre-gzipped phishing list and the edge
+  /// may compress it again; `response.body` then throws
+  /// FormatException: Unexpected extension byte at offset 1,
+  /// the second gzip magic byte 0x8b read as UTF-8).
+  static String decodeTextBytes(List<int> bytes) {
+    var data = bytes;
+    for (var i = 0; i < 3; i++) {
+      if (data.length < 2 || data[0] != 0x1f || data[1] != 0x8b) break;
+      data = GZipCodec().decode(data);
+    }
+    return utf8.decode(data);
+  }
+
   Map<String, dynamic> _safeDecodeJson(String body) {
     if (body.trim().isEmpty) return <String, dynamic>{};
     try {
@@ -190,12 +208,27 @@ class OpenVaultApiClient {
 
     final streamed = await _http.send(request).timeout(timeout);
     final response = await http.Response.fromStream(streamed).timeout(timeout);
-    final payload = _safeDecodeJson(response.body);
+    // Same gzip tolerance as the Watchtower endpoints: a body that is
+    // still compressed after transport decoding must not turn a good
+    // sync/auth response into an empty payload or a FormatException.
+    final payload = _safeDecodeJson(decodeTextBytes(response.bodyBytes));
 
-    if (response.statusCode == 409) {
+    // Only a real cipher revision conflict is a SyncConflictException.
+    // Other 409s (e.g. Vault+ setup when already configured:
+    // error=already_initialized) must keep the server's own message
+    // instead of being misreported as a cipher sync conflict.
+    if (response.statusCode == 409 &&
+        (payload['error'] == 'sync_conflict' ||
+            payload['serverCipher'] is Map<String, dynamic>)) {
       final serverCipher = payload['serverCipher'];
       throw SyncConflictException(
-        cipherId: (payload['cipherId'] ?? '').toString(),
+        cipherId:
+            (payload['cipherId'] ??
+                    (serverCipher is Map<String, dynamic>
+                        ? serverCipher['id']
+                        : null) ??
+                    '')
+                .toString(),
         serverRevisionDate: (payload['serverRevisionDate'] ?? '').toString(),
         serverCipher: serverCipher is Map<String, dynamic>
             ? serverCipher
@@ -270,15 +303,19 @@ class OpenVaultApiClient {
   Future<Map<String, dynamic>> login({
     required String email,
     required String masterPasswordHash,
-    String deviceLabel = 'OpenVault Android',
+    String? deviceLabel,
   }) async {
+    // Real device name (e.g. Samsung SM-F926B) so the signed-in
+    // devices list never shows a generic "OpenVault Android".
+    final label =
+        deviceLabel ?? await NativeAndroidBridge.getDeviceName() ?? 'Android';
     final uri = Uri.parse('$_baseUrl/identity/connect/token');
     final response = await _http
         .post(
           uri,
           headers: {
             'Content-Type': 'application/x-www-form-urlencoded',
-            'X-Device-Label': deviceLabel,
+            'X-Device-Label': label,
           },
           body: {
             'grant_type': 'password',
@@ -287,7 +324,7 @@ class OpenVaultApiClient {
             'scope': 'api offline_access',
             'client_id': 'mobile',
             'deviceIdentifier': deviceIdentifier,
-            'deviceName': deviceLabel,
+            'deviceName': label,
           },
         )
         .timeout(timeout);
@@ -413,6 +450,62 @@ class OpenVaultApiClient {
     await _requestJson('DELETE', '/api/accounts/devices/$id');
   }
 
+  /// Server-side backup list for the signed-in user
+  /// (`GET /api/openvault/backups`): scheduled R2 snapshots and
+  /// client-encrypted uploads, newest first.
+  Future<List<Map<String, dynamic>>> listServerBackups() async {
+    final res = await _requestJson('GET', '/api/openvault/backups');
+    final list = res['backups'] as List<dynamic>? ?? const [];
+    return list
+        .whereType<Map<dynamic, dynamic>>()
+        .map((e) => e.map((k, v) => MapEntry(k.toString(), v)))
+        .toList(growable: false);
+  }
+
+  /// Deletes one server backup by its R2 key
+  /// (`POST /api/openvault/backup/delete`). The server only accepts
+  /// keys inside the signed-in user's own backup prefix.
+  Future<void> deleteServerBackup(String key) async {
+    await _requestJson(
+      'POST',
+      '/api/openvault/backup/delete',
+      body: {'key': key},
+    );
+  }
+
+  /// Downloads one server backup file as raw bytes
+  /// (`POST /api/openvault/backup/download`). Step-up auth: the
+  /// caller sends the master password HASH, never the password.
+  /// The response is binary (`.ovbk`) or snapshot JSON, so it cannot
+  /// go through [_requestJson].
+  Future<Uint8List> downloadServerBackup(
+    String key,
+    String masterPasswordHash,
+  ) async {
+    final uri = Uri.parse('$_baseUrl/api/openvault/backup/download');
+    final request = http.Request('POST', uri);
+    request.headers.addAll(_headers());
+    request.body = jsonEncode({
+      'key': key,
+      'masterPasswordHash': masterPasswordHash,
+    });
+    final streamed = await _http.send(request).timeout(timeout);
+    final response = await http.Response.fromStream(streamed).timeout(timeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final payload = _safeDecodeJson(decodeTextBytes(response.bodyBytes));
+      throw ApiException(
+        statusCode: response.statusCode,
+        message:
+            (payload['message'] ??
+                    payload['error'] ??
+                    'HTTP ${response.statusCode}')
+                .toString(),
+        payload: payload,
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> setRecoveryKit({
     required String masterPasswordHash,
     required String recoveryEncryptedKey,
@@ -506,7 +599,7 @@ class OpenVaultApiClient {
     }
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return (
-        data: _safeDecodeJson(response.body),
+        data: _safeDecodeJson(decodeTextBytes(response.bodyBytes)),
         etag: response.headers['etag'] ?? response.headers['ETag'],
         notModified: false,
       );
@@ -521,7 +614,7 @@ class OpenVaultApiClient {
     final uri = Uri.parse('$_baseUrl/api/watchtower/pwned-range/$prefix5');
     final response = await _http.get(uri, headers: _headers()).timeout(timeout);
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      return response.body;
+      return decodeTextBytes(response.bodyBytes);
     }
     throw ApiException(
       statusCode: response.statusCode,
@@ -543,7 +636,7 @@ class OpenVaultApiClient {
         .timeout(const Duration(seconds: 90));
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return (
-        body: response.body,
+        body: decodeTextBytes(response.bodyBytes),
         count: int.tryParse(response.headers['x-phishing-count'] ?? ''),
         updatedAt: response.headers['x-phishing-updated-at'],
       );

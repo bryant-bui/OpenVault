@@ -33,6 +33,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     const minShow = Duration(milliseconds: 750);
     if (elapsed < minShow) await Future<void>.delayed(minShow - elapsed);
     if (!mounted) return;
+    // A system-launched autofill/credential route may already be on
+    // top of splash (cold start): never replace it mid-auth.
+    if (GoRouter.of(context).state.matchedLocation != '/splash') return;
     context.go(
       resolveAuthInitialRoute(
         ref.read(authStateProvider),

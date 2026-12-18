@@ -1477,7 +1477,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: textTheme.labelLarge?.copyWith(
-                                            fontSize: 12.5,
+                                            fontSize: 12,
                                           ),
                                         ),
                                         Text(
@@ -1485,7 +1485,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: textTheme.bodySmall?.copyWith(
-                                            fontSize: 11,
+                                            fontSize: 12,
                                             color: ov.onSurfaceVariant,
                                           ),
                                         ),

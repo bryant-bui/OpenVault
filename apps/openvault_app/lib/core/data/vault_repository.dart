@@ -1,16 +1,20 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../crypto/rust_crypto_bridge.dart';
 import '../platform/native_android_bridge.dart';
+import '../widgets/ov_animations.dart';
 import 'api_client.dart';
 import 'cipher_codec.dart';
 import 'vault_item_models.dart';
@@ -31,6 +35,7 @@ class AuthState {
   const AuthState({
     this.serverUrl = '',
     this.email = '',
+    this.username = '',
     this.displayName = '',
     this.avatarBase64,
     this.isAuthenticated = false,
@@ -48,6 +53,13 @@ class AuthState {
 
   final String serverUrl;
   final String email;
+
+  /// Account username chosen at registration (stored locally; the
+  /// Bitwarden-compatible server identity itself is the email).
+  /// Empty for accounts created before this was stored — the Account
+  /// screen lets the user fill in their real username, never a
+  /// fabricated one derived from the email.
+  final String username;
   final String displayName;
   final String? avatarBase64;
   final bool isAuthenticated;
@@ -65,6 +77,7 @@ class AuthState {
   AuthState copyWith({
     String? serverUrl,
     String? email,
+    String? username,
     String? displayName,
     String? avatarBase64,
     bool clearAvatar = false,
@@ -85,6 +98,7 @@ class AuthState {
     return AuthState(
       serverUrl: serverUrl ?? this.serverUrl,
       email: email ?? this.email,
+      username: username ?? this.username,
       displayName: displayName ?? this.displayName,
       avatarBase64: clearAvatar ? null : (avatarBase64 ?? this.avatarBase64),
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
@@ -198,6 +212,7 @@ class AuthNotifier extends Notifier<AuthState> {
       state = state.copyWith(
         serverUrl: loadedUrl,
         email: loadedEmail,
+        username: prefs.getString('ov_username') ?? state.username,
         displayName: prefs.getString('ov_display_name') ?? state.displayName,
         avatarBase64: prefs.getString('ov_account_avatar'),
         isAuthenticated: validAuth,
@@ -229,6 +244,7 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> applySyncedProfile({
     String? avatarBase64,
     String? displayName,
+    String? username,
   }) async {
     final avatar = avatarBase64?.trim();
     state = state.copyWith(
@@ -237,6 +253,9 @@ class AuthNotifier extends Notifier<AuthState> {
       displayName: (displayName != null && displayName.trim().isNotEmpty)
           ? displayName.trim()
           : state.displayName,
+      username: (username != null && username.trim().isNotEmpty)
+          ? username.trim()
+          : state.username,
     );
     await _savePref((p) async {
       if (avatar != null && avatar.isNotEmpty) {
@@ -246,6 +265,9 @@ class AuthNotifier extends Notifier<AuthState> {
       }
       if (displayName != null && displayName.trim().isNotEmpty) {
         await p.setString('ov_display_name', displayName.trim());
+      }
+      if (username != null && username.trim().isNotEmpty) {
+        await p.setString('ov_username', username.trim());
       }
     });
   }
@@ -332,6 +354,7 @@ class AuthNotifier extends Notifier<AuthState> {
     required String email,
     required String masterPassword,
     String? displayName,
+    String? username,
     String? passwordHint,
   }) async {
     if (email.trim().isEmpty || masterPassword.length < 8) {
@@ -424,6 +447,7 @@ class AuthNotifier extends Notifier<AuthState> {
       state = state.copyWith(
         serverUrl: serverUrl.trim(),
         email: email.trim(),
+        username: username?.trim() ?? state.username,
         displayName: displayName?.trim() ?? state.displayName,
         isAuthenticated: true,
         isUnlocked: true,
@@ -434,6 +458,9 @@ class AuthNotifier extends Notifier<AuthState> {
       await _savePref((p) async {
         await p.setString('ov_server_url', serverUrl.trim());
         await p.setString('ov_email', email.trim());
+        if (username != null && username.trim().isNotEmpty) {
+          await p.setString('ov_username', username.trim());
+        }
         if (displayName != null && displayName.trim().isNotEmpty) {
           await p.setString('ov_display_name', displayName.trim());
         }
@@ -542,17 +569,24 @@ class AuthNotifier extends Notifier<AuthState> {
       _cacheBiometricKey();
       ref.read(vaultStateProvider.notifier).clearDemoItemsIfPresent();
       if (remote) {
-        final synced = await ref
+        var synced = await ref
             .read(vaultStateProvider.notifier)
             .triggerSyncNow();
         if (!synced) {
+          // One retry for a transient network/5xx blip during the
+          // (large) first sync before failing closed.
+          await Future<void>.delayed(const Duration(seconds: 2));
+          synced = await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+        }
+        if (!synced) {
           // Fail closed: never present an empty vault as if data vanished.
+          final detail = ref.read(vaultStateProvider).syncStatus;
           await _wipeEphemeralSecrets();
           state = state.copyWith(
             isUnlocked: false,
             isBusy: false,
             lastError:
-                'Không tải được dữ liệu từ máy chủ. Kiểm tra mạng rồi thử lại.',
+                'Không tải được dữ liệu từ máy chủ. Kiểm tra mạng rồi thử lại. ($detail)',
           );
           return false;
         }
@@ -776,6 +810,20 @@ class AuthNotifier extends Notifier<AuthState> {
     await _savePref((p) => p.setString('ov_display_name', trimmed));
   }
 
+  /// Stores the account username (chosen at registration; editable on
+  /// the Account screen for accounts created before it was stored).
+  Future<void> setUsername(String name) async {
+    final trimmed = name.trim();
+    state = state.copyWith(username: trimmed);
+    await _savePref((p) async {
+      if (trimmed.isEmpty) {
+        await p.remove('ov_username');
+      } else {
+        await p.setString('ov_username', trimmed);
+      }
+    });
+  }
+
   /// Verifies the user's master password off the UI thread. Fails closed if no
   /// verifier or email is loaded in memory.
   Future<bool> verifyMasterPassword(String password) async {
@@ -798,6 +846,32 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Step-up download of one server backup: the master password is
+  /// verified locally first, then only its Bitwarden-standard hash
+  /// (never the password) is sent, as the download endpoint requires.
+  /// Returns null when the password does not verify.
+  Future<Uint8List?> downloadServerBackup(
+    String key,
+    String masterPassword,
+  ) async {
+    if (!isRemoteAuthenticated ||
+        _localMasterVerifier == null ||
+        state.email.isEmpty) {
+      return null;
+    }
+    final candidate = await _deriveVerifierAsync(
+      password: masterPassword,
+      email: state.email,
+      kdf: _localKdf,
+      kdfIterations: _localKdfIterations,
+      kdfMemory: _localKdfMemory,
+      kdfParallelism: _localKdfParallelism,
+      saltB64: _localKdfSalt,
+    );
+    if (candidate != _localMasterVerifier) return null;
+    return api.downloadServerBackup(key, candidate);
   }
 
   Future<bool> changeMasterPassword({
@@ -1044,10 +1118,18 @@ class AuthNotifier extends Notifier<AuthState> {
       entries: const [],
       antiPhishingEnabled: vault.antiPhishingEnabled,
       neverSaveDomains: vault.neverSaveDomains,
+      vaultUnlocked: false,
     );
   }
 
+  /// Lock-now (Settings quick-lock, Home swipe-to-lock, auto-lock):
+  /// wipes in-memory keys/items/autofill snapshot/clipboard and flips
+  /// [AuthState.isUnlocked] synchronously, so the router redirect
+  /// sends every non-autofill route to /auth/unlock immediately.
+  /// No-op when already locked or signed out. The account session
+  /// (tokens, biometric blob) is kept — that is signOut()'s job.
   void lockVault() {
+    if (!state.isAuthenticated || !state.isUnlocked) return;
     unawaited(_wipeEphemeralSecrets());
     state = state.copyWith(isUnlocked: false);
   }
@@ -1076,6 +1158,7 @@ class AuthNotifier extends Notifier<AuthState> {
     ref.read(appSettingsProvider.notifier).clearLocalBackups();
     state = state.copyWith(
       email: '',
+      username: '',
       displayName: '',
       clearRecoveryKit: true,
       isAuthenticated: false,
@@ -1085,6 +1168,7 @@ class AuthNotifier extends Notifier<AuthState> {
     await _savePref((p) async {
       await p.setBool('ov_authenticated', false);
       await p.remove('ov_email');
+      await p.remove('ov_username');
       await p.remove('ov_display_name');
       await p.remove('ov_password_hint');
     });
@@ -1432,24 +1516,46 @@ class VaultNotifier extends Notifier<VaultState> {
   /// and after every item upsert/delete; lock clears it with empty
   /// entries via AuthNotifier._wipeEphemeralSecrets.
   void syncAutofillSnapshot() {
+    unawaited(syncAutofillSnapshotAndWait());
+  }
+
+  /// Awaitable form for the autofill unlock gate: it must not ask
+  /// native to build the fill dataset before the snapshot has
+  /// actually crossed the MethodChannel. The fire-and-forget form
+  /// raced completeAutofillAuth, native still saw an empty/locked
+  /// snapshot and answered no_single_match, dumping the user in
+  /// the picker instead of filling directly.
+  Future<void> syncAutofillSnapshotAndWait() async {
     final entries = <Map<String, dynamic>>[];
     for (final item in state.activeItems) {
       if (item.kind != VaultItemKind.login) continue;
       final password = item.password ?? '';
-      if (password.isEmpty) continue;
+      final username = item.username ?? '';
+      // Passkey-only logins (no password) must reach native too, or
+      // Credential Manager can never offer them for sign-in.
+      // Username-only logins must reach native too: the picker
+      // lists every login, and choosing one for an email/username
+      // step failed silently when the snapshot had no entry for it.
+      final usablePasskeys = item.passkeys
+          .where((p) => p.keyValue.isNotEmpty && p.credentialId.isNotEmpty)
+          .toList(growable: false);
+      if (password.isEmpty && username.isEmpty && usablePasskeys.isEmpty) {
+        continue;
+      }
       final domains = <String>[];
-      var packageName = '';
+      final packages = <String>[];
       for (final rawUri in item.uris) {
         final uri = rawUri.trim();
         if (uri.isEmpty) continue;
         if (uri.toLowerCase().startsWith('androidapp://')) {
-          if (packageName.isEmpty) {
-            packageName = uri
-                .substring('androidapp://'.length)
-                .split('/')
-                .first
-                .trim();
-          }
+          // Keep every androidapp:// package, not just the first:
+          // native exact-matches against the whole list.
+          final pkg = uri
+              .substring('androidapp://'.length)
+              .split('/')
+              .first
+              .trim();
+          if (pkg.isNotEmpty && !packages.contains(pkg)) packages.add(pkg);
           continue;
         }
         final parsed = Uri.tryParse(uri.contains('://') ? uri : 'https://$uri');
@@ -1457,22 +1563,199 @@ class VaultNotifier extends Notifier<VaultState> {
         if (host.isNotEmpty && !domains.contains(host)) domains.add(host);
       }
       entries.add({
+        // Stable id so a Credential Manager entry PendingIntent can
+        // resolve this login from the RAM snapshot at tap time
+        // without carrying the password in the intent.
+        'id': item.id,
         'title': item.name,
         'domain': domains.isEmpty ? '' : domains.first,
         'domains': domains,
-        'packageName': packageName,
+        'packageName': packages.isEmpty ? '' : packages.first,
+        'packages': packages,
         'allowSubdomain': item.allowSubdomain,
         'username': item.username ?? '',
         'password': password,
+        // RAM-only, cleared on lock with the rest of the snapshot.
+        'passkeys': usablePasskeys
+            .map(
+              (p) => {
+                'credentialId': p.credentialId,
+                'rpId': p.rpId,
+                'rpName': p.rpName,
+                'userName': p.userName,
+                'userDisplayName': p.userDisplayName,
+                'userHandle': p.userHandle,
+                'keyValue': p.keyValue,
+                'counter': p.counter,
+                'discoverable': p.discoverable,
+              },
+            )
+            .toList(growable: false),
       });
     }
-    unawaited(
-      NativeAndroidBridge.syncAutofillSnapshot(
-        entries: entries,
-        antiPhishingEnabled: state.antiPhishingEnabled,
-        neverSaveDomains: state.neverSaveDomains,
-      ),
+    await NativeAndroidBridge.syncAutofillSnapshot(
+      entries: entries,
+      antiPhishingEnabled: state.antiPhishingEnabled,
+      neverSaveDomains: state.neverSaveDomains,
     );
+  }
+
+  /// Native Credential Manager passkey creation: persist the new
+  /// FIDO2 credential into the vault (E2EE + server sync) BEFORE the
+  /// native activity returns it to the relying party. Returns false
+  /// when locked or sync fails, so native never fakes success.
+  Future<bool> persistNativePasskey(Map<String, dynamic> args) async {
+    final auth = ref.read(authStateProvider);
+    if (!auth.isUnlocked) return false;
+    final rpId = (args['rpId']?.toString() ?? '').trim().toLowerCase();
+    final credentialId = args['credentialId']?.toString() ?? '';
+    final keyValue = args['keyValue']?.toString() ?? '';
+    if (rpId.isEmpty || credentialId.isEmpty || keyValue.isEmpty) {
+      return false;
+    }
+    final userName = args['userName']?.toString() ?? '';
+    final passkey = VaultPasskeySummary(
+      credentialId: credentialId,
+      rpId: rpId,
+      userName: userName,
+      rpName: args['rpName']?.toString() ?? '',
+      userDisplayName: args['userDisplayName']?.toString() ?? '',
+      userHandle: args['userHandle']?.toString() ?? '',
+      keyValue: keyValue,
+      counter: 0,
+      discoverable: args['discoverable'] != false,
+      creationDate: DateTime.now().toUtc().toIso8601String(),
+    );
+    // rpId may carry www. (passkeys.io uses www.passkeys.io) while
+    // saved URIs usually do not; compare www-insensitively or the
+    // passkey lands in a duplicate item instead of the login.
+    final rpHost = rpId.replaceFirst(RegExp(r'^www\.'), '');
+    bool sameHost(VaultItem item) => item.uris.any((u) {
+      final host = Uri.tryParse(u.contains('://') ? u : 'https://$u')?.host
+          .toLowerCase()
+          .replaceFirst(RegExp(r'^www\.'), '');
+      return host == rpHost;
+    });
+    VaultItem? existing;
+    for (final item in state.activeItems) {
+      if (item.kind != VaultItemKind.login) continue;
+      final hasRp = item.passkeys.any(
+        (p) =>
+            p.rpId.toLowerCase().replaceFirst(RegExp(r'^www\.'), '') == rpHost,
+      );
+      if ((hasRp || sameHost(item)) &&
+          (userName.isEmpty ||
+              (item.username ?? '').toLowerCase() == userName.toLowerCase() ||
+              item.passkeys.any(
+                (p) => p.userName.toLowerCase() == userName.toLowerCase(),
+              ))) {
+        existing = item;
+        break;
+      }
+    }
+    final VaultItem draft;
+    if (existing != null) {
+      final kept = existing.passkeys
+          .where((p) => p.credentialId != credentialId)
+          .toList(growable: false);
+      draft = existing.copyWith(
+        username: (existing.username?.isNotEmpty ?? false)
+            ? existing.username
+            : (userName.isEmpty ? existing.username : userName),
+        uris: sameHost(existing)
+            ? existing.uris
+            : [...existing.uris, 'https://$rpId'],
+        passkeys: [...kept, passkey],
+      );
+    } else {
+      draft = VaultItem(
+        id: '',
+        kind: VaultItemKind.login,
+        name: passkey.rpName.isNotEmpty ? passkey.rpName : rpId,
+        username: userName.isEmpty ? null : userName,
+        uris: ['https://$rpId'],
+        passkeys: [passkey],
+      );
+    }
+    final saved = await syncUpsertItem(draft);
+    return saved != null;
+  }
+
+  /// Persist the incremented signature counter before native signs
+  /// the assertion with it. False = native must sign with counter 0
+  /// rather than a value that may repeat next time.
+  Future<bool> persistNativePasskeyCounter(
+    String credentialId,
+    int counter,
+  ) async {
+    if (!ref.read(authStateProvider).isUnlocked) return false;
+    for (final item in state.activeItems) {
+      if (!item.passkeys.any((p) => p.credentialId == credentialId)) {
+        continue;
+      }
+      final updated = item.copyWith(
+        passkeys: item.passkeys
+            .map(
+              (p) => p.credentialId == credentialId
+                  ? p.copyWith(counter: counter)
+                  : p,
+            )
+            .toList(growable: false),
+      );
+      final saved = await syncUpsertItem(updated);
+      return saved != null;
+    }
+    return false;
+  }
+
+  /// Native Credential Manager password save (CreatePasswordRequest).
+  Future<bool> persistNativePassword(Map<String, dynamic> args) async {
+    if (!ref.read(authStateProvider).isUnlocked) return false;
+    final username = args['username']?.toString() ?? '';
+    final password = args['password']?.toString() ?? '';
+    final domain = (args['domain']?.toString() ?? '')
+        .trim()
+        .toLowerCase()
+        .replaceFirst(RegExp(r'^www\.'), '');
+    final packageName = (args['packageName']?.toString() ?? '').trim();
+    if (password.isEmpty || (domain.isEmpty && packageName.isEmpty)) {
+      return false;
+    }
+    final uri = domain.isNotEmpty
+        ? 'https://$domain'
+        : 'androidapp://$packageName';
+    VaultItem? existing;
+    for (final item in state.activeItems) {
+      if (item.kind != VaultItemKind.login) continue;
+      if ((item.username ?? '').toLowerCase() != username.toLowerCase()) {
+        continue;
+      }
+      final matches = item.uris.any((u) {
+        if (domain.isNotEmpty) {
+          final host = Uri.tryParse(u.contains('://') ? u : 'https://$u')?.host
+              .toLowerCase()
+              .replaceFirst(RegExp(r'^www\.'), '');
+          return host == domain;
+        }
+        return u.toLowerCase() == uri.toLowerCase();
+      });
+      if (matches) {
+        existing = item;
+        break;
+      }
+    }
+    final draft = existing != null
+        ? existing.copyWith(password: password)
+        : VaultItem(
+            id: '',
+            kind: VaultItemKind.login,
+            name: domain.isNotEmpty ? domain : packageName,
+            username: username.isEmpty ? null : username,
+            password: password,
+            uris: [uri],
+          );
+    final saved = await syncUpsertItem(draft);
+    return saved != null;
   }
 
   void clearDemoItemsIfPresent() {
@@ -1837,11 +2120,25 @@ class VaultNotifier extends Notifier<VaultState> {
 
   /// Imports Bitwarden JSON export (or OpenVault v2 items) into active vault.
   int importBitwardenJson(String rawJson) {
+    final items = _parseImportItems(rawJson);
+    for (final item in items) {
+      upsertItem(item);
+    }
+    return items.length;
+  }
+
+  /// Parses a plaintext Bitwarden/OpenVault export (`items`, or the
+  /// extension's `ciphers`) into vault items with fresh ids, so a
+  /// restore merges copies instead of overwriting current ciphers.
+  List<VaultItem> _parseImportItems(String rawJson) {
     _isDemoSeeded = false;
     final decoded = jsonDecode(rawJson);
-    if (decoded is! Map<String, dynamic>) return 0;
-    final ciphers = decoded['items'] as List<dynamic>? ?? const [];
-    int imported = 0;
+    if (decoded is! Map<String, dynamic>) return const [];
+    final ciphers =
+        decoded['items'] as List<dynamic>? ??
+        decoded['ciphers'] as List<dynamic>? ??
+        const [];
+    final parsed = <VaultItem>[];
     for (final raw in ciphers) {
       if (raw is! Map<String, dynamic>) continue;
       final type = (raw['type'] as num?)?.toInt() ?? 1;
@@ -1883,7 +2180,7 @@ class VaultNotifier extends Notifier<VaultState> {
           )
           .where((u) => u.isNotEmpty)
           .toList();
-      upsertItem(
+      parsed.add(
         VaultItem(
           id: '',
           kind: kind,
@@ -1912,28 +2209,177 @@ class VaultNotifier extends Notifier<VaultState> {
           allowSubdomain: allowSubdomain,
         ),
       );
-      imported++;
     }
-    return imported;
+    return parsed;
   }
 
-  Future<({bool ok, int importedCount, String? error})> importEncryptedBackup(
-    String rawJson,
-    String backupPassword,
-  ) async {
-    if (backupPassword.trim().length < 8) {
+  /// Restores [items] as new ciphers, pushing each to the server when
+  /// signed in remotely (a local-only restore would be wiped by the
+  /// next full sync). Folder ids are remapped by folder name through
+  /// [folderNamesById]; unknown folders land unfiled rather than
+  /// pointing at a folder id from another vault.
+  Future<({bool ok, int importedCount, String? error})> _restoreItems(
+    List<VaultItem> items, {
+    Map<String, String> folderNamesById = const {},
+  }) async {
+    if (items.isEmpty) {
+      return (ok: false, importedCount: 0, error: 'No items found');
+    }
+    final folderIdByName = <String, String>{
+      for (final f in state.folders) f.name.trim().toLowerCase(): f.id,
+    };
+    var restored = 0;
+    for (final item in items) {
+      final folderName = folderNamesById[item.folderId]?.trim().toLowerCase();
+      final mappedFolderId = folderName == null
+          ? null
+          : folderIdByName[folderName];
+      final draft = item.copyWith(
+        id: '',
+        folderId: mappedFolderId,
+        clearFolder: mappedFolderId == null,
+        clearDeletedDate: true,
+      );
+      final saved = await syncUpsertItem(draft);
+      if (saved == null) {
+        return (
+          ok: false,
+          importedCount: restored,
+          error: restored == 0
+              ? 'Restore failed — check connection and sign-in'
+              : 'Restored $restored of ${items.length} items, then sync failed',
+        );
+      }
+      restored++;
+    }
+    return (ok: true, importedCount: restored, error: null);
+  }
+
+  Map<String, String> _folderNamesById(dynamic foldersRaw) {
+    final names = <String, String>{};
+    if (foldersRaw is List) {
+      for (final f in foldersRaw) {
+        if (f is Map && f['id'] != null && f['name'] != null) {
+          names[f['id'].toString()] = f['name'].toString();
+        }
+      }
+    }
+    return names;
+  }
+
+  /// Restores a downloaded/picked backup file of any supported kind:
+  /// app `.ovbk` (ovbk-v1 JSON envelope, backup-password protected),
+  /// binary OVBK v1 (client-encrypted, unlocked-vault key), a server
+  /// zero-knowledge snapshot JSON, or a plaintext Bitwarden `.json`
+  /// export. [ovbkUserId] is the AAD user id for binary envelopes
+  /// (parsed from the server backup key when restoring from R2).
+  Future<({bool ok, int importedCount, String? error})> importBackupBytes(
+    Uint8List bytes,
+    String backupPassword, {
+    String? ovbkUserId,
+  }) async {
+    if (bytes.isEmpty) {
+      return (ok: false, importedCount: 0, error: 'Backup file is empty');
+    }
+    if (bytes.length > 25 * 1024 * 1024) {
       return (
         ok: false,
         importedCount: 0,
-        error: 'Backup password must be at least 8 characters',
+        error: 'Backup file is larger than 25 MB',
       );
     }
+    // Binary OVBK v1 envelope: "OVBK" || 0x01 || 0x01 || IV || ct.
+    if (bytes.length > 6 &&
+        bytes[0] == 0x4f &&
+        bytes[1] == 0x56 &&
+        bytes[2] == 0x42 &&
+        bytes[3] == 0x4b) {
+      return _restoreBinaryOvbk(bytes, ovbkUserId: ovbkUserId);
+    }
+    final String text;
+    try {
+      text = utf8.decode(bytes);
+    } catch (_) {
+      return (
+        ok: false,
+        importedCount: 0,
+        error: 'Unsupported backup file format',
+      );
+    }
+    return _restoreBackupText(text, backupPassword);
+  }
+
+  Future<({bool ok, int importedCount, String? error})> _restoreBinaryOvbk(
+    Uint8List bytes, {
+    String? ovbkUserId,
+  }) async {
+    final auth = ref.read(authStateProvider.notifier);
+    final userKeyB64 = auth.userKeyB64;
+    if (userKeyB64 == null || userKeyB64.isEmpty) {
+      return (
+        ok: false,
+        importedCount: 0,
+        error: 'Unlock the vault before restoring this backup',
+      );
+    }
+    // deriveVaultBackupKey (crypto-core): HKDF-Expand-SHA256 over the
+    // encKey half of the 64-byte user key, info "OVBK:v1:user-key".
+    final userKey = base64Decode(userKeyB64);
+    if (userKey.length < 32) {
+      return (ok: false, importedCount: 0, error: 'Vault key unavailable');
+    }
+    final backupKey = crypto.Hmac(
+      crypto.sha256,
+      userKey.sublist(0, 32),
+    ).convert([...utf8.encode('OVBK:v1:user-key'), 0x01]).bytes;
+    final email = ref.read(authStateProvider).email;
+    final candidates = <String>{
+      if (ovbkUserId != null && ovbkUserId.isNotEmpty) ovbkUserId,
+      if (email.isNotEmpty) email,
+      'local-user',
+    };
+    for (final userId in candidates) {
+      try {
+        final dec = await RustCryptoBridge.instance.callAsync(
+          'decrypt_backup_payload',
+          {
+            'envelopeB64': base64Encode(bytes),
+            'keyB64': base64Encode(backupKey),
+            'userId': userId,
+          },
+        );
+        final plainB64 = dec['plaintextB64']?.toString() ?? '';
+        if (plainB64.isEmpty) continue;
+        final innerJson = utf8.decode(base64Decode(plainB64));
+        return await _restoreBackupText(innerJson, '');
+      } catch (_) {
+        continue;
+      }
+    }
+    return (
+      ok: false,
+      importedCount: 0,
+      error: 'Could not decrypt this OVBK backup with the unlocked vault',
+    );
+  }
+
+  Future<({bool ok, int importedCount, String? error})> _restoreBackupText(
+    String rawJson,
+    String backupPassword,
+  ) async {
     try {
       final decoded = jsonDecode(rawJson);
       if (decoded is! Map<String, dynamic>) {
         return (ok: false, importedCount: 0, error: 'Invalid backup JSON');
       }
       if (decoded['format'] == 'ovbk-v1' && decoded['envelopeB64'] != null) {
+        if (backupPassword.trim().length < 8) {
+          return (
+            ok: false,
+            importedCount: 0,
+            error: 'Backup password must be at least 8 characters',
+          );
+        }
         final saltB64 = decoded['saltB64']?.toString() ?? '';
         if (saltB64.isEmpty) {
           return (
@@ -1981,18 +2427,79 @@ class VaultNotifier extends Notifier<VaultState> {
           );
         }
         final innerJson = utf8.decode(base64Decode(plainB64));
-        final count = importBitwardenJson(innerJson);
-        return (ok: true, importedCount: count, error: null);
+        final inner = jsonDecode(innerJson);
+        return await _restoreItems(
+          _parseImportItems(innerJson),
+          folderNamesById: inner is Map<String, dynamic>
+              ? _folderNamesById(inner['folders'])
+              : const {},
+        );
       }
-      final count = importBitwardenJson(rawJson);
-      return (
-        ok: count > 0,
-        importedCount: count,
-        error: count > 0 ? null : 'No items found',
+      if (decoded['format'] == 'openvault-zero-knowledge-snapshot') {
+        return await _restoreServerSnapshot(decoded);
+      }
+      // Plaintext Bitwarden/OpenVault JSON export.
+      return await _restoreItems(
+        _parseImportItems(rawJson),
+        folderNamesById: _folderNamesById(decoded['folders']),
       );
     } catch (e) {
       return (ok: false, importedCount: 0, error: e.toString());
     }
+  }
+
+  /// Restores a server R2 snapshot: ciphers/folders are still
+  /// Bitwarden-encrypted with the account user key, so they decrypt
+  /// locally with the unlocked vault key and merge as new ciphers.
+  Future<({bool ok, int importedCount, String? error})> _restoreServerSnapshot(
+    Map<String, dynamic> snapshot,
+  ) async {
+    final auth = ref.read(authStateProvider.notifier);
+    final userKeyB64 = auth.userKeyB64;
+    if (userKeyB64 == null || userKeyB64.isEmpty) {
+      return (
+        ok: false,
+        importedCount: 0,
+        error: 'Unlock the vault before restoring this backup',
+      );
+    }
+    final folderNames = <String, String>{};
+    final foldersRaw = snapshot['folders'] as List<dynamic>? ?? const [];
+    for (final f in foldersRaw) {
+      if (f is Map<String, dynamic>) {
+        try {
+          final folder = decryptVaultFolder(f, userKeyB64);
+          folderNames[folder.id] = folder.name;
+        } catch (_) {}
+      }
+    }
+    final items = <VaultItem>[];
+    final ciphersRaw = snapshot['ciphers'] as List<dynamic>? ?? const [];
+    for (final c in ciphersRaw) {
+      if (c is! Map<String, dynamic>) continue;
+      if (c['deletedDate'] != null) continue;
+      try {
+        items.add(decryptVaultItem(c, userKeyB64));
+      } catch (_) {}
+    }
+    if (items.isEmpty) {
+      return (
+        ok: false,
+        importedCount: 0,
+        error: 'No items could be decrypted from this backup',
+      );
+    }
+    return _restoreItems(items, folderNamesById: folderNames);
+  }
+
+  Future<({bool ok, int importedCount, String? error})> importEncryptedBackup(
+    String rawJson,
+    String backupPassword,
+  ) {
+    return importBackupBytes(
+      Uint8List.fromList(utf8.encode(rawJson)),
+      backupPassword,
+    );
   }
 
   bool _failIfRemoteSessionExpired() {
@@ -2095,12 +2602,31 @@ class VaultNotifier extends Notifier<VaultState> {
       final ciphersRaw = (payload['ciphers'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>();
 
-      final decFolders = foldersRaw
-          .map((f) => decryptVaultFolder(f, userKey))
-          .toList(growable: false);
-      final decItems = ciphersRaw
-          .map((c) => decryptVaultItem(c, userKey))
-          .toList(growable: false);
+      // One undecryptable folder/cipher (legacy or corrupt optional
+      // fields) must not fail the whole sync and lock the user out
+      // at login; skip it, log only its id, keep the rest. The raw
+      // cipher stays untouched on the server.
+      final decFolders = <VaultFolder>[];
+      for (final f in foldersRaw) {
+        try {
+          decFolders.add(decryptVaultFolder(f, userKey));
+        } catch (e) {
+          debugPrint('Sync: skipped folder ${f['id']}: $e');
+        }
+      }
+      final decItems = <VaultItem>[];
+      var skippedCiphers = 0;
+      for (final c in ciphersRaw) {
+        try {
+          decItems.add(decryptVaultItem(c, userKey));
+        } catch (e) {
+          skippedCiphers++;
+          debugPrint('Sync: skipped cipher ${c['id']}: $e');
+        }
+      }
+      if (skippedCiphers > 0) {
+        debugPrint('Sync: $skippedCiphers cipher(s) skipped');
+      }
 
       List<VaultFolder> nextFolders;
       List<VaultItem> nextItems;
@@ -2159,18 +2685,21 @@ class VaultNotifier extends Notifier<VaultState> {
         }
 
         String? syncedName;
+        String? syncedUsername;
         final profileJson = field('_ov_account_profile');
         if (profileJson != null && profileJson.trim().isNotEmpty) {
           try {
             final decoded = jsonDecode(profileJson);
             if (decoded is Map) {
               syncedName = decoded['displayName']?.toString();
+              syncedUsername = decoded['username']?.toString();
             }
           } catch (_) {}
         }
         await auth.applySyncedProfile(
           avatarBase64: field('_ov_account_avatar'),
           displayName: syncedName,
+          username: syncedUsername,
         );
       }
       nextItems = nextItems
@@ -2198,7 +2727,11 @@ class VaultNotifier extends Notifier<VaultState> {
         }
       }
       return true;
-    } catch (e) {
+    } catch (e, st) {
+      // Never swallow the real reason: logcat + syncStatus carry it,
+      // so a login failure is diagnosable instead of a generic
+      // 'check your network'.
+      debugPrint('Sync failed: $e\n$st');
       state = state.copyWith(syncStatus: 'Sync error: $e');
       return false;
     }
@@ -2414,20 +2947,32 @@ class VaultNotifier extends Notifier<VaultState> {
     try {
       final rows = await auth.api.listDevices();
       final currentDevId = auth.api.deviceIdentifier;
+      final realDeviceName = await NativeAndroidBridge.getDeviceName();
       final mapped = rows
-          .map(
-            (r) => DeviceSession(
+          .map((r) {
+            final isCurrent =
+                r['isCurrent'] == true ||
+                (r['deviceId'] != null &&
+                    r['deviceId'].toString() == currentDevId);
+            var label = (r['deviceLabel'] ?? r['deviceName'] ?? 'Device')
+                .toString();
+            // Sessions created before real device names were sent
+            // carry the generic label; show this phone's real name
+            // for the current session instead.
+            if (isCurrent &&
+                realDeviceName != null &&
+                realDeviceName.isNotEmpty &&
+                (label == 'OpenVault Android' || label == 'Device')) {
+              label = realDeviceName;
+            }
+            return DeviceSession(
               id: (r['sessionId'] ?? r['id'] ?? '').toString(),
-              deviceLabel: (r['deviceLabel'] ?? r['deviceName'] ?? 'Device')
-                  .toString(),
+              deviceLabel: label,
               createdAt: (r['createdAt'] ?? '').toString(),
               lastUsedAt: (r['lastUsedAt'] ?? r['createdAt'] ?? '').toString(),
-              isCurrent:
-                  r['isCurrent'] == true ||
-                  (r['deviceId'] != null &&
-                      r['deviceId'].toString() == currentDevId),
-            ),
-          )
+              isCurrent: isCurrent,
+            );
+          })
           .where((d) => d.id.isNotEmpty)
           .toList(growable: false);
       state = state.copyWith(devices: mapped, syncStatus: 'Synced');
@@ -2679,6 +3224,27 @@ class VaultNotifier extends Notifier<VaultState> {
     })
   >
   scanWatchtowerRemote() async {
+    var res = await _scanWatchtowerRemoteOnce();
+    if (!res.ok && (res.error ?? '').contains('ApiException(401)')) {
+      final auth = ref.read(authStateProvider.notifier);
+      if (await auth.api.refreshSession()) {
+        res = await _scanWatchtowerRemoteOnce();
+      }
+    }
+    return res;
+  }
+
+  Future<
+    ({
+      bool ok,
+      bool ranRemote,
+      int breachedCount,
+      int phishingCount,
+      int indexDomains,
+      String? error,
+    })
+  >
+  _scanWatchtowerRemoteOnce() async {
     if (_failIfRemoteSessionExpired()) {
       return (
         ok: false,
@@ -2692,6 +3258,14 @@ class VaultNotifier extends Notifier<VaultState> {
     }
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) {
+      _watchtowerLastScanAt = DateTime.now();
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(
+          'ov_watchtower_last_scan_at',
+          _watchtowerLastScanAt!.millisecondsSinceEpoch,
+        );
+      } catch (_) {}
       return (
         ok: true,
         ranRemote: false,
@@ -2713,8 +3287,14 @@ class VaultNotifier extends Notifier<VaultState> {
           _totpSupportedDomains.isEmpty) {
         indexRes = await auth.api.fetchSecurityIndex();
       }
+      // Stage index results locally and commit only after every
+      // category succeeds, so a failed scan never shows phantom
+      // new counts that vanish (unpersisted) on the next visit.
+      var stagedEtag = _securityIndexEtag;
+      var stagedPasskeyDomains = _passkeySupportedDomains;
+      var stagedTotpDomains = _totpSupportedDomains;
       if (!indexRes.notModified && indexRes.data != null) {
-        _securityIndexEtag = indexRes.etag;
+        stagedEtag = indexRes.etag;
         final data = indexRes.data!;
         // Backend snapshot shape (backend/src/services/directories.ts):
         // { twoFa: { domain: { methods: [...] } },
@@ -2744,12 +3324,11 @@ class VaultNotifier extends Notifier<VaultState> {
           return out;
         }
 
-        _passkeySupportedDomains
-          ..clear()
-          ..addAll(domainsFrom(data['passkeys']));
-        _totpSupportedDomains
-          ..clear()
-          ..addAll(domainsFrom(data['twoFa'] ?? data['tfa'], totpOnly: true));
+        stagedPasskeyDomains = domainsFrom(data['passkeys']);
+        stagedTotpDomains = domainsFrom(
+          data['twoFa'] ?? data['tfa'],
+          totpOnly: true,
+        );
       }
 
       final bridge = RustCryptoBridge.instance;
@@ -2810,6 +3389,13 @@ class VaultNotifier extends Notifier<VaultState> {
         }
       }
 
+      _securityIndexEtag = stagedEtag;
+      _passkeySupportedDomains
+        ..clear()
+        ..addAll(stagedPasskeyDomains);
+      _totpSupportedDomains
+        ..clear()
+        ..addAll(stagedTotpDomains);
       _phishingItemIds
         ..clear()
         ..addAll(phishingIds);
@@ -2827,7 +3413,7 @@ class VaultNotifier extends Notifier<VaultState> {
       _watchtowerRemoteScanned = true;
       _watchtowerLastScanAt = DateTime.now();
       _watchtowerScanStateLoaded = true;
-      unawaited(() async {
+      await (() async {
         try {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setInt(
@@ -2868,7 +3454,8 @@ class VaultNotifier extends Notifier<VaultState> {
             _passkeySupportedDomains.length + _totpSupportedDomains.length,
         error: null,
       );
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('Watchtower scan failed: $e\n$st');
       return (
         ok: false,
         ranRemote: true,
@@ -3089,6 +3676,14 @@ class VaultNotifier extends Notifier<VaultState> {
           _domainInSet(item.primaryDomain, _passkeySupportedDomains)) {
         missingPasskeyCount++;
         itemPenalty += 10;
+        findings.add(
+          WatchtowerFinding(
+            itemId: item.id,
+            itemName: item.name,
+            kind: WatchtowerIssueKind.missingPasskey,
+            domain: item.primaryDomain,
+          ),
+        );
       }
       scorePoints += max(0, 100 - itemPenalty);
     }
@@ -3128,6 +3723,13 @@ class ClipboardCountdownState {
 class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
   Timer? _timer;
 
+  /// The notification toggles default ON, but Android 13+ still needs
+  /// the runtime permission — if it was never granted the system
+  /// silently drops the copy notification. Ask once per session, on
+  /// the first copy, so the notification the user enabled can
+  /// actually appear.
+  bool _askedNotificationPermission = false;
+
   @override
   ClipboardCountdownState build() {
     ref.onDispose(() => _timer?.cancel());
@@ -3159,7 +3761,12 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
         if (next <= 0) {
           timer.cancel();
           try {
-            await Clipboard.setData(const ClipboardData(text: ''));
+            // Only wipe if the clip is still this secret; the user
+            // may have copied something else during the countdown.
+            final current = await Clipboard.getData(Clipboard.kTextPlain);
+            if (current?.text == value) {
+              await Clipboard.setData(const ClipboardData(text: ''));
+            }
           } catch (_) {}
           if (ref.mounted) {
             state = const ClipboardCountdownState();
@@ -3176,16 +3783,34 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
     try {
       await Clipboard.setData(ClipboardData(text: value));
     } catch (_) {}
+    var notify =
+        settings.clipboardBannerEnabled && settings.notificationsEnabled;
+    if (notify && !_askedNotificationPermission) {
+      _askedNotificationPermission = true;
+      if (!await NativeAndroidBridge.areNotificationsEnabled()) {
+        notify =
+            await NativeAndroidBridge.requestNotificationPermission() ==
+            'granted';
+      }
+    }
     await NativeAndroidBridge.copySensitive(
       label: label,
       value: value,
       seconds: settings.clipboardAutoClearEnabled ? clearSecs : 0,
+      // Heads-up notification right on copy + one when the clear
+      // fires (native receiver, works if the app is killed first);
+      // follows both the clipboard-notification toggle and the
+      // master notifications toggle.
+      notifyOnClear: notify,
     );
   }
 
   Future<void> clearNow() async {
     _timer?.cancel();
     state = const ClipboardCountdownState();
+    // Drop the pending native alarm too, or it would fire later and
+    // could wipe (and notify about) whatever is copied next.
+    await NativeAndroidBridge.cancelClipboardClear();
     try {
       await Clipboard.setData(const ClipboardData(text: ''));
     } catch (_) {}
@@ -3353,6 +3978,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         wifiOnlySync: p.getBool('ov_sync_wifi_only') ?? false,
         allowScreenshots: p.getBool('ov_allow_screenshots') ?? false,
       );
+      OvHaptics.enabled = state.hapticsEnabled;
       // Re-apply FLAG_SECURE from persisted setting on cold start.
       await NativeAndroidBridge.setFlagSecure(!state.allowScreenshots);
       await NativeAndroidBridge.setWatchtowerWeeklyScan(
@@ -3361,6 +3987,10 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     } catch (_) {
       await NativeAndroidBridge.setFlagSecure(true);
     }
+    // Backup list loads independently of the prefs load above: a
+    // prefs failure must never leave the Backup screen empty when
+    // backup files exist on disk.
+    await _loadBackups();
   }
 
   Future<void> _save(Future<void> Function(SharedPreferences p) fn) async {
@@ -3383,6 +4013,9 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setClipboardBanner(bool v) {
     state = state.copyWith(clipboardBannerEnabled: v);
     _save((p) => p.setBool('ov_clip_banner', v));
+    // The clipboard-clear system notification needs the Android 13+
+    // runtime permission; ask at enable time, not at copy time.
+    if (v) unawaited(NativeAndroidBridge.requestNotificationPermission());
   }
 
   void setShowFavicons(bool v) {
@@ -3418,12 +4051,14 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
 
   void setHapticsEnabled(bool v) {
     state = state.copyWith(hapticsEnabled: v);
+    OvHaptics.enabled = v;
     _save((p) => p.setBool('ov_haptics', v));
   }
 
   void setNotificationsEnabled(bool v) {
     state = state.copyWith(notificationsEnabled: v);
     _save((p) => p.setBool('ov_notif_enabled', v));
+    if (v) unawaited(NativeAndroidBridge.requestNotificationPermission());
   }
 
   void setBreachAlertsEnabled(bool v) {
@@ -3477,7 +4112,81 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     await _save((p) => p.setBool('ov_allow_screenshots', allow));
   }
 
-  void addLocalBackup(String payload) {
+  // Local backups are the encrypted OVBK payloads themselves, kept
+  // in app-private documents (`ov_backups/<id>.ovbk` + `<id>.json`
+  // metadata) so the Settings backup list survives restarts. There
+  // is no server/R2 backup-list endpoint in api_client, so this
+  // on-device store is the list's only data source. Payloads stay
+  // encrypted with the backup password; nothing plaintext is filed.
+  Future<Directory> _backupDir() async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/ov_backups');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<void> _persistBackup(LocalBackupRecord record) async {
+    try {
+      final dir = await _backupDir();
+      await File('${dir.path}/${record.id}.ovbk').writeAsString(record.payload);
+      await File('${dir.path}/${record.id}.json').writeAsString(
+        jsonEncode({
+          'id': record.id,
+          'fileName': record.fileName,
+          'createdAtIso': record.createdAtIso,
+          'sizeBytes': record.sizeBytes,
+        }),
+      );
+    } catch (_) {
+      // List still shows the record for this session if filing fails.
+    }
+  }
+
+  Future<void> _loadBackups() async {
+    try {
+      final dir = await _backupDir();
+      final records = <LocalBackupRecord>[];
+      await for (final entity in dir.list()) {
+        if (entity is! File || !entity.path.endsWith('.json')) continue;
+        try {
+          final meta = jsonDecode(await entity.readAsString());
+          if (meta is! Map<String, dynamic>) continue;
+          final id = meta['id']?.toString() ?? '';
+          if (id.isEmpty || id.contains('/') || id.contains('\\')) continue;
+          final payloadFile = File('${dir.path}/$id.ovbk');
+          if (!await payloadFile.exists()) continue;
+          final payload = await payloadFile.readAsString();
+          records.add(
+            LocalBackupRecord(
+              id: id,
+              fileName: meta['fileName']?.toString() ?? '$id.ovbk',
+              createdAtIso: meta['createdAtIso']?.toString() ?? '',
+              sizeBytes:
+                  (meta['sizeBytes'] as num?)?.toInt() ??
+                  utf8.encode(payload).length,
+              payload: payload,
+            ),
+          );
+        } catch (_) {}
+      }
+      records.sort((a, b) => b.createdAtIso.compareTo(a.createdAtIso));
+      // Keep anything created this session before the load finished.
+      final sessionIds = state.localBackups.map((b) => b.id).toSet();
+      state = state.copyWith(
+        localBackups: [
+          ...state.localBackups,
+          ...records.where((r) => !sessionIds.contains(r.id)),
+        ],
+      );
+    } catch (_) {}
+  }
+
+  /// Re-reads the on-device backup store into state. Called when
+  /// the Backup screen opens so the list always reflects the files
+  /// actually on disk, not just whatever the first load caught.
+  Future<void> refreshLocalBackups() => _loadBackups();
+
+  Future<void> addLocalBackup(String payload) async {
     final now = DateTime.now();
     final date =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
@@ -3489,6 +4198,10 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
       payload: payload,
     );
     state = state.copyWith(localBackups: [record, ...state.localBackups]);
+    // Awaited by the export dialog: the record is filed on disk
+    // before the dialog closes, so it survives an immediate restart
+    // and is in the list when the user looks.
+    await _persistBackup(record);
   }
 
   void deleteLocalBackup(String id) {
@@ -3497,14 +4210,34 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
           .where((b) => b.id != id)
           .toList(growable: false),
     );
+    unawaited(() async {
+      try {
+        final dir = await _backupDir();
+        for (final ext in const ['ovbk', 'json']) {
+          final f = File('${dir.path}/$id.$ext');
+          if (await f.exists()) await f.delete();
+        }
+      } catch (_) {}
+    }());
   }
 
+  /// Clears the list and the filed payloads. Called on sign-out, so
+  /// one account's backups never surface under another account.
   void clearLocalBackups() {
     state = state.copyWith(localBackups: const <LocalBackupRecord>[]);
+    unawaited(() async {
+      try {
+        final dir = await _backupDir();
+        await for (final entity in dir.list()) {
+          if (entity is File) await entity.delete();
+        }
+      } catch (_) {}
+    }());
   }
 
   Future<void> resetDefaults() async {
     state = AppSettingsState(localBackups: state.localBackups);
+    OvHaptics.enabled = state.hapticsEnabled;
     await NativeAndroidBridge.setFlagSecure(true);
     await _save((p) async {
       for (final k in const [

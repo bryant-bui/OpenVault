@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -143,13 +142,9 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
       await repo.loadWatchtowerScanState();
       if (!mounted) return;
       setState(() {});
-      // No auto-scan on unlock/open: only the weekly Sunday schedule
-      // (or a due flag left by the Sunday background worker) triggers
-      // a scan, once, the next time Watchtower is opened unlocked.
-      final weekly = ref.read(appSettingsProvider).watchtowerWeeklySundayScan;
-      if (weekly && repo.watchtowerWeeklyScanDue) {
-        await _rescan(silent: true);
-      }
+      // No auto-scan on open (Bùi 18/12): scans run only from the
+      // weekly Sunday schedule or the manual Rescan button. A due
+      // flag never triggers a scan just by opening this page.
     });
   }
 
@@ -166,7 +161,10 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     if (!res.ok) {
       if (!silent) {
         messenger.showSnackBar(
-          SnackBar(content: Text(res.error ?? 'Watchtower remote scan failed')),
+          SnackBar(
+            content: Text(res.error ?? 'Watchtower remote scan failed'),
+            duration: const Duration(seconds: 10),
+          ),
         );
       }
       return;
@@ -184,6 +182,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final textTheme = Theme.of(context).textTheme;
+    ref.watch(vaultStateProvider);
     final summary = ref.read(vaultStateProvider.notifier).computeWatchtower();
     // Per-filter routing from Home (weak / reused) — unchanged.
     final filteredFindings = switch (widget.initialFilter) {
@@ -195,9 +194,23 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
         summary.findings
             .where((f) => f.kind == WatchtowerIssueKind.weakPassword)
             .toList(),
-      _ => summary.findings,
+      // Passkey upgrades are opportunities, not urgent actions:
+      // they live in the comprehensive section + its sheet only.
+      _ =>
+        summary.findings
+            .where((f) => f.kind != WatchtowerIssueKind.missingPasskey)
+            .toList(),
     };
-    final affectedLoginIds = summary.findings.map((f) => f.itemId).toSet();
+    // Header counts every issue across all six categories (an
+    // account with two issues counts twice), matching the rows
+    // below: e.g. 2 reused + 1 missing 2FA + 9 passkey = 12.
+    final totalIssues =
+        summary.phishingCount +
+        summary.breachedCount +
+        summary.weakCount +
+        summary.reusedCount +
+        summary.missingTotpCount +
+        summary.missingPasskeyCount;
     final hasLogins = summary.totalLogins > 0;
     final repo = ref.read(vaultStateProvider.notifier);
     final scanned = repo.watchtowerRemoteScanned;
@@ -312,7 +325,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                             onTap: _scanning
                                 ? null
                                 : () {
-                                    HapticFeedback.selectionClick();
+                                    ovHapticSelection();
                                     _rescan();
                                   },
                             child: Padding(
@@ -360,330 +373,475 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
               ),
 
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(
-                    OvSpacing.pageMargin,
-                    0,
-                    OvSpacing.pageMargin,
-                    128, // Stitch pb-32, clears the floating dock.
-                  ),
-                  children: [
-                    OvEntrance(
-                      index: 0,
-                      child: _buildHeroCard(
-                        ov: ov,
-                        textTheme: textTheme,
-                        summary: summary,
-                        scanned: scanned,
-                      ),
+                child: RefreshIndicator(
+                  color: ov.primary,
+                  onRefresh: () => _rescan(),
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(
+                      OvSpacing.pageMargin,
+                      0,
+                      OvSpacing.pageMargin,
+                      128, // Stitch pb-32, clears the floating dock.
                     ),
-                    const SizedBox(height: OvSpacing.gutterLg),
+                    children: [
+                      OvEntrance(
+                        index: 0,
+                        child: _buildHeroCard(
+                          ov: ov,
+                          textTheme: textTheme,
+                          summary: summary,
+                          scanned: scanned,
+                        ),
+                      ),
+                      const SizedBox(height: OvSpacing.gutterLg),
 
-                    // Cần xử lý ngay
-                    OvEntrance(
-                      index: 1,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterXs,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  context.l10n.watchtowerNeedsActionNow,
-                                  style: textTheme.titleMedium,
-                                ),
-                                _WtPill(
-                                  label: context.l10n.watchtowerItems(
-                                    filteredFindings.length,
-                                  ),
-                                  background: filteredFindings.isEmpty
-                                      ? ov.surfaceContainerLow
-                                      : ov.errorContainer,
-                                  foreground: filteredFindings.isEmpty
-                                      ? ov.onSurfaceVariant
-                                      : ov.onErrorContainer,
-                                  horizontalPadding: OvSpacing.gutterSm,
-                                  verticalPadding: 2,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          if (filteredFindings.isEmpty)
-                            _WtCard(
-                              padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                      // Cần xử lý ngay
+                      OvEntrance(
+                        index: 1,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterXs,
+                              ),
                               child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Icon(
-                                    hasLogins
-                                        ? Symbols.verified
-                                        : Symbols.shield_lock,
-                                    size: 20,
-                                    fill: 1,
-                                    color: hasLogins
-                                        ? ov.success
-                                        : ov.onSurfaceVariant,
+                                  Text(
+                                    context.l10n.watchtowerNeedsActionNow,
+                                    style: textTheme.titleMedium,
                                   ),
-                                  const SizedBox(width: OvSpacing.gutterMd),
-                                  Expanded(
-                                    child: Text(
-                                      hasLogins
-                                          ? l10n.watchtowerAllClear
-                                          : (context
-                                                .l10n
-                                                .watchtowerNoLoginsToCheckYet),
-                                      style: textTheme.bodyMedium,
+                                  _WtPill(
+                                    label: context.l10n.watchtowerItems(
+                                      filteredFindings.length,
                                     ),
-                                  ),
-                                ],
-                              ),
-                            )
-                          else
-                            _WtCard(
-                              child: Column(
-                                children: [
-                                  for (
-                                    int i = 0;
-                                    i < filteredFindings.length;
-                                    i++
-                                  ) ...[
-                                    if (i > 0) itemHairlineDivider(ov),
-                                    _buildFindingRow(
-                                      context,
-                                      filteredFindings[i],
-                                      ov,
-                                      l10n,
-                                      textTheme,
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-
-                    // Kiểm tra toàn diện
-                    OvEntrance(
-                      index: 2,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterXs,
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  context.l10n.watchtowerComprehensiveAudit,
-                                  style: textTheme.titleMedium,
-                                ),
-                                Text(
-                                  !hasLogins
-                                      ? (context.l10n.watchtowerNoDataYet)
-                                      : (affectedLoginIds.isEmpty
-                                            ? (context.l10n.watchtowerAllStable)
-                                            : (context.l10n.watchtowerToFix(
-                                                affectedLoginIds.length,
-                                              ))),
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: !hasLogins
+                                    background: filteredFindings.isEmpty
+                                        ? ov.surfaceContainerLow
+                                        : ov.errorContainer,
+                                    foreground: filteredFindings.isEmpty
                                         ? ov.onSurfaceVariant
-                                        : (affectedLoginIds.isEmpty
-                                              ? ov.success
-                                              : ov.error),
+                                        : ov.onErrorContainer,
+                                    horizontalPadding: OvSpacing.gutterSm,
+                                    verticalPadding: 2,
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: OvSpacing.gutterSm),
-                          _WtCard(
-                            child: Column(
-                              children: [
-                                // Phishing is known only after a scan
-                                // downloaded the public list and
-                                // matched locally; before that: dash.
-                                _AuditCategoryRow(
-                                  icon: Symbols.phishing,
-                                  iconColor: !phishingScanned
-                                      ? ov.onSurfaceVariant
-                                      : (summary.phishingCount > 0
-                                            ? ov.error
-                                            : ov.success),
-                                  title: context.l10n.watchtowerPhishing,
-                                  count: phishingScanned
-                                      ? summary.phishingCount
-                                      : null,
-                                  countLabel: '—',
-                                  countColor: !phishingScanned
-                                      ? ov.onSurfaceVariant
-                                      : (summary.phishingCount > 0
-                                            ? ov.error
-                                            : ov.success),
-                                ),
-                                itemHairlineDivider(ov),
-                                _AuditCategoryRow(
-                                  icon: Symbols.verified_user,
-                                  iconColor: !scanned
-                                      ? ov.onSurfaceVariant
-                                      : (summary.breachedCount > 0
-                                            ? ov.error
-                                            : ov.success),
-                                  title:
-                                      context.l10n.watchtowerDataBreachesHIBP,
-                                  count: scanned ? summary.breachedCount : null,
-                                  countLabel: '—',
-                                  countColor: !scanned
-                                      ? ov.onSurfaceVariant
-                                      : (summary.breachedCount > 0
-                                            ? ov.error
-                                            : ov.success),
-                                ),
-                                itemHairlineDivider(ov),
-                                _AuditCategoryRow(
-                                  icon: Symbols.password,
-                                  iconColor: summary.weakCount > 0
-                                      ? ov.error
-                                      : ov.success,
-                                  title: l10n.watchtowerWeak,
-                                  count: summary.weakCount,
-                                  countLabel: '${summary.weakCount}',
-                                  countColor: summary.weakCount > 0
-                                      ? ov.error
-                                      : ov.success,
-                                ),
-                                itemHairlineDivider(ov),
-                                _AuditCategoryRow(
-                                  icon: Symbols.content_copy,
-                                  iconColor: summary.reusedCount > 0
-                                      ? ov.warning
-                                      : ov.success,
-                                  title: l10n.watchtowerReused,
-                                  count: summary.reusedCount,
-                                  countLabel: '${summary.reusedCount}',
-                                  countColor: summary.reusedCount > 0
-                                      ? ov.warning
-                                      : ov.success,
-                                ),
-                                itemHairlineDivider(ov),
-                                // Missing-2FA is only known after the
-                                // security-index scan; before that the
-                                // honest state is "no data", not 0.
-                                _AuditCategoryRow(
-                                  icon: Symbols.phonelink_lock,
-                                  iconColor: !scanned
-                                      ? ov.onSurfaceVariant
-                                      : (summary.missingTotpCount > 0
-                                            ? ov.warning
-                                            : ov.success),
-                                  title: context.l10n.watchtowerMissing2Fa,
-                                  count: scanned
-                                      ? summary.missingTotpCount
-                                      : null,
-                                  countLabel: '—',
-                                  countColor: !scanned
-                                      ? ov.onSurfaceVariant
-                                      : (summary.missingTotpCount > 0
-                                            ? ov.warning
-                                            : ov.success),
-                                ),
-                                itemHairlineDivider(ov),
-                                _AuditCategoryRow(
-                                  icon: Symbols.passkey,
-                                  iconColor: !scanned
-                                      ? ov.onSurfaceVariant
-                                      : ov.primary,
-                                  title: context
-                                      .l10n
-                                      .watchtowerPasskeyUpgradeAvailable,
-                                  count: scanned
-                                      ? summary.missingPasskeyCount
-                                      : null,
-                                  countLabel: '—',
-                                  countColor: !scanned
-                                      ? ov.onSurfaceVariant
-                                      : ov.primary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-
-                    // Cách quét & quyền riêng tư: một hàng nút gọn,
-                    // chạm để mở sheet giải thích nguồn dữ liệu và
-                    // vì sao mật khẩu không rời khỏi hệ thống.
-                    OvEntrance(
-                      index: 3,
-                      child: _WtCard(
-                        child: OvPressable(
-                          pressedScale: 0.99,
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                _showHowScanSheet(context);
-                              },
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: OvSpacing.gutterLg,
-                                  vertical: OvSpacing.gutterMd,
+                            const SizedBox(height: OvSpacing.gutterSm),
+                            if (filteredFindings.isEmpty)
+                              _WtCard(
+                                padding: const EdgeInsets.all(
+                                  OvSpacing.gutterLg,
                                 ),
                                 child: Row(
                                   children: [
-                                    Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: ov.accentSoft,
-                                        borderRadius: BorderRadius.circular(
-                                          OvRadius.standard,
-                                        ),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Icon(
-                                        Symbols.info,
-                                        size: 19,
-                                        fill: 1,
-                                        color: ov.primary,
-                                      ),
+                                    Icon(
+                                      hasLogins
+                                          ? Symbols.verified
+                                          : Symbols.shield_lock,
+                                      size: 20,
+                                      fill: 1,
+                                      color: hasLogins
+                                          ? ov.success
+                                          : ov.onSurfaceVariant,
                                     ),
                                     const SizedBox(width: OvSpacing.gutterMd),
                                     Expanded(
                                       child: Text(
-                                        context
-                                            .l10n
-                                            .watchtowerHowScanWorksTitle,
-                                        style: textTheme.titleMedium,
+                                        hasLogins
+                                            ? l10n.watchtowerAllClear
+                                            : (context
+                                                  .l10n
+                                                  .watchtowerNoLoginsToCheckYet),
+                                        style: textTheme.bodyMedium,
                                       ),
                                     ),
-                                    Icon(
-                                      Symbols.chevron_right,
-                                      size: 20,
-                                      color: ov.onSurfaceVariant,
-                                    ),
                                   ],
+                                ),
+                              )
+                            else
+                              _WtCard(
+                                child: Column(
+                                  children: [
+                                    for (
+                                      int i = 0;
+                                      i < filteredFindings.length;
+                                      i++
+                                    ) ...[
+                                      if (i > 0) itemHairlineDivider(ov),
+                                      _buildFindingRow(
+                                        context,
+                                        filteredFindings[i],
+                                        ov,
+                                        l10n,
+                                        textTheme,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: OvSpacing.gutterLg),
+
+                      // Kiểm tra toàn diện
+                      OvEntrance(
+                        index: 2,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterXs,
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    context.l10n.watchtowerComprehensiveAudit,
+                                    style: textTheme.titleMedium,
+                                  ),
+                                  Text(
+                                    !hasLogins
+                                        ? (context.l10n.watchtowerNoDataYet)
+                                        : (totalIssues == 0
+                                              ? (context
+                                                    .l10n
+                                                    .watchtowerAllStable)
+                                              : (context.l10n.watchtowerToFix(
+                                                  totalIssues,
+                                                ))),
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: !hasLogins
+                                          ? ov.onSurfaceVariant
+                                          : (totalIssues == 0
+                                                ? ov.success
+                                                : ov.error),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: OvSpacing.gutterSm),
+                            _WtCard(
+                              child: Column(
+                                children: [
+                                  // Phishing is known only after a scan
+                                  // downloaded the public list and
+                                  // matched locally; before that: dash.
+                                  _AuditCategoryRow(
+                                    icon: Symbols.phishing,
+                                    iconColor: !phishingScanned
+                                        ? ov.onSurfaceVariant
+                                        : (summary.phishingCount > 0
+                                              ? ov.error
+                                              : ov.success),
+                                    title: context.l10n.watchtowerPhishing,
+                                    count: phishingScanned
+                                        ? summary.phishingCount
+                                        : null,
+                                    countLabel: '—',
+                                    countColor: !phishingScanned
+                                        ? ov.onSurfaceVariant
+                                        : (summary.phishingCount > 0
+                                              ? ov.error
+                                              : ov.success),
+                                    onTap: () => _showCategorySheet(
+                                      context,
+                                      kind: WatchtowerIssueKind.phishingRisk,
+                                      title: context.l10n.watchtowerPhishing,
+                                      scanned: phishingScanned,
+                                      summary: summary,
+                                    ),
+                                  ),
+                                  itemHairlineDivider(ov),
+                                  _AuditCategoryRow(
+                                    icon: Symbols.verified_user,
+                                    iconColor: !scanned
+                                        ? ov.onSurfaceVariant
+                                        : (summary.breachedCount > 0
+                                              ? ov.error
+                                              : ov.success),
+                                    title:
+                                        context.l10n.watchtowerDataBreachesHIBP,
+                                    count: scanned
+                                        ? summary.breachedCount
+                                        : null,
+                                    countLabel: '—',
+                                    countColor: !scanned
+                                        ? ov.onSurfaceVariant
+                                        : (summary.breachedCount > 0
+                                              ? ov.error
+                                              : ov.success),
+                                    onTap: () => _showCategorySheet(
+                                      context,
+                                      kind:
+                                          WatchtowerIssueKind.breachedPassword,
+                                      title: context
+                                          .l10n
+                                          .watchtowerDataBreachesHIBP,
+                                      scanned: scanned,
+                                      summary: summary,
+                                    ),
+                                  ),
+                                  itemHairlineDivider(ov),
+                                  _AuditCategoryRow(
+                                    icon: Symbols.password,
+                                    iconColor: summary.weakCount > 0
+                                        ? ov.error
+                                        : ov.success,
+                                    title: l10n.watchtowerWeak,
+                                    count: summary.weakCount,
+                                    countLabel: '${summary.weakCount}',
+                                    countColor: summary.weakCount > 0
+                                        ? ov.error
+                                        : ov.success,
+                                    onTap: () => _showCategorySheet(
+                                      context,
+                                      kind: WatchtowerIssueKind.weakPassword,
+                                      title: l10n.watchtowerWeak,
+                                      scanned: true,
+                                      summary: summary,
+                                    ),
+                                  ),
+                                  itemHairlineDivider(ov),
+                                  _AuditCategoryRow(
+                                    icon: Symbols.content_copy,
+                                    iconColor: summary.reusedCount > 0
+                                        ? ov.warning
+                                        : ov.success,
+                                    title: l10n.watchtowerReused,
+                                    count: summary.reusedCount,
+                                    countLabel: '${summary.reusedCount}',
+                                    countColor: summary.reusedCount > 0
+                                        ? ov.warning
+                                        : ov.success,
+                                    onTap: () => _showCategorySheet(
+                                      context,
+                                      kind: WatchtowerIssueKind.reusedPassword,
+                                      title: l10n.watchtowerReused,
+                                      scanned: true,
+                                      summary: summary,
+                                    ),
+                                  ),
+                                  itemHairlineDivider(ov),
+                                  // Missing-2FA is only known after the
+                                  // security-index scan; before that the
+                                  // honest state is "no data", not 0.
+                                  _AuditCategoryRow(
+                                    icon: Symbols.phonelink_lock,
+                                    iconColor: !scanned
+                                        ? ov.onSurfaceVariant
+                                        : (summary.missingTotpCount > 0
+                                              ? ov.warning
+                                              : ov.success),
+                                    title: context.l10n.watchtowerMissing2Fa,
+                                    count: scanned
+                                        ? summary.missingTotpCount
+                                        : null,
+                                    countLabel: '—',
+                                    countColor: !scanned
+                                        ? ov.onSurfaceVariant
+                                        : (summary.missingTotpCount > 0
+                                              ? ov.warning
+                                              : ov.success),
+                                    onTap: () => _showCategorySheet(
+                                      context,
+                                      kind: WatchtowerIssueKind.missingTotp,
+                                      title: context.l10n.watchtowerMissing2Fa,
+                                      scanned: scanned,
+                                      summary: summary,
+                                    ),
+                                  ),
+                                  itemHairlineDivider(ov),
+                                  _AuditCategoryRow(
+                                    icon: Symbols.passkey,
+                                    iconColor: !scanned
+                                        ? ov.onSurfaceVariant
+                                        : ov.primary,
+                                    title: context
+                                        .l10n
+                                        .watchtowerPasskeyUpgradeAvailable,
+                                    count: scanned
+                                        ? summary.missingPasskeyCount
+                                        : null,
+                                    countLabel: '—',
+                                    countColor: !scanned
+                                        ? ov.onSurfaceVariant
+                                        : ov.primary,
+                                    onTap: () => _showCategorySheet(
+                                      context,
+                                      kind: WatchtowerIssueKind.missingPasskey,
+                                      title: context
+                                          .l10n
+                                          .watchtowerPasskeyUpgradeAvailable,
+                                      scanned: scanned,
+                                      summary: summary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: OvSpacing.gutterLg),
+
+                      // Cách quét & quyền riêng tư: một hàng nút gọn,
+                      // chạm để mở sheet giải thích nguồn dữ liệu và
+                      // vì sao mật khẩu không rời khỏi hệ thống.
+                      OvEntrance(
+                        index: 3,
+                        child: _WtCard(
+                          child: OvPressable(
+                            pressedScale: 0.99,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                onTap: () {
+                                  ovHapticSelection();
+                                  _showHowScanSheet(context);
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: OvSpacing.gutterLg,
+                                    vertical: OvSpacing.gutterMd,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 36,
+                                        height: 36,
+                                        decoration: BoxDecoration(
+                                          color: ov.accentSoft,
+                                          borderRadius: BorderRadius.circular(
+                                            OvRadius.standard,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          Symbols.info,
+                                          size: 19,
+                                          fill: 1,
+                                          color: ov.primary,
+                                        ),
+                                      ),
+                                      const SizedBox(width: OvSpacing.gutterMd),
+                                      Expanded(
+                                        child: Text(
+                                          context
+                                              .l10n
+                                              .watchtowerHowScanWorksTitle,
+                                          style: textTheme.titleMedium,
+                                        ),
+                                      ),
+                                      Icon(
+                                        Symbols.chevron_right,
+                                        size: 20,
+                                        color: ov.onSurfaceVariant,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Tap a comprehensive category: sheet listing its accounts;
+  /// tapping one goes to the matching update flow (change
+  /// password / add 2FA / item detail for Passkey).
+  void _showCategorySheet(
+    BuildContext context, {
+    required WatchtowerIssueKind kind,
+    required String title,
+    required bool scanned,
+    required WatchtowerSummary summary,
+  }) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    final textTheme = Theme.of(context).textTheme;
+    final rows = summary.findings.where((f) => f.kind == kind).toList();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(sheetContext).size.height * 0.75,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  OvSpacing.gutterLg,
+                  OvSpacing.gutterLg,
+                  OvSpacing.gutterLg,
+                  OvSpacing.gutterSm,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(title, style: textTheme.titleMedium)),
+                    _WtPill(
+                      label: scanned ? '${rows.length}' : '—',
+                      background: ov.surfaceContainerLow,
+                      foreground: ov.onSurfaceVariant,
+                      horizontalPadding: OvSpacing.gutterSm,
+                      verticalPadding: 2,
                     ),
                   ],
                 ),
               ),
+              if (!scanned || rows.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                  child: Text(
+                    scanned
+                        ? l10n.watchtowerAllClear
+                        : l10n.watchtowerLastAuditNotScannedYet,
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (int i = 0; i < rows.length; i++) ...[
+                        if (i > 0) itemHairlineDivider(ov),
+                        _buildFindingRow(
+                          context,
+                          rows[i],
+                          ov,
+                          l10n,
+                          textTheme,
+                          onBeforeOpen: () => Navigator.of(sheetContext).pop(),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              const SizedBox(height: OvSpacing.gutterMd),
             ],
           ),
         ),
@@ -999,7 +1157,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     final nextMilestone = summary.nextMilestone;
 
     void select(int index) {
-      if (index != selected) HapticFeedback.selectionClick();
+      if (index != selected) ovHapticSelection();
       setState(() {
         _chartSelected = index;
         _chartTouched = true;
@@ -1037,9 +1195,10 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                       final relative = (degrees - 150 + 360) % 360;
                       if (relative <= 240) {
                         select(
-                          (relative / (240 / segments.length))
-                              .floor()
-                              .clamp(0, segments.length - 1),
+                          (relative / (240 / segments.length)).floor().clamp(
+                            0,
+                            segments.length - 1,
+                          ),
                         );
                       }
                     },
@@ -1071,7 +1230,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                 style: textTheme.displayMedium?.copyWith(
                                   color: ov.onSurface,
                                   fontWeight: FontWeight.w700,
-                                  letterSpacing: -1,
+                                  letterSpacing: -0.5,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
                                   ],
@@ -1203,8 +1362,9 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     WatchtowerFinding finding,
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
-    TextTheme textTheme,
-  ) {
+    TextTheme textTheme, {
+    VoidCallback? onBeforeOpen,
+  }) {
     final isTotp = finding.kind == WatchtowerIssueKind.missingTotp;
     final isNonPassword =
         finding.kind == WatchtowerIssueKind.missingPasskey ||
@@ -1247,6 +1407,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     };
 
     void open() {
+      onBeforeOpen?.call();
       if (isTotp) {
         context.push(
           '/totp/scan?itemId=${Uri.encodeQueryComponent(finding.itemId)}',
@@ -1532,6 +1693,7 @@ class _AuditCategoryRow extends StatelessWidget {
     required this.countLabel,
     required this.countColor,
     this.count,
+    this.onTap,
   });
 
   final IconData icon;
@@ -1543,11 +1705,13 @@ class _AuditCategoryRow extends StatelessWidget {
   /// When known, the count counts up on page entry; null shows
   /// [countLabel] (the honest unscanned dash).
   final int? count;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: OvSpacing.gutterLg,
         vertical: OvSpacing.gutterMd,
@@ -1583,7 +1747,21 @@ class _AuditCategoryRow extends StatelessWidget {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
+          if (onTap != null) ...[
+            const SizedBox(width: OvSpacing.gutterXs),
+            Icon(Symbols.chevron_right, size: 18, color: ov.onSurfaceVariant),
+          ],
         ],
+      ),
+    );
+    if (onTap == null) return row;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.7),
+        splashColor: ov.primaryContainer.withValues(alpha: 0.08),
+        onTap: onTap,
+        child: row,
       ),
     );
   }
