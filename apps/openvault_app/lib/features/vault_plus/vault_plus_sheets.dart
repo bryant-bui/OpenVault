@@ -1,19 +1,23 @@
 import 'dart:convert';
+import 'dart:io' show File;
 import 'dart:typed_data';
 
+import 'package:camera/camera.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart' hide XFile;
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../../core/data/api_client.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
+import 'vault_plus_doc_viewer.dart';
+import 'vault_plus_document_scan.dart';
 
 String localizeVaultPlusError(String code, AppLocalizations l10n) =>
     switch (code) {
@@ -25,6 +29,10 @@ String localizeVaultPlusError(String code, AppLocalizations l10n) =>
       'cooldown_active' => l10n.vaultPlusCooldownActive15MinLockAfter,
       'biometric_failed' =>
         l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
+      'vault_plus_already_configured' =>
+        l10n.localeName.startsWith('vi')
+            ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng mật khẩu Vault+ cũ.'
+            : 'Vault+ is already set up on the server. Unlock with your existing Vault+ passphrase.',
       _ => code,
     };
 
@@ -82,7 +90,7 @@ Future<void> showVaultPlusAddDocumentSheet(
             subtitle: l10n.vaultPlusChoosePDFDocumentsOrRecords,
             onTap: () {
               Navigator.of(ctx).pop();
-              context.push('/vault-plus/pick/pdf');
+              pickVaultPlusPdfAndImport(context, ref: ref);
             },
           ),
           const SizedBox(height: OvSpacing.gutterSm),
@@ -93,7 +101,7 @@ Future<void> showVaultPlusAddDocumentSheet(
             subtitle: l10n.vaultPlusPickPhotosFromBuiltInSecure,
             onTap: () {
               Navigator.of(ctx).pop();
-              context.push('/vault-plus/pick/photo');
+              pickVaultPlusPhotoAndImport(context, ref: ref);
             },
           ),
           const SizedBox(height: OvSpacing.gutterSm),
@@ -104,7 +112,7 @@ Future<void> showVaultPlusAddDocumentSheet(
             subtitle: l10n.vaultPlusCaptureDirectlyIntoRAMNeverSaved,
             onTap: () {
               Navigator.of(ctx).pop();
-              context.push('/vault-plus/camera');
+              captureVaultPlusRamPhotoAndImport(context, ref: ref);
             },
           ),
           const SizedBox(height: OvSpacing.gutterSm),
@@ -154,43 +162,48 @@ class _AddDocTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return OvLiquidGlassSurface(
-      style: OvGlassStyle.surface,
-      showBorder: false,
+    return Material(
+      // Stitch 035: flat tile on the white sheet (surface = #F4F5F7),
+      // no border/shadow; white icon chip below for contrast.
+      color: ov.surface,
       borderRadius: BorderRadius.circular(OvRadius.lg),
-      tintColor: ov.surfaceContainerLow.withValues(alpha: 0.72),
-      padding: const EdgeInsets.all(OvSpacing.gutterMd),
-      onTap: onTap,
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(OvRadius.md),
-            ),
-            child: Icon(icon, color: iconColor, size: 22),
-          ),
-          const SizedBox(width: OvSpacing.gutterMd),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: textTheme.titleSmall),
-                Text(
-                  subtitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                  ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(OvSpacing.gutterMd),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-              ],
-            ),
+                child: Icon(icon, color: iconColor, size: 22),
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: textTheme.titleSmall),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
+            ],
           ),
-          Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
-        ],
+        ),
       ),
     );
   }
@@ -283,25 +296,16 @@ Future<void> showVaultPlusDocOptionsSheet(
             },
           ),
           _OvSheetRow(
-            icon: Symbols.download,
-            title: l10n.vaultPlusDownload,
-            subtitle: l10n.vaultPlusDownloadDecryptInRAMNoPlaintext,
-            onTap: () async {
+            icon: Symbols.visibility,
+            title: _t(context, 'Xem tài liệu', 'View document'),
+            subtitle: _t(
+              context,
+              'Giải mã và hiển thị trong RAM, không ghi bản rõ ra đĩa',
+              'Decrypt and display in RAM, no plaintext written to disk',
+            ),
+            onTap: () {
               Navigator.of(ctx).pop();
-              final bytes = await ref
-                  .read(vaultPlusStateProvider.notifier)
-                  .downloadEncryptedDocumentRemote(doc.id);
-              if (!context.mounted) return;
-              final err = ref.read(vaultPlusStateProvider).lastError;
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    bytes == null
-                        ? (err ?? (l10n.vaultPlusUnableToDownloadDecryptFile))
-                        : (l10n.vaultPlusDecryptedBytesInRAM(bytes.length)),
-                  ),
-                ),
-              );
+              openVaultPlusDocumentViewer(context, doc: doc);
             },
           ),
           _OvSheetRow(
@@ -500,50 +504,26 @@ Future<void> showVaultPlusDocDetailSheet(
             row(l10n.vaultPlusFilterNotes, doc.noteContent!),
           ],
           const SizedBox(height: OvSpacing.gutterLg),
-          Consumer(
-            builder: (context, ref, _) {
-              final isRemote = isRemoteServerUrl(
-                ref.watch(authStateProvider.select((s) => s.serverUrl)),
-              );
-              if (!isRemote || doc.isQuickNote) {
-                return const SizedBox.shrink();
-              }
-              return Padding(
-                padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final bytes = await ref
-                        .read(vaultPlusStateProvider.notifier)
-                        .downloadEncryptedDocumentRemote(doc.id);
-                    if (!ctx.mounted) return;
-                    if (bytes == null) {
-                      final err = ref.read(vaultPlusStateProvider).lastError;
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            err ?? (l10n.vaultPlusUnableToDownloadDecryptFile),
-                          ),
-                        ),
-                      );
-                    } else {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            l10n.vaultPlusDecryptedBytesInRAM(bytes.length),
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide.none,
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: const Icon(Symbols.cloud_download, size: 18),
-                  label: Text(l10n.vaultPlusDownloadDecryptRAM),
+          Padding(
+            padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
+            child: OutlinedButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                openVaultPlusDocumentViewer(context, doc: doc);
+              },
+              style: OutlinedButton.styleFrom(
+                side: BorderSide.none,
+                shape: const StadiumBorder(),
+              ),
+              icon: const Icon(Symbols.visibility, size: 18),
+              label: Text(
+                _t(
+                  context,
+                  'Xem tài liệu đã giải mã',
+                  'View decrypted document',
                 ),
-              );
-            },
+              ),
+            ),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(),
@@ -1000,26 +980,23 @@ Future<void> showVaultPlusQuickNoteSheet(
         final notifier = ref.read(vaultPlusStateProvider.notifier);
         if (existingDoc != null) {
           notifier.updateDocumentNote(existingDoc.id, body);
-        } else {
-          final created = await notifier.uploadEncryptedDocumentRemote(
-            title: title,
-            mimeType: 'text/plain',
-            plainBytes: Uint8List.fromList(utf8.encode(body)),
-            category: 'other',
-            isQuickNote: true,
-            noteContent: body,
-          );
-          if (created == null && context.mounted) {
-            final err = ref.read(vaultPlusStateProvider).lastError;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  err ?? (l10n.vaultPlusUnableToUploadEncryptedNote),
-                ),
-              ),
-            );
-          }
+          return null;
         }
+        final created = await notifier.uploadEncryptedDocumentRemote(
+          title: title,
+          mimeType: 'text/plain',
+          plainBytes: Uint8List.fromList(utf8.encode(body)),
+          category: 'other',
+          isQuickNote: true,
+          noteContent: body,
+        );
+        if (created == null) {
+          final err = ref.read(vaultPlusStateProvider).lastError;
+          return err == null
+              ? l10n.vaultPlusUnableToUploadEncryptedNote
+              : localizeVaultPlusError(err, l10n);
+        }
+        return null;
       },
     ),
   );
@@ -1029,7 +1006,9 @@ class _QuickNoteSheetBody extends StatefulWidget {
   const _QuickNoteSheetBody({this.existingDoc, required this.onSave});
 
   final SafeDocumentItem? existingDoc;
-  final void Function(String title, String body) onSave;
+
+  /// Returns an error message, or null on success.
+  final Future<String?> Function(String title, String body) onSave;
 
   @override
   State<_QuickNoteSheetBody> createState() => _QuickNoteSheetBodyState();
@@ -1038,6 +1017,8 @@ class _QuickNoteSheetBody extends StatefulWidget {
 class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
   late final TextEditingController _titleCtrl;
   late final TextEditingController _bodyCtrl;
+  bool _saving = false;
+  String? _error;
 
   @override
   void initState() {
@@ -1142,27 +1123,1255 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
           ],
         ),
         const SizedBox(height: OvSpacing.gutterMd),
+        if (_error != null) ...[
+          Text(_error!, style: textTheme.bodySmall?.copyWith(color: ov.error)),
+          const SizedBox(height: OvSpacing.gutterSm),
+        ],
         FilledButton(
-          onPressed: () {
-            final title = _titleCtrl.text.trim();
-            final body = _bodyCtrl.text.trim();
-            if (!isEditDoc && title.isEmpty && body.isEmpty) return;
-            widget.onSave(
-              title.isEmpty ? (context.l10n.vaultPlusVaultNote) : title,
-              body,
-            );
-            Navigator.of(context).pop();
-          },
+          onPressed: _saving
+              ? null
+              : () async {
+                  final title = _titleCtrl.text.trim();
+                  final body = _bodyCtrl.text.trim();
+                  final fallbackTitle = context.l10n.vaultPlusVaultNote;
+                  final navigator = Navigator.of(context);
+                  if (!isEditDoc && title.isEmpty && body.isEmpty) return;
+                  setState(() {
+                    _saving = true;
+                    _error = null;
+                  });
+                  final error = await widget.onSave(
+                    title.isEmpty ? fallbackTitle : title,
+                    body,
+                  );
+                  if (!mounted) return;
+                  if (error == null) {
+                    navigator.pop();
+                  } else {
+                    setState(() {
+                      _saving = false;
+                      _error = error;
+                    });
+                  }
+                },
           style: FilledButton.styleFrom(
             backgroundColor: ov.primaryContainer,
             foregroundColor: ov.onPrimary,
             shape: const StadiumBorder(),
           ),
-          child: Text(context.l10n.vaultPlusSaveNote),
+          child: _saving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(context.l10n.vaultPlusSaveNote),
         ),
       ],
     );
   }
+}
+
+/// ---------------------------------------------------------------------------
+/// Group 14 import flows (Stitch 035/038/039/040/041): real system pickers and
+/// in-app camera, wired to the existing encrypted upload. Plain bytes live
+/// only in RAM here; they are handed to
+/// [VaultPlusNotifier.uploadEncryptedDocumentRemote] which encrypts locally
+/// (OVSF/AES-256-GCM) before any upload. Nothing is fabricated: picker
+/// cancellation is a no-op and every failure surfaces an honest error.
+/// ---------------------------------------------------------------------------
+
+/// RAM safety cap for a single import (bytes are held decrypted in memory).
+const int _kMaxImportBytes = 25 * 1024 * 1024;
+
+String _t(BuildContext context, String vi, String en) =>
+    context.l10n.localeName.startsWith('vi') ? vi : en;
+
+String _sizeLabel(int bytes) => bytes >= 1024 * 1024
+    ? '${(bytes / (1024 * 1024)).toStringAsFixed(2)} MB'
+    : '${(bytes / 1024).clamp(0.1, 9999).toStringAsFixed(1)} KB';
+
+void _snack(BuildContext context, String message) {
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+String _mimeForName(String name, String? reported) {
+  if (reported != null && reported.isNotEmpty) return reported;
+  final lower = name.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.heic') || lower.endsWith('.heif')) return 'image/heic';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  return 'image/jpeg';
+}
+
+/// Stitch 041: system SAF picker restricted to PDF, header-validated.
+Future<void> pickVaultPlusPdfAndImport(
+  BuildContext context, {
+  required WidgetRef ref,
+}) async {
+  XFile? picked;
+  try {
+    picked = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'PDF',
+          extensions: ['pdf'],
+          mimeTypes: ['application/pdf'],
+        ),
+      ],
+    );
+  } catch (e) {
+    if (context.mounted) {
+      _snack(
+        context,
+        _t(
+          context,
+          'Không mở được trình chọn tệp: $e',
+          'Could not open the file picker: $e',
+        ),
+      );
+    }
+    return;
+  }
+  if (picked == null || !context.mounted) return; // user cancelled
+  final Uint8List bytes;
+  try {
+    bytes = await picked.readAsBytes();
+  } catch (e) {
+    if (context.mounted) {
+      _snack(
+        context,
+        _t(
+          context,
+          'Không đọc được tệp đã chọn: $e',
+          'Could not read the selected file: $e',
+        ),
+      );
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  final isPdf =
+      bytes.length > 4 &&
+      bytes[0] == 0x25 && // %
+      bytes[1] == 0x50 && // P
+      bytes[2] == 0x44 && // D
+      bytes[3] == 0x46; // F
+  if (!isPdf) {
+    _snack(
+      context,
+      _t(
+        context,
+        'Tệp đã chọn không phải PDF hợp lệ.',
+        'The selected file is not a valid PDF.',
+      ),
+    );
+    return;
+  }
+  await _showImportConfirmSheet(
+    context,
+    ref,
+    title: picked.name,
+    mimeType: 'application/pdf',
+    bytes: bytes,
+  );
+}
+
+/// Stitch 040: system photo picker (no broad gallery permission needed).
+Future<void> pickVaultPlusPhotoAndImport(
+  BuildContext context, {
+  required WidgetRef ref,
+}) async {
+  final picked = await _pickGalleryImage(context);
+  if (picked == null || !context.mounted) return;
+  await _showImportConfirmSheet(
+    context,
+    ref,
+    title: picked.$1,
+    mimeType: picked.$2,
+    bytes: picked.$3,
+  );
+}
+
+Future<(String, String, Uint8List)?> _pickGalleryImage(
+  BuildContext context,
+) async {
+  try {
+    final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (file == null) return null; // user cancelled
+    final bytes = await file.readAsBytes();
+    return (file.name, _mimeForName(file.name, file.mimeType), bytes);
+  } catch (e) {
+    if (context.mounted) {
+      _snack(
+        context,
+        _t(
+          context,
+          'Không mở được thư viện ảnh: $e',
+          'Could not open the photo library: $e',
+        ),
+      );
+    }
+    return null;
+  }
+}
+
+/// Stitch 038 + 039: in-app camera; the capture is previewed from RAM and
+/// only uploaded after the user confirms. It is never saved to the gallery.
+Future<void> captureVaultPlusRamPhotoAndImport(
+  BuildContext context, {
+  required WidgetRef ref,
+}) async {
+  final bytes = await Navigator.of(context).push<Uint8List>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => const _RamCameraPage(),
+    ),
+  );
+  if (bytes == null || !context.mounted) return; // user backed out
+  final now = DateTime.now();
+  final stamp =
+      '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}'
+      '_${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+  await _showImportConfirmSheet(
+    context,
+    ref,
+    title: 'IMG_$stamp.jpg',
+    mimeType: 'image/jpeg',
+    bytes: bytes,
+  );
+}
+
+/// Preview + title + encrypted upload. Stays open with the real error on
+/// failure so the user can retry; plain bytes are wiped when the sheet ends.
+Future<void> _showImportConfirmSheet(
+  BuildContext context,
+  WidgetRef ref, {
+  required String title,
+  required String mimeType,
+  required Uint8List bytes,
+}) async {
+  if (bytes.isEmpty) {
+    _snack(
+      context,
+      _t(
+        context,
+        'Tệp trống, không thể nhập.',
+        'The file is empty and cannot be imported.',
+      ),
+    );
+    return;
+  }
+  if (bytes.length > _kMaxImportBytes) {
+    _snack(
+      context,
+      _t(
+        context,
+        'Tệp ${_sizeLabel(bytes.length)} vượt giới hạn nhập ${_sizeLabel(_kMaxImportBytes)}.',
+        'This ${_sizeLabel(bytes.length)} file exceeds the ${_sizeLabel(_kMaxImportBytes)} import limit.',
+      ),
+    );
+    bytes.fillRange(0, bytes.length, 0);
+    return;
+  }
+  try {
+    await showItemGlassSheet<void>(
+      context: context,
+      builder: (ctx) => _ImportConfirmBody(
+        title: title,
+        mimeType: mimeType,
+        bytes: bytes,
+        onUpload: (editedTitle) async {
+          final created = await ref
+              .read(vaultPlusStateProvider.notifier)
+              .uploadEncryptedDocumentRemote(
+                title: editedTitle,
+                mimeType: mimeType,
+                plainBytes: bytes,
+              );
+          if (created != null) return null;
+          if (!context.mounted) return '';
+          final err = ref.read(vaultPlusStateProvider).lastError;
+          if (err == null || err.isEmpty) {
+            return _t(
+              context,
+              'Không tải lên được tài liệu mã hóa.',
+              'Could not upload the encrypted document.',
+            );
+          }
+          if (err == 'safe_locked') {
+            return _t(
+              context,
+              'Vault+ đang khóa. Hãy mở khóa rồi thử lại.',
+              'Vault+ is locked. Unlock it and try again.',
+            );
+          }
+          return localizeVaultPlusError(err, context.l10n);
+        },
+      ),
+    );
+  } finally {
+    bytes.fillRange(0, bytes.length, 0);
+  }
+}
+
+class _ImportConfirmBody extends StatefulWidget {
+  const _ImportConfirmBody({
+    required this.title,
+    required this.mimeType,
+    required this.bytes,
+    required this.onUpload,
+  });
+
+  final String title;
+  final String mimeType;
+  final Uint8List bytes;
+
+  /// Returns an error message, or null on success.
+  final Future<String?> Function(String title) onUpload;
+
+  @override
+  State<_ImportConfirmBody> createState() => _ImportConfirmBodyState();
+}
+
+class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
+  late final TextEditingController _titleCtrl;
+  bool _uploading = false;
+  String? _error;
+
+  bool get _isImage => widget.mimeType.startsWith('image/');
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.title);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final title = _titleCtrl.text.trim();
+    if (title.isEmpty || _uploading) return;
+    setState(() {
+      _uploading = true;
+      _error = null;
+    });
+    final error = await widget.onUpload(title);
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop();
+      _snack(
+        context,
+        _t(
+          context,
+          'Đã mã hóa và lưu vào Vault+.',
+          'Encrypted and saved to Vault+.',
+        ),
+      );
+    } else {
+      setState(() {
+        _uploading = false;
+        _error = error;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _t(
+                        context,
+                        'Xem trước trước khi mã hóa',
+                        'Preview before encrypting',
+                      ),
+                      style: textTheme.titleLarge,
+                    ),
+                    Text(
+                      '${_sizeLabel(widget.bytes.length)} · ${widget.mimeType}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: _uploading
+                    ? null
+                    : () => Navigator.of(context).pop(),
+                icon: const Icon(Symbols.close),
+              ),
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(OvRadius.lg),
+            child: _isImage
+                ? ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: Image.memory(
+                      widget.bytes,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => _previewFallback(),
+                    ),
+                  )
+                : _previewFallback(),
+          ),
+          const SizedBox(height: OvSpacing.gutterMd),
+          _OvFlatField(
+            label: context.l10n.vaultPlusDocumentTitle,
+            controller: _titleCtrl,
+            icon: Symbols.edit,
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Row(
+            children: [
+              Icon(Symbols.verified_user, size: 16, color: ov.success),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  context.l10n.vaultPlusFilesAreEncryptedLocallyOnDevice,
+                  style: textTheme.labelSmall?.copyWith(color: ov.success),
+                ),
+              ),
+            ],
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: OvSpacing.gutterSm),
+            Text(
+              _error!,
+              style: textTheme.bodySmall?.copyWith(color: ov.error),
+            ),
+          ],
+          const SizedBox(height: OvSpacing.gutterMd),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _uploading
+                      ? null
+                      : () => Navigator.of(context).pop(),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: ov.surface,
+                    side: BorderSide.none,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  child: Text(
+                    context.l10n.vaultCancel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Expanded(
+                flex: 2,
+                child: FilledButton.icon(
+                  onPressed: _uploading ? null : _submit,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ov.primaryContainer,
+                    foregroundColor: ov.onPrimary,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  icon: _uploading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Symbols.lock, size: 18),
+                  label: Text(
+                    _uploading
+                        ? _t(
+                            context,
+                            'Đang mã hóa & tải lên…',
+                            'Encrypting & uploading…',
+                          )
+                        : _t(
+                            context,
+                            'Mã hóa & lưu vào Vault+',
+                            'Encrypt & save to Vault+',
+                          ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewFallback() {
+    final ov = context.ov;
+    return Container(
+      height: 160,
+      color: ov.surface,
+      child: Center(
+        child: Icon(
+          widget.mimeType == 'application/pdf'
+              ? Symbols.picture_as_pdf
+              : Symbols.description,
+          size: 56,
+          color: widget.mimeType == 'application/pdf' ? ov.error : ov.primary,
+        ),
+      ),
+    );
+  }
+}
+
+/// Stitch 038 (camera) + 039 (RAM preview). Returns the captured JPEG bytes,
+/// or null if the user backs out. The camera plugin's temporary cache file
+/// is deleted immediately after its bytes are read into RAM; nothing is
+/// written to the photo gallery.
+class _RamCameraPage extends StatefulWidget {
+  const _RamCameraPage();
+
+  @override
+  State<_RamCameraPage> createState() => _RamCameraPageState();
+}
+
+class _RamCameraPageState extends State<_RamCameraPage>
+    with WidgetsBindingObserver {
+  List<CameraDescription> _cameras = const [];
+  CameraController? _controller;
+  int _cameraIndex = 0;
+  bool _ready = false;
+  bool _busy = false;
+  bool _flashOn = false;
+  double _zoom = 1;
+  String? _error;
+  Uint8List? _shot;
+  // Document scan: auto-detected corners (normalised, TL/TR/BR/BL)
+  // the user can drag, plus the perspective-warped result.
+  List<Offset>? _corners;
+  double _shotAspect = 3 / 4;
+  bool _detecting = false;
+  bool _warping = false;
+  Uint8List? _warped;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _initCamera();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      controller.dispose();
+      _controller = null;
+      _ready = false;
+    } else if (state == AppLifecycleState.resumed && _shot == null) {
+      // With a RAM preview up, restart lazily on Retake instead, so the
+      // preview is not torn down by a permission/settings round-trip.
+      _startCamera(_cameraIndex);
+    }
+  }
+
+  Future<void> _initCamera() async {
+    try {
+      _cameras = await availableCameras();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+      return;
+    }
+    if (_cameras.isEmpty) {
+      if (mounted) {
+        setState(
+          () => _error = _t(
+            context,
+            'Thiết bị không có camera khả dụng.',
+            'No camera is available on this device.',
+          ),
+        );
+      }
+      return;
+    }
+    // Prefer the rear camera for document capture.
+    final rear = _cameras.indexWhere(
+      (c) => c.lensDirection == CameraLensDirection.back,
+    );
+    await _startCamera(rear >= 0 ? rear : 0);
+  }
+
+  Future<void> _startCamera(int index) async {
+    final previous = _controller;
+    _controller = null;
+    if (mounted) {
+      setState(() {
+        _ready = false;
+        _error = null;
+        _cameraIndex = index;
+      });
+    }
+    await previous?.dispose();
+    final controller = CameraController(
+      _cameras[index],
+      ResolutionPreset.high,
+      enableAudio: false,
+      imageFormatGroup: ImageFormatGroup.jpeg,
+    );
+    _controller = controller;
+    try {
+      await controller.initialize();
+      await controller.setFlashMode(_flashOn ? FlashMode.torch : FlashMode.off);
+      _zoom = 1;
+    } on CameraException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error =
+            e.code.contains('CameraAccessDenied') ||
+                e.code.contains('Permission')
+            ? _t(
+                context,
+                'Quyền camera bị từ chối. Hãy cấp quyền Camera cho OpenVault trong Cài đặt rồi thử lại.',
+                'Camera permission was denied. Grant Camera permission to OpenVault in Settings and try again.',
+              )
+            : (e.description ?? e.code);
+      });
+      return;
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+      return;
+    }
+    if (mounted) setState(() => _ready = true);
+  }
+
+  Future<void> _capture() async {
+    final controller = _controller;
+    if (controller == null || !_ready || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final shot = await controller.takePicture();
+      final bytes = await shot.readAsBytes();
+      // Remove the plugin's temporary cache file at once; from here the
+      // photo exists only as bytes in RAM and is never added to the gallery.
+      try {
+        await File(shot.path).delete();
+      } catch (_) {
+        // Best effort: a leftover cache file is still outside the gallery.
+      }
+      if (!mounted) return;
+      setState(() {
+        _shot = bytes;
+        _corners = null;
+        _warped = null;
+        _detecting = true;
+      });
+      final detected = await compute(detectDocumentCorners, bytes);
+      if (mounted && identical(_shot, bytes)) {
+        setState(() {
+          _corners = [
+            for (var i = 0; i < 4; i++)
+              Offset(detected.corners[2 * i], detected.corners[2 * i + 1]),
+          ];
+          _shotAspect = detected.aspectRatio;
+          _detecting = false;
+        });
+      }
+    } on CameraException catch (e) {
+      if (mounted) {
+        _snack(context, e.description ?? e.code);
+      }
+    } catch (e) {
+      if (mounted) _snack(context, '$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _toggleFlash() async {
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    final next = !_flashOn;
+    try {
+      await controller.setFlashMode(next ? FlashMode.torch : FlashMode.off);
+      if (mounted) setState(() => _flashOn = next);
+    } on CameraException catch (e) {
+      if (mounted) _snack(context, e.description ?? e.code);
+    }
+  }
+
+  Future<void> _retake() async {
+    _shot?.fillRange(0, _shot!.length, 0);
+    _warped?.fillRange(0, _warped!.length, 0);
+    setState(() {
+      _shot = null;
+      _corners = null;
+      _warped = null;
+      _detecting = false;
+      _warping = false;
+    });
+    // The controller may have been disposed while the preview was up
+    // (app backgrounded / permission round-trip): restart it instead of
+    // leaving a dead spinner with no way to shoot again.
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) {
+      if (_cameras.isEmpty) {
+        await _initCamera();
+      } else {
+        await _startCamera(_cameraIndex);
+      }
+    }
+  }
+
+  Future<void> _warpShot() async {
+    final shot = _shot;
+    final corners = _corners;
+    if (shot == null || corners == null || _warping) return;
+    setState(() => _warping = true);
+    final warped = await compute(warpDocumentToRectangle, (
+      shot,
+      [for (final c in corners) ...[c.dx, c.dy]],
+    ));
+    if (!mounted) return;
+    setState(() => _warping = false);
+    if (warped == null) {
+      _snack(
+        context,
+        _t(
+          context,
+          'Chưa nắn được theo 4 góc này. Kéo lại góc hoặc dùng ảnh gốc nhé.',
+          'Could not straighten with these corners. Adjust them or use the original photo.',
+        ),
+      );
+      return;
+    }
+    setState(() => _warped = warped);
+  }
+
+  void _dragCorner(int index, Offset delta, Size displaySize) {
+    final corners = _corners;
+    if (corners == null || displaySize.width <= 0 || displaySize.height <= 0) {
+      return;
+    }
+    final next = [...corners];
+    final c = next[index];
+    next[index] = Offset(
+      (c.dx + delta.dx / displaySize.width).clamp(0.01, 0.99),
+      (c.dy + delta.dy / displaySize.height).clamp(0.01, 0.99),
+    );
+    setState(() => _corners = next);
+  }
+
+  Future<void> _toggleZoom() async {
+    final controller = _controller;
+    if (controller == null || !_ready) return;
+    try {
+      final maxZoom = await controller.getMaxZoomLevel();
+      final next = _zoom >= 2 || maxZoom < 2 ? 1.0 : 2.0;
+      await controller.setZoomLevel(next > maxZoom ? maxZoom : next);
+      if (mounted) setState(() => _zoom = next);
+    } on CameraException catch (e) {
+      if (mounted) _snack(context, e.description ?? e.code);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shot = _shot;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: SafeArea(
+        child: shot != null ? _buildPreview(shot) : _buildCamera(),
+      ),
+    );
+  }
+
+  Widget _topBar({required String pill, bool showFlash = false}) {
+    final ov = context.ov;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Symbols.close, color: Colors.white),
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: ov.success.withValues(alpha: 0.22),
+                borderRadius: BorderRadius.circular(OvRadius.full),
+              ),
+              child: Text(
+                pill,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+              ),
+            ),
+          ),
+          if (showFlash)
+            IconButton(
+              onPressed: _ready ? _toggleFlash : null,
+              icon: Icon(
+                _flashOn ? Symbols.flash_on : Symbols.flash_off,
+                color: Colors.white,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCamera() {
+    final ov = context.ov;
+    final controller = _controller;
+    return Column(
+      children: [
+        _topBar(
+          pill: context.l10n.vaultPlusNoDiskWriteRAMOnly,
+          showFlash: true,
+        ),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (_ready && controller != null)
+                Center(child: CameraPreview(controller))
+              else
+                Center(
+                  child: _error != null
+                      ? Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Symbols.photo_camera,
+                                size: 48,
+                                color: Colors.white54,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                _error!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton(
+                                onPressed: () {
+                                  setState(() => _error = null);
+                                  _initCamera();
+                                },
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: ov.primaryContainer,
+                                  foregroundColor: ov.onPrimary,
+                                  shape: const StadiumBorder(),
+                                ),
+                                child: Text(
+                                  _t(context, 'Thử lại', 'Try again'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : const CircularProgressIndicator(color: Colors.white),
+                ),
+              if (_ready)
+                IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(28, 16, 28, 44),
+                    child: Center(
+                      child: AspectRatio(
+                        aspectRatio: 3 / 4,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: Colors.white70,
+                              width: 1.5,
+                            ),
+                            borderRadius: BorderRadius.circular(24),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Positioned(
+                left: 24,
+                right: 24,
+                bottom: 12,
+                child: Text(
+                  _t(context, 'Đưa tài liệu vào khung — chụp xong app tự nhận diện góc', 'Frame the document — corners are detected after capture'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              SizedBox(
+                width: 48,
+                child: Center(
+                  child: InkWell(
+                    onTap: _ready ? _toggleZoom : null,
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                      child: Text(
+                        '${_zoom.toStringAsFixed(0)}x',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              GestureDetector(
+                onTap: _ready && !_busy ? _capture : null,
+                child: Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 4),
+                  ),
+                  child: Center(
+                    child: _busy
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Container(
+                            width: 56,
+                            height: 56,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              IconButton(
+                onPressed: _cameras.length > 1 && !_busy
+                    ? () => _startCamera((_cameraIndex + 1) % _cameras.length)
+                    : null,
+                icon: const Icon(Symbols.flip_camera_ios, color: Colors.white),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPreview(Uint8List shot) {
+    final ov = context.ov;
+    final warped = _warped;
+    final corners = _corners;
+    final adjusting = warped == null;
+    return Column(
+      children: [
+        _topBar(
+          pill: _detecting
+              ? _t(context, 'Đang nhận diện tài liệu…', 'Detecting document…')
+              : warped != null
+              ? '${_t(context, 'Đã cắt & nắn thẳng', 'Cropped & straightened')} · ${_sizeLabel(warped.length)}'
+              : _t(
+                  context,
+                  'Kéo 4 góc cho khớp tài liệu',
+                  'Drag the 4 corners to fit the document',
+                ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: _detecting || corners == null
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(OvRadius.lg),
+                        child: Image.memory(shot, fit: BoxFit.contain),
+                      ),
+                      const Center(
+                        child: CircularProgressIndicator(color: Colors.white),
+                      ),
+                    ],
+                  )
+                : warped != null
+                ? ClipRRect(
+                    borderRadius: BorderRadius.circular(OvRadius.lg),
+                    child: Image.memory(warped, fit: BoxFit.contain),
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      final maxW = constraints.maxWidth;
+                      final maxH = constraints.maxHeight;
+                      var displayW = maxW;
+                      var displayH = displayW / _shotAspect;
+                      if (displayH > maxH) {
+                        displayH = maxH;
+                        displayW = displayH * _shotAspect;
+                      }
+                      final displaySize = Size(displayW, displayH);
+                      return Center(
+                        child: SizedBox(
+                          width: displayW,
+                          height: displayH,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned.fill(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.lg,
+                                  ),
+                                  child: Image.memory(
+                                    shot,
+                                    fit: BoxFit.fill,
+                                  ),
+                                ),
+                              ),
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _DocumentQuadPainter(
+                                      corners: corners,
+                                      color: ov.primaryContainer,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              for (var i = 0; i < corners.length; i++)
+                                Positioned(
+                                  left: corners[i].dx * displayW - 22,
+                                  top: corners[i].dy * displayH - 22,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onPanUpdate: (details) => _dragCorner(
+                                      i,
+                                      details.delta,
+                                      displaySize,
+                                    ),
+                                    child: Container(
+                                      width: 44,
+                                      height: 44,
+                                      alignment: Alignment.center,
+                                      child: Container(
+                                        width: 22,
+                                        height: 22,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: Colors.white,
+                                          border: Border.all(
+                                            color: ov.primaryContainer,
+                                            width: 3,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+          child: Row(
+            children: [
+              Icon(Symbols.verified_user, size: 16, color: ov.success),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  _t(
+                    context,
+                    'Xử lý trên máy · Chỉ lưu RAM · Không lưu vào Thư viện ảnh',
+                    'Processed on-device · RAM only · Not saved to the photo gallery',
+                  ),
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: _warping ? null : _retake,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  child: Text(
+                    _t(context, 'Chụp lại', 'Retake'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _detecting || _warping
+                      ? null
+                      : adjusting
+                      ? () => Navigator.of(context).pop(shot)
+                      : () => setState(() => _warped = null),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.white.withValues(alpha: 0.18),
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  child: Text(
+                    adjusting
+                        ? _t(context, 'Ảnh gốc', 'Original')
+                        : _t(context, 'Chỉnh góc', 'Adjust'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: _detecting || _warping
+                      ? null
+                      : adjusting
+                      ? _warpShot
+                      : () => Navigator.of(context).pop(warped),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ov.primaryContainer,
+                    foregroundColor: ov.onPrimary,
+                    shape: const StadiumBorder(),
+                    minimumSize: const Size.fromHeight(50),
+                  ),
+                  child: _warping
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(
+                          adjusting
+                              ? _t(
+                                  context,
+                                  'Cắt & nắn thẳng',
+                                  'Crop & straighten',
+                                )
+                              : _t(context, 'Dùng ảnh này', 'Use this photo'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Outline of the detected document quad over the RAM preview.
+class _DocumentQuadPainter extends CustomPainter {
+  const _DocumentQuadPainter({required this.corners, required this.color});
+
+  final List<Offset> corners;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (corners.length != 4) return;
+    final path = Path()
+      ..moveTo(corners[0].dx * size.width, corners[0].dy * size.height);
+    for (var i = 1; i < 4; i++) {
+      path.lineTo(corners[i].dx * size.width, corners[i].dy * size.height);
+    }
+    path.close();
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color.withValues(alpha: 0.16)
+        ..style = PaintingStyle.fill,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DocumentQuadPainter oldDelegate) =>
+      oldDelegate.corners != corners || oldDelegate.color != color;
 }
 
 /// Stitch sheet row: icon, title/subtitle, optional chevron/trailing.
@@ -1273,7 +2482,7 @@ class _OvFlatField extends StatelessWidget {
             vertical: OvSpacing.gutterXs,
           ),
           decoration: BoxDecoration(
-            color: ov.surfaceContainerLow.withValues(alpha: 0.72),
+            color: ov.surface,
             borderRadius: BorderRadius.circular(OvRadius.lg),
           ),
           child: Row(

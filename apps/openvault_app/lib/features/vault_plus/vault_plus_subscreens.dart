@@ -7,35 +7,129 @@ import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 import 'vault_plus_sheets.dart';
 
 /// 038 + 039 | Vault+ · Camera RAM Bảo Mật & Xem Trước Ảnh RAM (Light)
-/// System camera is not wired yet (plan: D screens are system-drawn only).
-/// Fail closed: show the Stitch framing and an honest unavailable state —
-/// never fabricate capture bytes or upload a fake photo.
-class VaultPlusCameraScreen extends ConsumerWidget {
+/// Route entry point: launches the real in-app RAM camera + preview +
+/// encrypted import from vault_plus_sheets.dart, then returns. No stub:
+/// every camera entry point (scan tile, add-document sheet, this route)
+/// runs the same flow.
+class VaultPlusCameraScreen extends ConsumerStatefulWidget {
   const VaultPlusCameraScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<VaultPlusCameraScreen> createState() =>
+      _VaultPlusCameraScreenState();
+}
+
+class _VaultPlusCameraScreenState extends ConsumerState<VaultPlusCameraScreen> {
+  bool _launched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _launch());
+  }
+
+  Future<void> _launch() async {
+    if (_launched || !mounted) return;
+    _launched = true;
+    await captureVaultPlusRamPhotoAndImport(context, ref: ref);
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/vault-plus');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const _VaultPlusFlowLauncher(
+      icon: Symbols.photo_camera,
+      titleKey: 'camera',
+    );
+  }
+}
+
+/// 040 + 041 | Vault+ · Chọn Ảnh Thư Viện & Chọn Tệp PDF (Light)
+/// Route entry point: launches the real system photo/PDF picker +
+/// preview + encrypted import from vault_plus_sheets.dart, then returns.
+class VaultPlusMediaPickerScreen extends ConsumerStatefulWidget {
+  const VaultPlusMediaPickerScreen({super.key, required this.mode});
+
+  final String mode;
+
+  @override
+  ConsumerState<VaultPlusMediaPickerScreen> createState() =>
+      _VaultPlusMediaPickerScreenState();
+}
+
+class _VaultPlusMediaPickerScreenState
+    extends ConsumerState<VaultPlusMediaPickerScreen> {
+  bool _launched = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _launch());
+  }
+
+  Future<void> _launch() async {
+    if (_launched || !mounted) return;
+    _launched = true;
+    if (widget.mode == 'pdf') {
+      await pickVaultPlusPdfAndImport(context, ref: ref);
+    } else {
+      await pickVaultPlusPhotoAndImport(context, ref: ref);
+    }
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/vault-plus');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _VaultPlusFlowLauncher(
+      icon: widget.mode == 'pdf'
+          ? Symbols.picture_as_pdf
+          : Symbols.photo_library,
+      titleKey: widget.mode == 'pdf' ? 'pdf' : 'gallery',
+    );
+  }
+}
+
+/// Flat launcher surface shown for the instant before the real camera /
+/// system picker opens: #F4F5F7 background, white flat card, royal-blue
+/// spinner. No border, gradient or shadow.
+class _VaultPlusFlowLauncher extends StatelessWidget {
+  const _VaultPlusFlowLauncher({required this.icon, required this.titleKey});
+
+  final IconData icon;
+  final String titleKey;
+
+  @override
+  Widget build(BuildContext context) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
+    final l10n = context.l10n;
+    final title = switch (titleKey) {
+      'pdf' => l10n.vaultPlusRecentPDFs,
+      'gallery' => l10n.vaultPlusChoosePhotos,
+      _ => l10n.vaultPlusRAMPrivateCamera,
+    };
     return Scaffold(
       backgroundColor: ov.surface,
-      body: DotWaveBackground(
-        mode: ref.watch(dynamicBackgroundProvider),
-        enabled: ref.watch(dynamicBgEnabledProvider),
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.pageMargin,
-              OvSpacing.gutterXl,
-              OvSpacing.pageMargin,
-              OvSpacing.gutterXl,
-            ),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(OvSpacing.pageMargin),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
@@ -47,200 +141,36 @@ class VaultPlusCameraScreen extends ConsumerWidget {
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
                   Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterMd,
-                        vertical: OvSpacing.gutterXs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.success.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Text(
-                        context.l10n.vaultPlusNoDiskWriteRAMOnly,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.success,
-                        ),
-                      ),
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.headlineMedium,
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              OvLiquidGlassSurface(
-                style: OvGlassStyle.surface,
-                showBorder: false,
-                borderRadius: BorderRadius.circular(OvRadius.xl),
-                tintColor: ov.inverseSurface.withValues(alpha: 0.92),
-                padding: const EdgeInsets.all(OvSpacing.gutterXl),
-                child: Column(
-                  children: [
-                    const SizedBox(
-                      height: 200,
-                      child: Center(
-                        child: Icon(
-                          Symbols.photo_camera,
-                          size: 64,
-                          color: Colors.white54,
-                        ),
-                      ),
-                    ),
-                    Text(
-                      context.l10n.vaultPlusAlignDocumentInsideFrameNeverSaved,
-                      textAlign: TextAlign.center,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: ov.surfaceContainerLowest,
-                      ),
-                    ),
-                  ],
-                ),
               ),
               const SizedBox(height: OvSpacing.gutterLg),
               Container(
-                padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                decoration: BoxDecoration(
-                  color: ov.warningSoft,
-                  borderRadius: BorderRadius.circular(OvRadius.lg),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Symbols.warning, color: ov.warning, size: 20),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: Text(
-                        context.l10n.vaultPlusTheSystemCameraIsNotConnected,
-                        style: textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              FilledButton.icon(
-                onPressed: null,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
-                  shape: const StadiumBorder(),
-                ),
-                icon: const Icon(Symbols.photo_camera),
-                label: Text(context.l10n.vaultPlusCaptureToRAM),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 040 + 041 | Vault+ · Chọn Ảnh Thư Viện & Chọn Tệp PDF (Light)
-/// System picker / SAF is not wired yet (plan: D screens are system-drawn).
-/// Fail closed with an honest empty state — no sample files, no fake import.
-class VaultPlusMediaPickerScreen extends ConsumerWidget {
-  const VaultPlusMediaPickerScreen({super.key, required this.mode});
-
-  final String mode;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-    final isPdfMode = mode == 'pdf';
-    return Scaffold(
-      backgroundColor: ov.surface,
-      body: DotWaveBackground(
-        mode: ref.watch(dynamicBackgroundProvider),
-        enabled: ref.watch(dynamicBgEnabledProvider),
-        child: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.pageMargin,
-              OvSpacing.gutterXl,
-              OvSpacing.pageMargin,
-              OvSpacing.gutterXl,
-            ),
-            children: [
-              Row(
-                children: [
-                  ItemGlassCircleButton(
-                    icon: Symbols.arrow_back,
-                    onTap: () => context.canPop()
-                        ? context.pop()
-                        : context.go('/vault-plus'),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          isPdfMode
-                              ? (context.l10n.vaultPlusRecentPDFs)
-                              : (context.l10n.vaultPlusChoosePhotos),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: textTheme.headlineMedium,
-                        ),
-                        Text(
-                          context.l10n.vaultPlusSystemFiles,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: ov.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              OvLiquidGlassSurface(
-                style: OvGlassStyle.surface,
-                showBorder: false,
-                borderRadius: BorderRadius.circular(OvRadius.xl),
-                tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.90),
                 padding: const EdgeInsets.all(OvSpacing.gutterXl),
+                decoration: BoxDecoration(
+                  color: ov.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(OvRadius.xl),
+                ),
                 child: Column(
                   children: [
-                    Icon(
-                      isPdfMode
-                          ? Symbols.picture_as_pdf
-                          : Symbols.photo_library,
-                      size: 40,
-                      color: ov.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: OvSpacing.gutterSm),
+                    Icon(icon, size: 40, color: ov.primaryContainer),
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    CircularProgressIndicator(color: ov.primaryContainer),
+                    const SizedBox(height: OvSpacing.gutterMd),
                     Text(
-                      context.l10n.vaultPlusSystemFilePickerIsNotConnected,
-                      textAlign: TextAlign.center,
-                      style: textTheme.titleSmall,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      context.l10n.vaultPlusThisBuildCannotReadPhotosPDFs,
+                      l10n.vaultPlusFilesAreEncryptedLocallyOnDevice,
                       textAlign: TextAlign.center,
                       style: textTheme.bodySmall?.copyWith(
                         color: ov.onSurfaceVariant,
                       ),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              FilledButton.icon(
-                onPressed: null,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(48),
-                  shape: const StadiumBorder(),
-                ),
-                icon: Icon(
-                  isPdfMode ? Symbols.folder_open : Symbols.photo_library,
-                ),
-                label: Text(
-                  isPdfMode
-                      ? (context.l10n.vaultPlusBrowseSystemFilesSAF)
-                      : (context.l10n.vaultPlusContinue),
                 ),
               ),
             ],
@@ -252,6 +182,11 @@ class VaultPlusMediaPickerScreen extends ConsumerWidget {
 }
 
 /// 120 | Vault+ · Cài Đặt Vault+ (Light)
+/// Header + royal storage hero + segmented auto-lock + 2x2 security
+/// toggle grid + key/recovery rows + danger zone, per the updated
+/// Stitch HTML Bùi supplied 2026-12-19. Real data only: usage from
+/// server-measured documents over the 10 GB Vault+ quota, toggles bound to
+/// the existing settings state.
 class VaultPlusSettingsScreen extends ConsumerWidget {
   const VaultPlusSettingsScreen({super.key});
 
@@ -259,16 +194,39 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     final safe = ref.watch(vaultPlusStateProvider);
     final notifier = ref.read(vaultPlusStateProvider.notifier);
 
-    final totalBytes = safe.documents.fold<int>(
+    final serverUsage = ref.watch(serverStorageProvider).asData?.value;
+    final localBytes = safe.documents.fold<int>(
       0,
       (acc, d) => acc + d.byteLength,
     );
-    final usedText = totalBytes >= 1024 * 1024
-        ? '${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
-        : '${(totalBytes / 1024).toStringAsFixed(1)} KB';
+    final totalBytes = serverUsage?.documentsR2Bytes ?? localBytes;
+    const fallbackQuotaBytes = 10 * 1024 * 1024 * 1024;
+    final quotaBytes = (serverUsage?.documentsQuotaBytes ?? 0) > 0
+        ? serverUsage!.documentsQuotaBytes
+        : fallbackQuotaBytes;
+    final fraction = (totalBytes / quotaBytes).clamp(0.0, 1.0);
+    final percent = totalBytes / quotaBytes * 100;
+    final percentText = percent <= 0
+        ? '0%'
+        : percent < 0.1
+        ? '< 0.1%'
+        : '${percent.toStringAsFixed(percent < 10 ? 1 : 0)}%';
+    String fmtBytes(int bytes) {
+      if (bytes >= 1024 * 1024 * 1024) {
+        return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+      }
+      if (bytes >= 1024 * 1024) {
+        return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+      }
+      return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    }
+
+    final usedText = fmtBytes(totalBytes);
+    final quotaText = fmtBytes(quotaBytes);
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -281,14 +239,14 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   OvSpacing.pageMargin,
-                  OvSpacing.gutterXl,
+                  OvSpacing.gutterLg,
                   OvSpacing.pageMargin,
-                  OvSpacing.gutterMd,
+                  OvSpacing.gutterSm,
                 ),
                 child: Row(
                   children: [
                     ItemGlassCircleButton(
-                      icon: Symbols.close,
+                      icon: Symbols.arrow_back,
                       onTap: () => context.canPop()
                           ? context.pop()
                           : context.go('/vault-plus'),
@@ -299,16 +257,38 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            context.l10n.vaultPlusVaultSettings,
+                            l10n.vaultPlusVaultSettings,
                             style: textTheme.headlineMedium,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            context.l10n.vaultPlusSecurityPassphrasePreferences,
+                            l10n.vaultPlusSecurityLockSync,
                             style: textTheme.bodySmall?.copyWith(
                               color: ov.onSurfaceVariant,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: OvSpacing.gutterSm,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ov.successSoft,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                      child: Text(
+                        'E2EE · R2',
+                        style: OpenVaultTheme.monoStyle(
+                          fontSize: 11,
+                          color: ov.success,
+                        ),
                       ),
                     ),
                   ],
@@ -318,212 +298,302 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(
                     OvSpacing.pageMargin,
-                    0,
+                    OvSpacing.gutterSm,
                     OvSpacing.pageMargin,
-                    OvSpacing.gutterXl,
+                    32,
                   ),
                   children: [
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(
-                        alpha: 0.90,
-                      ),
+                    // Royal storage & protection hero.
+                    Container(
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                      child: Row(
-                        children: [
-                          Icon(Symbols.cloud_done, color: ov.primary),
-                          const SizedBox(width: OvSpacing.gutterMd),
-                          Expanded(
-                            child: Text(
-                              context.l10n.vaultPlusUsed(usedText),
-                              style: textTheme.titleSmall,
-                            ),
-                          ),
-                          Text(
-                            'E2EE · R2',
-                            style: OpenVaultTheme.monoStyle(
-                              fontSize: 11,
-                              color: ov.success,
-                            ),
-                          ),
-                        ],
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color(0xFF003BC3),
+                            Color(0xFF2454E8),
+                            Color(0xFF4169E1),
+                          ],
+                          stops: [0, 0.6, 1],
+                        ),
+                        borderRadius: BorderRadius.circular(OvRadius.lg),
                       ),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    Text(
-                      context.l10n.vaultPlusSecurityAutoLock,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: ov.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterSm),
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(
-                        alpha: 0.90,
-                      ),
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Row(
                             children: [
-                              Icon(Symbols.timer, color: ov.primary),
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.15),
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.md,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Symbols.cloud_done,
+                                  size: 20,
+                                  color: Colors.white,
+                                  fill: 1,
+                                ),
+                              ),
                               const SizedBox(width: OvSpacing.gutterSm),
-                              Text(
-                                context.l10n.vaultPlusAutoLockAfter,
-                                style: textTheme.titleSmall,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      l10n.vaultPlusCloudStorage.toUpperCase(),
+                                      style: textTheme.labelSmall?.copyWith(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.8,
+                                        ),
+                                        letterSpacing: 0.8,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      '$usedText / $quotaText',
+                                      style: textTheme.headlineMedium?.copyWith(
+                                        color: Colors.white,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: OvSpacing.gutterSm),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.full,
+                                  ),
+                                ),
+                                child: Text(
+                                  percentText,
+                                  style: OpenVaultTheme.monoStyle(
+                                    fontSize: 12,
+                                    color: Colors.white,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
                           const SizedBox(height: OvSpacing.gutterSm),
-                          Wrap(
-                            spacing: OvSpacing.gutterSm,
-                            runSpacing: OvSpacing.gutterSm,
-                            children: [
-                              for (final mins in const [1, 3, 5, 10])
-                                _OvSelectPill(
-                                  label: context.l10n.vaultPlusMin(mins),
-                                  selected: safe.autoLockMinutes == mins,
-                                  onTap: () => notifier.updateSettings(
-                                    autoLockMinutes: mins,
-                                  ),
-                                ),
-                            ],
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                            child: LinearProgressIndicator(
+                              value: fraction,
+                              minHeight: 6,
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.25,
+                              ),
+                              valueColor: const AlwaysStoppedAnimation(
+                                Colors.white,
+                              ),
+                            ),
                           ),
-                          itemHairlineDivider(ov),
-                          // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
-                          _OvSwitchRow(
-                            icon: Symbols.lock,
-                            title: context.l10n.vaultPlusLockOnExit,
-                            subtitle: context
-                                .l10n
-                                .vaultPlusLockImmediatelyWhenLeavingVault,
-                            value: safe.lockOnExit,
-                            onChanged: (v) =>
-                                notifier.updateSettings(lockOnExit: v),
-                          ),
-                          itemHairlineDivider(ov),
-                          // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
-                          _OvSwitchRow(
-                            icon: Symbols.visibility_off,
-                            title:
-                                context.l10n.vaultPlusScreenCaptureProtection,
-                            subtitle: context
-                                .l10n
-                                .vaultPlusBlockScreenshotsRecordingInVault,
-                            value: safe.antiScreenshot,
-                            onChanged: (v) =>
-                                notifier.updateSettings(antiScreenshot: v),
-                          ),
-                          itemHairlineDivider(ov),
-                          // shortcut: native Android FLAG_SECURE hook deferred to Group 9 host integration
-                          _OvSwitchRow(
-                            icon: Symbols.gpp_maybe,
-                            iconColor: ov.warning,
-                            title:
-                                context.l10n.vaultPlusLockoutOnFailedAttempts,
-                            subtitle: context
-                                .l10n
-                                .vaultPlus15MinuteCooldownAfter5Wrong,
-                            value: safe.lockOnFailedAttempts,
-                            onChanged: (v) => notifier.updateSettings(
-                              lockOnFailedAttempts: v,
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              'AES-256-GCM',
+                              style: OpenVaultTheme.monoStyle(
+                                fontSize: 12,
+                                color: Colors.white.withValues(alpha: 0.85),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    Text(
-                      context.l10n.vaultPlusAuthenticationPassphrase,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: ov.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterSm),
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(
-                        alpha: 0.90,
-                      ),
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    // Segmented auto-lock selector.
+                    _OvFlatCard(
+                      color: ov.surfaceContainerLowest,
+                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
                       child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterLg,
-                            ),
-                            child: _OvSwitchRow(
-                              icon: Symbols.fingerprint,
-                              title: context.l10n.vaultPlusBiometricUnlock,
-                              subtitle: context
-                                  .l10n
-                                  .vaultPlusUseBiometricsInsteadOfTypingPassphrase,
-                              value: safe.biometricFetchEnabled,
-                              onChanged: (v) => notifier.updateSettings(
-                                biometricFetchEnabled: v,
+                          Row(
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: ov.secondaryContainer.withValues(
+                                    alpha: 0.75,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.sm,
+                                  ),
+                                ),
+                                child: Icon(
+                                  Symbols.timer,
+                                  size: 20,
+                                  color: ov.primary,
+                                ),
                               ),
+                              const SizedBox(width: OvSpacing.gutterSm),
+                              Expanded(
+                                child: Text(
+                                  l10n.vaultPlusAutoLockAfter,
+                                  style: textTheme.titleMedium,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(
+                                l10n.vaultPlusMin(safe.autoLockMinutes),
+                                style: OpenVaultTheme.monoStyle(
+                                  fontSize: 12,
+                                  color: ov.primary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: OvSpacing.gutterSm),
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: ov.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(OvRadius.md),
+                            ),
+                            child: Row(
+                              children: [
+                                for (final mins in const [1, 3, 5, 10])
+                                  Expanded(
+                                    child: _OvSegmentButton(
+                                      label: l10n.vaultPlusMin(mins),
+                                      selected: safe.autoLockMinutes == mins,
+                                      onTap: () => notifier.updateSettings(
+                                        autoLockMinutes: mins,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                          itemHairlineDivider(ov),
-                          _OvNavRow(
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    // Security toggles (lock-on-exit and screenshot
+                    // protection live in main Settings, not duplicated here).
+                    GridView.count(
+                      crossAxisCount: 2,
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      mainAxisSpacing: OvSpacing.gutterSm,
+                      crossAxisSpacing: OvSpacing.gutterSm,
+                      mainAxisExtent: 132,
+                      children: [
+                        _OvToggleCard(
+                          icon: Symbols.gpp_maybe,
+                          iconColor: const Color(0xFFB45309),
+                          iconBackground: const Color(0xFFF59E0B)
+                              .withValues(alpha: 0.15),
+                          title: l10n.vaultPlusLockoutOnFailedAttempts,
+                          subtitle: l10n.vaultPlus15MinuteCooldownAfter5Wrong,
+                          value: safe.lockOnFailedAttempts,
+                          onChanged: (v) =>
+                              notifier.updateSettings(lockOnFailedAttempts: v),
+                        ),
+                        _OvToggleCard(
+                          icon: Symbols.fingerprint,
+                          iconColor: const Color(0xFF4F46E5),
+                          iconBackground: const Color(0xFF6366F1)
+                              .withValues(alpha: 0.15),
+                          title: l10n.vaultPlusBiometricUnlock,
+                          subtitle: l10n
+                              .vaultPlusUseBiometricsInsteadOfTypingPassphrase,
+                          value: safe.biometricFetchEnabled,
+                          onChanged: (v) =>
+                              notifier.updateSettings(biometricFetchEnabled: v),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    // Key & recovery rows.
+                    _OvFlatCard(
+                      radius: OvRadius.md,
+                      color: ov.surfaceContainerLowest,
+                      child: Column(
+                        children: [
+                          _OvSettingsNavRow(
                             icon: Symbols.key,
-                            title: context.l10n.vaultPlusChangeMasterPassphrase,
-                            subtitle:
-                                context.l10n.vaultPlusReWrapSafeKeyWithANew,
+                            iconColor: const Color(0xFFD97706),
+                            iconBackground: const Color(0xFFF59E0B)
+                                .withValues(alpha: 0.15),
+                            title: l10n.vaultPlusChangeMasterPassphrase,
+                            subtitle: l10n.vaultPlusReWrapSafeKeyWithANew,
                             onTap: () =>
                                 context.push('/vault-plus/change-passphrase'),
                           ),
-                          itemHairlineDivider(ov),
-                          _OvNavRow(
+                          Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: ov.outlineVariant.withValues(alpha: 0.4),
+                          ),
+                          _OvSettingsNavRow(
                             icon: Symbols.vpn_key,
-                            title: context.l10n.vaultPlusEmergencyRecoveryKey,
-                            subtitle: context
-                                .l10n
-                                .vaultPlusViewOrRegenerate32CharBackup,
+                            iconColor: const Color(0xFF047857),
+                            iconBackground: const Color(0xFF10B981)
+                                .withValues(alpha: 0.15),
+                            title: l10n.vaultPlusEmergencyRecoveryKey,
+                            subtitle:
+                                l10n.vaultPlusViewOrRegenerate32CharBackup,
                             onTap: () =>
                                 context.push('/vault-plus/recovery-key'),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    Text(
-                      context.l10n.vaultPlusDangerZone,
-                      style: textTheme.titleSmall?.copyWith(color: ov.error),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterSm),
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.errorContainer.withValues(alpha: 0.45),
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    // Danger zone.
+                    _OvFlatCard(
+                      radius: OvRadius.md,
+                      color: ov.errorContainer.withValues(alpha: 0.5),
                       onTap: () => context.push('/vault-plus/delete'),
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                      padding: const EdgeInsets.all(OvSpacing.gutterMd),
                       child: Row(
                         children: [
-                          Icon(Symbols.warning, color: ov.error),
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: ov.errorContainer,
+                              borderRadius: BorderRadius.circular(OvRadius.xl),
+                            ),
+                            child: Icon(
+                              Symbols.warning,
+                              size: 16,
+                              color: ov.error,
+                            ),
+                          ),
                           const SizedBox(width: OvSpacing.gutterMd),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  context.l10n.vaultPlusPermanentlyDeleteVault,
-                                  style: textTheme.titleSmall?.copyWith(
+                                  l10n.vaultPlusPermanentlyDeleteVault,
+                                  style: textTheme.titleMedium?.copyWith(
                                     color: ov.error,
                                   ),
                                 ),
                                 Text(
-                                  context
-                                      .l10n
-                                      .vaultPlusEraseAllFilesFoldersKeys,
+                                  l10n.vaultPlusEraseAllFilesFoldersKeys,
                                   style: textTheme.bodySmall?.copyWith(
                                     color: ov.onSurfaceVariant,
                                   ),
@@ -531,7 +601,11 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          Icon(Symbols.chevron_right, color: ov.error),
+                          Icon(
+                            Symbols.chevron_right,
+                            size: 16,
+                            color: ov.error,
+                          ),
                         ],
                       ),
                     ),
@@ -540,6 +614,225 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Segmented auto-lock option (Stitch settings HTML): royal-blue pill
+/// when selected, plain label otherwise.
+class _OvSegmentButton extends StatelessWidget {
+  const _OvSegmentButton({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Material(
+      color: selected ? ov.primaryContainer : Colors.transparent,
+      borderRadius: BorderRadius.circular(OvRadius.sm),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(OvRadius.sm),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 2x2 security toggle card: tinted icon box + compact switch on top,
+/// title + subtitle below.
+class _OvToggleCard extends StatelessWidget {
+  const _OvToggleCard({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBackground,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBackground;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return _OvFlatCard(
+      color: ov.surfaceContainerLowest,
+      onTap: () => onChanged(!value),
+      padding: const EdgeInsets.all(OvSpacing.gutterMd),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: iconBackground,
+                  borderRadius: BorderRadius.circular(OvRadius.md),
+                ),
+                child: Icon(icon, size: 20, color: iconColor),
+              ),
+              _OvCompactToggle(value: value, onChanged: onChanged),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: textTheme.titleMedium,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                subtitle,
+                style: textTheme.bodySmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact 40x20 switch from the Stitch settings HTML.
+class _OvCompactToggle extends StatelessWidget {
+  const _OvCompactToggle({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return GestureDetector(
+      onTap: () => onChanged(!value),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 40,
+        height: 20,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: value
+              ? ov.primaryContainer
+              : ov.outlineVariant.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(OvRadius.full),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 150),
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 16,
+            height: 16,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Key/recovery row with tinted icon box (Stitch settings HTML).
+class _OvSettingsNavRow extends StatelessWidget {
+  const _OvSettingsNavRow({
+    required this.icon,
+    required this.iconColor,
+    required this.iconBackground,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final Color iconBackground;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: OvSpacing.gutterLg,
+          vertical: OvSpacing.gutterMd,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: iconBackground,
+                borderRadius: BorderRadius.circular(OvRadius.xl),
+              ),
+              child: Icon(icon, size: 16, color: iconColor),
+            ),
+            const SizedBox(width: OvSpacing.gutterMd),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: textTheme.titleMedium),
+                  Text(
+                    subtitle,
+                    style: textTheme.bodySmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Symbols.chevron_right,
+              size: 16,
+              color: ov.onSurfaceVariant,
+            ),
+          ],
         ),
       ),
     );
@@ -638,6 +931,8 @@ class _VaultPlusChangePassphraseScreenState
                       child: Text(
                         context.l10n.vaultPlusChangeVaultPassphrase,
                         style: textTheme.headlineMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     IconButton(
@@ -653,13 +948,8 @@ class _VaultPlusChangePassphraseScreenState
                 child: ListView(
                   padding: const EdgeInsets.all(OvSpacing.pageMargin),
                   children: [
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(
-                        alpha: 0.92,
-                      ),
+                    _OvFlatCard(
+                      color: ov.surfaceContainerLowest,
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -736,7 +1026,8 @@ class _VaultPlusChangePassphraseScreenState
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
-                              minimumSize: const Size.fromHeight(48),
+                              minimumSize: const Size.fromHeight(52),
+                              elevation: 0,
                               shape: const StadiumBorder(),
                             ),
                             icon: safe.isBusy
@@ -805,6 +1096,8 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                       child: Text(
                         context.l10n.vaultPlusEmergencyRecoveryKey,
                         style: textTheme.headlineMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -814,13 +1107,8 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                 child: ListView(
                   padding: const EdgeInsets.all(OvSpacing.pageMargin),
                   children: [
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(
-                        alpha: 0.92,
-                      ),
+                    _OvFlatCard(
+                      color: ov.surfaceContainerLowest,
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -893,7 +1181,8 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                                       .regenerateRecoveryKey(),
                             style: OutlinedButton.styleFrom(
                               side: BorderSide.none,
-                              minimumSize: const Size.fromHeight(48),
+                              minimumSize: const Size.fromHeight(52),
+                              elevation: 0,
                               shape: const StadiumBorder(),
                             ),
                             icon: safe.isBusy
@@ -1029,6 +1318,8 @@ class _VaultPlusRecoverScreenState
                       child: Text(
                         context.l10n.vaultPlusRecoverWithKey,
                         style: textTheme.headlineMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     IconButton(
@@ -1044,13 +1335,8 @@ class _VaultPlusRecoverScreenState
                 child: ListView(
                   padding: const EdgeInsets.all(OvSpacing.pageMargin),
                   children: [
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.surfaceContainerLowest.withValues(
-                        alpha: 0.92,
-                      ),
+                    _OvFlatCard(
+                      color: ov.surfaceContainerLowest,
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1111,7 +1397,8 @@ class _VaultPlusRecoverScreenState
                             style: FilledButton.styleFrom(
                               backgroundColor: ov.primaryContainer,
                               foregroundColor: ov.onPrimary,
-                              minimumSize: const Size.fromHeight(48),
+                              minimumSize: const Size.fromHeight(52),
+                              elevation: 0,
                               shape: const StadiumBorder(),
                             ),
                             icon: safe.isBusy
@@ -1210,6 +1497,8 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                       child: Text(
                         context.l10n.vaultPlusPermanentlyDeleteVault,
                         style: textTheme.headlineMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -1219,11 +1508,8 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                 child: ListView(
                   padding: const EdgeInsets.all(OvSpacing.pageMargin),
                   children: [
-                    OvLiquidGlassSurface(
-                      style: OvGlassStyle.surface,
-                      showBorder: false,
-                      borderRadius: BorderRadius.circular(OvRadius.xl),
-                      tintColor: ov.errorContainer.withValues(alpha: 0.45),
+                    _OvFlatCard(
+                      color: ov.errorContainer,
                       padding: const EdgeInsets.all(OvSpacing.gutterLg),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1301,9 +1587,15 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                                       : context.go('/vault-plus'),
                                   style: OutlinedButton.styleFrom(
                                     side: BorderSide.none,
+                                    elevation: 0,
+                                    minimumSize: const Size.fromHeight(52),
                                     shape: const StadiumBorder(),
                                   ),
-                                  child: Text(context.l10n.vaultCancel),
+                                  child: Text(
+                                    context.l10n.vaultCancel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
@@ -1313,11 +1605,15 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                                   style: FilledButton.styleFrom(
                                     backgroundColor: ov.error,
                                     foregroundColor: ov.onError,
+                                    elevation: 0,
+                                    minimumSize: const Size.fromHeight(52),
                                     shape: const StadiumBorder(),
                                   ),
                                   icon: const Icon(Symbols.delete_forever),
                                   label: Text(
                                     context.l10n.vaultPlusDeleteForever,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ),
@@ -1333,6 +1629,41 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Group 15 (Stitch 048-051) flat card: solid white / solid colour,
+/// no border, gradient, shadow or glass blur (Bui rules).
+class _OvFlatCard extends StatelessWidget {
+  const _OvFlatCard({
+    required this.color,
+    required this.child,
+    this.padding,
+    this.onTap,
+    this.radius = OvRadius.xl,
+  });
+
+  final Color color;
+  final Widget child;
+  final EdgeInsetsGeometry? padding;
+  final VoidCallback? onTap;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(this.radius);
+    final content = padding == null
+        ? child
+        : Padding(padding: padding!, child: child);
+    return Material(
+      color: color,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      elevation: 0,
+      child: onTap == null
+          ? content
+          : InkWell(onTap: onTap, borderRadius: radius, child: content),
     );
   }
 }
@@ -1384,7 +1715,7 @@ class _OvFlatField extends StatelessWidget {
             vertical: OvSpacing.gutterXs,
           ),
           decoration: BoxDecoration(
-            color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+            color: ov.surfaceContainerLow,
             borderRadius: BorderRadius.circular(OvRadius.lg),
           ),
           child: Row(
@@ -1460,95 +1791,6 @@ class _OvInfoPill extends StatelessWidget {
   }
 }
 
-class _OvSwitchRow extends StatelessWidget {
-  const _OvSwitchRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-    this.iconColor,
-  });
-
-  final IconData icon;
-  final Color? iconColor;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: () => onChanged(!value),
-      borderRadius: BorderRadius.circular(OvRadius.md),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
-        child: Row(
-          children: [
-            Icon(icon, color: iconColor ?? ov.primary),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: textTheme.titleSmall),
-                  Text(
-                    subtitle,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            _OvToggle(value: value, onChanged: onChanged),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _OvToggle extends StatelessWidget {
-  const _OvToggle({required this.value, required this.onChanged});
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    return GestureDetector(
-      onTap: () => onChanged(!value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        width: 48,
-        height: 28,
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: value ? ov.primaryContainer : ov.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(OvRadius.full),
-        ),
-        child: AnimatedAlign(
-          duration: const Duration(milliseconds: 150),
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              color: ov.surfaceContainerLowest,
-              shape: BoxShape.circle,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _OvCheckRow extends StatelessWidget {
   const _OvCheckRow({
     required this.value,
@@ -1619,7 +1861,7 @@ class _OvRecoveryKeyStrip extends StatelessWidget {
         vertical: OvSpacing.gutterLg,
       ),
       decoration: BoxDecoration(
-        color: ov.inverseSurface.withValues(alpha: 0.92),
+        color: ov.inverseSurface,
         borderRadius: BorderRadius.circular(OvRadius.lg),
       ),
       child: lines.isEmpty
@@ -1647,91 +1889,6 @@ class _OvRecoveryKeyStrip extends StatelessWidget {
                   ),
               ],
             ),
-    );
-  }
-}
-
-class _OvSelectPill extends StatelessWidget {
-  const _OvSelectPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    return Material(
-      color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(OvRadius.full),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterMd,
-            vertical: OvSpacing.gutterSm,
-          ),
-          child: Text(
-            label,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _OvNavRow extends StatelessWidget {
-  const _OvNavRow({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
-          vertical: OvSpacing.gutterMd,
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: ov.primary),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: textTheme.titleSmall),
-                  Text(
-                    subtitle,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -164,7 +164,7 @@
   "vaultPlusPassphraseLabel": "Passphrase Vault+ (tối thiểu 8 ký tự, khuyến nghị >=20)",
   "vaultPlusPassphraseHint": "Dùng Passphrase mạnh + Sinh trắc học, tuyệt đối không dùng PIN trên di động.",
   "vaultPlusUnlockButton": "Mở khóa Vault+",
-  "vaultPlusCaptureCamera": "Chụp RAM Camera",
+  "vaultPlusCaptureCamera": "Quét tài liệu",
   "vaultPlusAddPhoto": "Mã hóa Ảnh",
   "vaultPlusAddPdf": "Mã hóa PDF",
   "vaultPlusQuickNote": "Ghi chú nhanh E2EE",
@@ -301,6 +301,7 @@
   },
   "settingsAntiPhishingProtection": "Cảnh báo giả mạo (Anti-Phishing)",
   "settingsAppIcon2": "Biểu tượng",
+  "settingsAppIconChangeFailed": "Chưa đổi được biểu tượng. Thử lại sau nhé.",
   "settingsAppearance": "Chế độ hiển thị",
   "settingsAutoClearSensitiveDataAfterS": "Tự xóa dữ liệu nhạy cảm sau {seconds}s",
   "@settingsAutoClearSensitiveDataAfterS": {
@@ -1611,7 +1612,7 @@
   "vaultPlusFavorite": "Yêu thích",
   "vaultPlusFavorites": "Yêu thích",
   "vaultPlusFilesAreEncryptedLocallyOnDevice": "Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên",
-  "vaultPlusFilesFolders": "{documentsLength} tệp · {foldersLength} thư mục",
+  "vaultPlusFilesFolders": "{documentsLength} tệp | {foldersLength} Thư mục",
   "@vaultPlusFilesFolders": {
     "placeholders": {
       "documentsLength": {
@@ -1641,6 +1642,9 @@
   "vaultPlusISavedMyRecoveryKeyIn": "Tôi đã sao lưu Khóa Khôi Phục ở nơi an toàn",
   "vaultPlusIncorrectVaultPassphrase": "Mật khẩu Vault+ không đúng",
   "vaultPlusInitializeSafeKey": "Khởi tạo SafeKey",
+  "vaultPlusCheckingSafeTitle": "Đang kiểm tra két Vault+",
+  "vaultPlusCheckingSafeBody": "Đang xác nhận với máy chủ xem két của anh đã tồn tại chưa. Két và tài liệu hiện có không bị thay đổi.",
+  "vaultPlusCheckingSafeFailed": "Chưa kiểm tra được két trên máy chủ. Kiểm tra kết nối rồi thử lại — đừng khởi tạo két mới, két hiện có vẫn an toàn.",
   "vaultPlusInvalidRecoveryKey": "Khóa khôi phục không hợp lệ",
   "vaultPlusIsolatedDocumentSpace": "Không gian tài liệu bảo mật",
   "vaultPlusItems": "tài liệu",
@@ -1765,6 +1769,8 @@
     }
   },
   "vaultPlusVaultNote": "Ghi chú Vault+",
+  "vaultPlusCloudStorage": "Dung lượng đám mây",
+  "vaultPlusSecurityLockSync": "Bảo mật, khóa & đồng bộ",
   "vaultPlusVaultSettings": "Cài đặt Vault+",
   "vaultPlusViewDocumentsInside": "Xem các tài liệu bên trong",
   "vaultPlusViewOrRegenerate32CharBackup": "Xem hoặc tạo lại mã dự phòng 32 ký tự",
@@ -2629,6 +2635,11 @@
   "homeStorageLocalMode": "Chế độ cục bộ — chưa kết nối máy chủ",
   "homeStorageError": "Không tải được dung lượng máy chủ",
   "homeStorageRetry": "Thử lại",
+  "homeStorageTotal": "Tổng trên máy chủ",
+  "homeStorageVaultData": "Dữ liệu kho mã hóa",
+  "homeStorageBackups": "Bản sao lưu",
+  "homeStorageOpenVaultPlus": "Mở Vault+",
+  "homeStorageOpenBackups": "Sao lưu & khôi phục",
   "customizeServerStorage": "Dung lượng lưu trữ trên máy chủ",
   "settingsUsername": "Tên đăng nhập",
   "@settingsUsername": {"description": "account username row"},
@@ -2637,5 +2648,7 @@
   "settingsBackupDeleted": "Đã xóa bản sao lưu",
   "@settingsBackupDeleted": {"description": "backup deleted confirmation"},
   "settingsBackupDeleteFailed": "Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.",
-  "@settingsBackupDeleteFailed": {"description": "backup delete failed"}
+  "@settingsBackupDeleteFailed": {"description": "backup delete failed"},
+  "vaultPlusSearchDocumentsPhotos": "Tài liệu, ảnh,...",
+  "vaultPlusLockVaultPlus": "Khóa Vault+"
 }

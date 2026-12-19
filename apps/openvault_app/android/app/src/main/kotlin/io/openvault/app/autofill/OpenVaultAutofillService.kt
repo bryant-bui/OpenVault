@@ -34,6 +34,7 @@ import androidx.autofill.inline.UiVersions
 import androidx.autofill.inline.v1.InlineSuggestionUi
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
+import io.openvault.app.ExternalAuthActivity
 import io.openvault.app.MainActivity
 import io.openvault.app.R
 import java.security.SecureRandom
@@ -569,7 +570,7 @@ class OpenVaultAutofillService : AutofillService() {
                 ramPendingAutofillSaveJson = pending.toString()
                 runCatching {
                     startActivity(
-                        Intent(this, MainActivity::class.java).apply {
+                        Intent(this, ExternalAuthActivity::class.java).apply {
                             // Locked: straight to the system-auth gate,
                             // which persists after unlock (the system
                             // save dialog already confirmed). Unlocked
@@ -703,7 +704,7 @@ class OpenVaultAutofillService : AutofillService() {
             fullRoute += (if (route.contains('?')) "&" else "?") +
                 "token=" + Uri.encode(token)
         }
-        val intent = Intent(this, MainActivity::class.java).apply {
+        val intent = Intent(this, ExternalAuthActivity::class.java).apply {
             // Unique action per route keeps PendingIntents distinct.
             // Deliberately NO data URI: a data URI is handed to
             // Flutter as a deep link and go_router threw

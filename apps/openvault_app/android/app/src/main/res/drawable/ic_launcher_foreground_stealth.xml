@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stealth Mono launcher icon: same dial as classic, monochrome
+         slate tile. Scaled like the classic foreground so the tile
+         keeps a comfortable margin inside the launcher mask. -->
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
+    <path android:pathData="M34,10 L74,10 A24,24 0 0,1 98,34 L98,74 A24,24 0 0,1 74,98 L34,98 A24,24 0 0,1 10,74 L10,34 A24,24 0 0,1 34,10 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="10"
+                android:endX="54"
+                android:endY="98"
+                android:type="linear">
+                <item android:color="#FF475569" android:offset="0" />
+                <item android:color="#FF1E293B" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,20 A34,34 0 1,1 53.99,20 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="30"
+                android:endX="78"
+                android:endY="78"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFCBD5E1" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,26 A28,28 0 1,1 53.99,26 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="54"
+                android:startY="26"
+                android:endX="54"
+                android:endY="82"
+                android:type="linear">
+                <item android:color="#FF64748B" android:offset="0" />
+                <item android:color="#FF334155" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#7394A3B8"
+        android:strokeWidth="2"
+        android:pathData="M54,31 A23,23 0 1,1 53.99,31 Z" />
+    <path android:pathData="M54,35 A19,19 0 1,1 53.99,35 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="40"
+                android:startY="40"
+                android:endX="68"
+                android:endY="68"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0" />
+                <item android:color="#FFE2E8F0" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M51.9,41.7 L56.1,41.7 A2.3,2.3 0 0,1 58.4,43.9 L58.4,52.5 L54.8,54.9 L58.4,57.1 L58.4,64.1 A2.3,2.3 0 0,1 56.1,66.3 L51.9,66.3 A2.3,2.3 0 0,1 49.6,64.1 L49.6,55 L53.4,52.6 L49.6,50.2 L49.6,43.9 A2.3,2.3 0 0,1 51.9,41.7 Z" />
+    </group>
+</vector>

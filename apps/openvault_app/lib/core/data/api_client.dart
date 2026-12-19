@@ -136,6 +136,7 @@ class OpenVaultApiClient {
   final String deviceIdentifier;
   String? _accessToken;
   String? _refreshToken;
+  Future<bool>? _refreshInFlight;
 
   String get baseUrl => _baseUrl;
   String? get accessToken => _accessToken;
@@ -345,7 +346,23 @@ class OpenVaultApiClient {
     return payload;
   }
 
-  Future<bool> refreshSession() async {
+  /// Single-flight: concurrent callers (unlock sync, Home storage
+  /// widget, Vault+ check) share one refresh. The server rotates
+  /// refresh tokens and treats a second use of the same token as
+  /// replay, revoking the whole session family — two parallel
+  /// refreshes after biometric unlock intermittently killed the
+  /// session and bounced the user back to the login screen.
+  Future<bool> refreshSession() {
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) return inFlight;
+    final future = _refreshSessionOnce();
+    _refreshInFlight = future;
+    return future.whenComplete(() {
+      if (identical(_refreshInFlight, future)) _refreshInFlight = null;
+    });
+  }
+
+  Future<bool> _refreshSessionOnce() async {
     final rt = _refreshToken;
     if (rt == null || rt.isEmpty) return false;
     try {
@@ -665,6 +682,8 @@ class OpenVaultApiClient {
       documentsQuotaBytes: readInt('documentsQuotaBytes'),
       vaultBytes: readInt('vaultBytes'),
       vaultItemCount: readInt('vaultItemCount'),
+      backupsBytes: readInt('backupsBytes'),
+      backupCount: readInt('backupCount'),
     );
   }
 
@@ -697,6 +716,18 @@ class OpenVaultApiClient {
         'recoveryEncryptedSafeKey': recoveryEncryptedSafeKey,
         'autoLockMinutes': autoLockMinutes,
       },
+    );
+  }
+
+  /// Verifier-mode Vault+ unlock (`POST /api/openvault/safe/unlock-attempt`).
+  /// The server only returns the wrapped Safe key after the client
+  /// proves the wrapping secret via its HMAC verifier; GET config
+  /// withholds it. Never log the verifier.
+  Future<Map<String, dynamic>> verifySafeUnlockAttempt(String verifier) {
+    return _requestJson(
+      'POST',
+      '/api/openvault/safe/unlock-attempt',
+      body: {'verifier': verifier},
     );
   }
 
@@ -770,6 +801,45 @@ class OpenVaultApiClient {
     return response.bodyBytes;
   }
 
+  /// Metadata-only update (`PUT /api/openvault/safe/items/:id`):
+  /// keeps the existing blob/thumbnail and per-file key untouched.
+  Future<Map<String, dynamic>> updateSafeItem({
+    required String id,
+    required String category,
+    required String encryptedMetadata,
+    required bool favorite,
+  }) {
+    return _requestJson(
+      'PUT',
+      '/api/openvault/safe/items/$id',
+      body: {
+        'category': category,
+        'encryptedMetadata': encryptedMetadata,
+        'favorite': favorite,
+      },
+    );
+  }
+
+  Future<Uint8List> downloadSafeItemThumbnail(String id) async {
+    final uri = Uri.parse('$_baseUrl/api/openvault/safe/items/$id/thumbnail');
+    final response = await _http
+        .get(
+          uri,
+          headers: {
+            if (_accessToken != null && _accessToken!.isNotEmpty)
+              'Authorization': 'Bearer $_accessToken',
+          },
+        )
+        .timeout(timeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(
+        statusCode: response.statusCode,
+        message: 'Safe thumbnail download failed (HTTP ${response.statusCode})',
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<void> deleteSafeItemPermanently(String id) async {
     await _requestJson('DELETE', '/api/openvault/safe/items/$id');
   }
@@ -778,7 +848,8 @@ class OpenVaultApiClient {
 /// Server-measured storage usage for the signed-in user.
 /// [documentsBytes] is Vault+ (R2 blobs/thumbnails + encrypted
 /// metadata), [vaultBytes] is the encrypted vault payloads in D1,
-/// [totalBytes] is their sum. [documentsQuotaBytes] is the Vault+
+/// [backupsBytes] is every backup object in R2, and [totalBytes]
+/// is their sum. [documentsQuotaBytes] is the Vault+
 /// per-user quota the server enforces on document uploads.
 class ServerStorageUsage {
   const ServerStorageUsage({
@@ -789,6 +860,8 @@ class ServerStorageUsage {
     required this.documentsQuotaBytes,
     required this.vaultBytes,
     required this.vaultItemCount,
+    this.backupsBytes = 0,
+    this.backupCount = 0,
   });
 
   final int totalBytes;
@@ -798,4 +871,6 @@ class ServerStorageUsage {
   final int documentsQuotaBytes;
   final int vaultBytes;
   final int vaultItemCount;
+  final int backupsBytes;
+  final int backupCount;
 }

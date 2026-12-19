@@ -38,6 +38,23 @@ abstract final class NativeAndroidBridge {
     }
   }
 
+  /// Fingerprint-only prompt (BIOMETRIC_STRONG on Android): face
+  /// unlock can never satisfy it, and there is no PIN fallback in
+  /// the prompt. Fails closed (false) on cancel/error/no strong
+  /// biometric enrolled. Non-Android returns false.
+  static Future<bool> authenticateFingerprint(String title) async {
+    try {
+      return await _channel.invokeMethod<bool>('authenticateFingerprint', {
+            'title': title,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<void> setFlagSecure(bool enabled) async {
     try {
       await _channel.invokeMethod<bool>('setFlagSecure', {'enabled': enabled});
@@ -66,22 +83,48 @@ abstract final class NativeAndroidBridge {
   /// [notifyOnClear] posts a generic system notification (no label,
   /// no secret) when the scheduled clear fires, even if the app was
   /// killed meanwhile; needs POST_NOTIFICATIONS on Android 13+.
-  static Future<void> copySensitive({
+  /// Returns true when native handled the copy. Callers must only
+  /// fall back to Flutter Clipboard.setData when this is false:
+  /// a Dart pre-copy is not flagged EXTRA_IS_SENSITIVE and can land
+  /// in OEM keyboard clipboard history before native re-copies it.
+  static Future<bool> copySensitive({
     required String label,
     required String value,
     int seconds = 30,
     bool notifyOnClear = false,
   }) async {
     try {
-      await _channel.invokeMethod<bool>('copySensitive', {
-        'label': label,
-        'value': value,
-        'seconds': seconds,
-        'notifyOnClear': notifyOnClear,
-      });
+      return await _channel.invokeMethod<bool>('copySensitive', {
+            'label': label,
+            'value': value,
+            'seconds': seconds,
+            'notifyOnClear': notifyOnClear,
+          }) ??
+          false;
     } on MissingPluginException {
-      // Widget test / desktop fallback already sets Clipboard.setData in Flutter.
-    } catch (_) {}
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Immediate native wipe: clearPrimaryClip plus cancelling the
+  /// pending alarm/notification. With [onlyIfValue], native skips
+  /// the wipe when a readable newer clip replaced the secret; when
+  /// the clip is unreadable (Android 10+ background read block) it
+  /// clears anyway. Returns false when native is unavailable, so
+  /// callers can fall back to Clipboard.setData('').
+  static Future<bool> clearClipboardNow({String? onlyIfValue}) async {
+    try {
+      return await _channel.invokeMethod<bool>('clearClipboardNow', {
+            'onlyIfValue': onlyIfValue,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Cancels any pending native clipboard-clear alarm (and its
@@ -169,12 +212,22 @@ abstract final class NativeAndroidBridge {
     } catch (_) {}
   }
 
-  static Future<void> setAppIcon(String iconId) async {
+  /// Switches the Android launcher alias (icon + label). Returns true
+  /// only when the native side confirms the switch; false on failure
+  /// so Settings does not pretend the icon changed. Missing plugin
+  /// (unit/widget tests, non-Android) counts as success because there
+  /// is no launcher to change there.
+  static Future<bool> setAppIcon(String iconId) async {
     try {
-      await _channel.invokeMethod<bool>('setAppIcon', {'iconId': iconId});
+      return await _channel.invokeMethod<bool>('setAppIcon', {
+            'iconId': iconId,
+          }) ??
+          false;
     } on MissingPluginException {
-      // No-op in unit/widget tests.
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<bool> isAutofillEnabled() async {

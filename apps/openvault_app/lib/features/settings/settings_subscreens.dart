@@ -949,9 +949,20 @@ class SettingsGeneralScreen extends ConsumerWidget {
                             child: Material(
                               color: Colors.transparent,
                               child: InkWell(
-                                onTap: () => ref
-                                    .read(authStateProvider.notifier)
-                                    .setAppIcon(ic),
+                                onTap: () async {
+                                  final switched = await ref
+                                      .read(authStateProvider.notifier)
+                                      .setAppIcon(ic);
+                                  if (!switched && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          l10n.settingsAppIconChangeFailed,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
                                 borderRadius: BorderRadius.circular(
                                   OvRadius.md,
                                 ),
@@ -974,10 +985,11 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       // Correct app icon: the real legacy
-                                      // OpenVault logo asset (same artwork
-                                      // as @mipmap/ic_launcher for all 3
-                                      // launcher aliases), not a generic
-                                      // shield glyph. Stealth renders it
+                                      // OpenVault logo asset, not a generic
+                                      // shield glyph. Each launcher alias
+                                      // has its own tile artwork (classic
+                                      // royal, stealth slate, Titan
+                                      // silver); stealth renders the dial
                                       // monochrome to match its alias.
                                       // Rounded-square tile like the
                                       // launcher icon, dial inside.
@@ -986,12 +998,19 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                         height: 44,
                                         padding: const EdgeInsets.all(4),
                                         decoration: BoxDecoration(
-                                          color:
-                                              ic ==
-                                                  OpenVaultAppIcon
-                                                      .stealthMonochrome
-                                              ? const Color(0xFF334155)
-                                              : const Color(0xFF1A56DB),
+                                          // Tile colors match each
+                                          // launcher alias artwork:
+                                          // classic royal, stealth
+                                          // slate, Titan silver.
+                                          color: switch (ic) {
+                                            OpenVaultAppIcon
+                                                .stealthMonochrome =>
+                                              const Color(0xFF334155),
+                                            OpenVaultAppIcon.auroraGlass =>
+                                              const Color(0xFF94A3B8),
+                                            OpenVaultAppIcon.classicRoyal =>
+                                              const Color(0xFF1A56DB),
+                                          },
                                           borderRadius: BorderRadius.circular(
                                             12,
                                           ),

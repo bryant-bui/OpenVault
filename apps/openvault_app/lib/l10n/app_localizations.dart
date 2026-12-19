@@ -851,7 +851,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusCaptureCamera.
   ///
   /// In vi, this message translates to:
-  /// **'Chụp RAM Camera'**
+  /// **'Quét tài liệu'**
   String get vaultPlusCaptureCamera;
 
   /// No description provided for @vaultPlusAddPhoto.
@@ -1528,6 +1528,12 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Biểu tượng'**
   String get settingsAppIcon2;
+
+  /// No description provided for @settingsAppIconChangeFailed.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chưa đổi được biểu tượng. Thử lại sau nhé.'**
+  String get settingsAppIconChangeFailed;
 
   /// No description provided for @settingsAppearance.
   ///
@@ -6211,7 +6217,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusFilesFolders.
   ///
   /// In vi, this message translates to:
-  /// **'{documentsLength} tệp · {foldersLength} thư mục'**
+  /// **'{documentsLength} tệp | {foldersLength} Thư mục'**
   String vaultPlusFilesFolders(int documentsLength, int foldersLength);
 
   /// No description provided for @vaultPlusFilesFolders2.
@@ -6285,6 +6291,24 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Khởi tạo SafeKey'**
   String get vaultPlusInitializeSafeKey;
+
+  /// No description provided for @vaultPlusCheckingSafeTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đang kiểm tra két Vault+'**
+  String get vaultPlusCheckingSafeTitle;
+
+  /// No description provided for @vaultPlusCheckingSafeBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đang xác nhận với máy chủ xem két của anh đã tồn tại chưa. Két và tài liệu hiện có không bị thay đổi.'**
+  String get vaultPlusCheckingSafeBody;
+
+  /// No description provided for @vaultPlusCheckingSafeFailed.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chưa kiểm tra được két trên máy chủ. Kiểm tra kết nối rồi thử lại — đừng khởi tạo két mới, két hiện có vẫn an toàn.'**
+  String get vaultPlusCheckingSafeFailed;
 
   /// No description provided for @vaultPlusInvalidRecoveryKey.
   ///
@@ -6861,6 +6885,18 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Ghi chú Vault+'**
   String get vaultPlusVaultNote;
+
+  /// No description provided for @vaultPlusCloudStorage.
+  ///
+  /// In vi, this message translates to:
+  /// **'Dung lượng đám mây'**
+  String get vaultPlusCloudStorage;
+
+  /// No description provided for @vaultPlusSecurityLockSync.
+  ///
+  /// In vi, this message translates to:
+  /// **'Bảo mật, khóa & đồng bộ'**
+  String get vaultPlusSecurityLockSync;
 
   /// No description provided for @vaultPlusVaultSettings.
   ///
@@ -8452,6 +8488,36 @@ abstract class AppLocalizations {
   /// **'Thử lại'**
   String get homeStorageRetry;
 
+  /// No description provided for @homeStorageTotal.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tổng trên máy chủ'**
+  String get homeStorageTotal;
+
+  /// No description provided for @homeStorageVaultData.
+  ///
+  /// In vi, this message translates to:
+  /// **'Dữ liệu kho mã hóa'**
+  String get homeStorageVaultData;
+
+  /// No description provided for @homeStorageBackups.
+  ///
+  /// In vi, this message translates to:
+  /// **'Bản sao lưu'**
+  String get homeStorageBackups;
+
+  /// No description provided for @homeStorageOpenVaultPlus.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mở Vault+'**
+  String get homeStorageOpenVaultPlus;
+
+  /// No description provided for @homeStorageOpenBackups.
+  ///
+  /// In vi, this message translates to:
+  /// **'Sao lưu & khôi phục'**
+  String get homeStorageOpenBackups;
+
   /// No description provided for @customizeServerStorage.
   ///
   /// In vi, this message translates to:
@@ -8481,6 +8547,18 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.'**
   String get settingsBackupDeleteFailed;
+
+  /// No description provided for @vaultPlusSearchDocumentsPhotos.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tài liệu, ảnh,...'**
+  String get vaultPlusSearchDocumentsPhotos;
+
+  /// No description provided for @vaultPlusLockVaultPlus.
+  ///
+  /// In vi, this message translates to:
+  /// **'Khóa Vault+'**
+  String get vaultPlusLockVaultPlus;
 }
 
 class _AppLocalizationsDelegate

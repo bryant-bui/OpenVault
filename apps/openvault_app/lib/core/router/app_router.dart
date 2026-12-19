@@ -21,6 +21,7 @@ import '../../features/tour/tour_specs.dart';
 import '../../features/vault/sync_conflict_screen.dart';
 import '../../features/vault/vault_bento_screen.dart';
 import '../../features/vault_plus/vault_plus_screen.dart';
+import '../../features/vault_plus/vault_plus_sheets.dart';
 import '../../features/vault_plus/vault_plus_subscreens.dart';
 import '../../features/watchtower/watchtower_screen.dart';
 import '../data/vault_item_models.dart';
@@ -31,6 +32,7 @@ import '../widgets/floating_pill_nav_bar.dart';
 import '../widgets/ov_animations.dart';
 import '../widgets/tour_coachmark_overlay.dart';
 import '../widgets/vault_door_reveal.dart';
+import 'tab_back_stack.dart';
 
 /// Standard pushed route: fade + slight slide-up + subtle scale
 /// (see [OvPageTransition]). Reverse plays the same transition backwards.
@@ -440,6 +442,30 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       vaultDoorRevealPending = false;
       _showDoorReveal = true;
     }
+    // Tabs are sibling routes switched with go(), so the system
+    // back swipe has no Navigator history to walk and used to
+    // exit the app from Vault+/Kho. Record the visit order;
+    // the door reveal marks a fresh unlock, which resets it.
+    TabBackStack.visit(widget.tab, freshUnlock: _showDoorReveal);
+  }
+
+  static String _tabRoute(MainTab tab) => switch (tab) {
+    MainTab.home => '/home',
+    MainTab.vaultPlus => '/vault-plus',
+    MainTab.items => '/items',
+  };
+
+  // Vault+ stays unlocked while switching tabs (Bùi 2026-12-19):
+  // it only locks via the explicit lock button, the auto-lock
+  // timer, sign-out, or when the app process fully exits.
+
+  /// System back at a tab root: walk the tab history backwards,
+  /// landing on Home last; only back on Home (empty history)
+  /// exits, which PopScope lets through via canPop.
+  void _handleTabBack() {
+    final target = TabBackStack.backTarget(widget.tab);
+    if (target == null || target == widget.tab) return;
+    context.go(_tabRoute(target));
   }
 
   @override
@@ -463,22 +489,18 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       backgroundMode: bgMode,
       backgroundEnabled: bgEnabled,
       onSelectTab: (next) {
-        if (tab == MainTab.vaultPlus && next != MainTab.vaultPlus) {
-          final safe = ref.read(vaultPlusStateProvider);
-          if (safe.isUnlocked && safe.lockOnExit) {
-            ref.read(vaultPlusStateProvider.notifier).lockSafe();
-          }
-        }
-        switch (next) {
-          case MainTab.home:
-            context.go('/home');
-          case MainTab.vaultPlus:
-            context.go('/vault-plus');
-          case MainTab.items:
-            context.go('/items');
-        }
+        context.go(_tabRoute(next));
       },
       onNewItem: () {
+        if (tab == MainTab.vaultPlus) {
+          // Stitch Vault+ · Add Document (Light): the + button in Vault+
+          // adds documents, not regular vault items. Only when unlocked;
+          // while locked the unlock screen is already showing.
+          if (ref.read(vaultPlusStateProvider).isUnlocked) {
+            showVaultPlusAddDocumentSheet(context, ref: ref);
+          }
+          return;
+        }
         showNewItemPickerSheet(context);
       },
       body: body,
@@ -492,17 +514,27 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
             )
           : null,
     );
-    if (!_showDoorReveal) return scaffold;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        scaffold,
-        VaultDoorRevealOverlay(
-          onFinished: () {
-            if (mounted) setState(() => _showDoorReveal = false);
-          },
-        ),
-      ],
+    final content = !_showDoorReveal
+        ? scaffold
+        : Stack(
+            fit: StackFit.expand,
+            children: [
+              scaffold,
+              VaultDoorRevealOverlay(
+                onFinished: () {
+                  if (mounted) setState(() => _showDoorReveal = false);
+                },
+              ),
+            ],
+          );
+    // Pushed pages/sheets above the tab pop first as usual;
+    // this only intercepts back at the tab root itself.
+    return PopScope(
+      canPop: TabBackStack.canExit(tab),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _handleTabBack();
+      },
+      child: content,
     );
   }
 }

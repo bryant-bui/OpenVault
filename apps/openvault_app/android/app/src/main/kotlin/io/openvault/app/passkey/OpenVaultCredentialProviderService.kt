@@ -25,6 +25,7 @@ import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.PasswordCredentialEntry
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
+import io.openvault.app.ExternalAuthActivity
 import io.openvault.app.MainActivity
 import io.openvault.app.autofill.AutofillSnapshot
 import io.openvault.app.autofill.OpenVaultAutofillService
@@ -292,7 +293,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
     }
 
     private fun unlockPendingIntent(): PendingIntent {
-        val intent = Intent(this, MainActivity::class.java).apply {
+        val intent = Intent(this, ExternalAuthActivity::class.java).apply {
             action = "io.openvault.app.action.CREDENTIAL_UNLOCK"
             putExtra(
                 MainActivity.EXTRA_OV_ROUTE,

@@ -8,7 +8,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -126,6 +125,7 @@ class AuthNotifier extends Notifier<AuthState> {
   // cleared on sign-out or when biometrics are disabled. After a process
   // restart it is gone and biometric unlock fails closed to password.
   String? _biometricCachedUserKeyB64;
+  bool _biometricUnlockInFlight = false;
   // Persistent biometric unlock (Bitwarden-style): the user key + refresh
   // token live only inside Android Keystore AES-GCM storage bound to a
   // strong biometric. Reading it shows the system prompt; the plaintext
@@ -148,6 +148,17 @@ class AuthNotifier extends Notifier<AuthState> {
         value: jsonEncode({
           'userKeyB64': _userKeyB64,
           'protectedUserKey': _protectedUserKey,
+          // Master-password verifier + KDF params, inside the same
+          // biometric-bound blob: without them a cold biometric unlock
+          // left verifyMasterPassword() unable to verify, so Vault+
+          // treated the correct master password as a Vault+ passphrase
+          // and the server rejected it as wrong.
+          'masterVerifier': _localMasterVerifier,
+          'kdfSalt': _localKdfSalt,
+          'kdf': _localKdf,
+          'kdfIterations': _localKdfIterations,
+          'kdfMemory': _localKdfMemory,
+          'kdfParallelism': _localKdfParallelism,
           'accessToken': api.accessToken,
           'refreshToken': api.refreshToken,
           'email': state.email,
@@ -158,6 +169,11 @@ class AuthNotifier extends Notifier<AuthState> {
       // Device without strong biometric: fail closed, password still works.
     }
   }
+
+  /// Re-persists the biometric blob after a session refresh rotated
+  /// the tokens, so the next cold biometric unlock does not replay
+  /// an already-invalidated refresh token (401 loop).
+  Future<void> persistBiometricSession() => _persistBiometricBlob();
 
   Future<void> _deleteBiometricBlob() async {
     try {
@@ -225,6 +241,10 @@ class AuthNotifier extends Notifier<AuthState> {
         appIcon: appIcon,
       );
       _api?.setServerUrl(loadedUrl);
+      // Heal launcher-alias drift (e.g. reinstall resets the enabled
+      // alias to classic while the stored choice says otherwise).
+      // The native side no-ops when the alias already matches.
+      unawaited(NativeAndroidBridge.setAppIcon(appIcon.id));
     } catch (_) {
       // Safe fallback under unit tests without SharedPreferences channel mock.
     }
@@ -305,10 +325,16 @@ class AuthNotifier extends Notifier<AuthState> {
     await _savePref((p) => p.setBool('ov_biometric_enabled', enabled));
   }
 
-  Future<void> setAppIcon(OpenVaultAppIcon icon) async {
+  /// Changes the launcher icon. The native alias switch runs first
+  /// and the choice is only stored when Android confirms it, so the
+  /// selected tile in Settings never claims an icon the launcher is
+  /// not actually showing. Returns whether the switch happened.
+  Future<bool> setAppIcon(OpenVaultAppIcon icon) async {
+    final switched = await NativeAndroidBridge.setAppIcon(icon.id);
+    if (!switched) return false;
     state = state.copyWith(appIcon: icon);
     await _savePref((p) => p.setString('ov_app_icon', icon.id));
-    await NativeAndroidBridge.setAppIcon(icon.id);
+    return true;
   }
 
   Future<void> setAutoLockMinutes(int minutes) async {
@@ -684,14 +710,37 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   Future<bool> unlockWithBiometrics({bool skipPromptForTest = false}) async {
+    // Double-tap / auto-prompt + tap must not run two unlock+sync
+    // rounds against the same session at once.
+    if (_biometricUnlockInFlight) return false;
+    _biometricUnlockInFlight = true;
+    try {
+      return await _unlockWithBiometricsOnce(
+        skipPromptForTest: skipPromptForTest,
+      );
+    } finally {
+      _biometricUnlockInFlight = false;
+    }
+  }
+
+  Future<bool> _unlockWithBiometricsOnce({
+    bool skipPromptForTest = false,
+  }) async {
     if (!state.biometricEnabled) return false;
     await (_loadPrefsFuture ?? Future<void>.value());
     var cached = _biometricCachedUserKeyB64;
-    if (!skipPromptForTest && cached != null && cached.isNotEmpty) {
-      // Warm lock: RAM key present, gate it behind the system prompt.
+    if (!skipPromptForTest) {
+      // Always prompt explicitly, warm or cold (Bùi 2026-12-19:
+      // tapping fingerprint entered with no verification). The
+      // Keystore blob read alone is NOT a prompt guarantee: its
+      // auth-validity window reuses a recent fingerprint (e.g.
+      // the main-vault unlock seconds earlier), so the read can
+      // succeed silently. This explicit BIOMETRIC_STRONG prompt
+      // (face excluded) also satisfies that validity window, so
+      // the blob read below does not prompt a second time.
       try {
-        final passed = await LocalAuthentication().authenticate(
-          localizedReason: 'Quét vân tay để mở kho',
+        final passed = await NativeAndroidBridge.authenticateFingerprint(
+          'Quét vân tay để mở kho',
         );
         if (!passed) return false;
       } catch (_) {
@@ -709,6 +758,13 @@ class AuthNotifier extends Notifier<AuthState> {
               (blob['serverUrl']?.toString() ?? '') == state.serverUrl) {
             cached = blob['userKeyB64']?.toString();
             _protectedUserKey = blob['protectedUserKey']?.toString();
+            _localMasterVerifier = blob['masterVerifier']?.toString();
+            _localKdfSalt = blob['kdfSalt']?.toString();
+            _localKdf = (blob['kdf'] as num?)?.toInt() ?? _localKdf;
+            _localKdfIterations =
+                (blob['kdfIterations'] as num?)?.toInt() ?? _localKdfIterations;
+            _localKdfMemory = (blob['kdfMemory'] as num?)?.toInt();
+            _localKdfParallelism = (blob['kdfParallelism'] as num?)?.toInt();
             api.setServerUrl(state.serverUrl);
             api.setAccessToken(blob['accessToken']?.toString());
             api.setRefreshToken(blob['refreshToken']?.toString());
@@ -731,18 +787,34 @@ class AuthNotifier extends Notifier<AuthState> {
         (api.accessToken == null || api.accessToken!.isEmpty)) {
       await api.refreshSession();
     }
-    state = state.copyWith(isUnlocked: true, clearError: true);
+    // Stay on the unlock screen until the server data is back.
+    // Flipping isUnlocked first mounted Home (storage widget etc.)
+    // while this sync was still running; those widgets refreshed
+    // the same session in parallel and, on any sync failure, the
+    // user saw Home flash open then bounce back here with an error.
+    state = state.copyWith(isBusy: true, clearError: true);
     if (isRemoteAuthenticated) {
       // Lock wiped items from RAM; restore them from the server.
       var synced = await ref.read(vaultStateProvider.notifier).triggerSyncNow();
       if (!synced && await api.refreshSession()) {
+        // Persist the rotated tokens immediately: if the retry below
+        // still fails, the blob must not replay the revoked token
+        // on the next biometric unlock.
+        await _persistBiometricBlob();
         synced = await ref.read(vaultStateProvider.notifier).triggerSyncNow();
-        if (synced) unawaited(_persistBiometricBlob());
       }
       if (!synced) {
+        // One retry for a transient network/5xx blip, same as sign-in.
+        await Future<void>.delayed(const Duration(seconds: 2));
+        synced = await ref.read(vaultStateProvider.notifier).triggerSyncNow();
+      }
+      if (!synced) {
+        final detail = ref.read(vaultStateProvider).syncStatus;
+        debugPrint('Biometric unlock sync failed: $detail');
         await _wipeEphemeralSecrets();
         state = state.copyWith(
           isUnlocked: false,
+          isBusy: false,
           lastError: 'Không tải được dữ liệu từ máy chủ. Kiểm tra mạng rồi thử lại, hoặc nhập mật khẩu chính.',
         );
         return false;
@@ -751,10 +823,12 @@ class AuthNotifier extends Notifier<AuthState> {
       await _wipeEphemeralSecrets();
       state = state.copyWith(
         isUnlocked: false,
+        isBusy: false,
         lastError: 'Phiên đăng nhập đã hết hạn, vui lòng nhập mật khẩu chính.',
       );
       return false;
     }
+    state = state.copyWith(isUnlocked: true, isBusy: false, clearError: true);
     return true;
   }
 
@@ -824,25 +898,69 @@ class AuthNotifier extends Notifier<AuthState> {
     });
   }
 
-  /// Verifies the user's master password off the UI thread. Fails closed if no
-  /// verifier or email is loaded in memory.
+  /// Verifies the user's master password off the UI thread.
+  ///
+  /// Fast path: compare against the in-RAM verifier captured at sign-in.
+  /// After a cold biometric unlock that verifier may be missing (blobs
+  /// written before it was persisted), so fall back to the legacy
+  /// Android check: fetch the account KDF parameters via prelogin,
+  /// derive the master key, and prove the password by unprotecting the
+  /// stored user key and matching it against the unlocked vault key.
+  /// Returning false merely because the verifier was not in RAM made
+  /// Vault+ treat the correct master password as a Vault+ passphrase,
+  /// which the server then rejected (and counted as a failed attempt).
   Future<bool> verifyMasterPassword(String password) async {
-    if (password.isEmpty ||
-        _localMasterVerifier == null ||
-        state.email.isEmpty) {
-      return false;
-    }
+    if (password.isEmpty || state.email.isEmpty) return false;
     try {
-      final candidate = await _deriveVerifierAsync(
+      if (_localMasterVerifier != null) {
+        final candidate = await _deriveVerifierAsync(
+          password: password,
+          email: state.email,
+          kdf: _localKdf,
+          kdfIterations: _localKdfIterations,
+          kdfMemory: _localKdfMemory,
+          kdfParallelism: _localKdfParallelism,
+          saltB64: _localKdfSalt,
+        );
+        return candidate == _localMasterVerifier;
+      }
+      if (!isRemoteServerUrl(state.serverUrl) ||
+          _protectedUserKey == null ||
+          _protectedUserKey!.isEmpty ||
+          _userKeyB64 == null ||
+          _userKeyB64!.isEmpty) {
+        return false;
+      }
+      api.setServerUrl(state.serverUrl);
+      final pre = await api.prelogin(state.email.trim());
+      final bridge = RustCryptoBridge.instance;
+      final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
         password: password,
-        email: state.email,
-        kdf: _localKdf,
-        kdfIterations: _localKdfIterations,
-        kdfMemory: _localKdfMemory,
-        kdfParallelism: _localKdfParallelism,
-        saltB64: _localKdfSalt,
+        email: state.email.trim().toLowerCase(),
+        kdf: pre.kdf,
+        kdfIterations: pre.kdfIterations,
+        kdfMemory: pre.kdfMemory,
+        kdfParallelism: pre.kdfParallelism,
+        saltB64: pre.kdfSalt,
       );
-      return candidate == _localMasterVerifier;
+      final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
+      final recovered = bridge.unprotectSymmetricKeyB64(
+        _protectedUserKey!,
+        stretched,
+      );
+      if (recovered != _userKeyB64) return false;
+      // Cache for the rest of the session and the biometric blob.
+      _localMasterVerifier = await bridge.deriveMasterPasswordHashAsync(
+        masterKeyB64: masterKeyB64,
+        password: password,
+      );
+      _localKdfSalt = pre.kdfSalt;
+      _localKdf = pre.kdf;
+      _localKdfIterations = pre.kdfIterations;
+      _localKdfMemory = pre.kdfMemory;
+      _localKdfParallelism = pre.kdfParallelism;
+      unawaited(_persistBiometricBlob());
+      return true;
     } catch (_) {
       return false;
     }
@@ -3760,14 +3878,24 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
         final next = state.remainingSeconds - 1;
         if (next <= 0) {
           timer.cancel();
-          try {
-            // Only wipe if the clip is still this secret; the user
-            // may have copied something else during the countdown.
-            final current = await Clipboard.getData(Clipboard.kTextPlain);
-            if (current?.text == value) {
-              await Clipboard.setData(const ClipboardData(text: ''));
-            }
-          } catch (_) {}
+          // Native wipe, not Clipboard.getData + setData(''): on
+          // Android 10+ a backgrounded app cannot read the clip, so
+          // getData returned null, the equality check failed, and
+          // the secret was never cleared once the user switched
+          // apps to paste. Native clears by hash when readable and
+          // clears anyway when unreadable; the exact alarm is the
+          // backstop if this timer is frozen/killed in background.
+          final handled = await NativeAndroidBridge.clearClipboardNow(
+            onlyIfValue: value,
+          );
+          if (!handled) {
+            try {
+              final current = await Clipboard.getData(Clipboard.kTextPlain);
+              if (current?.text == value) {
+                await Clipboard.setData(const ClipboardData(text: ''));
+              }
+            } catch (_) {}
+          }
           if (ref.mounted) {
             state = const ClipboardCountdownState();
           }
@@ -3780,9 +3908,12 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
         }
       });
     }
-    try {
-      await Clipboard.setData(ClipboardData(text: value));
-    } catch (_) {}
+    // No Dart Clipboard.setData pre-copy: it is not flagged
+    // EXTRA_IS_SENSITIVE, so OEM keyboard clipboard history could
+    // capture the secret before native re-copied it flagged, and
+    // clearing the primary clip never purges that history. Native
+    // copy below is the single copy; Dart is only the fallback
+    // when native is unavailable (tests / non-Android).
     var notify =
         settings.clipboardBannerEnabled && settings.notificationsEnabled;
     if (notify && !_askedNotificationPermission) {
@@ -3793,7 +3924,7 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
             'granted';
       }
     }
-    await NativeAndroidBridge.copySensitive(
+    final handled = await NativeAndroidBridge.copySensitive(
       label: label,
       value: value,
       seconds: settings.clipboardAutoClearEnabled ? clearSecs : 0,
@@ -3803,17 +3934,26 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
       // master notifications toggle.
       notifyOnClear: notify,
     );
+    if (!handled) {
+      try {
+        await Clipboard.setData(ClipboardData(text: value));
+      } catch (_) {}
+    }
   }
 
   Future<void> clearNow() async {
     _timer?.cancel();
     state = const ClipboardCountdownState();
-    // Drop the pending native alarm too, or it would fire later and
-    // could wipe (and notify about) whatever is copied next.
-    await NativeAndroidBridge.cancelClipboardClear();
-    try {
-      await Clipboard.setData(const ClipboardData(text: ''));
-    } catch (_) {}
+    // Native clearPrimaryClip, which also drops the pending alarm
+    // and notification. Writing an empty clip via Dart left the
+    // secret in OEM clipboard history and looked undeleted.
+    final handled = await NativeAndroidBridge.clearClipboardNow();
+    if (!handled) {
+      await NativeAndroidBridge.cancelClipboardClear();
+      try {
+        await Clipboard.setData(const ClipboardData(text: ''));
+      } catch (_) {}
+    }
   }
 }
 
@@ -4285,6 +4425,8 @@ String startTabRoute(String startTab) => switch (startTab) {
 class VaultPlusState {
   const VaultPlusState({
     this.isConfigured = false,
+    this.configStatusKnown = false,
+    this.isCheckingConfig = false,
     this.isUnlocked = false,
     this.biometricFetchEnabled = true,
     this.autoLockMinutes = 3,
@@ -4297,7 +4439,12 @@ class VaultPlusState {
     this.storageFilter = SafeStorageFilter.all,
     this.isGridView = true,
     this.documents = const [],
-    this.folders = const ['Legal & Tax', 'Identity Scans'],
+    // No seeded folders: Vault+ folders come from the server (the
+    // encrypted folderName in each document's metadata) plus folders
+    // created this session. Hardcoding starter folders here made
+    // deleted empty folders reappear on every app restart/sign-out,
+    // because clearAll()/build() reset state to this default.
+    this.folders = const [],
     this.selectedFolder,
     this.safeRecoveryCode,
     this.lastError,
@@ -4305,6 +4452,14 @@ class VaultPlusState {
   });
 
   final bool isConfigured;
+
+  /// False until the server (or local mode) has actually confirmed
+  /// whether a Vault+ safe exists. While unknown the UI must show a
+  /// checking/retry state — never the initialize-a-new-safe flow,
+  /// which an expired session (401) or a network error would
+  /// otherwise trigger for an existing safe.
+  final bool configStatusKnown;
+  final bool isCheckingConfig;
   final bool isUnlocked;
   final bool biometricFetchEnabled;
   final int autoLockMinutes;
@@ -4335,6 +4490,11 @@ class VaultPlusState {
           return switch (storageFilter) {
             SafeStorageFilter.all => true,
             SafeStorageFilter.favorites => doc.isFavorite,
+            SafeStorageFilter.idCard => doc.category == 'id_card',
+            SafeStorageFilter.passport => doc.category == 'passport',
+            SafeStorageFilter.finance => doc.category == 'financial',
+            // Folders are rendered as cards, not documents.
+            SafeStorageFilter.folders => false,
             SafeStorageFilter.documents =>
               doc.isPdf || (!doc.isImage && !doc.isQuickNote),
             SafeStorageFilter.photos => doc.isImage,
@@ -4346,6 +4506,8 @@ class VaultPlusState {
 
   VaultPlusState copyWith({
     bool? isConfigured,
+    bool? configStatusKnown,
+    bool? isCheckingConfig,
     bool? isUnlocked,
     bool? biometricFetchEnabled,
     int? autoLockMinutes,
@@ -4369,6 +4531,8 @@ class VaultPlusState {
   }) {
     return VaultPlusState(
       isConfigured: isConfigured ?? this.isConfigured,
+      configStatusKnown: configStatusKnown ?? this.configStatusKnown,
+      isCheckingConfig: isCheckingConfig ?? this.isCheckingConfig,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       biometricFetchEnabled:
           biometricFetchEnabled ?? this.biometricFetchEnabled,
@@ -4396,17 +4560,151 @@ class VaultPlusState {
 }
 
 class VaultPlusNotifier extends Notifier<VaultPlusState> {
-  // Strictly in-RAM E2EE safe key. Never persisted to disk in plaintext!
+  // In-RAM E2EE safe key. The biometric copy lives only inside
+  // Android Keystore storage bound to a strong biometric (same
+  // pattern as the main vault) — never plaintext on disk. Keeping
+  // it RAM-only made Vault+ fingerprint unlock fail whenever
+  // Android killed the process, which looked like instability.
   String? _safeKeyB64;
   String? _biometricCachedSafeKeyB64;
+  bool _biometricUnlockInFlight = false;
+  static const _biometricStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions.biometric(
+      enforceBiometrics: true,
+      biometricType: AndroidBiometricType.strongBiometricOnly,
+      biometricPromptTitle: 'Mở khóa Vault+',
+      biometricPromptSubtitle: 'Quét vân tay để mở Vault+',
+    ),
+  );
+  static const _biometricBlobKey = 'ov_vault_plus_biometric_v1';
+  static const _biometricPrefKey = 'ov_vault_plus_biometric_enabled';
+
+  Future<void> _loadBiometricPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final enabled = prefs.getBool(_biometricPrefKey);
+      if (!ref.mounted || enabled == null) return;
+      if (!enabled) {
+        _biometricCachedSafeKeyB64 = null;
+        unawaited(_deleteBiometricBlob());
+      }
+      if (state.biometricFetchEnabled != enabled) {
+        state = state.copyWith(biometricFetchEnabled: enabled);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistBiometricBlob() async {
+    final safeKey = _biometricCachedSafeKeyB64;
+    if (!state.biometricFetchEnabled || safeKey == null) return;
+    try {
+      final auth = ref.read(authStateProvider);
+      await _biometricStorage.write(
+        key: _biometricBlobKey,
+        value: jsonEncode({
+          'safeKeyB64': safeKey,
+          'email': auth.email,
+          'serverUrl': auth.serverUrl,
+        }),
+      );
+    } catch (_) {
+      // No strong biometric enrolled: fail closed to passphrase.
+    }
+  }
+
+  Future<void> _deleteBiometricBlob() async {
+    try {
+      await _biometricStorage.delete(key: _biometricBlobKey);
+    } catch (_) {}
+  }
+
+  void _cacheSafeKeyForBiometric(String safeKey) {
+    if (!state.biometricFetchEnabled) return;
+    _biometricCachedSafeKeyB64 = safeKey;
+    unawaited(_persistBiometricBlob());
+  }
   String? _recoveryEncryptedSafeKey;
   String? _recoverySaltB64;
   String? _passphraseVerifier;
   String? _passphraseSaltB64;
   String? _encryptedSafeKey;
 
+  // Server Vault+ config captured on sync (RAM only). Legacy Android
+  // configs are Argon2id + verifier mode: GET config withholds the
+  // wrapped Safe key, so unlock must prove the secret to
+  // POST /safe/unlock-attempt and use the server KDF parameters —
+  // hardcoding PBKDF2/600k and generating a random key when the
+  // wrapped key was withheld made every legacy document undecryptable
+  // ("Encrypted File" placeholders, blob MAC failures).
+  int _safeKdfType = 0;
+  int _safeKdfIterations = 600000;
+  int? _safeKdfMemory;
+  int? _safeKdfParallelism;
+  bool _pinVerifierEnabled = false;
+  int _recoveryKdfIterations = 100000;
+
+  /// Decrypted thumbnails, RAM only; cleared on lock/sign-out.
+  final Map<String, Uint8List> _thumbCache = {};
+
+  /// When the server Vault+ config was last captured. Unlock skips
+  /// re-fetching it while fresh (the entry sync just fetched it);
+  /// a stale config still forces a refresh before any KDF runs.
+  DateTime? _safeConfigCapturedAt;
+
+  /// In-flight thumbnail loads, deduped by document id, plus a
+  /// small concurrency gate: the grid builds every card at once,
+  /// and 29 simultaneous download+decrypt jobs used to flood the
+  /// network/Rust isolates right after unlock.
+  final Map<String, Future<Uint8List?>> _thumbInFlight = {};
+  int _thumbActive = 0;
+  final List<Completer<void>> _thumbWaiters = [];
+
+  /// Folder names known this session (RAM only): folders derived
+  /// from synced documents plus empty folders created/emptied here.
+  /// The server has no folder entity — a folder exists only as the
+  /// encrypted folderName inside document metadata — so an empty
+  /// folder can only be remembered locally for the session, and a
+  /// deleted folder must be removed here too or the next sync would
+  /// resurrect it from stale state. Cleared on sign-out/reset.
+  final Set<String> _knownFolders = {};
+
+  Map<String, dynamic> get _safeKdfConfig => {
+    'kdf': _safeKdfType,
+    'kdfIterations': _safeKdfIterations,
+    'kdfMemory': _safeKdfMemory,
+    'kdfParallelism': _safeKdfParallelism,
+  };
+
+  void _captureSafeConfig(Map<String, dynamic> cfg) {
+    String? cfgString(String key) {
+      final value = cfg[key];
+      return value is String && value.isNotEmpty ? value : null;
+    }
+
+    int? cfgInt(String key) => (cfg[key] as num?)?.toInt();
+    _passphraseSaltB64 = cfgString('passcodeSalt') ?? _passphraseSaltB64;
+    // In verifier mode the wrapped key is withheld (null): keep any
+    // previously obtained copy instead of erasing it.
+    _encryptedSafeKey =
+        cfgString('passcodeEncryptedSafeKey') ?? _encryptedSafeKey;
+    _recoverySaltB64 = cfgString('recoverySalt') ?? _recoverySaltB64;
+    _recoveryEncryptedSafeKey =
+        cfgString('recoveryEncryptedSafeKey') ?? _recoveryEncryptedSafeKey;
+    _safeKdfType = cfgInt('kdfType') ?? _safeKdfType;
+    _safeKdfIterations = cfgInt('kdfIterations') ?? _safeKdfIterations;
+    _safeKdfMemory = cfgInt('kdfMemory') ?? _safeKdfMemory;
+    _safeKdfParallelism = cfgInt('kdfParallelism') ?? _safeKdfParallelism;
+    _pinVerifierEnabled = cfg['pinVerifierEnabled'] == true;
+    _recoveryKdfIterations =
+        cfgInt('recoveryKdfIterations') ?? _recoveryKdfIterations;
+    _safeConfigCapturedAt = DateTime.now();
+  }
+
   @override
-  VaultPlusState build() => const VaultPlusState();
+  VaultPlusState build() {
+    unawaited(_loadBiometricPref());
+    return const VaultPlusState();
+  }
 
   void clearError() {
     if (state.lastError != null) {
@@ -4426,6 +4724,29 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return false;
   }
 
+  /// Adopts an already-configured server Vault+ instead of overwriting
+  /// it with a fresh safe key (which would orphan every existing
+  /// encrypted document). Keeps local documents, stays locked, and
+  /// lets the user unlock with the original passphrase/recovery key.
+  /// Encryption format is untouched: only the server-wrapped key
+  /// material is copied into RAM, exactly as syncSafeFromServer does.
+  void _adoptExistingSafeConfig(Map<String, dynamic> cfg) {
+    _captureSafeConfig(cfg);
+    _passphraseVerifier = null;
+    state = state.copyWith(
+      isConfigured: true,
+      configStatusKnown: true,
+      isCheckingConfig: false,
+      isUnlocked: false,
+      recoveryConfirmed: true,
+      isBusy: false,
+      lastError: 'vault_plus_already_configured',
+    );
+  }
+
+  static bool _safeConfigInitialized(Map<String, dynamic> cfg) =>
+      cfg['initialized'] == true || cfg['configured'] == true;
+
   /// Initializes Vault+ using a strong passphrase (>= 8 chars, recommended >= 20) — zero PIN.
   /// Runs heavy PBKDF2 key wrapping on a background Isolate to avoid Android ANR.
   Future<bool> setupPassphrase(
@@ -4441,6 +4762,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
+      // Refresh first: a stale local state (fresh install, cleared RAM,
+      // setup already done on this/another device) must not re-run
+      // setup over an existing Vault+. The server would 409
+      // already_initialized, and overwriting would orphan its data.
+      final authPreCheck = ref.read(authStateProvider.notifier);
+      if (authPreCheck.isRemoteAuthenticated) {
+        final existingCfg = await authPreCheck.api.fetchSafeConfig();
+        if (!ref.mounted) return false;
+        if (_safeConfigInitialized(existingCfg)) {
+          _adoptExistingSafeConfig(existingCfg);
+          return false;
+        }
+      }
       final bridge = RustCryptoBridge.instance;
       final safeKey = bridge.generateUserSymmetricKeyB64();
       final protected = await bridge.callAsync(
@@ -4469,31 +4803,74 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       final passSaltB64 = protected['saltB64']?.toString() ?? '';
       final passEncSafeKey = protected['encryptedSafeKey']?.toString() ?? '';
 
+      // Verifier mode from day one: the server then withholds the
+      // wrapped Safe key from GET config and only releases it after
+      // a successful unlock-attempt proof.
+      final verifierRes = await bridge.callAsync('derive_safe_pin_verifier', {
+        'secret': passphrase,
+        'saltB64': passSaltB64,
+        'config': const {'kdf': 0, 'kdfIterations': 600000},
+        'isPassphrase': true,
+      });
+      if (!ref.mounted) return false;
+
       final auth = ref.read(authStateProvider.notifier);
       if (auth.isRemoteAuthenticated) {
-        await auth.api.setupSafe(
-          kdfType: 0,
-          kdfIterations: 600000,
-          passcodeSalt: passSaltB64,
-          passcodeEncryptedSafeKey: passEncSafeKey,
-          recoverySalt: recSaltB64,
-          recoveryKdfIterations: 100000,
-          recoveryEncryptedSafeKey: recEncSafeKey,
-          autoLockMinutes: state.autoLockMinutes,
-        );
+        try {
+          await auth.api.setupSafe(
+            kdfType: 0,
+            kdfIterations: 600000,
+            passcodeSalt: passSaltB64,
+            passcodeEncryptedSafeKey: passEncSafeKey,
+            pinVerifierHash: verifierRes['verifierHashHex']?.toString(),
+            recoverySalt: recSaltB64,
+            recoveryKdfIterations: 100000,
+            recoveryEncryptedSafeKey: recEncSafeKey,
+            autoLockMinutes: state.autoLockMinutes,
+          );
+        } on ApiException catch (e) {
+          // Lost a setup race (another device/session configured
+          // Vault+ between the pre-check and this POST): refresh and
+          // adopt the server config instead of surfacing a raw 409
+          // or overwriting the existing safe.
+          final alreadyInitialized =
+              e.statusCode == 409 &&
+              (e.payload?['error'] == 'already_initialized' ||
+                  e.message.contains('already configured'));
+          if (!alreadyInitialized) rethrow;
+          final existingCfg = await auth.api.fetchSafeConfig();
+          if (!ref.mounted) return false;
+          if (_safeConfigInitialized(existingCfg)) {
+            _adoptExistingSafeConfig(existingCfg);
+          } else {
+            state = state.copyWith(
+              isBusy: false,
+              lastError: 'vault_plus_already_configured',
+            );
+          }
+          return false;
+        }
         if (!ref.mounted) return false;
       }
 
       _safeKeyB64 = safeKey;
       _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
+      if (!biometricEnabled) unawaited(_deleteBiometricBlob());
       _recoverySaltB64 = recSaltB64;
       _recoveryEncryptedSafeKey = recEncSafeKey;
       _passphraseSaltB64 = passSaltB64;
       _encryptedSafeKey = passEncSafeKey;
       _passphraseVerifier = passphrase;
+      _safeKdfType = 0;
+      _safeKdfIterations = 600000;
+      _safeKdfMemory = null;
+      _safeKdfParallelism = null;
+      _pinVerifierEnabled = auth.isRemoteAuthenticated;
 
       state = state.copyWith(
         isConfigured: true,
+        configStatusKnown: true,
+        isCheckingConfig: false,
         isUnlocked: true,
         biometricFetchEnabled: biometricEnabled,
         recoveryConfirmed: !requireRecoveryConfirmation,
@@ -4504,6 +4881,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         documents: const [],
         isBusy: false,
       );
+      unawaited(
+        SharedPreferences.getInstance().then(
+          (prefs) => prefs.setBool(_biometricPrefKey, biometricEnabled),
+        ),
+      );
+      if (biometricEnabled) unawaited(_persistBiometricBlob());
       return true;
     } catch (e) {
       if (ref.mounted) {
@@ -4534,7 +4917,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
-      final safeKey = _safeKeyB64 ?? bridge.generateUserSymmetricKeyB64();
+      // Fail closed: generating a fresh Safe key here would orphan
+      // every existing encrypted document.
+      final safeKey = _safeKeyB64;
+      if (safeKey == null) {
+        state = state.copyWith(isBusy: false, lastError: 'safe_locked');
+        return false;
+      }
       final protected = await bridge.callAsync(
         'protect_safe_key_with_passphrase',
         {
@@ -4546,9 +4935,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       if (!ref.mounted) return false;
       _safeKeyB64 = safeKey;
-      if (state.biometricFetchEnabled) {
-        _biometricCachedSafeKeyB64 = safeKey;
-      }
+      _cacheSafeKeyForBiometric(safeKey);
       _passphraseSaltB64 = protected['saltB64']?.toString();
       _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
       _passphraseVerifier = newPassphrase;
@@ -4623,9 +5010,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       if (!ref.mounted) return false;
       _safeKeyB64 = safeKey;
-      if (state.biometricFetchEnabled) {
-        _biometricCachedSafeKeyB64 = safeKey;
-      }
+      _cacheSafeKeyForBiometric(safeKey);
       _passphraseSaltB64 = protected['saltB64']?.toString();
       _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
       _passphraseVerifier = newPassphrase;
@@ -4651,6 +5036,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
       state = state.copyWith(
         isConfigured: true,
+        configStatusKnown: true,
+        isCheckingConfig: false,
         isUnlocked: true,
         recoveryConfirmed: true,
         failedAttempts: 0,
@@ -4715,6 +5102,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _passphraseVerifier = null;
     _passphraseSaltB64 = null;
     _encryptedSafeKey = null;
+    _knownFolders.clear();
+    unawaited(_deleteBiometricBlob());
     state = const VaultPlusState();
     return true;
   }
@@ -4728,8 +5117,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }) {
     if (biometricFetchEnabled == false) {
       _biometricCachedSafeKeyB64 = null;
+      unawaited(_deleteBiometricBlob());
     } else if (biometricFetchEnabled == true && _safeKeyB64 != null) {
       _biometricCachedSafeKeyB64 = _safeKeyB64;
+    }
+    if (biometricFetchEnabled != null) {
+      unawaited(
+        SharedPreferences.getInstance().then(
+          (prefs) => prefs.setBool(_biometricPrefKey, biometricFetchEnabled),
+        ),
+      );
     }
     state = state.copyWith(
       autoLockMinutes: autoLockMinutes,
@@ -4738,6 +5135,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       lockOnFailedAttempts: lockOnFailedAttempts,
       biometricFetchEnabled: biometricFetchEnabled,
     );
+    if (biometricFetchEnabled == true) unawaited(_persistBiometricBlob());
   }
 
   Future<bool> unlockWithPassphrase(String passphrase) async {
@@ -4758,26 +5156,197 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       return false;
     }
     state = state.copyWith(isBusy: true, clearError: true);
+    // Stage timing only (no secrets) so a slow unlock is diagnosable
+    // from logcat: config / masterVerify / verifierKdf / serverVerify
+    // / unprotectKdf.
+    final unlockWatch = Stopwatch()..start();
+    var stageMs = 0;
+    int lap() {
+      final now = unlockWatch.elapsedMilliseconds;
+      final delta = now - stageMs;
+      stageMs = now;
+      return delta;
+    }
+
     try {
-      if (_encryptedSafeKey != null && _passphraseSaltB64 != null) {
-        final res = await RustCryptoBridge.instance.callAsync(
-          'unprotect_safe_key_with_passphrase',
-          {
-            'encryptedSafeKey': _encryptedSafeKey!,
-            'passphrase': passphrase,
-            'saltB64': _passphraseSaltB64!,
-            'config': const {'kdf': 0, 'kdfIterations': 600000},
-          },
+      final auth = ref.read(authStateProvider.notifier);
+      // The entry sync already fetched the config seconds ago;
+      // re-fetching it here added a full round-trip before any KDF
+      // could start. Only refresh when missing/stale (>5 min), so a
+      // config changed on another device is still picked up and a
+      // cold start (nothing in RAM) behaves exactly as before.
+      final configFresh =
+          _safeConfigCapturedAt != null &&
+          DateTime.now().difference(_safeConfigCapturedAt!) <
+              const Duration(minutes: 5) &&
+          (_passphraseSaltB64?.isNotEmpty ?? false);
+      if (auth.isRemoteAuthenticated && !configFresh) {
+        // Refresh KDF/verifier parameters: a cold start has none in
+        // RAM, and legacy configs differ from Flutter-created ones.
+        final cfg = await auth.api.fetchSafeConfig();
+        if (!ref.mounted) return false;
+        if (_safeConfigInitialized(cfg)) _captureSafeConfig(cfg);
+      }
+      final configMs = lap();
+
+      // Speculative parallel KDF: the typed secret is almost always
+      // the Vault+ passphrase, but that is only known after the
+      // (expensive) master-password check. Start the Safe KDF with
+      // the passphrase now, in its own isolate, while the master
+      // check runs; if the master password does verify, the
+      // speculative result is discarded and the legacy secret path
+      // runs exactly as before. Fail-closed either way: nothing is
+      // sent to the server or unlocked from a speculative result
+      // until the master check has decided which secret applies.
+      Future<Map<String, dynamic>>? speculativeKdf;
+      final specSalt = _passphraseSaltB64;
+      if (specSalt != null && specSalt.isNotEmpty) {
+        if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
+          speculativeKdf = RustCryptoBridge.instance.callAsync(
+            'derive_safe_pin_verifier',
+            {
+              'secret': passphrase,
+              'saltB64': specSalt,
+              'config': _safeKdfConfig,
+              'isPassphrase': true,
+            },
+          );
+        } else if (_encryptedSafeKey != null && _encryptedSafeKey!.isNotEmpty) {
+          speculativeKdf = RustCryptoBridge.instance.callAsync(
+            'unprotect_safe_key_with_passphrase',
+            {
+              'encryptedSafeKey': _encryptedSafeKey,
+              'passphrase': passphrase,
+              'saltB64': specSalt,
+              'config': _safeKdfConfig,
+            },
+          );
+        }
+        // A discarded speculative failure must not surface as an
+        // unhandled async error; the real path re-runs and reports.
+        speculativeKdf?.ignore();
+      }
+
+      // Legacy Android Vault+ wraps the Safe key with a secret
+      // derived from the main vault user key, and the user proves
+      // the master password. Flutter-created Vault+ wraps it with
+      // the typed Vault+ passphrase. A typed master password that
+      // verifies against the account selects the legacy secret;
+      // anything else is treated as the Vault+ passphrase. (If a
+      // Vault+ passphrase happened to equal the master password,
+      // the legacy secret wins and the attempt fails closed.)
+      var secret = passphrase;
+      final userKeyB64 = auth.userKeyB64;
+      final masterVerified =
+          userKeyB64 != null &&
+          userKeyB64.isNotEmpty &&
+          await auth.verifyMasterPassword(passphrase);
+      if (masterVerified) {
+        secret = userKeyB64;
+        // Legacy secret wins: the speculative passphrase KDF is
+        // wrong for this path, discard it (already ignore()d).
+        speculativeKdf = null;
+      }
+      final masterMs = lap();
+      // Non-secret diagnostics only: which secret path was taken and
+      // the server KDF shape, so a rejected unlock is diagnosable
+      // from logcat without ever logging the password or keys.
+      debugPrint(
+        'Vault+ unlock: masterVerified=$masterVerified '
+        'pinVerifier=$_pinVerifierEnabled kdfType=$_safeKdfType '
+        'kdfIterations=$_safeKdfIterations kdfMemory=$_safeKdfMemory '
+        'kdfParallelism=$_safeKdfParallelism '
+        'hasSalt=${_passphraseSaltB64?.isNotEmpty == true} '
+        'configMs=$configMs masterMs=$masterMs '
+        'speculative=${speculativeKdf != null}',
+      );
+      if (!ref.mounted) return false;
+
+      var wrappedKey = _encryptedSafeKey;
+      var saltB64 = _passphraseSaltB64;
+      if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
+        // Verifier mode: GET config withholds the wrapped key. Prove
+        // the secret to the server; only then does it release it.
+        if (saltB64 == null || saltB64.isEmpty) {
+          throw StateError('vault_plus_key_unavailable');
+        }
+        final verifierRes =
+            await (speculativeKdf ??
+                RustCryptoBridge.instance.callAsync(
+                  'derive_safe_pin_verifier',
+                  {
+                    'secret': secret,
+                    'saltB64': saltB64,
+                    'config': _safeKdfConfig,
+                    'isPassphrase': true,
+                  },
+                ));
+        speculativeKdf = null;
+        if (!ref.mounted) return false;
+        final verifierMs = lap();
+        final resp = await auth.api.verifySafeUnlockAttempt(
+          verifierRes['verifierB64'].toString(),
+        );
+        debugPrint(
+          'Vault+ unlock timing: verifierKdfMs=$verifierMs '
+          'serverVerifyMs=${lap()}',
         );
         if (!ref.mounted) return false;
-        _safeKeyB64 = res['safeKeyB64']?.toString();
-      } else {
-        _safeKeyB64 = RustCryptoBridge.instance.generateUserSymmetricKeyB64();
+        if (resp['ok'] != true) {
+          final lockedUntilMs = (resp['lockedUntilMs'] as num?)?.toInt();
+          state = state.copyWith(
+            isBusy: false,
+            failedAttempts:
+                (resp['failedAttempts'] as num?)?.toInt() ??
+                state.failedAttempts + 1,
+            cooldownUntil: lockedUntilMs != null
+                ? DateTime.fromMillisecondsSinceEpoch(lockedUntilMs)
+                : null,
+            lastError: resp['recoveryRequired'] == true
+                ? 'vault_plus_recovery_required'
+                : 'wrong_passphrase',
+          );
+          return false;
+        }
+        wrappedKey = resp['passcodeEncryptedSafeKey']?.toString();
+        saltB64 = resp['passcodeSalt']?.toString() ?? saltB64;
+        _encryptedSafeKey = wrappedKey;
+        _passphraseSaltB64 = saltB64;
       }
-      if (state.biometricFetchEnabled && _safeKeyB64 != null) {
-        _biometricCachedSafeKeyB64 = _safeKeyB64;
+
+      // Fail closed: never invent a Safe key. A random key unlocks
+      // an empty-looking vault whose real documents can never be
+      // decrypted — that was the "Encrypted File" bug.
+      if (wrappedKey == null ||
+          wrappedKey.isEmpty ||
+          saltB64 == null ||
+          saltB64.isEmpty) {
+        throw StateError('vault_plus_key_unavailable');
       }
+      final res =
+          await (speculativeKdf ??
+              RustCryptoBridge.instance.callAsync(
+                'unprotect_safe_key_with_passphrase',
+                {
+                  'encryptedSafeKey': wrappedKey,
+                  'passphrase': secret,
+                  'saltB64': saltB64,
+                  'config': _safeKdfConfig,
+                },
+              ));
+      debugPrint(
+        'Vault+ unlock timing: unprotectKdfMs=${lap()} '
+        'totalMs=${unlockWatch.elapsedMilliseconds}',
+      );
+      if (!ref.mounted) return false;
+      final safeKey = res['safeKeyB64']?.toString() ?? '';
+      if (safeKey.isEmpty) throw StateError('vault_plus_key_unavailable');
+      _safeKeyB64 = safeKey;
+      _cacheSafeKeyForBiometric(safeKey);
       state = state.copyWith(
+        isConfigured: true,
+        configStatusKnown: true,
+        isCheckingConfig: false,
         isUnlocked: true,
         failedAttempts: 0,
         clearCooldown: true,
@@ -4785,6 +5354,25 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         isBusy: false,
       );
       return true;
+    } on ApiException catch (e) {
+      if (ref.mounted) {
+        final lockedUntilMs = (e.payload?['lockedUntilMs'] as num?)?.toInt();
+        state = state.copyWith(
+          isBusy: false,
+          failedAttempts:
+              (e.payload?['failedAttempts'] as num?)?.toInt() ??
+              state.failedAttempts,
+          cooldownUntil: lockedUntilMs != null
+              ? DateTime.fromMillisecondsSinceEpoch(lockedUntilMs)
+              : null,
+          lastError: e.statusCode == 423
+              ? 'vault_plus_recovery_required'
+              : e.statusCode == 429
+              ? 'cooldown_active'
+              : 'wrong_passphrase',
+        );
+      }
+      return false;
     } catch (e) {
       if (ref.mounted) {
         state = state.copyWith(isBusy: false, lastError: e.toString());
@@ -4793,24 +5381,84 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  /// Section 9.5 Fetch-on-Demand Biometric unlock flow (fail-closed).
-  bool unlockWithBiometrics({bool authenticated = false}) {
+  /// Biometric unlock (fail-closed), one explicit fingerprint
+  /// prompt always, warm or cold; the Keystore blob read after it
+  /// reuses that authentication instead of prompting again.
+  /// [authenticated] is for tests / injected authenticators.
+  Future<bool> unlockWithBiometrics({bool authenticated = false}) async {
     if (!state.isConfigured || !state.biometricFetchEnabled) return false;
+    if (_biometricUnlockInFlight) return false;
     if (state.isInCooldown) {
       state = state.copyWith(lastError: 'cooldown_active');
       return false;
     }
-    if (!authenticated || _biometricCachedSafeKeyB64 == null) {
-      state = state.copyWith(lastError: 'biometric_failed');
+    _biometricUnlockInFlight = true;
+    try {
+      var safeKey = _biometricCachedSafeKeyB64;
+      if (!authenticated) {
+        // Always prompt explicitly, warm or cold (Bùi 2026-12-19:
+        // after logging into OpenVault, tapping the Vault+
+        // fingerprint entered with no verification). The Keystore
+        // blob read alone is NOT a prompt guarantee: its
+        // auth-validity window reuses the fingerprint from the
+        // main-vault unlock seconds earlier, so the cold read
+        // succeeded silently. Fingerprint only: BIOMETRIC_STRONG,
+        // face excluded, native fails closed with no strong
+        // biometric enrolled. This prompt also satisfies the
+        // blob's validity window, so the read below does not
+        // prompt a second time.
+        final passed = await NativeAndroidBridge.authenticateFingerprint(
+          'Quét vân tay để mở Vault+',
+        );
+        if (!passed) {
+          state = state.copyWith(lastError: 'biometric_failed');
+          return false;
+        }
+      }
+      if (safeKey == null || safeKey.isEmpty) {
+        final raw = await _biometricStorage.read(key: _biometricBlobKey);
+        if (raw == null || raw.isEmpty) {
+          state = state.copyWith(lastError: 'biometric_failed');
+          return false;
+        }
+        final blob = jsonDecode(raw) as Map<String, dynamic>;
+        final auth = ref.read(authStateProvider);
+        final blobEmail = blob['email']?.toString() ?? '';
+        final blobServer = blob['serverUrl']?.toString() ?? '';
+        if ((blobEmail.isNotEmpty && blobEmail != auth.email) ||
+            (blobServer.isNotEmpty && blobServer != auth.serverUrl)) {
+          state = state.copyWith(lastError: 'biometric_failed');
+          return false;
+        }
+        safeKey = blob['safeKeyB64']?.toString();
+        if (safeKey == null || safeKey.isEmpty) {
+          state = state.copyWith(lastError: 'biometric_failed');
+          return false;
+        }
+        _biometricCachedSafeKeyB64 = safeKey;
+      }
+      if (!ref.mounted) return false;
+      _safeKeyB64 = safeKey;
+      state = state.copyWith(isUnlocked: true, clearError: true);
+      debugPrint('Vault+ biometric unlock: ok');
+      return true;
+    } catch (e) {
+      debugPrint('Vault+ biometric unlock failed: ${e.runtimeType}');
+      if (ref.mounted) {
+        state = state.copyWith(lastError: 'biometric_failed');
+      }
       return false;
+    } finally {
+      _biometricUnlockInFlight = false;
     }
-    _safeKeyB64 = _biometricCachedSafeKeyB64;
-    state = state.copyWith(isUnlocked: true, clearError: true);
-    return true;
   }
 
   void lockSafe() {
     _safeKeyB64 = null;
+    for (final thumb in _thumbCache.values) {
+      thumb.fillRange(0, thumb.length, 0);
+    }
+    _thumbCache.clear();
     state = state.copyWith(isUnlocked: false);
   }
 
@@ -4822,6 +5470,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _passphraseVerifier = null;
     _passphraseSaltB64 = null;
     _encryptedSafeKey = null;
+    _pinVerifierEnabled = false;
+    _safeConfigCapturedAt = null;
+    _knownFolders.clear();
+    unawaited(_deleteBiometricBlob());
+    for (final thumb in _thumbCache.values) {
+      thumb.fillRange(0, thumb.length, 0);
+    }
+    _thumbCache.clear();
     state = const VaultPlusState();
   }
 
@@ -4843,6 +5499,51 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     updateSettings(biometricFetchEnabled: enabled);
   }
 
+  String _newFileKeyB64() =>
+      base64Encode(List<int>.generate(32, (_) => Random.secure().nextInt(256)));
+
+  /// Encrypted-metadata JSON in the legacy SafeItemMetadata shape
+  /// (v/title/fileName/mimeType/category/folderName/notes/fileKeyB64/
+  /// thumbKeyB64/originalSize/originalSha256/expiresAt) plus the
+  /// Flutter-era fields, so legacy Android, the extension and this
+  /// app can all read each other's documents. The per-file key lives
+  /// only inside this SafeKey-encrypted metadata.
+  String _safeMetadataJson({
+    required String title,
+    required String mimeType,
+    required int byteLength,
+    required String category,
+    required String fileKeyB64,
+    String? folderId,
+    bool isQuickNote = false,
+    String? noteContent,
+    String? fileName,
+    String? thumbKeyB64,
+    String? notes,
+    String? expiresAt,
+    String? sha256Hex,
+  }) {
+    return jsonEncode({
+      'v': 1,
+      'title': title,
+      'fileName': fileName ?? title,
+      'mimeType': mimeType,
+      'category': category,
+      'folderName': ?folderId,
+      'notes': ?notes,
+      'fileKeyB64': fileKeyB64,
+      'thumbKeyB64': ?thumbKeyB64,
+      'originalSize': byteLength,
+      'originalSha256': sha256Hex ?? '',
+      'expiresAt': ?expiresAt,
+      // Flutter-era aliases.
+      'byteLength': byteLength,
+      'folderId': ?folderId,
+      'isQuickNote': isQuickNote,
+      'noteContent': ?noteContent,
+    });
+  }
+
   /// Encrypts camera/photo/PDF payload in RAM as `OVSF v1` before adding to safe index.
   void addEncryptedDocument({
     required String title,
@@ -4851,11 +5552,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     String? folderId,
     bool isQuickNote = false,
     String? noteContent,
+    String category = 'other',
   }) {
     final docId = 'safe-${DateTime.now().microsecondsSinceEpoch}';
+    final fileKeyB64 = _newFileKeyB64();
     if (_safeKeyB64 != null) {
-      final keyBytes = base64Decode(_safeKeyB64!);
-      final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
       RustCryptoBridge.instance.call('encrypt_safe_file_binary', {
         'plaintextB64': base64Encode(plainBytes),
         'fileKeyB64': fileKeyB64,
@@ -4876,37 +5577,122 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       isQuickNote: isQuickNote,
       noteContent: noteContent,
       digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
+      category: category,
+      fileName: title,
+      fileKeyB64: fileKeyB64,
     );
     state = state.copyWith(documents: [doc, ...state.documents]);
   }
 
-  /// Fetches Vault+ config and encrypted item list from `/api/openvault/safe/*`.
-  Future<bool> syncSafeFromServer() async {
-    if (_failIfRemoteSessionExpired()) return false;
-    final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) return true;
+  /// Runs [call]; on a 401 (expired access token, e.g. restored
+  /// from the biometric blob after an app update) refreshes the
+  /// session once, persists the rotated tokens, and retries.
+  Future<T> _withSessionRefresh<T>(Future<T> Function() call) async {
     try {
-      final cfg = await auth.api.fetchSafeConfig();
-      final configured = cfg['configured'] == true;
+      return await call();
+    } on ApiException catch (e) {
+      if (e.statusCode != 401) rethrow;
+      final auth = ref.read(authStateProvider.notifier);
+      if (!await auth.api.refreshSession()) rethrow;
+      unawaited(auth.persistBiometricSession());
+      return call();
+    }
+  }
+
+  /// Fetches Vault+ config and encrypted item list from `/api/openvault/safe/*`.
+  ///
+  /// Fail-closed on the configured flag: [VaultPlusState.configStatusKnown]
+  /// only becomes true once the server has answered. Any error
+  /// (401 after a failed refresh, timeout, 5xx) leaves it unknown so
+  /// the UI shows checking/retry instead of offering to initialize
+  /// a new safe over the existing one.
+  Future<bool> syncSafeFromServer() async {
+    if (_failIfRemoteSessionExpired()) {
+      state = state.copyWith(isCheckingConfig: false);
+      return false;
+    }
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) {
+      // Local/offline sandbox: there is no server safe to discover,
+      // so the local state is authoritative.
+      state = state.copyWith(configStatusKnown: true, isCheckingConfig: false);
+      return true;
+    }
+    state = state.copyWith(isCheckingConfig: true, clearError: true);
+    final syncWatch = Stopwatch()..start();
+    try {
+      // Once a safe is known to exist (post-unlock / re-entry), the
+      // config and item list are independent: fetch both at once
+      // instead of paying two sequential round-trips before any
+      // document can render. First discovery stays sequential so a
+      // not-yet-configured account never lists items.
+      List<dynamic>? prefetchedItems;
+      final Map<String, dynamic> cfg;
+      if (state.isConfigured) {
+        final both = await Future.wait<dynamic>([
+          _withSessionRefresh(auth.api.fetchSafeConfig),
+          _withSessionRefresh(auth.api.listSafeItems),
+        ]);
+        cfg = both[0] as Map<String, dynamic>;
+        prefetchedItems = both[1] as List<dynamic>;
+      } else {
+        cfg = await _withSessionRefresh(auth.api.fetchSafeConfig);
+      }
+      // Backend serializes this as `initialized` (serializeSafeConfig);
+      // `configured` is accepted for older/other backends. Reading only
+      // `configured` made an existing Vault+ look unconfigured, so the
+      // app offered setup again and the server answered 409
+      // already_initialized.
+      final configured =
+          cfg['initialized'] == true || cfg['configured'] == true;
       if (!configured) {
-        state = state.copyWith(isConfigured: false, documents: const []);
+        // The server positively confirmed there is no safe yet.
+        // Never wipe a locally unlocked safe on a stale/empty config
+        // response; only mark unconfigured when nothing is set up here.
+        state = state.copyWith(
+          isConfigured: state.isConfigured,
+          configStatusKnown: true,
+          isCheckingConfig: false,
+          documents: state.isConfigured ? state.documents : const [],
+        );
         return true;
       }
-      _passphraseSaltB64 = cfg['passcodeSalt']?.toString();
-      _encryptedSafeKey = cfg['passcodeEncryptedSafeKey']?.toString();
-      _recoverySaltB64 = cfg['recoverySalt']?.toString();
-      _recoveryEncryptedSafeKey = cfg['recoveryEncryptedSafeKey']?.toString();
-      final itemsRaw = await auth.api.listSafeItems();
-      final docs = <SafeDocumentItem>[];
+      _captureSafeConfig(cfg);
+      // Mark configured as soon as the server confirms it, before
+      // listing items: a failure below must not drop the UI back to
+      // the initialize-a-new-safe flow.
+      state = state.copyWith(isConfigured: true, configStatusKnown: true);
+      final List<dynamic> itemsRaw =
+          prefetchedItems ?? await _withSessionRefresh(auth.api.listSafeItems);
       final safeKey = _safeKeyB64;
+      // While locked we cannot decrypt metadata. Keep any already
+      // decrypted list instead of replacing it with placeholders;
+      // the post-unlock sync refreshes it for real.
+      if (safeKey == null && state.documents.isNotEmpty) {
+        state = state.copyWith(
+          isConfigured: true,
+          configStatusKnown: true,
+          isCheckingConfig: false,
+        );
+        return true;
+      }
+      final docs = <SafeDocumentItem>[];
+      var undecryptable = 0;
       for (final row in itemsRaw) {
         final id = row['id']?.toString() ?? '';
         String title = 'Encrypted File';
         String mimeType = 'application/octet-stream';
-        var byteLength = (row['blobBytes'] as num?)?.toInt() ?? 0;
+        var byteLength =
+            ((row['blobSizeBytes'] ?? row['blobBytes']) as num?)?.toInt() ?? 0;
         String? folderId;
         var isQuickNote = false;
         String? noteContent;
+        var category = row['category']?.toString() ?? 'other';
+        String? fileName;
+        String? fileKeyB64;
+        String? thumbKeyB64;
+        String? notes;
+        String? expiresAt;
         if (safeKey != null && row['encryptedMetadata'] != null) {
           try {
             final metaJson = RustCryptoBridge.instance.decryptStringAuto(
@@ -4916,11 +5702,28 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             final meta = jsonDecode(metaJson) as Map<String, dynamic>;
             title = meta['title']?.toString() ?? title;
             mimeType = meta['mimeType']?.toString() ?? mimeType;
-            byteLength = (meta['byteLength'] as num?)?.toInt() ?? byteLength;
-            folderId = meta['folderId']?.toString();
-            isQuickNote = meta['isQuickNote'] == true;
+            byteLength =
+                (meta['originalSize'] as num?)?.toInt() ??
+                (meta['byteLength'] as num?)?.toInt() ??
+                byteLength;
+            // Legacy field is folderName; Flutter-era is folderId.
+            folderId =
+                meta['folderName']?.toString() ?? meta['folderId']?.toString();
+            if (folderId != null && folderId.isEmpty) folderId = null;
+            // Legacy `notes` is an annotation, not the body: only
+            // Flutter quick notes carry isQuickNote/noteContent.
+            isQuickNote =
+                meta['isQuickNote'] == true || meta['noteContent'] != null;
             noteContent = meta['noteContent']?.toString();
-          } catch (_) {}
+            category = meta['category']?.toString() ?? category;
+            fileName = meta['fileName']?.toString();
+            fileKeyB64 = meta['fileKeyB64']?.toString();
+            thumbKeyB64 = meta['thumbKeyB64']?.toString();
+            notes = meta['notes']?.toString();
+            expiresAt = meta['expiresAt']?.toString();
+          } catch (_) {
+            undecryptable++;
+          }
         }
         docs.add(
           SafeDocumentItem(
@@ -4933,18 +5736,60 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             isFavorite: row['favorite'] == true,
             isQuickNote: isQuickNote,
             noteContent: noteContent,
+            category: category,
+            fileName: fileName,
+            fileKeyB64: fileKeyB64,
+            thumbKeyB64: thumbKeyB64,
+            hasThumbnail: row['hasThumbnail'] == true,
+            notes: notes,
+            expiresAt: expiresAt,
           ),
         );
       }
-      state = state.copyWith(isConfigured: true, documents: docs);
+      if (undecryptable > 0) {
+        // No titles/keys in the log — just the count, so a wrong-key
+        // unlock is diagnosable instead of silently placeholdered.
+        debugPrint(
+          'Vault+ sync: $undecryptable/${itemsRaw.length} item metadata '
+          'could not be decrypted with the current Safe key',
+        );
+      }
+      // Folders are derived from the synced documents (server truth)
+      // plus folders known this session (empty ones). Never union in
+      // stale state.folders: that resurrected deleted folders.
+      final folders = {..._knownFolders};
+      for (final d in docs) {
+        if (d.folderId != null && d.folderId!.isNotEmpty) {
+          folders.add(d.folderId!);
+        }
+      }
+      _knownFolders
+        ..clear()
+        ..addAll(folders);
+      state = state.copyWith(
+        isConfigured: true,
+        configStatusKnown: true,
+        isCheckingConfig: false,
+        documents: docs,
+        folders: folders.toList(growable: false),
+      );
+      debugPrint(
+        'Vault+ sync timing: items=${docs.length} '
+        'totalMs=${syncWatch.elapsedMilliseconds}',
+      );
       return true;
     } catch (e) {
-      state = state.copyWith(lastError: e.toString());
+      // Unknown stays unknown: keep configStatusKnown/isConfigured
+      // as they were so the UI retries instead of offering setup.
+      debugPrint('Vault+ config check failed: $e');
+      state = state.copyWith(isCheckingConfig: false, lastError: e.toString());
       return false;
     }
   }
 
   /// Encrypts metadata + binary payload as OVSF v1 and uploads to `/api/openvault/safe/items/:id/blob`.
+  /// Each document gets its own random file key (legacy format),
+  /// stored only inside the SafeKey-encrypted metadata.
   Future<SafeDocumentItem?> uploadEncryptedDocumentRemote({
     required String title,
     required String mimeType,
@@ -4969,19 +5814,24 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         folderId: folderId,
         isQuickNote: isQuickNote,
         noteContent: noteContent,
+        category: category,
       );
       return state.documents.first;
     }
     String? createdDocId;
     try {
-      final metaJson = jsonEncode({
-        'title': title,
-        'mimeType': mimeType,
-        'byteLength': plainBytes.length,
-        'folderId': ?folderId,
-        'isQuickNote': isQuickNote,
-        'noteContent': ?noteContent,
-      });
+      final fileKeyB64 = _newFileKeyB64();
+      final metaJson = _safeMetadataJson(
+        title: title,
+        mimeType: mimeType,
+        byteLength: plainBytes.length,
+        category: category,
+        fileKeyB64: fileKeyB64,
+        folderId: folderId ?? state.selectedFolder,
+        isQuickNote: isQuickNote,
+        noteContent: noteContent,
+        sha256Hex: crypto.sha256.convert(plainBytes).toString(),
+      );
       final encMeta = RustCryptoBridge.instance.encryptString(
         metaJson,
         safeKey,
@@ -4995,8 +5845,6 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         throw StateError('Server did not return Safe item id');
       }
       createdDocId = docId;
-      final keyBytes = base64Decode(safeKey);
-      final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
       final encBlob = await RustCryptoBridge.instance.callAsync(
         'encrypt_safe_file_binary',
         {
@@ -5021,6 +5869,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         isQuickNote: isQuickNote,
         noteContent: noteContent,
         digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
+        category: category,
+        fileName: title,
+        fileKeyB64: fileKeyB64,
       );
       state = state.copyWith(documents: [doc, ...state.documents]);
       return doc;
@@ -5035,6 +5886,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
+  /// Blob key for [doc]: its per-file key from encrypted metadata,
+  /// falling back to the Safe-key-derived key only for documents
+  /// created by the earlier Flutter build that used that scheme.
+  String _blobKeyB64(SafeDocumentItem? doc, String safeKey) {
+    final fileKey = doc?.fileKeyB64;
+    if (fileKey != null && fileKey.isNotEmpty) return fileKey;
+    final keyBytes = base64Decode(safeKey);
+    return base64Encode(keyBytes.sublist(0, 32));
+  }
+
   /// Downloads OVSF v1 blob from `/api/openvault/safe/items/:id/blob` and decrypts strictly in RAM.
   Future<Uint8List?> downloadEncryptedDocumentRemote(String docId) async {
     if (_failIfRemoteSessionExpired()) return null;
@@ -5047,13 +5908,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     if (!auth.isRemoteAuthenticated) return null;
     try {
       final ovsfBytes = await auth.api.downloadSafeItemBlob(docId);
-      final keyBytes = base64Decode(safeKey);
-      final fileKeyB64 = base64Encode(keyBytes.sublist(0, 32));
       final dec = await RustCryptoBridge.instance.callAsync(
         'decrypt_safe_file_binary',
         {
           'envelopeB64': base64Encode(ovsfBytes),
-          'fileKeyB64': fileKeyB64,
+          'fileKeyB64': _blobKeyB64(_docById(docId), safeKey),
           'itemId': docId,
           'kind': 'blob',
         },
@@ -5065,6 +5924,67 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
+  /// Decrypted thumbnail JPEG for [doc], RAM-cached until lock.
+  /// Returns null when the document has no thumbnail or it cannot
+  /// be fetched/decrypted — the card then shows its type icon.
+  Future<Uint8List?> downloadSafeThumbnail(SafeDocumentItem doc) {
+    final cached = _thumbCache[doc.id];
+    if (cached != null) return Future.value(cached);
+    if (!doc.hasThumbnail ||
+        doc.thumbKeyB64 == null ||
+        doc.thumbKeyB64!.isEmpty ||
+        _safeKeyB64 == null) {
+      return Future.value(null);
+    }
+    // Dedupe: folder preview + grid card for the same document
+    // used to download/decrypt it twice.
+    final inFlight = _thumbInFlight[doc.id];
+    if (inFlight != null) return inFlight;
+    final load = _loadSafeThumbnail(doc);
+    _thumbInFlight[doc.id] = load;
+    load.whenComplete(() => _thumbInFlight.remove(doc.id)).ignore();
+    return load;
+  }
+
+  Future<Uint8List?> _loadSafeThumbnail(SafeDocumentItem doc) async {
+    // At most 4 thumbnail download+decrypt jobs at once; the rest
+    // queue in RAM and their cards keep the type-icon placeholder,
+    // so the grid is usable immediately after unlock instead of
+    // competing with ~29 simultaneous jobs.
+    if (_thumbActive >= 4) {
+      final waiter = Completer<void>();
+      _thumbWaiters.add(waiter);
+      await waiter.future;
+    }
+    _thumbActive++;
+    try {
+      if (_safeKeyB64 == null) return null;
+      final auth = ref.read(authStateProvider.notifier);
+      if (!auth.isRemoteAuthenticated) return null;
+      final ovsfBytes = await auth.api.downloadSafeItemThumbnail(doc.id);
+      final dec = await RustCryptoBridge.instance.callAsync(
+        'decrypt_safe_file_binary',
+        {
+          'envelopeB64': base64Encode(ovsfBytes),
+          'fileKeyB64': doc.thumbKeyB64!,
+          'itemId': doc.id,
+          'kind': 'thumb',
+        },
+      );
+      if (_safeKeyB64 == null) return null;
+      final bytes = base64Decode(dec['plaintextB64'].toString());
+      _thumbCache[doc.id] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    } finally {
+      _thumbActive--;
+      if (_thumbWaiters.isNotEmpty) {
+        _thumbWaiters.removeAt(0).complete();
+      }
+    }
+  }
+
   void toggleFavoriteDocument(String id) {
     state = state.copyWith(
       documents: state.documents
@@ -5073,45 +5993,146 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     );
   }
 
-  void renameDocument(String id, String newTitle) {
+  /// Group 15 note/folder metadata sync.
+  ///
+  /// Uses `PUT /api/openvault/safe/items/:id` for the encrypted
+  /// metadata (title/folder/note/category/favorite), preserving the
+  /// blob, thumbnail and per-file key. When the body itself changed
+  /// (quick-note edit), the blob is re-encrypted under the same
+  /// per-file key and re-uploaded to the same item first. Title,
+  /// folder and note body never leave the device in plaintext.
+  /// Returns false and sets [VaultPlusState.lastError] on any
+  /// failure; callers revert their optimistic local change, so a
+  /// failed sync is never reported as success. Local-only accounts
+  /// (no remote session) keep the local edit as source of truth.
+  Future<bool> _syncSafeDocumentMetadata(
+    SafeDocumentItem updated, {
+    Uint8List? plainBytes,
+  }) async {
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) return true;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    try {
+      final fileKeyB64 = _blobKeyB64(updated, safeKey);
+      if (plainBytes != null) {
+        final encBlob = await RustCryptoBridge.instance.callAsync(
+          'encrypt_safe_file_binary',
+          {
+            'plaintextB64': base64Encode(plainBytes),
+            'fileKeyB64': fileKeyB64,
+            'itemId': updated.id,
+            'kind': 'blob',
+          },
+        );
+        await auth.api.uploadSafeItemBlob(
+          updated.id,
+          base64Decode(encBlob['envelopeB64'].toString()),
+        );
+      }
+      final metaJson = _safeMetadataJson(
+        title: updated.title,
+        mimeType: updated.mimeType,
+        byteLength: plainBytes?.length ?? updated.byteLength,
+        category: updated.category,
+        fileKeyB64: fileKeyB64,
+        folderId: updated.folderId,
+        isQuickNote: updated.isQuickNote,
+        noteContent: updated.noteContent,
+        fileName: updated.fileName,
+        thumbKeyB64: updated.thumbKeyB64,
+        notes: updated.notes,
+        expiresAt: updated.expiresAt,
+      );
+      final encMeta = RustCryptoBridge.instance.encryptString(
+        metaJson,
+        safeKey,
+      );
+      await auth.api.updateSafeItem(
+        id: updated.id,
+        category: updated.category,
+        encryptedMetadata: encMeta,
+        favorite: updated.isFavorite,
+      );
+      // Adopt the synced shape locally (same id, preserved keys).
+      _replaceLocalDoc(updated.copyWith(fileKeyB64: fileKeyB64));
+      state = state.copyWith(clearError: true);
+      return true;
+    } catch (e) {
+      state = state.copyWith(lastError: 'safe_sync_failed: $e');
+      return false;
+    }
+  }
+
+  SafeDocumentItem? _docById(String id) {
+    for (final d in state.documents) {
+      if (d.id == id) return d;
+    }
+    return null;
+  }
+
+  void _replaceLocalDoc(SafeDocumentItem doc) {
+    state = state.copyWith(
+      documents: [
+        for (final d in state.documents)
+          if (d.id == doc.id) doc else d,
+      ],
+    );
+  }
+
+  Future<bool> renameDocument(String id, String newTitle) async {
     final clean = newTitle.trim();
-    if (clean.isEmpty) return;
-    state = state.copyWith(
-      documents: state.documents
-          .map((d) => d.id == id ? d.copyWith(title: clean) : d)
-          .toList(growable: false),
-    );
+    final doc = _docById(id);
+    if (clean.isEmpty || doc == null) return false;
+    if (clean == doc.title) return true;
+    final updated = doc.copyWith(title: clean);
+    _replaceLocalDoc(updated);
+    final ok = await _syncSafeDocumentMetadata(updated);
+    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
+    return ok;
   }
 
-  void moveDocumentToFolder(String id, String? folderId) {
-    state = state.copyWith(
-      documents: state.documents
-          .map(
-            (d) => d.id == id
-                ? (folderId == null
-                      ? d.copyWith(clearFolder: true)
-                      : d.copyWith(folderId: folderId))
-                : d,
-          )
-          .toList(growable: false),
-    );
+  Future<bool> moveDocumentToFolder(String id, String? folderId) async {
+    final doc = _docById(id);
+    if (doc == null) return false;
+    if (doc.folderId == folderId) return true;
+    final updated = folderId == null
+        ? doc.copyWith(clearFolder: true)
+        : doc.copyWith(folderId: folderId);
+    if (folderId != null && folderId.isNotEmpty) {
+      _knownFolders.add(folderId);
+    }
+    _replaceLocalDoc(updated);
+    final ok = await _syncSafeDocumentMetadata(updated);
+    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
+    return ok;
   }
 
-  void updateDocumentNote(String id, String noteContent) {
-    state = state.copyWith(
-      documents: state.documents
-          .map(
-            (d) => d.id == id
-                ? d.copyWith(
-                    noteContent: noteContent,
-                    byteLength: d.isQuickNote
-                        ? utf8.encode(noteContent).length
-                        : d.byteLength,
-                  )
-                : d,
-          )
-          .toList(growable: false),
+  /// Quick-note edit: new body is synced as encrypted metadata +
+  /// encrypted blob (see [_syncSafeDocumentMetadata]). On failure the
+  /// previous body is restored locally and lastError is set.
+  Future<bool> updateDocumentNote(String id, String noteContent) async {
+    final doc = _docById(id);
+    if (doc == null) return false;
+    final updated = doc.copyWith(
+      noteContent: noteContent,
+      byteLength: doc.isQuickNote
+          ? utf8.encode(noteContent).length
+          : doc.byteLength,
     );
+    _replaceLocalDoc(updated);
+    final ok = await _syncSafeDocumentMetadata(
+      updated,
+      plainBytes: doc.isQuickNote
+          ? Uint8List.fromList(utf8.encode(noteContent))
+          : null,
+    );
+    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
+    return ok;
   }
 
   void toggleOfflineDocument(String id) {
@@ -5128,49 +6149,93 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   String? createFolder(String name) {
     final clean = name.trim();
     if (clean.isEmpty) return null;
-    if (!state.folders.contains(clean)) {
-      state = state.copyWith(folders: [...state.folders, clean]);
+    for (final f in state.folders) {
+      if (f.toLowerCase() == clean.toLowerCase()) return f;
     }
+    _knownFolders.add(clean);
+    state = state.copyWith(folders: [...state.folders, clean]);
     return clean;
   }
 
-  void renameFolder(String oldName, String newName) {
+  /// Renames a folder and syncs every contained document's encrypted
+  /// metadata. Partial failure keeps already-synced documents on the
+  /// new name, reverts the rest, lists both names and sets lastError.
+  Future<bool> renameFolder(String oldName, String newName) async {
     final clean = newName.trim();
-    if (clean.isEmpty || clean == oldName) return;
+    if (clean.isEmpty || clean == oldName) return false;
     final duplicate = state.folders.any(
       (f) => f != oldName && f.toLowerCase() == clean.toLowerCase(),
     );
-    if (duplicate) return;
-    final nextFolders = [
-      for (final f in state.folders)
-        if (f == oldName) clean else f,
-    ];
-    final nextDocs = [
+    if (duplicate) return false;
+    final affected = [
       for (final d in state.documents)
-        d.folderId == oldName ? d.copyWith(folderId: clean) : d,
+        if (d.folderId == oldName) d,
     ];
+    _knownFolders
+      ..remove(oldName)
+      ..add(clean);
     state = state.copyWith(
-      folders: nextFolders,
-      documents: nextDocs,
+      folders: [
+        for (final f in state.folders)
+          if (f == oldName) clean else f,
+      ],
+      documents: [
+        for (final d in state.documents)
+          d.folderId == oldName ? d.copyWith(folderId: clean) : d,
+      ],
       selectedFolder: state.selectedFolder == oldName
           ? clean
           : state.selectedFolder,
     );
+    var allOk = true;
+    for (final doc in affected) {
+      final ok = await _syncSafeDocumentMetadata(doc.copyWith(folderId: clean));
+      if (!ok) {
+        allOk = false;
+        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
+      }
+    }
+    if (!allOk) {
+      _knownFolders.addAll([oldName, clean]);
+      final folders = {...state.folders, oldName, clean}.toList();
+      state = state.copyWith(folders: folders);
+    }
+    return allOk;
   }
 
-  void deleteFolder(String name) {
-    final nextFolders = state.folders
-        .where((f) => f != name)
-        .toList(growable: false);
-    final nextDocs = [
+  /// Deletes a folder (documents move to root, per Stitch 044) and
+  /// syncs each moved document's encrypted metadata. Partial failure
+  /// keeps synced documents at root, restores the folder for the rest
+  /// and sets lastError.
+  Future<bool> deleteFolder(String name) async {
+    final affected = [
       for (final d in state.documents)
-        d.folderId == name ? d.copyWith(clearFolder: true) : d,
+        if (d.folderId == name) d,
     ];
+    _knownFolders.remove(name);
     state = state.copyWith(
-      folders: nextFolders,
-      documents: nextDocs,
+      folders: state.folders.where((f) => f != name).toList(growable: false),
+      documents: [
+        for (final d in state.documents)
+          d.folderId == name ? d.copyWith(clearFolder: true) : d,
+      ],
       clearFolder: state.selectedFolder == name,
     );
+    var allOk = true;
+    for (final doc in affected) {
+      final ok = await _syncSafeDocumentMetadata(
+        doc.copyWith(clearFolder: true),
+      );
+      if (!ok) {
+        allOk = false;
+        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
+      }
+    }
+    if (!allOk && !state.folders.contains(name)) {
+      _knownFolders.add(name);
+      state = state.copyWith(folders: [...state.folders, name]);
+    }
+    return allOk;
   }
 
   void deleteDocument(String id) {

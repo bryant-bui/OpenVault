@@ -407,7 +407,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusUnlockButton => 'Mở khóa Vault+';
 
   @override
-  String get vaultPlusCaptureCamera => 'Chụp RAM Camera';
+  String get vaultPlusCaptureCamera => 'Quét tài liệu';
 
   @override
   String get vaultPlusAddPhoto => 'Mã hóa Ảnh';
@@ -777,6 +777,10 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get settingsAppIcon2 => 'Biểu tượng';
+
+  @override
+  String get settingsAppIconChangeFailed =>
+      'Chưa đổi được biểu tượng. Thử lại sau nhé.';
 
   @override
   String get settingsAppearance => 'Chế độ hiển thị';
@@ -3383,7 +3387,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String vaultPlusFilesFolders(int documentsLength, int foldersLength) {
-    return '$documentsLength tệp · $foldersLength thư mục';
+    return '$documentsLength tệp | $foldersLength Thư mục';
   }
 
   @override
@@ -3428,6 +3432,17 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusInitializeSafeKey => 'Khởi tạo SafeKey';
+
+  @override
+  String get vaultPlusCheckingSafeTitle => 'Đang kiểm tra két Vault+';
+
+  @override
+  String get vaultPlusCheckingSafeBody =>
+      'Đang xác nhận với máy chủ xem két của anh đã tồn tại chưa. Két và tài liệu hiện có không bị thay đổi.';
+
+  @override
+  String get vaultPlusCheckingSafeFailed =>
+      'Chưa kiểm tra được két trên máy chủ. Kiểm tra kết nối rồi thử lại — đừng khởi tạo két mới, két hiện có vẫn an toàn.';
 
   @override
   String get vaultPlusInvalidRecoveryKey => 'Khóa khôi phục không hợp lệ';
@@ -3748,6 +3763,12 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusVaultNote => 'Ghi chú Vault+';
+
+  @override
+  String get vaultPlusCloudStorage => 'Dung lượng đám mây';
+
+  @override
+  String get vaultPlusSecurityLockSync => 'Bảo mật, khóa & đồng bộ';
 
   @override
   String get vaultPlusVaultSettings => 'Cài đặt Vault+';
@@ -4606,6 +4627,21 @@ class AppLocalizationsVi extends AppLocalizations {
   String get homeStorageRetry => 'Thử lại';
 
   @override
+  String get homeStorageTotal => 'Tổng trên máy chủ';
+
+  @override
+  String get homeStorageVaultData => 'Dữ liệu kho mã hóa';
+
+  @override
+  String get homeStorageBackups => 'Bản sao lưu';
+
+  @override
+  String get homeStorageOpenVaultPlus => 'Mở Vault+';
+
+  @override
+  String get homeStorageOpenBackups => 'Sao lưu & khôi phục';
+
+  @override
   String get customizeServerStorage => 'Dung lượng lưu trữ trên máy chủ';
 
   @override
@@ -4620,4 +4656,10 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get settingsBackupDeleteFailed =>
       'Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.';
+
+  @override
+  String get vaultPlusSearchDocumentsPhotos => 'Tài liệu, ảnh,...';
+
+  @override
+  String get vaultPlusLockVaultPlus => 'Khóa Vault+';
 }

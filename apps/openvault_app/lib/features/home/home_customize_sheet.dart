@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
@@ -59,18 +60,79 @@ class HomeLayoutState {
 }
 
 class HomeLayoutNotifier extends Notifier<HomeLayoutState> {
+  static const _orderKey = 'ov_home_layout_order';
+  static const _enabledKey = 'ov_home_layout_enabled';
+
+  bool _userChanged = false;
+
   @override
-  HomeLayoutState build() => HomeLayoutState.defaults();
+  HomeLayoutState build() {
+    _loadPersisted();
+    return HomeLayoutState.defaults();
+  }
+
+  Future<void> _loadPersisted() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final orderNames = prefs.getStringList(_orderKey);
+      final enabledNames = prefs.getStringList(_enabledKey);
+      if (_userChanged || orderNames == null || enabledNames == null) return;
+      HomeWidgetId? byName(String name) {
+        for (final id in HomeWidgetId.values) {
+          if (id.name == name) return id;
+        }
+        return null;
+      }
+
+      final order = <HomeWidgetId>[];
+      for (final name in orderNames) {
+        final id = byName(name);
+        if (id != null && !order.contains(id)) order.add(id);
+      }
+      for (final id in HomeLayoutState.defaults().order) {
+        if (!order.contains(id)) order.add(id);
+      }
+      final enabled = <HomeWidgetId>{};
+      for (final name in enabledNames) {
+        final id = byName(name);
+        if (id != null) enabled.add(id);
+      }
+      state = HomeLayoutState(
+        order: List<HomeWidgetId>.unmodifiable(order),
+        enabled: Set<HomeWidgetId>.unmodifiable(enabled),
+      );
+    } catch (_) {
+      // No SharedPreferences channel (tests): keep the defaults.
+    }
+  }
+
+  Future<void> _persist(HomeLayoutState layout) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _orderKey,
+        layout.order.map((id) => id.name).toList(),
+      );
+      await prefs.setStringList(
+        _enabledKey,
+        layout.enabled.map((id) => id.name).toList(),
+      );
+    } catch (_) {}
+  }
 
   void applyLayout(List<HomeWidgetId> order, Set<HomeWidgetId> enabled) {
+    _userChanged = true;
     state = HomeLayoutState(
       order: List<HomeWidgetId>.unmodifiable(order),
       enabled: Set<HomeWidgetId>.unmodifiable(enabled),
     );
+    _persist(state);
   }
 
   void resetDefaults() {
+    _userChanged = true;
     state = HomeLayoutState.defaults();
+    _persist(state);
   }
 }
 

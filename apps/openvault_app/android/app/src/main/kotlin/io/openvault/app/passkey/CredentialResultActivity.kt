@@ -36,6 +36,7 @@ import androidx.credentials.exceptions.domerrors.SecurityError
 import androidx.credentials.provider.PendingIntentHandler
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
+import io.openvault.app.ExternalAuthActivity
 import io.openvault.app.MainActivity
 import io.openvault.app.R
 import io.openvault.app.autofill.AutofillSnapshot
@@ -127,7 +128,7 @@ class CredentialResultActivity : Activity() {
         awaitingUnlock = true
         pausedSinceUnlockLaunch = false
         startActivity(
-            Intent(this, MainActivity::class.java).apply {
+            Intent(this, ExternalAuthActivity::class.java).apply {
                 this.action = "io.openvault.app.action.CREDENTIAL_UNLOCK"
                 putExtra(
                     MainActivity.EXTRA_OV_ROUTE,

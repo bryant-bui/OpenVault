@@ -1432,7 +1432,17 @@ class DeviceSession {
   final bool isCurrent;
 }
 
-enum SafeStorageFilter { all, favorites, documents, photos, notes }
+enum SafeStorageFilter {
+  all,
+  favorites,
+  idCard,
+  passport,
+  finance,
+  folders,
+  documents,
+  photos,
+  notes,
+}
 
 class SafeDocumentItem {
   const SafeDocumentItem({
@@ -1448,6 +1458,13 @@ class SafeDocumentItem {
     this.noteContent,
     this.previewTag,
     this.digestHex,
+    this.category = 'other',
+    this.fileName,
+    this.fileKeyB64,
+    this.thumbKeyB64,
+    this.hasThumbnail = false,
+    this.notes,
+    this.expiresAt,
   });
 
   final String id;
@@ -1463,6 +1480,20 @@ class SafeDocumentItem {
   final String? previewTag;
   final String? digestHex;
 
+  /// Legacy SafeItemMetadata fields (RAM only, never persisted in
+  /// plaintext): document category wire value, original file name,
+  /// per-file OVSF key, thumbnail key, notes and expiry. Legacy
+  /// Android encrypts every blob with its own random file key stored
+  /// inside the encrypted metadata — without [fileKeyB64] those
+  /// documents cannot be decrypted at all.
+  final String category;
+  final String? fileName;
+  final String? fileKeyB64;
+  final String? thumbKeyB64;
+  final bool hasThumbnail;
+  final String? notes;
+  final String? expiresAt;
+
   bool get isImage => mimeType.startsWith('image/');
   bool get isPdf => mimeType == 'application/pdf';
 
@@ -1474,6 +1505,13 @@ class SafeDocumentItem {
     bool? isOfflineReady,
     String? noteContent,
     int? byteLength,
+    String? category,
+    String? fileName,
+    String? fileKeyB64,
+    String? thumbKeyB64,
+    bool? hasThumbnail,
+    String? notes,
+    String? expiresAt,
   }) {
     return SafeDocumentItem(
       id: id,
@@ -1488,6 +1526,13 @@ class SafeDocumentItem {
       noteContent: noteContent ?? this.noteContent,
       previewTag: previewTag,
       digestHex: digestHex,
+      category: category ?? this.category,
+      fileName: fileName ?? this.fileName,
+      fileKeyB64: fileKeyB64 ?? this.fileKeyB64,
+      thumbKeyB64: thumbKeyB64 ?? this.thumbKeyB64,
+      hasThumbnail: hasThumbnail ?? this.hasThumbnail,
+      notes: notes ?? this.notes,
+      expiresAt: expiresAt ?? this.expiresAt,
     );
   }
 }

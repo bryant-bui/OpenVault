@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'l10n/app_localizations.dart';
@@ -190,11 +191,27 @@ class _OpenVaultAppState extends ConsumerState<OpenVaultApp>
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: router,
-      // Any pointer-down counts as activity for auto-lock.
-      builder: (context, child) => Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _noteUserActivity(),
-        child: child ?? const SizedBox.shrink(),
+      // Any pointer-down counts as activity for auto-lock. The
+      // AnnotatedRegion reasserts dark system icons on the light UI
+      // (Android dark mode otherwise flips them white/invisible);
+      // screens with a dark surface (camera/QR) can still override
+      // it with their own nested AnnotatedRegion.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: const SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: Brightness.dark,
+          statusBarBrightness: Brightness.light,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarDividerColor: Colors.transparent,
+          systemNavigationBarIconBrightness: Brightness.dark,
+          systemStatusBarContrastEnforced: false,
+          systemNavigationBarContrastEnforced: false,
+        ),
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (_) => _noteUserActivity(),
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }

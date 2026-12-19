@@ -15,7 +15,6 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
 import '../items/item_shared_widgets.dart';
-import '../../core/widgets/ov_animations.dart';
 
 class VaultSearchScreen extends ConsumerStatefulWidget {
   const VaultSearchScreen({super.key});
@@ -290,7 +289,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         ov: ov,
                         l10n: l10n,
                         vault: vault,
-                        safe: safe,
                         watchtower: watchtower,
                         recentChips: recentChips,
                       )
@@ -315,28 +313,9 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
     required OpenVaultThemeTokens ov,
     required AppLocalizations l10n,
     required VaultState vault,
-    required VaultPlusState safe,
     required WatchtowerSummary watchtower,
     required List<String> recentChips,
   }) {
-    final active = vault.activeItems;
-    final loginCount = active
-        .where((i) => i.kind == VaultItemKind.login)
-        .length;
-    final bankCount = active
-        .where((i) => i.kind == VaultItemKind.bankAccount)
-        .length;
-    final cardCount = active
-        .where(
-          (i) =>
-              i.kind == VaultItemKind.paymentCard ||
-              i.kind == VaultItemKind.membershipCard,
-        )
-        .length;
-    final cryptoCount = active
-        .where((i) => i.kind == VaultItemKind.cryptoWallet)
-        .length;
-
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         OvSpacing.pageMargin,
@@ -441,138 +420,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                 ),
             ],
           ),
-
-        const SizedBox(height: OvSpacing.gutterLg),
-
-        // Browse by Category (2x3 Bento Grid)
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
-                l10n.searchBrowseByCategory,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Text(
-              l10n.favoritesCountItems(active.length),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: ov.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: OvSpacing.gutterSm),
-        Row(
-          children: [
-            Expanded(
-              child: _CategoryTile(
-                icon: Symbols.key,
-                bg: ov.primaryContainer,
-                fg: ov.onPrimary,
-                title: l10n.favoritesLogins,
-                count: l10n.favoritesCountItems(loginCount),
-                ov: ov,
-                onTap: () {
-                  ref
-                      .read(vaultStateProvider.notifier)
-                      .setSelectedKindFilter(VaultItemKind.login);
-                  context.go('/items');
-                },
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Expanded(
-              child: _CategoryTile(
-                icon: Symbols.pin,
-                bg: ov.secondaryContainer.withValues(alpha: 0.45),
-                fg: ov.primary,
-                title: l10n.searchTwoFaCodes,
-                count: l10n.searchCountCodes(vault.totpItems.length),
-                ov: ov,
-                onTap: () => context.push('/totp'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: OvSpacing.gutterSm),
-        Row(
-          children: [
-            Expanded(
-              child: _CategoryTile(
-                icon: Symbols.account_balance,
-                bg: ov.successSoft,
-                fg: ov.success,
-                title: l10n.searchBanks,
-                count: l10n.searchCountAccounts(bankCount),
-                ov: ov,
-                onTap: () {
-                  ref
-                      .read(vaultStateProvider.notifier)
-                      .setSelectedKindFilter(VaultItemKind.bankAccount);
-                  context.go('/items');
-                },
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Expanded(
-              child: _CategoryTile(
-                icon: Symbols.credit_card,
-                bg: ov.accentSoft,
-                fg: ov.primary,
-                title: l10n.favoritesCards,
-                count: l10n.searchCountCards(cardCount),
-                ov: ov,
-                onTap: () {
-                  ref
-                      .read(vaultStateProvider.notifier)
-                      .setSelectedKindFilter(VaultItemKind.paymentCard);
-                  context.go('/items');
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: OvSpacing.gutterSm),
-        Row(
-          children: [
-            Expanded(
-              child: _CategoryTile(
-                icon: Symbols.currency_bitcoin,
-                bg: ov.warningSoft,
-                fg: ov.warning,
-                title: l10n.searchCrypto,
-                count: l10n.searchCountWallets(cryptoCount),
-                ov: ov,
-                onTap: () {
-                  ref
-                      .read(vaultStateProvider.notifier)
-                      .setSelectedKindFilter(VaultItemKind.cryptoWallet);
-                  context.go('/items');
-                },
-              ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Expanded(
-              child: _CategoryTile(
-                icon: Symbols.shield_lock,
-                fillIcon: true,
-                bg: ov.primary,
-                fg: ov.onPrimary,
-                title: 'Vault+',
-                count: !safe.isUnlocked
-                    ? (l10n.searchLocked)
-                    : (l10n.searchCountDocs(safe.documents.length)),
-                ov: ov,
-                onTap: () => context.go('/vault-plus'),
-              ),
-            ),
-          ],
-        ),
 
         const SizedBox(height: OvSpacing.gutterLg),
 
@@ -1393,104 +1240,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile({
-    required this.icon,
-    this.fillIcon = false,
-    required this.bg,
-    required this.fg,
-    required this.title,
-    required this.count,
-    required this.ov,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final bool fillIcon;
-  final Color bg;
-  final Color fg;
-  final String title;
-  final String count;
-  final OpenVaultThemeTokens ov;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return OvPressable(
-      pressedScale: 0.98,
-      child: Container(
-        decoration: BoxDecoration(
-          color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          boxShadow: [
-            BoxShadow(
-              color: ov.secondary.withValues(alpha: 0.14),
-              blurRadius: 32,
-              offset: const Offset(0, 14),
-            ),
-          ],
-        ),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(OvSpacing.gutterMd),
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: bg,
-                      borderRadius: BorderRadius.circular(OvRadius.standard),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      fill: fillIcon ? 1.0 : 0.0,
-                      color: fg,
-                    ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelLarge,
-                        ),
-                        Text(
-                          count,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: ov.onSurfaceVariant,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );

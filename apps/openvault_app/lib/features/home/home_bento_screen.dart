@@ -6,8 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/crypto/rust_crypto_bridge.dart';
+import '../../core/data/api_client.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
@@ -99,6 +101,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   String? _selectedFolderId;
   bool _recentExpanded = true;
   bool _frequentExpanded = true;
+  bool _widgetExpandTouched = false;
   int _totpIndex = 0;
   int _favPage = 0;
   int _scrubIndex = 4;
@@ -122,6 +125,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   @override
   void initState() {
     super.initState();
+    _loadWidgetExpandState();
     _remainingSeconds = _computeRemaining();
     _totpTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -145,6 +149,37 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   int _computeRemaining() {
     final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     return 30 - (nowSec % 30);
+  }
+
+  Future<void> _loadWidgetExpandState() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || _widgetExpandTouched) return;
+      setState(() {
+        _recentExpanded = prefs.getBool('ov_home_recent_expanded') ?? true;
+        _frequentExpanded =
+            prefs.getBool('ov_home_frequent_expanded') ?? true;
+      });
+    } catch (_) {}
+  }
+
+  void _toggleRecentExpanded() {
+    _widgetExpandTouched = true;
+    setState(() => _recentExpanded = !_recentExpanded);
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setBool('ov_home_recent_expanded', _recentExpanded))
+        .catchError((_) => false);
+  }
+
+  void _toggleFrequentExpanded() {
+    _widgetExpandTouched = true;
+    setState(() => _frequentExpanded = !_frequentExpanded);
+    SharedPreferences.getInstance()
+        .then(
+          (prefs) =>
+              prefs.setBool('ov_home_frequent_expanded', _frequentExpanded),
+        )
+        .catchError((_) => false);
   }
 
   String? _totpCodeFor(VaultItem? item) {
@@ -580,6 +615,144 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     if (text.endsWith('.0')) text = text.substring(0, text.length - 2);
     if (locale.startsWith('vi')) text = text.replaceAll('.', ',');
     return '$text $unit';
+  }
+
+  /// Storage tile tap: breakdown sheet (Vault+ documents / vault data /
+  /// backups) instead of jumping straight into Vault+, so the total is
+  /// explained and the user picks where to go next.
+  void _showStorageDetail(ServerStorageUsage? usage) {
+    final l10n = context.l10n;
+    final locale = Localizations.localeOf(context).languageCode;
+    Widget row(IconData icon, String label, int bytes, String? sub) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon,
+                size: 22, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600)),
+                  if (sub != null)
+                    Text(sub,
+                        style: TextStyle(
+                            fontSize: 12,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            Text(_formatStorageBytes(bytes, locale),
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700)),
+          ],
+        ),
+      );
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurfaceVariant
+                        .withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(l10n.homeServerStorage,
+                  style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              if (usage == null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Text(l10n.homeStorageError,
+                      style: TextStyle(
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant)),
+                )
+              else ...[
+                row(Symbols.cloud, l10n.homeStorageTotal, usage.totalBytes,
+                    null),
+                row(
+                  Symbols.folder,
+                  l10n.homeStorageDocuments,
+                  usage.documentsBytes,
+                  '${usage.documentCount} · ${l10n.homeStorageUsedOfQuota(_formatStorageBytes(usage.documentsR2Bytes, locale), _formatStorageBytes(usage.documentsQuotaBytes, locale))}',
+                ),
+                row(Symbols.lock, l10n.homeStorageVaultData,
+                    usage.vaultBytes, '${usage.vaultItemCount}'),
+                row(Symbols.backup, l10n.homeStorageBackups,
+                    usage.backupsBytes, '${usage.backupCount}'),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        context.push('/vault-plus');
+                      },
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          l10n.homeStorageOpenVaultPlus,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop();
+                        context.push('/settings/backup');
+                      },
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          l10n.homeStorageOpenBackups,
+                          maxLines: 1,
+                          softWrap: false,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _triggerHeroRescan() {
@@ -2563,7 +2736,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   borderRadius: BorderRadius.circular(OvRadius.xl),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(OvRadius.xl),
-                    onTap: () => context.push('/vault-plus'),
+                    onTap: () =>
+                        _showStorageDetail(storageAsync.asData?.value),
                     child: CustomPaint(
                       painter: _StorageRadarPainter(dotColor: ov.onPrimary),
                       child: Padding(
@@ -2870,9 +3044,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                 ov: ov,
                                 l10n: l10n,
                                 expanded: _frequentExpanded,
-                                onTap: () => setState(
-                                  () => _frequentExpanded = !_frequentExpanded,
-                                ),
+                                onTap: _toggleFrequentExpanded,
                               ),
                             ],
                           ),
@@ -2970,9 +3142,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   ov: ov,
                                   l10n: l10n,
                                   expanded: _recentExpanded,
-                                  onTap: () => setState(
-                                    () => _recentExpanded = !_recentExpanded,
-                                  ),
+                                  onTap: _toggleRecentExpanded,
                                 ),
                               ],
                             ),

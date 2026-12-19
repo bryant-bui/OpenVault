@@ -7,6 +7,15 @@
     <!-- Clipboard-clear / reminder notifications (runtime-requested
          on Android 13+ only when the user enables them in Settings). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Exact alarm so a copied secret is wiped at the promised
+         timeout even in Doze / screen-off; the old inexact alarm
+         could be deferred far past it. NOTE: USE_EXACT_ALARM is
+         policy-restricted on Google Play (alarm-clock/calendar
+         apps); if OpenVault is ever Play-published, swap this for
+         SCHEDULE_EXACT_ALARM plus a settings prompt. The receiver
+         already falls back to inexact allow-while-idle when exact
+         alarms are unavailable. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
@@ -19,6 +28,32 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:screenOrientation="portrait"
+            android:launchMode="singleTask"
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+        </activity>
+
+        <!-- External autofill/passkey/save flows (dataset auth,
+             picker, credential unlock). Same Flutter UI/engine as
+             MainActivity, but a separate activity excluded from
+             recents: it joins the calling app task (dataset-auth
+             result delivery) or its own transient task, finishes
+             back to the caller, and never appears as a second
+             OpenVault card in recents. MainActivity above is
+             singleTask with the default task affinity, so the app
+             itself always has exactly one task. -->
+        <activity
+            android:name=".ExternalAuthActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
@@ -36,6 +71,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:label="OpenVault"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -48,7 +84,8 @@
             android:name=".LauncherStealthMono"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_stealth"
+            android:roundIcon="@mipmap/ic_launcher_stealth_round"
             android:label="Notes Vault"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -61,7 +98,8 @@
             android:name=".LauncherAuroraGlass"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_aurora"
+            android:roundIcon="@mipmap/ic_launcher_aurora_round"
             android:label="OpenVault+"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -112,6 +150,7 @@
         <activity
             android:name=".passkey.CredentialResultActivity"
             android:exported="false"
+            android:screenOrientation="portrait"
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />

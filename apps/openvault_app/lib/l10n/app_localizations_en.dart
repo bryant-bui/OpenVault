@@ -774,6 +774,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAppIcon2 => 'Icon';
 
   @override
+  String get settingsAppIconChangeFailed =>
+      'Could not change the icon. Please try again.';
+
+  @override
   String get settingsAppearance => 'Appearance';
 
   @override
@@ -3376,7 +3380,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String vaultPlusFilesFolders(int documentsLength, int foldersLength) {
-    return '$documentsLength files · $foldersLength folders';
+    return '$documentsLength files | $foldersLength Folders';
   }
 
   @override
@@ -3421,6 +3425,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusInitializeSafeKey => 'Initialize SafeKey';
+
+  @override
+  String get vaultPlusCheckingSafeTitle => 'Checking your Vault+ safe';
+
+  @override
+  String get vaultPlusCheckingSafeBody =>
+      'Confirming with the server whether your safe already exists. Your existing safe and documents are not changed.';
+
+  @override
+  String get vaultPlusCheckingSafeFailed =>
+      'Could not check your safe on the server. Check your connection and try again — do not initialize a new safe; your existing safe is untouched.';
 
   @override
   String get vaultPlusInvalidRecoveryKey => 'Invalid recovery key';
@@ -3742,6 +3757,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusVaultNote => 'Vault+ Note';
+
+  @override
+  String get vaultPlusCloudStorage => 'Cloud storage';
+
+  @override
+  String get vaultPlusSecurityLockSync => 'Security, lock & sync';
 
   @override
   String get vaultPlusVaultSettings => 'Vault+ Settings';
@@ -4605,6 +4626,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeStorageRetry => 'Retry';
 
   @override
+  String get homeStorageTotal => 'Total on server';
+
+  @override
+  String get homeStorageVaultData => 'Encrypted vault data';
+
+  @override
+  String get homeStorageBackups => 'Backups';
+
+  @override
+  String get homeStorageOpenVaultPlus => 'Open Vault+';
+
+  @override
+  String get homeStorageOpenBackups => 'Backup & restore';
+
+  @override
   String get customizeServerStorage => 'Storage used on your server';
 
   @override
@@ -4619,4 +4655,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsBackupDeleteFailed =>
       'Could not delete the backup. Check your connection and try again.';
+
+  @override
+  String get vaultPlusSearchDocumentsPhotos => 'Documents, photos,...';
+
+  @override
+  String get vaultPlusLockVaultPlus => 'Lock Vault+';
 }

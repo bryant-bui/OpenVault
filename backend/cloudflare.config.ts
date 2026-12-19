@@ -50,7 +50,9 @@ export default defineConfig({
       ALLOW_LOCALHOST_CORS: bindings.text("false"),
       // Per-user quotas (M-BE-7)
       MAX_CIPHERS_PER_USER: bindings.text("10000"),
-      MAX_SAFE_BYTES_PER_USER: bindings.text("104857600"),
+      // 10 GiB Vault+ quota per user (Bùi, 2026-12-19: use the full
+      // R2 free tier). Displayed as 10 GB in the app.
+      MAX_SAFE_BYTES_PER_USER: bindings.text("10737418240"),
       MAX_IMPORTS_PER_DAY: bindings.text("10"),
       // Explicit JSON/form body size cap in bytes (M-BE-7)
       MAX_JSON_BODY_BYTES: bindings.text("10485760"),

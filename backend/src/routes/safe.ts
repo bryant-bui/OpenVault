@@ -89,7 +89,7 @@ function validateSafeKdfBounds(
   return validateNewKdfConfig(kdfType, kdfIterations, kdfMemory, kdfParallelism);
 }
 
-const DEFAULT_MAX_SAFE_BYTES_PER_USER = 100 * 1024 * 1024; // 100 MiB total per user
+const DEFAULT_MAX_SAFE_BYTES_PER_USER = 10 * 1024 * 1024 * 1024; // 10 GiB total per user
 
 /** Constant-time comparison of two hex strings (same pattern as verifyServerPassword). */
 async function timingSafeEqualHex(a: string, b: string): Promise<boolean> {
@@ -522,6 +522,11 @@ safeRoutes.use("/api/openvault/storage", requireAuth);
 // - vaultBytes: encrypted cipher payloads (ciphers.data_json) and
 //   encrypted folder names stored in D1, including trashed ciphers
 //   that still occupy rows until the trash retention prune.
+// - backupsBytes: every backup object under backups/<userId>/ in R2
+//   (server snapshots + client-encrypted .ovbk uploads), summed from
+//   the actual R2 object sizes across all list pages.
+// Shared system objects (security directories, phishing list) are
+// not per-user data and are excluded.
 // Byte counts are measured from the stored data itself
 // (LENGTH(CAST(x AS BLOB)) = UTF-8 byte length), never estimated.
 safeRoutes.get("/api/openvault/storage", async (c) => {
@@ -531,7 +536,27 @@ safeRoutes.get("/api/openvault/storage", async (c) => {
     DEFAULT_MAX_SAFE_BYTES_PER_USER,
   );
 
-  const [documentsRow, vaultRow, foldersRow] = await Promise.all([
+  const backupsUsage = (async () => {
+    let bytes = 0;
+    let count = 0;
+    let cursor: string | undefined;
+    do {
+      const listed = await c.env.BACKUPS.list({
+        prefix: `backups/${user.id}/`,
+        limit: 1000,
+        cursor,
+      });
+      for (const obj of listed.objects) {
+        bytes += obj.size;
+        count += 1;
+      }
+      cursor = listed.truncated ? listed.cursor : undefined;
+    } while (cursor);
+    return { bytes, count };
+  })();
+
+  const [backups, documentsRow, vaultRow, foldersRow] = await Promise.all([
+    backupsUsage,
     c.env.DB.prepare(
       `SELECT
          COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0) AS r2_bytes,
@@ -567,13 +592,15 @@ safeRoutes.get("/api/openvault/storage", async (c) => {
     Number(vaultRow?.cipher_bytes ?? 0) + Number(foldersRow?.folder_bytes ?? 0);
 
   return c.json({
-    totalBytes: documentsBytes + vaultBytes,
+    totalBytes: documentsBytes + vaultBytes + backups.bytes,
     documentsBytes,
     documentsR2Bytes,
     documentCount: Number(documentsRow?.item_count ?? 0),
     documentsQuotaBytes,
     vaultBytes,
     vaultItemCount: Number(vaultRow?.item_count ?? 0),
+    backupsBytes: backups.bytes,
+    backupCount: backups.count,
   });
 });
 

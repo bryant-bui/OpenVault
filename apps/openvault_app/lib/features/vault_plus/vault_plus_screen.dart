@@ -1,21 +1,20 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
-import '../../core/widgets/liquid_glass_surface.dart';
 import '../../core/widgets/tour_coachmark_overlay.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
-import '../items/item_shared_widgets.dart';
 import '../tour/tour_specs.dart';
+import 'vault_plus_doc_viewer.dart';
 import 'vault_plus_sheets.dart';
 
 class VaultPlusScreen extends ConsumerStatefulWidget {
@@ -43,6 +42,22 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   String? _setupError;
 
   @override
+  void initState() {
+    super.initState();
+    // Refresh the server Vault+ config on entry: local state starts
+    // unconfigured on a fresh app start, and without this the screen
+    // offered setup again for an already-configured Vault+ (server
+    // then answered 409 already_initialized). With the refresh an
+    // existing Vault+ goes straight to the unlock view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!ref.read(vaultPlusStateProvider).isUnlocked) {
+        ref.read(vaultPlusStateProvider.notifier).syncSafeFromServer();
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _passCtrl.dispose();
     _confirmCtrl.dispose();
@@ -52,28 +67,38 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     super.dispose();
   }
 
+  bool _biometricBusy = false;
+
   Future<void> _unlockBiometric() async {
+    if (_biometricBusy) return;
+    _biometricBusy = true;
+    try {
+      await _unlockBiometricOnce();
+    } finally {
+      _biometricBusy = false;
+    }
+  }
+
+  Future<void> _unlockBiometricOnce() async {
     final l10n = context.l10n;
     final reason = l10n.fingerprintUnlock;
-    bool ok = false;
-    try {
-      if (widget.biometricAuthenticator != null) {
-        ok = await widget.biometricAuthenticator!(reason);
-      } else {
-        final localAuth = LocalAuthentication();
-        final supported = await localAuth.isDeviceSupported();
-        final canCheck = await localAuth.canCheckBiometrics;
-        if (supported && canCheck) {
-          ok = await localAuth.authenticate(localizedReason: reason);
-        }
+    // The notifier owns the single system prompt: warm process it
+    // gates the RAM key, cold process reading the Keystore
+    // biometric-bound blob prompts. Authenticating here first
+    // showed two prompts / failed after process death.
+    bool? injectedOk;
+    if (widget.biometricAuthenticator != null) {
+      try {
+        injectedOk = await widget.biometricAuthenticator!(reason);
+      } catch (_) {
+        injectedOk = false;
       }
-    } catch (_) {
-      ok = false;
     }
     if (!mounted) return;
-    final unlocked = ref
+    final unlocked = await ref
         .read(vaultPlusStateProvider.notifier)
-        .unlockWithBiometrics(authenticated: ok);
+        .unlockWithBiometrics(authenticated: injectedOk ?? false);
+    if (!mounted) return;
     if (!unlocked) {
       final errCode =
           ref.read(vaultPlusStateProvider).lastError ?? 'biometric_failed';
@@ -105,6 +130,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final safe = ref.watch(vaultPlusStateProvider);
 
     if (!safe.isConfigured) {
+      // Until the server confirms whether a safe exists, never offer
+      // setup: an expired session or network error must not make an
+      // existing Vault+ look like it needs initializing again.
+      if (!safe.configStatusKnown) {
+        return _buildConfigCheckView(ov, l10n, safe);
+      }
       if (!_showSetupForm) {
         return _buildOnboardingView(ov, l10n);
       }
@@ -125,7 +156,328 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     return _buildStorageView(ov, l10n, safe);
   }
 
-  /// 133–136 | Vault+ · Onboarding 1..4 (Light)
+  // ---- Group 13 (Stitch 102-106, 101, 036, 037) shared pieces ----
+  // Flat adaptation: solid royal-blue hero, flat white cards on #F4F5F7,
+  // no grey borders, gradients or shadows on cards/buttons.
+  static const _vpBg = Color(0xFFF4F5F7);
+
+  Widget _vpHero(OpenVaultThemeTokens ov, List<Widget> children) {
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: ov.primaryContainer,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: -70,
+            right: -50,
+            child: Container(
+              width: 190,
+              height: 190,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ov.onPrimary.withValues(alpha: 0.07),
+              ),
+            ),
+          ),
+          Positioned(
+            top: -30,
+            right: -10,
+            child: Container(
+              width: 110,
+              height: 110,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ov.onPrimary.withValues(alpha: 0.07),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: -90,
+            left: -60,
+            child: Container(
+              width: 200,
+              height: 200,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ov.onPrimary.withValues(alpha: 0.05),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.pageMargin,
+              OvSpacing.gutterXl,
+              OvSpacing.pageMargin,
+              36,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _vpHeroPill(
+    OpenVaultThemeTokens ov,
+    String label, {
+    bool dot = false,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.32),
+        borderRadius: BorderRadius.circular(OvRadius.full),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (dot) ...[
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: ov.successSoft,
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: OpenVaultTheme.monoStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: ov.onPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _vpHeroCircleBtn(
+    OpenVaultThemeTokens ov,
+    IconData icon,
+    VoidCallback onTap,
+  ) {
+    return Material(
+      color: Colors.black.withValues(alpha: 0.30),
+      shape: const CircleBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 38,
+          height: 38,
+          child: Icon(icon, size: 20, color: ov.onPrimary),
+        ),
+      ),
+    );
+  }
+
+  Widget _vpHeroTitle(
+    OpenVaultThemeTokens ov,
+    IconData icon,
+    String title,
+    String body,
+  ) {
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(OvRadius.lg),
+              ),
+              child: Icon(icon, size: 26, color: ov.warningSoft),
+            ),
+            const SizedBox(width: OvSpacing.gutterMd),
+            Expanded(
+              child: Text(
+                title,
+                style: textTheme.headlineSmall?.copyWith(color: ov.onPrimary),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: OvSpacing.gutterMd),
+        Text(
+          body,
+          style: textTheme.bodyMedium?.copyWith(
+            color: ov.onPrimary.withValues(alpha: 0.92),
+            height: 1.45,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _vpDarkStrip(OpenVaultThemeTokens ov, List<Widget> children) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: OvSpacing.gutterLg,
+        vertical: OvSpacing.gutterMd,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.30),
+        borderRadius: BorderRadius.circular(OvRadius.lg),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _vpCta(
+    OpenVaultThemeTokens ov,
+    String label, {
+    required VoidCallback? onPressed,
+    IconData icon = Symbols.arrow_forward,
+    bool busy = false,
+  }) {
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: ov.primaryContainer,
+        foregroundColor: ov.onPrimary,
+        disabledBackgroundColor: ov.primaryContainer.withValues(alpha: 0.35),
+        disabledForegroundColor: ov.onPrimary,
+        minimumSize: const Size.fromHeight(52),
+        elevation: 0,
+        shape: const StadiumBorder(),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(label, maxLines: 1),
+            const SizedBox(width: 8),
+            if (busy)
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: ov.onPrimary,
+                ),
+              )
+            else
+              Icon(icon, size: 20),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _vpErrorRow(OpenVaultThemeTokens ov, String message) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: OvSpacing.gutterMd,
+        vertical: OvSpacing.gutterSm,
+      ),
+      decoration: BoxDecoration(
+        color: ov.errorContainer,
+        borderRadius: BorderRadius.circular(OvRadius.md),
+      ),
+      child: Row(
+        children: [
+          Icon(Symbols.warning, size: 18, color: ov.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: ov.error),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Shown while it is still unknown whether a Vault+ safe exists
+  /// on the server (cold start, expired session, network error).
+  /// Fail-closed: checking/retry only, never the setup flow.
+  Widget _buildConfigCheckView(
+    OpenVaultThemeTokens ov,
+    AppLocalizations l10n,
+    VaultPlusState safe,
+  ) {
+    final textTheme = Theme.of(context).textTheme;
+    final checking = safe.isCheckingConfig || safe.lastError == null;
+    return ColoredBox(
+      color: _vpBg,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.pageMargin,
+            OvSpacing.gutterMd,
+            OvSpacing.pageMargin,
+            OvSpacing.dockClearance,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(child: _buildHeroIllustration(ov, Symbols.shield_lock)),
+              const SizedBox(height: OvSpacing.gutterXl),
+              Text(
+                l10n.vaultPlusCheckingSafeTitle,
+                textAlign: TextAlign.center,
+                style: textTheme.headlineMedium,
+              ),
+              const SizedBox(height: OvSpacing.gutterMd),
+              Text(
+                checking
+                    ? l10n.vaultPlusCheckingSafeBody
+                    : l10n.vaultPlusCheckingSafeFailed,
+                textAlign: TextAlign.center,
+                style: textTheme.bodyMedium?.copyWith(
+                  color: ov.onSurfaceVariant,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
+              if (checking)
+                Center(
+                  child: CircularProgressIndicator(color: ov.primaryContainer),
+                )
+              else
+                _vpCta(
+                  ov,
+                  l10n.homeStorageRetry,
+                  icon: Symbols.refresh,
+                  onPressed: () => ref
+                      .read(vaultPlusStateProvider.notifier)
+                      .syncSafeFromServer(),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Stitch 102-105 | Vault+ onboarding 1..4
   Widget _buildOnboardingView(OpenVaultThemeTokens ov, AppLocalizations l10n) {
     final textTheme = Theme.of(context).textTheme;
     final slides = [
@@ -150,138 +502,146 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         l10n.vaultPlusOnboardingSlide4Body,
       ),
     ];
-
     final isLast = _onboardPage == slides.length - 1;
 
-    return SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-          OvSpacing.pageMargin,
-          OvSpacing.gutterMd,
-          OvSpacing.pageMargin,
-          OvSpacing.dockClearance,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterMd,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ov.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Symbols.shield_lock,
-                        size: 18,
-                        fill: 1.0,
-                        color: ov.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        l10n.tabVaultPlus,
-                        style: textTheme.labelLarge?.copyWith(
-                          color: ov.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (!isLast)
-                  TextButton(
-                    onPressed: () => setState(() => _showSetupForm = true),
-                    child: Text(l10n.tourSkip),
-                  ),
-              ],
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _onboardPageCtrl,
-                itemCount: slides.length,
-                onPageChanged: (i) => setState(() => _onboardPage = i),
-                itemBuilder: (context, idx) {
-                  final (icon, title, body) = slides[idx];
-                  return LayoutBuilder(
-                    builder: (context, constraints) => SingleChildScrollView(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            _buildHeroIllustration(ov, icon),
-                            const SizedBox(height: OvSpacing.gutterLg),
-                            Text(
-                              title,
-                              textAlign: TextAlign.center,
-                              style: textTheme.headlineMedium,
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            Text(
-                              body,
-                              textAlign: TextAlign.center,
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+    return ColoredBox(
+      color: _vpBg,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.pageMargin,
+            OvSpacing.gutterMd,
+            OvSpacing.pageMargin,
+            OvSpacing.dockClearance,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterMd,
+                      vertical: 7,
                     ),
-                  );
-                },
-              ),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (int i = 0; i < slides.length; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    width: _onboardPage == i ? 22 : 8,
-                    height: 8,
                     decoration: BoxDecoration(
-                      color: _onboardPage == i
-                          ? ov.primaryContainer
-                          : ov.outlineVariant,
+                      color: ov.surfaceContainerLowest,
                       borderRadius: BorderRadius.circular(OvRadius.full),
                     ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Symbols.shield_lock,
+                          size: 18,
+                          fill: 1.0,
+                          color: ov.primaryContainer,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          l10n.tabVaultPlus,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: ov.primaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-              ],
-            ),
-            const SizedBox(height: OvSpacing.gutterLg),
-            FilledButton.icon(
-              onPressed: () {
-                if (isLast) {
-                  setState(() => _showSetupForm = true);
-                } else {
-                  _onboardPageCtrl.nextPage(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
-                  );
-                }
-              },
-              style: FilledButton.styleFrom(
-                backgroundColor: ov.primaryContainer,
-                foregroundColor: ov.onPrimary,
-                minimumSize: const Size.fromHeight(50),
-                shape: const StadiumBorder(),
+                  if (!isLast)
+                    TextButton(
+                      onPressed: () => setState(() => _showSetupForm = true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: ov.onSurfaceVariant,
+                      ),
+                      child: Text(l10n.tourSkip),
+                    )
+                  else
+                    const SizedBox(height: 40),
+                ],
               ),
-              icon: const Icon(Symbols.arrow_forward),
-              label: Text(isLast ? (l10n.vaultPlusSetUpNow) : (l10n.tourNext)),
-            ),
-          ],
+              Expanded(
+                child: PageView.builder(
+                  controller: _onboardPageCtrl,
+                  itemCount: slides.length,
+                  onPageChanged: (i) => setState(() => _onboardPage = i),
+                  itemBuilder: (context, idx) {
+                    final (icon, title, body) = slides[idx];
+                    return LayoutBuilder(
+                      builder: (context, constraints) => SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: constraints.maxHeight,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _buildHeroIllustration(ov, icon),
+                              const SizedBox(height: OvSpacing.gutterXl),
+                              Text(
+                                title,
+                                textAlign: TextAlign.center,
+                                style: textTheme.headlineMedium,
+                              ),
+                              const SizedBox(height: OvSpacing.gutterMd),
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 320,
+                                ),
+                                child: Text(
+                                  body,
+                                  textAlign: TextAlign.center,
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  for (int i = 0; i < slides.length; i++)
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      margin: const EdgeInsets.symmetric(horizontal: 4),
+                      width: _onboardPage == i ? 24 : 8,
+                      height: 8,
+                      decoration: BoxDecoration(
+                        color: _onboardPage == i
+                            ? ov.primaryContainer
+                            : ov.outlineVariant,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
+              _vpCta(
+                ov,
+                isLast ? l10n.vaultPlusSetUpNow : l10n.tourNext,
+                icon: isLast ? Symbols.shield_lock : Symbols.arrow_forward,
+                onPressed: () {
+                  if (isLast) {
+                    setState(() => _showSetupForm = true);
+                  } else {
+                    _onboardPageCtrl.nextPage(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -289,93 +649,35 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
 
   Widget _buildHeroIllustration(OpenVaultThemeTokens ov, IconData icon) {
     return SizedBox(
-      width: 210,
-      height: 168,
+      width: 208,
+      height: 208,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Container(
-            width: 168,
-            height: 168,
+            width: 208,
+            height: 208,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: RadialGradient(
-                colors: [
-                  ov.primaryContainer.withValues(alpha: 0.20),
-                  ov.background.withValues(alpha: 0.0),
-                ],
-              ),
+              color: ov.accentSoft,
             ),
           ),
-          Transform.rotate(
-            angle: -0.12,
-            child: Container(
-              width: 136,
-              height: 92,
-              decoration: BoxDecoration(
-                color: ov.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(OvRadius.md),
-                border: Border.all(color: ov.secondaryContainer, width: 2.0),
-              ),
+          Container(
+            width: 164,
+            height: 164,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: ov.surfaceContainerLowest,
             ),
           ),
-          Transform.rotate(
-            angle: 0.04,
-            child: Container(
-              width: 136,
-              height: 94,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: ov.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(OvRadius.md),
-                border: Border.all(color: ov.primaryContainer, width: 2.5),
-                boxShadow: [
-                  BoxShadow(
-                    color: ov.primaryContainer.withValues(alpha: 0.18),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: ov.accentSoft,
-                      borderRadius: BorderRadius.circular(OvRadius.sm),
-                    ),
-                    child: Icon(icon, color: ov.primaryContainer, size: 22),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: ov.primaryContainer.withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          height: 6,
-                          width: 44,
-                          decoration: BoxDecoration(
-                            color: ov.outlineVariant,
-                            borderRadius: BorderRadius.circular(3),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+          Container(
+            width: 124,
+            height: 124,
+            decoration: BoxDecoration(
+              color: ov.primaryContainer,
+              borderRadius: BorderRadius.circular(36),
             ),
+            child: Icon(icon, size: 62, fill: 1.0, color: ov.onPrimary),
           ),
         ],
       ),
@@ -405,13 +707,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     }
   }
 
-  /// 139 | Vault+ · Thiết Lập Mật Khẩu Chính (Light)
+  /// Stitch 106 | Vault+ · Thiết lập mật khẩu chính
   Widget _buildSetupPassphraseView(
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
     VaultPlusState safe,
   ) {
-    final textTheme = Theme.of(context).textTheme;
     final rawLevel = _passCtrl.text.isEmpty
         ? ''
         : (RustCryptoBridge.instance.call('classify_password_strength', {
@@ -419,141 +720,134 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               })['strength']?.toString() ??
               '');
     final strengthText = localizeStrengthLevel(rawLevel, l10n);
+    final error =
+        _setupError ??
+        (safe.lastError == null
+            ? null
+            : localizeVaultPlusError(safe.lastError!, l10n));
 
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          OvSpacing.pageMargin,
-          OvSpacing.gutterMd,
-          OvSpacing.pageMargin,
-          OvSpacing.dockClearance,
-        ),
-        children: [
-          Row(
-            children: [
-              ItemGlassCircleButton(
-                icon: Symbols.arrow_back,
-                onTap: () => setState(() => _showSetupForm = false),
-              ),
-              const SizedBox(width: OvSpacing.gutterSm),
-              Expanded(
-                child: Text(
-                  l10n.vaultPlusInitializeSafeKey,
-                  style: textTheme.titleMedium,
-                ),
-              ),
-              IconButton(
-                onPressed: () => setState(() => _obscure = !_obscure),
-                icon: Icon(
-                  _obscure ? Symbols.visibility : Symbols.visibility_off,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: OvSpacing.gutterMd),
-          OvLiquidGlassSurface(
-            style: OvGlassStyle.surface,
-            showBorder: false,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
-            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Symbols.shield_lock, color: ov.primary, size: 28),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: Text(
-                        l10n.vaultPlusSetupTitle,
-                        style: textTheme.titleLarge,
+    return ColoredBox(
+      color: _vpBg,
+      child: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: OvSpacing.dockClearance),
+          children: [
+            _vpHero(ov, [
+              Row(
+                children: [
+                  _vpHeroCircleBtn(
+                    ov,
+                    Symbols.arrow_back,
+                    () => setState(() => _showSetupForm = false),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: _vpHeroPill(
+                        ov,
+                        l10n.vaultPlusInitializeSafeKey,
+                        dot: true,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  l10n.vaultPlusCreateAnIndependentPassphraseForYour,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: ov.onSurfaceVariant,
                   ),
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                Wrap(
-                  spacing: OvSpacing.gutterSm,
-                  runSpacing: OvSpacing.gutterXs,
-                  children: [
-                    _OvInfoPill(label: l10n.vaultPlus12CharsRecommended),
-                    _OvInfoPill(label: l10n.vaultPlusLocalAES256GCM),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterMd),
-                _OvFlatField(
-                  label: l10n.vaultPlusPassphraseLabel,
-                  controller: _passCtrl,
-                  icon: Symbols.key,
-                  obscureText: _obscure,
-                  hintText: l10n.vaultPlusAtLeast12Characters,
-                  badgeText: strengthText.isNotEmpty ? strengthText : null,
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: OvSpacing.gutterMd),
-                _OvFlatField(
-                  label: l10n.vaultPlusConfirmPassphrase,
-                  controller: _confirmCtrl,
-                  icon: Symbols.check_circle,
-                  obscureText: _obscure,
-                  hintText: l10n.vaultPlusReEnterMasterPassphrase,
-                  onSubmitted: (_) => _submitSetup(),
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                _OvSwitchRow(
-                  icon: Symbols.fingerprint,
-                  title: l10n.vaultPlusUnlockWithBiometrics,
-                  subtitle: l10n.vaultPlusQuickUnlockAfterSetup,
-                  value: _setupBiometric,
-                  onChanged: (v) => setState(() => _setupBiometric = v),
-                ),
-                if ((_setupError ?? safe.lastError) != null) ...[
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  Text(
-                    _setupError ??
-                        localizeVaultPlusError(safe.lastError!, l10n),
-                    style: textTheme.bodySmall?.copyWith(color: ov.error),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  _vpHeroCircleBtn(
+                    ov,
+                    _obscure ? Symbols.visibility : Symbols.visibility_off,
+                    () => setState(() => _obscure = !_obscure),
                   ),
                 ],
-                const SizedBox(height: OvSpacing.gutterLg),
-                FilledButton.icon(
-                  onPressed: safe.isBusy ? null : () => _submitSetup(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ov.primaryContainer,
-                    foregroundColor: ov.onPrimary,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: safe.isBusy
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: ov.onPrimary,
-                          ),
-                        )
-                      : const Icon(Symbols.arrow_forward),
-                  label: Text(l10n.vaultPlusCreateVaultGetRecoveryKey),
+              ),
+              const SizedBox(height: OvSpacing.gutterXl),
+              _vpHeroTitle(
+                ov,
+                Symbols.shield_lock,
+                l10n.vaultPlusSetupTitle,
+                l10n.vaultPlusCreateAnIndependentPassphraseForYour,
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
+              Container(height: 1, color: ov.onPrimary.withValues(alpha: 0.2)),
+              const SizedBox(height: OvSpacing.gutterLg),
+              _vpDarkStrip(ov, [
+                Wrap(
+                  spacing: OvSpacing.gutterSm,
+                  runSpacing: OvSpacing.gutterSm,
+                  children: [
+                    _vpHeroPill(ov, l10n.vaultPlus12CharsRecommended),
+                    _vpHeroPill(ov, l10n.vaultPlusLocalAES256GCM),
+                  ],
                 ),
-              ],
+              ]),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterXl,
+                OvSpacing.pageMargin,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _OvFlatField(
+                    label: l10n.vaultPlusPassphraseLabel,
+                    controller: _passCtrl,
+                    icon: Symbols.key,
+                    obscureText: _obscure,
+                    hintText: l10n.vaultPlusAtLeast12Characters,
+                    badgeText: strengthText.isNotEmpty ? strengthText : null,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterLg),
+                  _OvFlatField(
+                    label: l10n.vaultPlusConfirmPassphrase,
+                    controller: _confirmCtrl,
+                    icon: Symbols.check_circle,
+                    obscureText: _obscure,
+                    hintText: l10n.vaultPlusReEnterMasterPassphrase,
+                    onSubmitted: (_) => _submitSetup(),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterLg),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterLg,
+                      vertical: OvSpacing.gutterSm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(OvRadius.lg),
+                    ),
+                    child: _OvSwitchRow(
+                      icon: Symbols.fingerprint,
+                      title: l10n.vaultPlusUnlockWithBiometrics,
+                      subtitle: l10n.vaultPlusQuickUnlockAfterSetup,
+                      value: _setupBiometric,
+                      onChanged: (v) => setState(() => _setupBiometric = v),
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: OvSpacing.gutterLg),
+                    _vpErrorRow(ov, error),
+                  ],
+                  const SizedBox(height: OvSpacing.gutterXl),
+                  _vpCta(
+                    ov,
+                    l10n.vaultPlusCreateVaultGetRecoveryKey,
+                    busy: safe.isBusy,
+                    onPressed: safe.isBusy ? null : () => _submitSetup(),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  /// 129 | Vault+ · Khóa Khôi Phục Khẩn Cấp (Onboarding Step)
+  /// Stitch 036 | Vault+ · Khóa khôi phục khẩn cấp
   Widget _buildInlineEmergencyKeyView(
     OpenVaultThemeTokens ov,
     VaultPlusState safe,
@@ -561,266 +855,281 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final textTheme = Theme.of(context).textTheme;
     final code = safe.safeRecoveryCode?.trim();
     final hasCode = code != null && code.isNotEmpty;
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          OvSpacing.pageMargin,
-          OvSpacing.gutterMd,
-          OvSpacing.pageMargin,
-          OvSpacing.dockClearance,
-        ),
-        children: [
-          OvLiquidGlassSurface(
-            style: OvGlassStyle.surface,
-            showBorder: false,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
-            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
+    return ColoredBox(
+      color: _vpBg,
+      child: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: OvSpacing.dockClearance),
+          children: [
+            _vpHero(ov, [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _vpHeroPill(
+                  ov,
+                  context.l10n.vaultPlusAES256Offline,
+                  dot: true,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterXl),
+              _vpHeroTitle(
+                ov,
+                Symbols.key,
+                context.l10n.vaultPlusEmergencyRecoveryKey,
+                context.l10n.vaultPlusUseThisUniqueBackupCodeTo,
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
+              Text(
+                context.l10n.vaultPlus32CharacterRecoveryKey.toUpperCase(),
+                style: textTheme.labelSmall?.copyWith(
+                  color: ov.warningSoft,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterSm),
+              _OvRecoveryKeyStrip(code: hasCode ? code : null),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterXl,
+                OvSpacing.pageMargin,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          onPressed: !hasCode
+                              ? null
+                              : () {
+                                  ref
+                                      .read(clipboardCountdownProvider.notifier)
+                                      .copySensitive(
+                                        label: 'Vault+ Recovery Key',
+                                        value: code,
+                                      );
+                                  ScaffoldMessenger.of(context)
+                                    ..clearSnackBars()
+                                    ..showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          context
+                                              .l10n
+                                              .vaultPlusCopiedRecoveryKey,
+                                        ),
+                                      ),
+                                    );
+                                },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ov.accentSoft,
+                            foregroundColor: ov.primaryContainer,
+                            minimumSize: const Size.fromHeight(48),
+                            elevation: 0,
+                            shape: const StadiumBorder(),
+                          ),
+                          icon: const Icon(Symbols.content_copy, size: 19),
+                          label: Text(
+                            context.l10n.vaultPlusCopyKey,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Expanded(
+                        child: FilledButton.tonalIcon(
+                          // No print/PDF pipeline wired yet: fail closed
+                          // instead of pretending a sheet was produced.
+                          onPressed: null,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ov.surfaceContainerLowest,
+                            foregroundColor: ov.onSurfaceVariant,
+                            disabledBackgroundColor: ov.surfaceContainerLowest,
+                            disabledForegroundColor: ov.onSurfaceVariant,
+                            minimumSize: const Size.fromHeight(48),
+                            elevation: 0,
+                            shape: const StadiumBorder(),
+                          ),
+                          icon: const Icon(Symbols.print, size: 19),
+                          label: Text(
+                            context.l10n.vaultPlusSavePrintPDF,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: OvSpacing.gutterLg),
+                  Container(
+                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
+                    decoration: BoxDecoration(
+                      color: ov.warningSoft,
+                      borderRadius: BorderRadius.circular(OvRadius.lg),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Symbols.warning, color: ov.warning, size: 20),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Expanded(
+                          child: Text(
+                            context
+                                .l10n
+                                .vaultPlusNeverShareThisKeyOpenVaultCannot,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurface,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterLg),
+                  Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
+                      horizontal: OvSpacing.gutterLg,
+                      vertical: OvSpacing.gutterSm,
                     ),
                     decoration: BoxDecoration(
-                      color: ov.successSoft,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
+                      color: ov.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(OvRadius.lg),
                     ),
-                    child: Text(
-                      context.l10n.vaultPlusAES256Offline,
-                      style: OpenVaultTheme.monoStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: ov.success,
-                      ),
+                    child: _OvCheckRow(
+                      value: _recoveryAck && hasCode,
+                      enabled: hasCode,
+                      label: context.l10n.vaultPlusISavedMyRecoveryKeyIn,
+                      onChanged: (v) => setState(() => _recoveryAck = v),
                     ),
                   ),
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                Row(
-                  children: [
-                    Icon(Symbols.key, color: ov.primary, size: 28),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: Text(
-                        context.l10n.vaultPlusEmergencyRecoveryKey,
-                        style: textTheme.titleLarge,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  context.l10n.vaultPlusUseThisUniqueBackupCodeTo,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: ov.onSurfaceVariant,
+                  const SizedBox(height: OvSpacing.gutterXl),
+                  _vpCta(
+                    ov,
+                    context.l10n.vaultPlusContinueToVault,
+                    onPressed: (_recoveryAck && hasCode)
+                        ? () => ref
+                              .read(vaultPlusStateProvider.notifier)
+                              .confirmRecoveryBackup()
+                        : null,
                   ),
-                ),
-                const SizedBox(height: OvSpacing.gutterMd),
-                Text(
-                  context.l10n.vaultPlus32CharacterRecoveryKey,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                _OvRecoveryKeyStrip(code: hasCode ? code : null),
-                const SizedBox(height: OvSpacing.gutterMd),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: !hasCode
-                            ? null
-                            : () {
-                                ref
-                                    .read(clipboardCountdownProvider.notifier)
-                                    .copySensitive(
-                                      label: 'Vault+ Recovery Key',
-                                      value: code,
-                                    );
-                                ScaffoldMessenger.of(context)
-                                  ..clearSnackBars()
-                                  ..showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        context.l10n.vaultPlusCopiedRecoveryKey,
-                                      ),
-                                    ),
-                                  );
-                              },
-                        icon: const Icon(Symbols.content_copy),
-                        label: Text(
-                          context.l10n.vaultPlusCopyKey,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(side: BorderSide.none),
-                        // No print/PDF pipeline wired yet: fail closed instead
-                        // of pretending a recovery sheet was produced.
-                        onPressed: null,
-                        icon: const Icon(Symbols.print),
-                        label: Text(
-                          context.l10n.vaultPlusSavePrintPDF,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                Row(
-                  children: [
-                    Icon(Symbols.warning, color: ov.warning, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        context.l10n.vaultPlusNeverShareThisKeyOpenVaultCannot,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                _OvCheckRow(
-                  value: _recoveryAck && hasCode,
-                  enabled: hasCode,
-                  label: context.l10n.vaultPlusISavedMyRecoveryKeyIn,
-                  onChanged: (v) => setState(() => _recoveryAck = v),
-                ),
-                const SizedBox(height: OvSpacing.gutterMd),
-                FilledButton.icon(
-                  onPressed: (_recoveryAck && hasCode)
-                      ? () => ref
-                            .read(vaultPlusStateProvider.notifier)
-                            .confirmRecoveryBackup()
-                      : null,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ov.primaryContainer,
-                    foregroundColor: ov.onPrimary,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: const Icon(Symbols.arrow_forward),
-                  label: Text(context.l10n.vaultPlusContinueToVault),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  /// 123 | Vault+ · Chờ Khóa 15 Phút (Light)
+  /// Stitch 037 | Vault+ · Chờ khóa 15 phút
   Widget _buildCooldownView(OpenVaultThemeTokens ov, VaultPlusState safe) {
     final textTheme = Theme.of(context).textTheme;
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          OvSpacing.pageMargin,
-          OvSpacing.gutterXl,
-          OvSpacing.pageMargin,
-          OvSpacing.dockClearance,
-        ),
-        children: [
-          OvLiquidGlassSurface(
-            style: OvGlassStyle.surface,
-            showBorder: false,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
-            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.error.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Text(
+    return ColoredBox(
+      color: _vpBg,
+      child: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: OvSpacing.dockClearance),
+          children: [
+            _vpHero(ov, [
+              Row(
+                children: [
+                  Flexible(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: _vpHeroPill(
+                        ov,
                         context.l10n.vaultPlus15MinuteCooldown,
-                        style: textTheme.labelSmall?.copyWith(color: ov.error),
                       ),
                     ),
-                    Text(
-                      '${context.l10n.vaultPlusFailed} ${safe.failedAttempts} / 5',
-                      style: OpenVaultTheme.monoStyle(
-                        fontSize: 12,
-                        color: ov.error,
+                  ),
+                  const SizedBox(width: OvSpacing.gutterSm),
+                  Text(
+                    '${context.l10n.vaultPlusFailed} ${safe.failedAttempts} / 5',
+                    style: OpenVaultTheme.monoStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: ov.onPrimary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: OvSpacing.gutterXl),
+              _vpHeroTitle(
+                ov,
+                Symbols.timer,
+                context.l10n.vaultPlusTooManyAttempts,
+                context
+                    .l10n
+                    .vaultPlusMultipleIncorrectPassphrasesDetectedWaitFor,
+              ),
+              const SizedBox(height: OvSpacing.gutterLg),
+              _CooldownCountdownCard(cooldownUntil: safe.cooldownUntil),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterXl,
+                OvSpacing.pageMargin,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _vpCta(
+                    ov,
+                    context.l10n.vaultPlusRecoverWithRecoveryKey,
+                    icon: Symbols.key,
+                    onPressed: () => context.push('/vault-plus/recover'),
+                  ),
+                  const SizedBox(height: OvSpacing.gutterLg),
+                  Material(
+                    color: ov.surfaceContainerLowest,
+                    borderRadius: BorderRadius.circular(OvRadius.lg),
+                    child: InkWell(
+                      onTap: () => context.push('/vault-plus/delete'),
+                      borderRadius: BorderRadius.circular(OvRadius.lg),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterLg,
+                          vertical: OvSpacing.gutterMd,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Symbols.delete_forever,
+                              color: ov.error,
+                              size: 22,
+                            ),
+                            const SizedBox(width: OvSpacing.gutterMd),
+                            Expanded(
+                              child: Text(
+                                context.l10n.vaultPlusResetVault,
+                                style: textTheme.titleSmall?.copyWith(
+                                  color: ov.error,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Symbols.chevron_right,
+                              color: ov.error,
+                              size: 20,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterLg),
-                Icon(Symbols.timer, size: 52, color: ov.error),
-                const SizedBox(height: OvSpacing.gutterSm),
-                Text(
-                  context.l10n.vaultPlusTooManyAttempts,
-                  textAlign: TextAlign.center,
-                  style: textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  context
-                      .l10n
-                      .vaultPlusMultipleIncorrectPassphrasesDetectedWaitFor,
-                  textAlign: TextAlign.center,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: ov.onSurfaceVariant,
                   ),
-                ),
-                const SizedBox(height: OvSpacing.gutterLg),
-                _CooldownCountdownCard(cooldownUntil: safe.cooldownUntil),
-                const SizedBox(height: OvSpacing.gutterLg),
-                FilledButton.icon(
-                  onPressed: () => context.push('/vault-plus/recover'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ov.primaryContainer,
-                    foregroundColor: ov.onPrimary,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: const Icon(Symbols.key),
-                  label: Text(context.l10n.vaultPlusRecoverWithRecoveryKey),
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                OutlinedButton.icon(
-                  onPressed: () => context.push('/vault-plus/delete'),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide.none,
-                    foregroundColor: ov.error,
-                    minimumSize: const Size.fromHeight(48),
-                    shape: const StadiumBorder(),
-                  ),
-                  icon: const Icon(Symbols.delete_forever),
-                  label: Text(context.l10n.vaultPlusResetVault),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -848,7 +1157,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     }
   }
 
-  /// 132 | Vault+ · Mở Khóa Mật Khẩu & Vân Tay (Light)
+  /// Stitch 101 | Vault+ · Mở khóa mật khẩu & vân tay
   Widget _buildUnlockView(
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
@@ -858,255 +1167,742 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final authEmail = ref.watch(authStateProvider).email.trim();
     final userLabel = authEmail.isNotEmpty ? authEmail : l10n.tabVaultPlus;
 
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          OvSpacing.pageMargin,
-          OvSpacing.gutterXl,
-          OvSpacing.pageMargin,
-          OvSpacing.dockClearance,
-        ),
-        children: [
-          OvLiquidGlassSurface(
-            style: OvGlassStyle.surface,
-            showBorder: false,
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
-            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    return ColoredBox(
+      color: _vpBg,
+      child: SafeArea(
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: OvSpacing.dockClearance),
+          children: [
+            Stack(
+              alignment: Alignment.topCenter,
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ov.secondaryContainer.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                    ),
-                    child: Text(
-                      l10n.vaultPlusAES256GCMLocked,
-                      style: OpenVaultTheme.monoStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: ov.primary,
-                      ),
+                Container(
+                  width: double.infinity,
+                  height: 188,
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: ov.accentSoft,
+                    borderRadius: const BorderRadius.vertical(
+                      bottom: Radius.circular(32),
                     ),
                   ),
-                ),
-                const SizedBox(height: OvSpacing.gutterMd),
-                Row(
-                  children: [
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: ov.primaryContainer,
-                        borderRadius: BorderRadius.circular(OvRadius.lg),
-                      ),
-                      child: Center(
-                        child: Text(
-                          'V+',
-                          style: textTheme.titleMedium?.copyWith(
-                            color: ov.onPrimary,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        top: -60,
+                        right: -40,
+                        child: Container(
+                          width: 170,
+                          height: 170,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: ov.surfaceContainerLowest.withValues(
+                              alpha: 0.55,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterMd),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            l10n.vaultPlusWelcomeBack,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
+                      Positioned(
+                        bottom: -80,
+                        left: -50,
+                        child: Container(
+                          width: 180,
+                          height: 180,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: ov.surfaceContainerLowest.withValues(
+                              alpha: 0.45,
                             ),
                           ),
-                          Text(
-                            userLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleMedium,
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          OvSpacing.pageMargin,
+                          OvSpacing.gutterXl,
+                          OvSpacing.pageMargin,
+                          0,
+                        ),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ov.successSoft,
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: ov.success,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    l10n.vaultPlusAES256GCMLocked,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: OpenVaultTheme.monoStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: ov.success,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: 118),
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: ov.surfaceContainerLowest,
+                    ),
+                    padding: const EdgeInsets.all(6),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: ov.primaryContainer,
+                      ),
+                      child: Icon(
+                        Symbols.shield_lock,
+                        size: 42,
+                        fill: 1.0,
+                        color: ov.onPrimary,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterLg),
-                _OvFlatField(
-                  label: l10n.vaultPlusPassphraseLabel,
-                  controller: _passCtrl,
-                  icon: Symbols.lock,
-                  obscureText: _obscure,
-                  hintText: l10n.vaultPlusEnterVaultMasterPassphrase,
-                  onSubmitted: (_) => _submitUnlock(),
-                  trailing: IconButton(
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                    icon: Icon(
-                      _obscure ? Symbols.visibility : Symbols.visibility_off,
-                    ),
                   ),
-                ),
-                if (safe.lastError != null) ...[
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  Text(
-                    localizeVaultPlusError(safe.lastError!, l10n),
-                    style: textTheme.bodySmall?.copyWith(color: ov.error),
-                  ),
-                ],
-                const SizedBox(height: OvSpacing.gutterLg),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: ov.primaryContainer,
-                    foregroundColor: ov.onPrimary,
-                    minimumSize: const Size.fromHeight(50),
-                    shape: const StadiumBorder(),
-                  ),
-                  onPressed: safe.isBusy ? null : _submitUnlock,
-                  child: safe.isBusy
-                      ? SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: ov.onPrimary,
-                          ),
-                        )
-                      : Text(l10n.vaultPlusUnlockButton),
-                ),
-                if (safe.biometricFetchEnabled) ...[
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide.none,
-                      minimumSize: const Size.fromHeight(48),
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () => _unlockBiometric(),
-                    icon: const Icon(Symbols.fingerprint),
-                    label: Text(l10n.fingerprintUnlock),
-                  ),
-                ],
-                const SizedBox(height: OvSpacing.gutterSm),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    TextButton(
-                      onPressed: () => context.push('/vault-plus/recover'),
-                      child: Text(l10n.vaultPlusForgotPassphrase),
-                    ),
-                    TextButton(
-                      onPressed: () => context.push('/vault-plus/delete'),
-                      style: TextButton.styleFrom(foregroundColor: ov.error),
-                      child: Text(l10n.vaultPlusResetVault),
-                    ),
-                  ],
                 ),
               ],
             ),
-          ),
-        ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.pageMargin,
+                OvSpacing.gutterLg,
+                OvSpacing.pageMargin,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: ov.accentSoft,
+                        ),
+                        child: Center(
+                          child: Text(
+                            'V+',
+                            style: textTheme.titleSmall?.copyWith(
+                              color: ov.primaryContainer,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              l10n.vaultPlusWelcomeBack,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              userLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ov.accentSoft,
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Symbols.verified_user,
+                              size: 14,
+                              color: ov.primaryContainer,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              l10n.tabVaultPlus,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: ov.primaryContainer,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: OvSpacing.gutterXl),
+                  _OvFlatField(
+                    label: l10n.vaultPlusPassphraseLabel,
+                    controller: _passCtrl,
+                    icon: Symbols.lock,
+                    obscureText: _obscure,
+                    hintText: l10n.vaultPlusEnterVaultMasterPassphrase,
+                    onSubmitted: (_) => _submitUnlock(),
+                    trailing: IconButton(
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                      icon: Icon(
+                        _obscure ? Symbols.visibility : Symbols.visibility_off,
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  if (safe.lastError != null) ...[
+                    const SizedBox(height: OvSpacing.gutterMd),
+                    _vpErrorRow(
+                      ov,
+                      localizeVaultPlusError(safe.lastError!, l10n),
+                    ),
+                  ],
+                  const SizedBox(height: OvSpacing.gutterXl),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _vpCta(
+                          ov,
+                          l10n.vaultPlusUnlockButton,
+                          icon: Symbols.arrow_forward,
+                          busy: safe.isBusy,
+                          onPressed: safe.isBusy ? null : _submitUnlock,
+                        ),
+                      ),
+                      if (safe.biometricFetchEnabled) ...[
+                        const SizedBox(width: OvSpacing.gutterMd),
+                        Material(
+                          color: ov.accentSoft,
+                          borderRadius: BorderRadius.circular(OvRadius.lg),
+                          child: InkWell(
+                            onTap: () => _unlockBiometric(),
+                            borderRadius: BorderRadius.circular(OvRadius.lg),
+                            child: SizedBox(
+                              width: 52,
+                              height: 52,
+                              child: Icon(
+                                Symbols.fingerprint,
+                                size: 28,
+                                color: ov.primaryContainer,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: TextButton(
+                          onPressed: () => context.push('/vault-plus/recover'),
+                          child: Text(
+                            l10n.vaultPlusForgotPassphrase,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: TextButton(
+                          onPressed: () => context.push('/vault-plus/delete'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: ov.error,
+                          ),
+                          child: Text(
+                            l10n.vaultPlusResetVault,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  /// 131 | Vault+ · Không Gian Lưu Trữ Opt A — Bento & Thẻ Ghim (Light)
+  /// Vault+ · Không Gian Lưu Trữ (Light) — Opt A (Stitch updated
+  /// 2026-12-19): notched royal-blue hero with dot/radar pattern,
+  /// search + settings, AES-256 storage bottom-left, scan/lock
+  /// circles in the notch; no title/countdown/tiles. Six filter
+  /// pills, section header with count + Lưới/Danh sách,
+  /// document/folder cards, empty state, encryption footer.
+  /// Flat: no grey borders or shadows on cards/buttons. Real
+  /// decrypted data; in-folder documents are not duplicated at
+  /// root; long-press still opens options.
   Widget _buildStorageView(
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
     VaultPlusState safe,
   ) {
     final textTheme = Theme.of(context).textTheme;
+    final vi = l10n.localeName.startsWith('vi');
     final query = _searchCtrl.text.trim().toLowerCase();
     final hasActiveFilter =
         query.isNotEmpty ||
         safe.storageFilter != SafeStorageFilter.all ||
         safe.selectedFolder != null;
+    // Root (Tất cả, no folder open, no search): filed documents live
+    // inside their folder cards only. Search and category/favorite
+    // filters still span every document.
+    final atRoot =
+        safe.selectedFolder == null &&
+        query.isEmpty &&
+        safe.storageFilter == SafeStorageFilter.all;
     final docs = safe.filteredDocuments
         .where(
           (d) =>
-              query.isEmpty ||
-              d.title.toLowerCase().contains(query) ||
-              (d.noteContent ?? '').toLowerCase().contains(query),
+              (!atRoot || (d.folderId ?? '').trim().isEmpty) &&
+              (query.isEmpty ||
+                  d.title.toLowerCase().contains(query) ||
+                  (d.noteContent ?? '').toLowerCase().contains(query)),
         )
         .toList(growable: false);
 
-    final totalBytes = safe.documents.fold<int>(
+    // Stitch 100: folder cards share the grid on Tất cả / Thư mục;
+    // category filters show matching documents only.
+    final showFolders =
+        safe.selectedFolder == null &&
+        query.isEmpty &&
+        (safe.storageFilter == SafeStorageFilter.all ||
+            safe.storageFilter == SafeStorageFilter.folders);
+    final shownCount = docs.length + (showFolders ? safe.folders.length : 0);
+
+    // Hero usage is the server-measured Vault+ footprint (encrypted
+    // blobs + thumbnails in R2, incl. trashed items still stored)
+    // over the server-enforced quota. Local decrypted sizes are only
+    // a fallback while that request is loading / in local mode.
+    final serverUsage = ref.watch(serverStorageProvider).asData?.value;
+    final localBytes = safe.documents.fold<int>(
       0,
       (acc, d) => acc + d.byteLength,
     );
-    final mbText = totalBytes >= 1024 * 1024
-        ? '${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB'
-        : '${(totalBytes / 1024).clamp(0, 999).toStringAsFixed(0)} KB';
-    final rawRatio = totalBytes / (2 * 1024 * 1024 * 1024);
-    final usedRatio = totalBytes == 0 ? 0.0 : rawRatio.clamp(0.01, 1.0);
+    final totalBytes = serverUsage?.documentsR2Bytes ?? localBytes;
+    const fallbackQuotaBytes = 10 * 1024 * 1024 * 1024;
+    final quotaBytes = (serverUsage?.documentsQuotaBytes ?? 0) > 0
+        ? serverUsage!.documentsQuotaBytes
+        : fallbackQuotaBytes;
+    String fmtSize(int bytes) {
+      if (bytes >= 1024 * 1024 * 1024) {
+        return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+      }
+      if (bytes >= 1024 * 1024) {
+        return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+      }
+      if (bytes >= 1024) return '${(bytes / 1024).toStringAsFixed(0)} KB';
+      return '$bytes B';
+    }
+
+    final mbText = fmtSize(totalBytes);
+    final rawRatio = quotaBytes > 0 ? totalBytes / quotaBytes : 0.0;
+    // Exact fraction: no artificial 1% floor, so the bar matches
+    // the printed percent (e.g. 20 MB of 10 GB is a sliver, < 1%).
+    final usedRatio = rawRatio.clamp(0.0, 1.0);
+    final usedPercent = rawRatio * 100;
     final usedLabel = totalBytes == 0
         ? '0%'
-        : (rawRatio < 0.01 ? '<1%' : '${(rawRatio * 100).round()}%');
+        : usedPercent < 0.1
+        ? '< 0.1%'
+        : '${usedPercent.toStringAsFixed(usedPercent < 10 ? 1 : 0)}%';
 
-    Widget buildGridCard(SafeDocumentItem doc) {
-      return OvLiquidGlassSurface(
-        style: OvGlassStyle.surface,
-        showBorder: false,
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-        tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.92),
-        padding: const EdgeInsets.all(OvSpacing.gutterMd),
-        onTap: () => showVaultPlusDocDetailSheet(context, doc: doc),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  doc.isPdf
-                      ? Symbols.picture_as_pdf
-                      : doc.isImage
-                      ? Symbols.image
-                      : Symbols.description,
-                  color: ov.primaryContainer,
-                ),
-                if (doc.isFavorite) ...[
-                  const SizedBox(width: 4),
-                  Icon(Symbols.star, size: 16, fill: 1.0, color: ov.warning),
-                ],
-                const Spacer(),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
-                  icon: Icon(
-                    Symbols.more_horiz,
-                    size: 18,
-                    color: ov.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
-            Text(
-              doc.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleSmall,
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'OVSF v1 · ${(doc.byteLength / 1024).toStringAsFixed(1)} KB',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
-            ),
-          ],
+    String fmtDate(String raw) {
+      final dt = DateTime.tryParse(raw);
+      if (dt == null) return '';
+      return vi ? '${dt.day} Thg ${dt.month}' : '${dt.day}/${dt.month}';
+    }
+
+    (String, Color) categoryOf(SafeDocumentItem doc) {
+      return switch (doc.category) {
+        'id_card' => ('CCCD / ID', const Color(0xFF0369A1)),
+        'passport' => (vi ? 'Hộ chiếu' : 'Passport', const Color(0xFF0F766E)),
+        'financial' => (vi ? 'Tài chính' : 'Finance', const Color(0xFF047857)),
+        _ when doc.isQuickNote => (vi ? 'Ghi chú' : 'Note', ov.primary),
+        _ when doc.isImage => (vi ? 'Ảnh' : 'Photo', const Color(0xFF0369A1)),
+        _ => (vi ? 'Tài liệu' : 'Document', ov.onSurfaceVariant),
+      };
+    }
+
+    String extOf(SafeDocumentItem doc) {
+      final name = doc.fileName ?? '';
+      final dot = name.lastIndexOf('.');
+      if (dot >= 0 && dot < name.length - 1) {
+        return name.substring(dot + 1).toUpperCase();
+      }
+      if (doc.isPdf) return 'PDF';
+      if (doc.isQuickNote) return 'TXT';
+      final sub = doc.mimeType.split('/').last.toUpperCase();
+      return sub.length > 5 ? sub.substring(0, 5) : sub;
+    }
+
+    Widget categoryChip(String label, Color color) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(OvRadius.full),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: textTheme.labelSmall?.copyWith(color: color),
         ),
       );
     }
+
+    // Stitch 100 document card: white card, thumbnail with format
+    // badge + star, title, size · date, category chip + "...".
+    // Long-press still opens the same options sheet.
+    Widget buildDocCard(SafeDocumentItem doc, {bool listTile = false}) {
+      final (catLabel, catColor) = categoryOf(doc);
+      final date = fmtDate(doc.createdAt);
+      final meta = date.isEmpty
+          ? fmtSize(doc.byteLength)
+          : '${fmtSize(doc.byteLength)} · $date';
+      final thumb = Stack(
+        children: [
+          Positioned.fill(child: _VaultPlusThumb(doc: doc)),
+          if (!listTile) ...[
+            Positioned(
+              top: 6,
+              left: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: doc.isPdf
+                      ? const Color(0xFFE11D48)
+                      : const Color(0xFF0F172A).withValues(alpha: 0.80),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  extOf(doc),
+                  style: OpenVaultTheme.monoStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 6,
+              right: 6,
+              child: Material(
+                color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => ref
+                      .read(vaultPlusStateProvider.notifier)
+                      .toggleFavoriteDocument(doc.id),
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Icon(
+                      Symbols.star,
+                      size: 17,
+                      fill: doc.isFavorite ? 1.0 : 0.0,
+                      color: doc.isFavorite
+                          ? const Color(0xFFF59E0B)
+                          : ov.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+      final body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            doc.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.titleMedium,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+          ),
+        ],
+      );
+      final foot = Row(
+        mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Flexible(child: categoryChip(catLabel, catColor)),
+          if (!listTile) const Spacer(),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            onPressed: () =>
+                showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
+            icon: Icon(
+              Symbols.more_horiz,
+              size: 20,
+              color: ov.onSurfaceVariant,
+            ),
+          ),
+        ],
+      );
+      return Material(
+        color: ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        child: InkWell(
+          onTap: () => openVaultPlusDocumentViewer(context, doc: doc),
+          onLongPress: () =>
+              showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          child: Padding(
+            padding: const EdgeInsets.all(OvSpacing.gutterSm),
+            child: listTile
+                ? Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(OvRadius.lg),
+                        child: SizedBox(width: 56, height: 56, child: thumb),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(child: body),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      foot,
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(OvRadius.lg),
+                        child: SizedBox(height: 96, child: thumb),
+                      ),
+                      const SizedBox(height: OvSpacing.gutterSm),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterXs,
+                        ),
+                        child: body,
+                      ),
+                      const SizedBox(height: OvSpacing.gutterSm),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterXs,
+                        ),
+                        child: foot,
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      );
+    }
+
+    // Stitch 100 folder card: amber thumb area with folder icon,
+    // "..." overlay, name, "N mục · date", Thư mục chip + arrow.
+    Widget buildFolderCard(String folder, {bool listTile = false}) {
+      final folderDocs = safe.documents
+          .where((d) => d.folderId == folder)
+          .toList();
+      void openFolder() =>
+          ref.read(vaultPlusStateProvider.notifier).setSelectedFolder(folder);
+      void openOptions() => showVaultPlusFolderOptionsSheet(
+        context,
+        ref: ref,
+        folderName: folder,
+        itemCount: folderDocs.length,
+      );
+      final latest = folderDocs.isEmpty
+          ? ''
+          : fmtDate(folderDocs.last.createdAt);
+      final meta = latest.isEmpty
+          ? l10n.favoritesCountItems(folderDocs.length)
+          : '${l10n.favoritesCountItems(folderDocs.length)} · $latest';
+      const amber = Color(0xFFD97706);
+      final thumb = ColoredBox(
+        color: amber.withValues(alpha: 0.10),
+        child: Stack(
+          children: [
+            Center(
+              child: Container(
+                width: listTile ? 36 : 44,
+                height: listTile ? 36 : 44,
+                decoration: BoxDecoration(
+                  color: amber.withValues(alpha: 0.20),
+                  borderRadius: BorderRadius.circular(OvRadius.md),
+                ),
+                child: Icon(
+                  Symbols.folder,
+                  size: listTile ? 20 : 26,
+                  fill: 1.0,
+                  color: amber,
+                ),
+              ),
+            ),
+            if (!listTile)
+              Positioned(
+                top: 6,
+                right: 6,
+                child: Material(
+                  color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: openOptions,
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: Icon(
+                        Symbols.more_horiz,
+                        size: 17,
+                        color: ov.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+      final body = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            folder,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.titleMedium,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
+          ),
+        ],
+      );
+      final foot = Row(
+        mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
+        children: [
+          Flexible(child: categoryChip(vi ? 'Thư mục' : 'Folder', amber)),
+          if (!listTile) const Spacer(),
+          Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
+        ],
+      );
+      return Material(
+        color: ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        child: InkWell(
+          onTap: openFolder,
+          onLongPress: openOptions,
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          child: Padding(
+            padding: const EdgeInsets.all(OvSpacing.gutterSm),
+            child: listTile
+                ? Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(OvRadius.lg),
+                        child: SizedBox(width: 56, height: 56, child: thumb),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(child: body),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      foot,
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(OvRadius.lg),
+                        child: SizedBox(height: 96, child: thumb),
+                      ),
+                      const SizedBox(height: OvSpacing.gutterSm),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterXs,
+                        ),
+                        child: body,
+                      ),
+                      const SizedBox(height: OvSpacing.gutterSm),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterXs,
+                        ),
+                        child: foot,
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      );
+    }
+
+    final gridEntries = <Widget>[
+      if (showFolders)
+        for (final folder in safe.folders) buildFolderCard(folder),
+      for (final doc in docs) buildDocCard(doc),
+    ];
+
+    // Opt A hero storage column: capped at 200, and on the narrow
+    // cover screen it shrinks so the progress bar + % label always
+    // clear the two 52dp notch circles (never clipped by them).
+    final heroW = MediaQuery.sizeOf(context).width - 32;
+    final infoW = (heroW - 144).clamp(128.0, 200.0);
 
     return Listener(
       behavior: HitTestBehavior.translucent,
@@ -1116,616 +1912,565 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
           SafeArea(
             bottom: false,
             child: ListView(
+              keyboardDismissBehavior:
+                  ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(
-                OvSpacing.pageMargin,
-                OvSpacing.gutterMd,
-                OvSpacing.pageMargin,
+                OvSpacing.gutterLg,
+                OvSpacing.gutterLg,
+                OvSpacing.gutterLg,
                 OvSpacing.dockClearance,
               ),
               children: [
-                // Header: Emerald shield + Vault+ + isolated countdown + Settings + Help + Lock
-                Row(
+                // Opt A hero (Stitch updated 2026-12-19): notched
+                // royal-blue shape, dot/radar pattern kept per Bùi,
+                // search + settings on top, storage bottom-left,
+                // scan/lock circles in the notch. No title, no
+                // visible countdown (timer still runs, hidden).
+                Stack(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: ov.successSoft,
-                        borderRadius: BorderRadius.circular(OvRadius.standard),
-                      ),
-                      child: Icon(
-                        Symbols.shield_lock,
-                        size: 22,
-                        fill: 1.0,
-                        color: ov.success,
+                    ClipPath(
+                      clipper: const _VaultPlusHeroClipper(),
+                      child: Container(
+                        height: 212,
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFF0E44D9),
+                              Color(0xFF2454E8),
+                              Color(0xFF3562EE),
+                            ],
+                            stops: [0.0, 0.55, 1.0],
+                          ),
+                        ),
+                        child: CustomPaint(
+                          painter: const _VaultPlusRadarPainter(),
+                          child: Padding(
+                            // Even 16dp frame inset; 20dp at the bottom
+                            // (Stitch p-4 pb-5) so the progress row
+                            // clears the hero's bottom edge.
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Container(
+                                        height: 40,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: OvSpacing.gutterMd,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF092891)
+                                              .withValues(alpha: 0.60),
+                                          borderRadius: BorderRadius.circular(
+                                            OvRadius.full,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Symbols.search,
+                                              size: 20,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.65,
+                                              ),
+                                            ),
+                                            const SizedBox(
+                                              width: OvSpacing.gutterSm,
+                                            ),
+                                            Expanded(
+                                              child: TextField(
+                                                controller: _searchCtrl,
+                                                onTapOutside: (_) =>
+                                                    FocusManager.instance
+                                                        .primaryFocus
+                                                        ?.unfocus(),
+                                                onChanged: (_) =>
+                                                    setState(() {}),
+                                                style: textTheme.bodyMedium
+                                                    ?.copyWith(
+                                                      color: Colors.white,
+                                                    ),
+                                                cursorColor: Colors.white,
+                                                decoration: InputDecoration(
+                                                  hintText: l10n
+                                                      .vaultPlusSearchDocumentsPhotos,
+                                                  hintStyle: textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        color: Colors.white
+                                                            .withValues(
+                                                              alpha: 0.55,
+                                                            ),
+                                                      ),
+                                                  border: InputBorder.none,
+                                                  enabledBorder:
+                                                      InputBorder.none,
+                                                  focusedBorder:
+                                                      InputBorder.none,
+                                                  filled: false,
+                                                  isDense: true,
+                                                  contentPadding:
+                                                      EdgeInsets.zero,
+                                                ),
+                                              ),
+                                            ),
+                                            if (query.isNotEmpty)
+                                              InkWell(
+                                                customBorder:
+                                                    const CircleBorder(),
+                                                onTap: () {
+                                                  _searchCtrl.clear();
+                                                  setState(() {});
+                                                },
+                                                child: Icon(
+                                                  Symbols.close,
+                                                  size: 18,
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.75),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: OvSpacing.gutterSm),
+                                    Tooltip(
+                                      message: l10n.quickSettings,
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () => context.push(
+                                          '/vault-plus/settings',
+                                        ),
+                                        child: const SizedBox(
+                                          width: 40,
+                                          height: 40,
+                                          child: Icon(
+                                            Symbols.settings,
+                                            size: 24,
+                                            fill: 1.0,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const Spacer(),
+                                SizedBox(
+                                  width: infoW,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF092891)
+                                              .withValues(alpha: 0.70),
+                                          borderRadius: BorderRadius.circular(
+                                            OvRadius.full,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'AES-256',
+                                          style: OpenVaultTheme.monoStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        mbText,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.headlineLarge
+                                            ?.copyWith(
+                                              color: Colors.white,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                      ),
+                                      Text(
+                                        l10n.vaultPlusFilesFolders(
+                                          safe.documents.length,
+                                          safe.folders.length,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.90,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      // Percent merged into the bar itself
+                                      // (Bùi 2026-12-19): a separate label
+                                      // beside the bar sat on the hero's
+                                      // curved bottom-right corner and got
+                                      // clipped on the narrow cover screen.
+                                      Stack(
+                                        alignment: Alignment.centerRight,
+                                        children: [
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(
+                                                  OvRadius.full,
+                                                ),
+                                            child: LinearProgressIndicator(
+                                              value: usedRatio,
+                                              minHeight: 18,
+                                              backgroundColor: const Color(
+                                                0xFF092891,
+                                              ).withValues(alpha: 0.45),
+                                              color: const Color(0xFF6B89FF),
+                                            ),
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              right: 8,
+                                            ),
+                                            child: Text(
+                                              usedLabel,
+                                              style: OpenVaultTheme.monoStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: Colors.white,
+                                              ).copyWith(
+                                                shadows: const [
+                                                  Shadow(
+                                                    color: Color(0x66092891),
+                                                    blurRadius: 4,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  l10n.tabVaultPlus,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.headlineMedium,
+                          Tooltip(
+                            message: l10n.vaultPlusCaptureCamera,
+                            child: Material(
+                              color: ov.primaryContainer,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => captureVaultPlusRamPhotoAndImport(
+                                  context,
+                                  ref: ref,
+                                ),
+                                child: const SizedBox(
+                                  width: 52,
+                                  height: 52,
+                                  child: Icon(
+                                    Symbols.document_scanner,
+                                    size: 24,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              _AutoLockCountdownPill(
-                                minutes: safe.autoLockMinutes,
-                                activityTick: _activityTick,
-                                onExpired: () {
-                                  if (mounted) {
-                                    ref
-                                        .read(vaultPlusStateProvider.notifier)
-                                        .lockSafe();
-                                  }
-                                },
-                              ),
-                            ],
+                            ),
                           ),
-                          Text(
-                            l10n.vaultPlusIsolatedDocumentSpace,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onSurfaceVariant,
+                          const SizedBox(width: 8),
+                          Tooltip(
+                            message: l10n.vaultPlusLockVaultPlus,
+                            child: Material(
+                              color: ov.primaryContainer,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () => ref
+                                    .read(vaultPlusStateProvider.notifier)
+                                    .lockSafe(),
+                                child: const SizedBox(
+                                  width: 52,
+                                  height: 52,
+                                  child: Icon(
+                                    Symbols.lock,
+                                    size: 24,
+                                    fill: 1.0,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => context.push('/vault-plus/settings'),
-                      icon: const Icon(Symbols.settings),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => setState(() => _showTour = true),
-                      icon: const Icon(Symbols.help_outline),
-                    ),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                      onTap: () =>
-                          ref.read(vaultPlusStateProvider.notifier).lockSafe(),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: ov.errorContainer.withValues(alpha: 0.72),
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Symbols.lock, size: 15, color: ov.error),
-                            const SizedBox(width: 4),
-                            Text(
-                              l10n.vaultPlusLock,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: ov.error,
-                              ),
-                            ),
-                          ],
-                        ),
+                    // Auto-lock timer keeps running; display removed
+                    // in Opt A.
+                    Positioned(
+                      left: 0,
+                      top: 0,
+                      child: _AutoLockCountdownPill(
+                        minutes: safe.autoLockMinutes,
+                        activityTick: _activityTick,
+                        visible: false,
+                        onExpired: () {
+                          if (mounted) {
+                            ref
+                                .read(vaultPlusStateProvider.notifier)
+                                .lockSafe();
+                          }
+                        },
                       ),
                     ),
                   ],
                 ),
-
-                const SizedBox(height: OvSpacing.gutterMd),
-
-                // Search & New Folder row
-                Row(
-                  children: [
-                    Expanded(
-                      child: _OvSearchField(
-                        controller: _searchCtrl,
-                        hintText: l10n.vaultPlusSearchVaultDocuments,
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    ItemGlassCircleButton(
-                      icon: Symbols.create_new_folder,
-                      onTap: () =>
-                          showVaultPlusCreateFolderSheet(context, ref: ref),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: OvSpacing.gutterMd),
-
-                // Asymmetric 6:6 Bento Overview Strip
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(OvRadius.xl),
-                            color: ov.surfaceContainerLowest.withValues(
-                              alpha: 0.92,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: ov.primaryContainer.withValues(
-                                  alpha: 0.12,
-                                ),
-                                blurRadius: 24,
-                                offset: const Offset(0, 10),
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.accentSoft,
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      'AES-256',
-                                      style: OpenVaultTheme.monoStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: ov.primary,
-                                      ),
-                                    ),
-                                  ),
-                                  Icon(
-                                    Symbols.verified_user,
-                                    color: ov.primary,
-                                    size: 20,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: OvSpacing.gutterMd),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    mbText,
-                                    style: textTheme.headlineMedium?.copyWith(
-                                      color: ov.onSurface,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                  Text(
-                                    l10n.vaultPlusFilesFolders(
-                                      safe.documents.length,
-                                      safe.folders.length,
-                                    ),
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: ov.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: OvSpacing.gutterSm),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                      child: LinearProgressIndicator(
-                                        value: usedRatio,
-                                        minHeight: 6,
-                                        backgroundColor: ov.primaryContainer
-                                            .withValues(alpha: 0.16),
-                                        color: ov.primaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    usedLabel,
-                                    style: OpenVaultTheme.monoStyle(
-                                      fontSize: 11,
-                                      color: ov.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: OvLiquidGlassSurface(
-                                style: OvGlassStyle.surface,
-                                showBorder: false,
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.xl,
-                                ),
-                                tintColor: ov.surfaceContainerLowest.withValues(
-                                  alpha: 0.92,
-                                ),
-                                padding: const EdgeInsets.all(
-                                  OvSpacing.gutterMd,
-                                ),
-                                onTap: () {
-                                  final next = safe.selectedFolder == null
-                                      ? safe.folders.firstOrNull
-                                      : null;
-                                  ref
-                                      .read(vaultPlusStateProvider.notifier)
-                                      .setSelectedFolder(next);
-                                },
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Container(
-                                          width: 32,
-                                          height: 32,
-                                          decoration: BoxDecoration(
-                                            color: ov.warningSoft,
-                                            borderRadius: BorderRadius.circular(
-                                              OvRadius.sm,
-                                            ),
-                                          ),
-                                          child: Icon(
-                                            Symbols.folder,
-                                            size: 18,
-                                            fill: 1.0,
-                                            color: ov.warning,
-                                          ),
-                                        ),
-                                        Icon(
-                                          Symbols.chevron_right,
-                                          size: 18,
-                                          color: ov.onSurfaceVariant,
-                                        ),
-                                      ],
-                                    ),
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          safe.selectedFolder ??
-                                              (l10n.vaultPlusAllFolders),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: textTheme.titleSmall,
-                                        ),
-                                        Text(
-                                          l10n.vaultPlusFolders(
-                                            safe.folders.length,
-                                          ),
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: ov.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
-                            OvLiquidGlassSurface(
-                              style: OvGlassStyle.surface,
-                              showBorder: false,
-                              borderRadius: BorderRadius.circular(OvRadius.xl),
-                              tintColor: ov.surfaceContainerLowest.withValues(
-                                alpha: 0.92,
-                              ),
-                              padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                              onTap: () => context.push('/vault-plus/camera'),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 32,
-                                    height: 32,
-                                    decoration: BoxDecoration(
-                                      color: ov.accentSoft,
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.sm,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      Symbols.document_scanner,
-                                      size: 18,
-                                      color: ov.primary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          l10n.vaultPlusCaptureCamera,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: textTheme.labelLarge?.copyWith(
-                                            fontSize: 12,
-                                          ),
-                                        ),
-                                        Text(
-                                          l10n.vaultPlusRAMOnly,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: textTheme.bodySmall?.copyWith(
-                                            fontSize: 12,
-                                            color: ov.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: OvSpacing.gutterMd),
-
-                // Storage Filter Pills + Folders
+                const SizedBox(height: OvSpacing.gutterLg),
+                // Stitch 100 filter pills, exact set and order.
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      _FilterChipPill(
-                        label: l10n.vaultPlusFilterAll,
-                        selected:
-                            safe.storageFilter == SafeStorageFilter.all &&
-                            safe.selectedFolder == null,
-                        onTap: () {
-                          final n = ref.read(vaultPlusStateProvider.notifier);
-                          n.setFilter(SafeStorageFilter.all);
-                          n.setSelectedFolder(null);
-                        },
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      _FilterChipPill(
-                        label: l10n.vaultPlusFavorites,
-                        selected:
-                            safe.storageFilter == SafeStorageFilter.favorites,
-                        onTap: () => ref
-                            .read(vaultPlusStateProvider.notifier)
-                            .setFilter(SafeStorageFilter.favorites),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      _FilterChipPill(
-                        label: l10n.vaultPlusFilterDocs,
-                        selected:
-                            safe.storageFilter == SafeStorageFilter.documents,
-                        onTap: () => ref
-                            .read(vaultPlusStateProvider.notifier)
-                            .setFilter(SafeStorageFilter.documents),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      _FilterChipPill(
-                        label: l10n.vaultPlusFilterPhotos,
-                        selected:
-                            safe.storageFilter == SafeStorageFilter.photos,
-                        onTap: () => ref
-                            .read(vaultPlusStateProvider.notifier)
-                            .setFilter(SafeStorageFilter.photos),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterSm),
-                      _FilterChipPill(
-                        label: l10n.vaultPlusFilterNotes,
-                        selected: safe.storageFilter == SafeStorageFilter.notes,
-                        onTap: () => ref
-                            .read(vaultPlusStateProvider.notifier)
-                            .setFilter(SafeStorageFilter.notes),
-                      ),
-                      for (final folder in safe.folders) ...[
-                        const SizedBox(width: OvSpacing.gutterSm),
+                      for (final (filter, label)
+                          in <(SafeStorageFilter, String)>[
+                            (SafeStorageFilter.all, l10n.vaultPlusFilterAll),
+                            (
+                              SafeStorageFilter.favorites,
+                              l10n.vaultPlusFavorites,
+                            ),
+                            (SafeStorageFilter.idCard, 'CCCD / ID'),
+                            (
+                              SafeStorageFilter.passport,
+                              vi ? 'Hộ chiếu' : 'Passport',
+                            ),
+                            (
+                              SafeStorageFilter.finance,
+                              vi ? 'Tài chính' : 'Finance',
+                            ),
+                            (
+                              SafeStorageFilter.folders,
+                              vi ? 'Thư mục' : 'Folders',
+                            ),
+                          ]) ...[
+                        if (filter != SafeStorageFilter.all)
+                          const SizedBox(width: OvSpacing.gutterXs),
                         _FilterChipPill(
-                          label: folder,
-                          selected: safe.selectedFolder == folder,
-                          onTap: () => ref
-                              .read(vaultPlusStateProvider.notifier)
-                              .setSelectedFolder(
-                                safe.selectedFolder == folder ? null : folder,
-                              ),
+                          label: label,
+                          selected:
+                              safe.storageFilter == filter &&
+                              safe.selectedFolder == null,
+                          onTap: () {
+                            final n = ref.read(vaultPlusStateProvider.notifier);
+                            n.setFilter(filter);
+                            n.setSelectedFolder(null);
+                          },
                         ),
                       ],
                     ],
                   ),
                 ),
+                const SizedBox(height: OvSpacing.gutterLg),
 
-                const SizedBox(height: OvSpacing.gutterMd),
-
-                // Section Header: Tài liệu & Thư mục + Folder Options + Grid/List + Add
+                // Section header + count badge + Lưới/Danh sách.
                 Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        '${l10n.vaultPlusDocumentsFolders} (${docs.length})',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleSmall,
-                      ),
-                    ),
-                    if (safe.selectedFolder != null)
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => showVaultPlusFolderOptionsSheet(
-                          context,
-                          ref: ref,
-                          folderName: safe.selectedFolder!,
-                          itemCount: safe.documents
-                              .where((d) => d.folderId == safe.selectedFolder)
-                              .length,
-                        ),
-                        icon: const Icon(Symbols.more_horiz),
-                      ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () => ref
-                          .read(vaultPlusStateProvider.notifier)
-                          .toggleGridView(),
-                      icon: Icon(
-                        safe.isGridView
-                            ? Symbols.view_agenda
-                            : Symbols.grid_view,
-                      ),
-                    ),
-                    FilledButton.tonalIcon(
-                      onPressed: () =>
-                          showVaultPlusAddDocumentSheet(context, ref: ref),
-                      icon: const Icon(Symbols.add, size: 18),
-                      label: Text(l10n.vaultPlusAdd),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: OvSpacing.gutterSm),
-
-                // Visible folder cards with one-tap more_horiz menu
-                if (safe.folders.isNotEmpty &&
-                    safe.selectedFolder == null &&
-                    query.isEmpty) ...[
-                  for (final folder in safe.folders)
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        bottom: OvSpacing.gutterSm,
-                      ),
-                      child: OvLiquidGlassSurface(
-                        style: OvGlassStyle.surface,
-                        showBorder: false,
-                        borderRadius: BorderRadius.circular(OvRadius.xl),
-                        tintColor: ov.surfaceContainerLowest.withValues(
-                          alpha: 0.90,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterMd,
-                          vertical: OvSpacing.gutterSm,
-                        ),
-                        onTap: () => ref
-                            .read(vaultPlusStateProvider.notifier)
-                            .setSelectedFolder(folder),
-                        child: Row(
-                          children: [
-                            Icon(Symbols.folder, color: ov.warning),
-                            const SizedBox(width: OvSpacing.gutterMd),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    folder,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.titleSmall,
-                                  ),
-                                  Text(
-                                    '${safe.documents.where((d) => d.folderId == folder).length} ${l10n.vaultPlusItems}',
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: ov.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              l10n.vaultPlusDocumentsFolders,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: ov.onSurfaceVariant,
                               ),
                             ),
+                          ),
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: ov.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
+                            ),
+                            child: Text(
+                              '$shownCount',
+                              style: OpenVaultTheme.monoStyle(
+                                fontSize: 11,
+                                color: ov.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                          if (safe.selectedFolder != null)
                             IconButton(
                               visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 28,
+                                height: 28,
+                              ),
                               onPressed: () => showVaultPlusFolderOptionsSheet(
                                 context,
                                 ref: ref,
-                                folderName: folder,
+                                folderName: safe.selectedFolder!,
                                 itemCount: safe.documents
-                                    .where((d) => d.folderId == folder)
+                                    .where(
+                                      (d) => d.folderId == safe.selectedFolder,
+                                    )
                                     .length,
                               ),
                               icon: Icon(
                                 Symbols.more_horiz,
+                                size: 20,
                                 color: ov.onSurfaceVariant,
                               ),
                             ),
-                          ],
-                        ),
+                        ],
                       ),
                     ),
-                ],
-
-                if (docs.isEmpty)
-                  OvLiquidGlassSurface(
-                    style: OvGlassStyle.surface,
-                    showBorder: false,
-                    borderRadius: BorderRadius.circular(OvRadius.xl),
-                    tintColor: ov.surfaceContainerLowest.withValues(
-                      alpha: 0.90,
+                    Container(
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        color: ov.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final (isGrid, icon, label)
+                              in <(bool, IconData, String)>[
+                                (true, Symbols.grid_view, vi ? 'Lưới' : 'Grid'),
+                                (
+                                  false,
+                                  Symbols.view_agenda,
+                                  vi ? 'Danh sách' : 'List',
+                                ),
+                              ])
+                            Material(
+                              color: safe.isGridView == isGrid
+                                  ? ov.primaryContainer
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
+                                onTap: () {
+                                  if (safe.isGridView != isGrid) {
+                                    ref
+                                        .read(vaultPlusStateProvider.notifier)
+                                        .toggleGridView();
+                                  }
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: OvSpacing.gutterSm,
+                                    vertical: OvSpacing.gutterXs,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        icon,
+                                        size: 17,
+                                        color: safe.isGridView == isGrid
+                                            ? ov.onPrimary
+                                            : ov.onSurfaceVariant,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        label,
+                                        style: textTheme.labelSmall?.copyWith(
+                                          color: safe.isGridView == isGrid
+                                              ? ov.onPrimary
+                                              : ov.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: OvSpacing.gutterSm),
+
+                if (docs.isEmpty && !(showFolders && safe.folders.isNotEmpty))
+                  Container(
                     padding: const EdgeInsets.all(OvSpacing.gutterXl),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLowest,
+                      borderRadius: BorderRadius.circular(OvRadius.xl),
+                    ),
                     child: Column(
                       children: [
-                        Icon(
-                          hasActiveFilter
-                              ? Symbols.search_off
-                              : Symbols.shield_lock,
-                          size: 40,
-                          color: ov.onSurfaceVariant,
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0EA5E9)
+                                .withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            hasActiveFilter
+                                ? Symbols.search_off
+                                : Symbols.shield_lock,
+                            size: 26,
+                            color: const Color(0xFF0284C7),
+                          ),
                         ),
                         const SizedBox(height: OvSpacing.gutterSm),
                         Text(
                           hasActiveFilter
-                              ? (l10n.vaultPlusNoMatchingDocuments)
-                              : (l10n.vaultPlusNoDocumentsInVaultYet),
+                              ? l10n.vaultPlusNoMatchingDocuments
+                              : l10n.vaultPlusNoDocumentsInVaultYet,
                           textAlign: TextAlign.center,
-                          style: textTheme.titleSmall,
+                          style: textTheme.titleMedium,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: OvSpacing.gutterXs),
                         Text(
                           hasActiveFilter
-                              ? (l10n.vaultPlusTryAnotherKeywordOrClearActive)
-                              : (l10n.vaultPlusAddPDFsGalleryPhotosRAMCamera),
+                              ? l10n.vaultPlusTryAnotherKeywordOrClearActive
+                              : l10n.vaultPlusAddPDFsGalleryPhotosRAMCamera,
                           textAlign: TextAlign.center,
                           style: textTheme.bodySmall?.copyWith(
                             color: ov.onSurfaceVariant,
                           ),
                         ),
                         const SizedBox(height: OvSpacing.gutterMd),
-                        if (hasActiveFilter)
-                          OutlinedButton(
-                            onPressed: () {
+                        FilledButton(
+                          onPressed: () {
+                            if (hasActiveFilter) {
                               _searchCtrl.clear();
                               final n = ref.read(
                                 vaultPlusStateProvider.notifier,
@@ -1733,44 +2478,46 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               n.setFilter(SafeStorageFilter.all);
                               n.setSelectedFolder(null);
                               setState(() {});
-                            },
-                            style: OutlinedButton.styleFrom(
-                              side: BorderSide.none,
-                              shape: const StadiumBorder(),
+                            } else {
+                              showVaultPlusAddDocumentSheet(context, ref: ref);
+                            }
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ov.primaryContainer,
+                            foregroundColor: ov.onPrimary,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterLg,
+                              vertical: OvSpacing.gutterSm,
                             ),
-                            child: Text(l10n.vaultPlusShowAll),
-                          )
-                        else
-                          FilledButton.icon(
-                            onPressed: () => showVaultPlusAddDocumentSheet(
-                              context,
-                              ref: ref,
-                            ),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: ov.primaryContainer,
-                              foregroundColor: ov.onPrimary,
-                              shape: const StadiumBorder(),
-                            ),
-                            icon: const Icon(Symbols.add),
-                            label: Text(l10n.vaultPlusAddDocument),
+                            shape: const StadiumBorder(),
                           ),
+                          child: Text(
+                            hasActiveFilter
+                                ? l10n.vaultPlusShowAll
+                                : l10n.vaultPlusAddDocument,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ov.onPrimary,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                   )
                 else if (safe.isGridView)
                   Column(
                     children: [
-                      for (int i = 0; i < docs.length; i += 2) ...[
-                        if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
+                      for (int i = 0; i < gridEntries.length; i += 2) ...[
+                        if (i > 0) const SizedBox(height: OvSpacing.gutterSm),
                         IntrinsicHeight(
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Expanded(child: buildGridCard(docs[i])),
-                              const SizedBox(width: OvSpacing.gutterMd),
+                              Expanded(child: gridEntries[i]),
+                              const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
-                                child: i + 1 < docs.length
-                                    ? buildGridCard(docs[i + 1])
+                                child: i + 1 < gridEntries.length
+                                    ? gridEntries[i + 1]
                                     : const SizedBox.shrink(),
                               ),
                             ],
@@ -1779,85 +2526,45 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                       ],
                     ],
                   )
-                else
-                  ...docs.map((doc) {
-                    return Padding(
+                else ...[
+                  if (showFolders)
+                    for (final folder in safe.folders)
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          bottom: OvSpacing.gutterSm,
+                        ),
+                        child: buildFolderCard(folder, listTile: true),
+                      ),
+                  for (final doc in docs)
+                    Padding(
                       padding: const EdgeInsets.only(
                         bottom: OvSpacing.gutterSm,
                       ),
-                      child: OvLiquidGlassSurface(
-                        style: OvGlassStyle.surface,
-                        showBorder: false,
-                        borderRadius: BorderRadius.circular(OvRadius.xl),
-                        tintColor: ov.surfaceContainerLowest.withValues(
-                          alpha: 0.92,
-                        ),
-                        padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                        onTap: () =>
-                            showVaultPlusDocDetailSheet(context, doc: doc),
-                        child: Row(
-                          children: [
-                            Icon(
-                              doc.isPdf
-                                  ? Symbols.picture_as_pdf
-                                  : doc.isImage
-                                  ? Symbols.image
-                                  : Symbols.description,
-                              color: ov.primaryContainer,
-                            ),
-                            const SizedBox(width: OvSpacing.gutterMd),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    doc.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.titleSmall,
-                                  ),
-                                  Text(
-                                    '${doc.createdAt} · OVSF v1',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: ov.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            if (doc.isFavorite)
-                              Icon(
-                                Symbols.star,
-                                size: 18,
-                                fill: 1.0,
-                                color: ov.warning,
-                              ),
-                            IconButton(
-                              onPressed: () => showVaultPlusDocOptionsSheet(
-                                context,
-                                ref: ref,
-                                doc: doc,
-                              ),
-                              icon: Icon(
-                                Symbols.more_horiz,
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
+                      child: buildDocCard(doc, listTile: true),
+                    ),
+                ],
 
                 const SizedBox(height: OvSpacing.gutterLg),
-                Text(
-                  l10n.vaultPlusEncryptedLocallyWithAES256GCM,
-                  textAlign: TextAlign.center,
-                  style: textTheme.labelSmall?.copyWith(
-                    color: ov.onSurfaceVariant,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Symbols.verified_user,
+                      size: 19,
+                      color: Color(0xFF059669),
+                    ),
+                    const SizedBox(width: OvSpacing.gutterXs),
+                    Flexible(
+                      child: Text(
+                        l10n.vaultPlusEncryptedLocallyWithAES256GCM,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1874,16 +2581,96 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   }
 }
 
+/// Opt A hero shape: Stitch SVG path (viewBox 358x212) scaled to
+/// the actual hero width; concave notch at bottom-right holds the
+/// scan/lock circles.
+class _VaultPlusHeroClipper extends CustomClipper<Path> {
+  const _VaultPlusHeroClipper();
+
+  @override
+  Path getClip(Size size) {
+    // Notch anchored bottom-right at every width (scaling the
+    // 358-wide SVG shrank it below the two fixed 52dp circles).
+    // Concave corner is a true circular arc concentric with the
+    // scan circle: centre (w - 86, h - 26), circle radius 26,
+    // notch arc radius 32, so an even 6dp white gap hugs the
+    // circle with matching curvature. Notch edges sit 6dp left
+    // of / above the circles: x = w - 118, y = h - 58.
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..moveTo(26, 0)
+      ..lineTo(w - 26, 0)
+      ..quadraticBezierTo(w, 0, w, 26)
+      ..lineTo(w, h - 84)
+      ..quadraticBezierTo(w, h - 58, w - 26, h - 58)
+      ..lineTo(w - 86, h - 58)
+      ..arcToPoint(
+        Offset(w - 118, h - 26),
+        radius: const Radius.circular(32),
+        clockwise: false,
+      )
+      ..quadraticBezierTo(w - 118, h, w - 144, h)
+      ..lineTo(26, h)
+      ..quadraticBezierTo(0, h, 0, h - 26)
+      ..lineTo(0, 26)
+      ..quadraticBezierTo(0, 0, 26, 0)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant _VaultPlusHeroClipper oldClipper) => false;
+}
+
+/// Dot/radar pattern kept on the hero per Bùi — same painter as the
+/// Home server-storage widget. Static, painted once.
+class _VaultPlusRadarPainter extends CustomPainter {
+  const _VaultPlusRadarPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dotPaint = Paint();
+    for (double y = 7; y < size.height; y += 14) {
+      for (double x = 7; x < size.width; x += 14) {
+        final fade = ((x / size.width) * 0.7 + 0.3).clamp(0.15, 0.9);
+        dotPaint.color = Colors.white.withValues(alpha: 0.13 * fade);
+        canvas.drawCircle(Offset(x, y), 1.0, dotPaint);
+      }
+    }
+    final center = Offset(size.width * 0.84, size.height * 0.49);
+    for (final spec in [
+      (r: 18.0, a: 0.06, fill: true),
+      (r: 36.0, a: 0.16, fill: false),
+      (r: 62.0, a: 0.12, fill: false),
+      (r: 90.0, a: 0.08, fill: false),
+    ]) {
+      final paint = Paint()
+        ..color = Colors.white.withValues(alpha: spec.a)
+        ..style = spec.fill ? PaintingStyle.fill : PaintingStyle.stroke
+        ..strokeWidth = 1.0;
+      canvas.drawCircle(center, spec.r, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _VaultPlusRadarPainter oldDelegate) => false;
+}
+
 class _AutoLockCountdownPill extends StatefulWidget {
   const _AutoLockCountdownPill({
     required this.minutes,
     required this.activityTick,
     required this.onExpired,
+    this.visible = true,
   });
 
   final int minutes;
   final ValueNotifier<int> activityTick;
   final VoidCallback onExpired;
+
+  /// Opt A hides the countdown display; the auto-lock timer itself
+  /// keeps running exactly as before.
+  final bool visible;
 
   @override
   State<_AutoLockCountdownPill> createState() => _AutoLockCountdownPillState();
@@ -1901,7 +2688,8 @@ class _AutoLockCountdownPillState extends State<_AutoLockCountdownPill> {
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       if (_remaining > 1) {
-        setState(() => _remaining--);
+        _remaining--;
+        if (widget.visible) setState(() {});
       } else {
         _timer?.cancel();
         widget.onExpired();
@@ -1931,6 +2719,7 @@ class _AutoLockCountdownPillState extends State<_AutoLockCountdownPill> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.visible) return const SizedBox.shrink();
     final ov = context.ov;
     final m = (_remaining ~/ 60).toString();
     final s = (_remaining % 60).toString().padLeft(2, '0');
@@ -1940,13 +2729,27 @@ class _AutoLockCountdownPillState extends State<_AutoLockCountdownPill> {
         color: ov.successSoft,
         borderRadius: BorderRadius.circular(OvRadius.full),
       ),
-      child: Text(
-        '$m:$s',
-        style: OpenVaultTheme.monoStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: ov.success,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: ov.success,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            '$m:$s',
+            style: OpenVaultTheme.monoStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: ov.success,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1994,24 +2797,97 @@ class _CooldownCountdownCardState extends State<_CooldownCountdownCard> {
     return Container(
       padding: const EdgeInsets.all(OvSpacing.gutterMd),
       decoration: BoxDecoration(
-        color: ov.surfaceContainerLow,
+        color: Colors.black.withValues(alpha: 0.30),
         borderRadius: BorderRadius.circular(OvRadius.lg),
       ),
       child: Column(
         children: [
           Text(
-            context.l10n.vaultPlusTimeRemainingUntilAutoUnlock,
-            style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
+            context.l10n.vaultPlusTimeRemainingUntilAutoUnlock.toUpperCase(),
+            textAlign: TextAlign.center,
+            style: textTheme.labelSmall?.copyWith(
+              color: ov.warningSoft,
+              letterSpacing: 1.2,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
             '$m:$s',
             style: textTheme.displaySmall?.copyWith(
-              color: ov.error,
+              color: ov.onPrimary,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Card thumbnail: decrypted legacy thumbnail when available,
+/// otherwise a flat type-icon tile. Bytes stay in RAM only.
+class _VaultPlusThumb extends ConsumerStatefulWidget {
+  const _VaultPlusThumb({required this.doc});
+
+  final SafeDocumentItem doc;
+
+  @override
+  ConsumerState<_VaultPlusThumb> createState() => _VaultPlusThumbState();
+}
+
+class _VaultPlusThumbState extends ConsumerState<_VaultPlusThumb> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_VaultPlusThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.doc.id != widget.doc.id) {
+      _bytes = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final bytes = await ref
+        .read(vaultPlusStateProvider.notifier)
+        .downloadSafeThumbnail(widget.doc);
+    if (!mounted || bytes == null) return;
+    setState(() => _bytes = bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+    }
+    final doc = widget.doc;
+    final (icon, color) = doc.isPdf
+        ? (Symbols.picture_as_pdf, const Color(0xFFE11D48))
+        : doc.isImage
+        ? (Symbols.image, const Color(0xFF0284C7))
+        : doc.isQuickNote
+        ? (Symbols.sticky_note_2, const Color(0xFF2563EB))
+        : (Symbols.description, ov.onSurfaceVariant);
+    return ColoredBox(
+      color: color.withValues(alpha: 0.10),
+      child: Center(
+        child: Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(OvRadius.standard),
+          ),
+          child: Icon(icon, size: 24, color: color),
+        ),
       ),
     );
   }
@@ -2032,7 +2908,9 @@ class _FilterChipPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final ov = context.ov;
     return Material(
-      color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
+      color: selected
+          ? ov.primaryContainer
+          : ov.surfaceContainerLowest.withValues(alpha: 0.85),
       borderRadius: BorderRadius.circular(OvRadius.full),
       child: InkWell(
         onTap: onTap,
@@ -2040,12 +2918,12 @@ class _FilterChipPill extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: OvSpacing.gutterMd,
-            vertical: OvSpacing.gutterSm,
+            vertical: 6,
           ),
           child: Text(
             label,
             maxLines: 1,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: selected ? ov.onPrimary : ov.onSurfaceVariant,
             ),
           ),
@@ -2100,7 +2978,7 @@ class _OvFlatField extends StatelessWidget {
             vertical: OvSpacing.gutterXs,
           ),
           decoration: BoxDecoration(
-            color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
+            color: ov.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(OvRadius.lg),
           ),
           child: Row(
@@ -2146,76 +3024,6 @@ class _OvFlatField extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _OvSearchField extends StatelessWidget {
-  const _OvSearchField({
-    required this.controller,
-    required this.hintText,
-    required this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final String hintText;
-  final ValueChanged<String> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterMd),
-      decoration: BoxDecoration(
-        color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
-        borderRadius: BorderRadius.circular(OvRadius.full),
-      ),
-      child: Row(
-        children: [
-          Icon(Symbols.search, size: 20, color: ov.onSurfaceVariant),
-          const SizedBox(width: OvSpacing.gutterSm),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: onChanged,
-              decoration: InputDecoration(
-                hintText: hintText,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                filled: false,
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _OvInfoPill extends StatelessWidget {
-  const _OvInfoPill({required this.label});
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OvSpacing.gutterMd,
-        vertical: 6,
-      ),
-      decoration: BoxDecoration(
-        color: ov.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(OvRadius.full),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.copyWith(color: ov.onSurfaceVariant),
-      ),
     );
   }
 }
@@ -2383,7 +3191,7 @@ class _OvRecoveryKeyStrip extends StatelessWidget {
         vertical: OvSpacing.gutterLg,
       ),
       decoration: BoxDecoration(
-        color: ov.inverseSurface.withValues(alpha: 0.92),
+        color: Colors.black.withValues(alpha: 0.32),
         borderRadius: BorderRadius.circular(OvRadius.lg),
       ),
       child: lines.isEmpty
