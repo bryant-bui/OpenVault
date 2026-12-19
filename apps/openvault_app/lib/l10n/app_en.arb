@@ -1440,6 +1440,12 @@
   "homeStorageTotal": "Total on server",
   "homeStorageVaultData": "Encrypted vault data",
   "homeStorageBackups": "Backups",
+  "homeStorageDocumentCount": "{count} documents",
+  "@homeStorageDocumentCount": {"placeholders": {"count": {"type": "int"}}},
+  "homeStorageItemCount": "{count} items",
+  "@homeStorageItemCount": {"placeholders": {"count": {"type": "int"}}},
+  "homeStorageBackupCount": "{count} backups",
+  "@homeStorageBackupCount": {"placeholders": {"count": {"type": "int"}}},
   "homeStorageOpenVaultPlus": "Open Vault+",
   "homeStorageOpenBackups": "Backup & restore",
   "customizeServerStorage": "Storage used on your server",
@@ -1448,5 +1454,11 @@
   "settingsBackupDeleted": "Backup deleted",
   "settingsBackupDeleteFailed": "Could not delete the backup. Check your connection and try again.",
   "vaultPlusSearchDocumentsPhotos": "Documents, photos,...",
-  "vaultPlusLockVaultPlus": "Lock Vault+"
+  "vaultPlusLockVaultPlus": "Lock Vault+",
+  "vaultPlusBiometricReady": "Biometrics · Ready",
+  "vaultPlusUnlockWithFingerprintTitle": "Unlock with fingerprint",
+  "vaultPlusTapSensorToConfirm": "Tap the sensor above to confirm",
+  "vaultPlusScanningFingerprint": "Scanning fingerprint...",
+  "vaultPlusUnlockWithPassword": "Unlock with password",
+  "vaultPlusEnterMasterPasswordDots": "Enter master password..."
 }

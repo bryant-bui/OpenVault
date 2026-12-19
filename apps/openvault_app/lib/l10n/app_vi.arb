@@ -2638,6 +2638,12 @@
   "homeStorageTotal": "Tổng trên máy chủ",
   "homeStorageVaultData": "Dữ liệu kho mã hóa",
   "homeStorageBackups": "Bản sao lưu",
+  "homeStorageDocumentCount": "{count} tài liệu",
+  "@homeStorageDocumentCount": {"placeholders": {"count": {"type": "int"}}},
+  "homeStorageItemCount": "{count} mục",
+  "@homeStorageItemCount": {"placeholders": {"count": {"type": "int"}}},
+  "homeStorageBackupCount": "{count} bản sao lưu",
+  "@homeStorageBackupCount": {"placeholders": {"count": {"type": "int"}}},
   "homeStorageOpenVaultPlus": "Mở Vault+",
   "homeStorageOpenBackups": "Sao lưu & khôi phục",
   "customizeServerStorage": "Dung lượng lưu trữ trên máy chủ",
@@ -2650,5 +2656,11 @@
   "settingsBackupDeleteFailed": "Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.",
   "@settingsBackupDeleteFailed": {"description": "backup delete failed"},
   "vaultPlusSearchDocumentsPhotos": "Tài liệu, ảnh,...",
-  "vaultPlusLockVaultPlus": "Khóa Vault+"
+  "vaultPlusLockVaultPlus": "Khóa Vault+",
+  "vaultPlusBiometricReady": "Sinh trắc học · Sẵn sàng",
+  "vaultPlusUnlockWithFingerprintTitle": "Mở khóa bằng vân tay",
+  "vaultPlusTapSensorToConfirm": "Chạm vào cảm biến phía trên để xác nhận",
+  "vaultPlusScanningFingerprint": "Đang quét vân tay...",
+  "vaultPlusUnlockWithPassword": "Mở khóa bằng mật khẩu",
+  "vaultPlusEnterMasterPasswordDots": "Nhập mật khẩu chính..."
 }

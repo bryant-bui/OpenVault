@@ -44,6 +44,10 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     final isTwoPane = width >= 580;
     if (isTwoPane) {
       return Scaffold(
+        // The keyboard overlays the shell instead of resizing it, so
+        // the navigation stays anchored to the physical bottom edge.
+        // Nested page scaffolds can still resize their own content.
+        resizeToAvoidBottomInset: false,
         backgroundColor: ov.background,
         body: DotWaveBackground(
           mode: widget.backgroundMode,
@@ -103,6 +107,10 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     }
 
     return Scaffold(
+      // Keep the floating pill nav at the physical bottom edge when
+      // the keyboard opens; the keyboard overlays it instead of
+      // pushing it up. Nested page scaffolds can still resize.
+      resizeToAvoidBottomInset: false,
       backgroundColor: ov.background,
       body: DotWaveBackground(
         mode: widget.backgroundMode,

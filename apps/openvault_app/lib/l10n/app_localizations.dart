@@ -8506,6 +8506,24 @@ abstract class AppLocalizations {
   /// **'Bản sao lưu'**
   String get homeStorageBackups;
 
+  /// No description provided for @homeStorageDocumentCount.
+  ///
+  /// In vi, this message translates to:
+  /// **'{count} tài liệu'**
+  String homeStorageDocumentCount(int count);
+
+  /// No description provided for @homeStorageItemCount.
+  ///
+  /// In vi, this message translates to:
+  /// **'{count} mục'**
+  String homeStorageItemCount(int count);
+
+  /// No description provided for @homeStorageBackupCount.
+  ///
+  /// In vi, this message translates to:
+  /// **'{count} bản sao lưu'**
+  String homeStorageBackupCount(int count);
+
   /// No description provided for @homeStorageOpenVaultPlus.
   ///
   /// In vi, this message translates to:
@@ -8559,6 +8577,42 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Khóa Vault+'**
   String get vaultPlusLockVaultPlus;
+
+  /// No description provided for @vaultPlusBiometricReady.
+  ///
+  /// In vi, this message translates to:
+  /// **'Sinh trắc học · Sẵn sàng'**
+  String get vaultPlusBiometricReady;
+
+  /// No description provided for @vaultPlusUnlockWithFingerprintTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mở khóa bằng vân tay'**
+  String get vaultPlusUnlockWithFingerprintTitle;
+
+  /// No description provided for @vaultPlusTapSensorToConfirm.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chạm vào cảm biến phía trên để xác nhận'**
+  String get vaultPlusTapSensorToConfirm;
+
+  /// No description provided for @vaultPlusScanningFingerprint.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đang quét vân tay...'**
+  String get vaultPlusScanningFingerprint;
+
+  /// No description provided for @vaultPlusUnlockWithPassword.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mở khóa bằng mật khẩu'**
+  String get vaultPlusUnlockWithPassword;
+
+  /// No description provided for @vaultPlusEnterMasterPasswordDots.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập mật khẩu chính...'**
+  String get vaultPlusEnterMasterPasswordDots;
 }
 
 class _AppLocalizationsDelegate

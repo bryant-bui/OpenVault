@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -29,67 +30,192 @@ enum MainTab {
 /// - Active tab expands (`wrapContentWidth`, `30dp` filled icon + `17sp SemiBold` label)
 /// - Inactive tabs stay compact (`weight(1f)`, `20dp` outline icon, no text)
 /// - '+' orb tap creates a new item.
-/// Liquid Glass nav surface — port of legacy LiquidGlass.kt GlassStyle.PILL:
-/// light -45deg @80%, refraction 70, depth 20dp, dispersion 45, frost 4dp,
-/// rim 1.05dp, inner white@20% offsetY2 blur8, drop black@25% offsetY8 blur20.
-/// Bùi 2026-12-17 wants liquid glass nav (overrides earlier no-blur rule).
-/// Flutter approximation (no fragment shader — removed 2026-12-17 per Bùi:
-/// rainbow distortion): frost blur sigma 2.88 (4dp x 0.72, legacy formula),
-/// -45deg specular gradient, 1.05dp rim, inner white@20%, drop black@25%.
-class _LegacyNavSurface extends StatelessWidget {
+/// Liquid Glass nav surface — port of legacy main-branch
+/// LiquidGlass.kt GlassStyle.PILL + LIQUID_GLASS_REFRACT_AGSL
+/// (verified identical to local legacy copy 2026-12-19).
+/// Legacy scaling: refraction 70 -> 20.3dp, dispersion 45 ->
+/// 3.24dp, frost 4dp -> 2.88dp blur before refraction, depth
+/// 20dp, rim 1.05dp, light -45deg @80%, inner white@20%.
+/// The earlier rainbow distortion came from using raw 70/45 as
+/// dp. Shader: shaders/liquid_glass_nav.frag. Falls back to
+/// frosted blur + specular gradient + rim when the shader is
+/// unsupported or still loading.
+class _LegacyNavSurface extends StatefulWidget {
   const _LegacyNavSurface({
     required this.child,
     required this.color,
     this.padding = EdgeInsets.zero,
+    this.refract = true,
   });
   final Widget child;
   final Color color;
   final EdgeInsetsGeometry padding;
 
+  /// False for the active pill: legacy sampled the content layer
+  /// directly, but a nested Flutter BackdropFilter would refract
+  /// the already-refracted outer pill (double distortion).
+  final bool refract;
+
+  static Future<ui.FragmentProgram>? _programFuture;
+  static Future<ui.FragmentProgram> _loadProgram() => _programFuture ??=
+      ui.FragmentProgram.fromAsset('shaders/liquid_glass_nav.frag');
+
+  @override
+  State<_LegacyNavSurface> createState() => _LegacyNavSurfaceState();
+}
+
+class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
+  ui.FragmentProgram? _program;
+  Size? _pillSize;
+  final _contentKey = GlobalKey();
+
+  /// Backdrop region extends this far beyond the pill so the
+  /// shader can sample real content outside it (legacy Compose
+  /// sampled the full content layer; a bounds-clipped texture
+  /// smeared edge pixels into ghost text / white wedges).
+  static const double _margin = 30;
+
+  @override
+  void initState() {
+    super.initState();
+    if (ui.ImageFilter.isShaderFilterSupported) {
+      _LegacyNavSurface._loadProgram()
+          .then((program) {
+            if (mounted) setState(() => _program = program);
+          })
+          .catchError((_) {});
+    }
+  }
+
+  ui.ImageFilter _filter(BuildContext context, Size pillSize) {
+    final ov = context.ov;
+    final program = _program;
+    if (program == null) {
+      return ui.ImageFilter.blur(sigmaX: 2.88, sigmaY: 2.88);
+    }
+    final tint = widget.color;
+    const accent = Color(0xFF2454E8);
+    final pr = MediaQuery.devicePixelRatioOf(context);
+    final shader = program.fragmentShader()
+      // Indices 0-1 are u_size, set by the engine to the bound
+      // texture size; do not set them here. 2-5: u_rect, the
+      // pill rect inside the extended backdrop region (px).
+      ..setFloat(2, _margin * pr)
+      ..setFloat(3, _margin * pr)
+      ..setFloat(4, pillSize.width * pr)
+      ..setFloat(5, pillSize.height * pr)
+      ..setFloat(6, tint.r)
+      ..setFloat(7, tint.g)
+      ..setFloat(8, tint.b)
+      ..setFloat(9, tint.a)
+      ..setFloat(10, accent.r)
+      ..setFloat(11, accent.g)
+      ..setFloat(12, accent.b)
+      ..setFloat(13, accent.a)
+      ..setFloat(14, pr)
+      ..setFloat(15, ov.isDark ? 1.0 : 0.0);
+    return ui.ImageFilter.shader(shader);
+  }
+
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
     final radius = BorderRadius.circular(OvRadius.full);
+    if (!widget.refract) {
+      return CustomPaint(
+        foregroundPainter: _LiquidGlassRimPainter(isDark: ov.isDark),
+        child: Container(
+          padding: widget.padding,
+          decoration: BoxDecoration(color: widget.color, borderRadius: radius),
+          child: widget.child,
+        ),
+      );
+    }
+    final usingShader = _program != null && _pillSize != null;
+    final content = NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final size = _contentKey.currentContext?.size;
+          if (mounted && size != null && size != _pillSize) {
+            setState(() => _pillSize = size);
+          }
+        });
+        return true;
+      },
+      child: SizeChangedLayoutNotifier(
+        child: Container(
+          key: _contentKey,
+          padding: widget.padding,
+          decoration: usingShader
+              ? null
+              : BoxDecoration(
+                  borderRadius: radius,
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    stops: const [0.0, 0.45, 1.0],
+                    colors: [
+                      Color.alphaBlend(
+                        Colors.white.withValues(
+                          alpha: ov.isDark ? 0.10 : 0.35,
+                        ),
+                        widget.color,
+                      ),
+                      widget.color,
+                      widget.color,
+                    ],
+                  ),
+                ),
+          child: widget.child,
+        ),
+      ),
+    );
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
+            color: Colors.black.withValues(alpha: 0.25),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 2.88, sigmaY: 2.88),
-          child: CustomPaint(
-            foregroundPainter: _LiquidGlassRimPainter(isDark: ov.isDark),
-            child: Container(
-              padding: padding,
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  stops: const [0.0, 0.45, 1.0],
-                  colors: [
-                    Color.alphaBlend(
-                      Colors.white.withValues(alpha: ov.isDark ? 0.10 : 0.35),
-                      color,
+      child: usingShader
+          ? Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // Extended backdrop: shader is transparent
+                // outside the pill, so surrounding content is
+                // untouched; IgnorePointer keeps touches on
+                // the pill content only.
+                Positioned(
+                  left: -_margin,
+                  top: -_margin,
+                  width: _pillSize!.width + _margin * 2,
+                  height: _pillSize!.height + _margin * 2,
+                  child: IgnorePointer(
+                    child: BackdropFilter(
+                      filter: _filter(context, _pillSize!),
+                      child: const SizedBox.expand(),
                     ),
-                    color,
-                    color,
-                  ],
+                  ),
+                ),
+                content,
+              ],
+            )
+          : ClipRRect(
+              borderRadius: radius,
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 2.88, sigmaY: 2.88),
+                child: CustomPaint(
+                  foregroundPainter: _LiquidGlassRimPainter(
+                    isDark: ov.isDark,
+                  ),
+                  child: content,
                 ),
               ),
-              child: child,
             ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -110,20 +236,17 @@ class _LiquidGlassRimPainter extends CustomPainter {
       ..shader = LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        stops: const [0.0, 0.35, 0.7, 1.0],
-        colors: [
-          Colors.white.withValues(alpha: isDark ? 0.55 : 0.95),
-          Colors.white.withValues(alpha: isDark ? 0.18 : 0.45),
-          Colors.white.withValues(alpha: isDark ? 0.05 : 0.15),
-          Colors.white.withValues(alpha: isDark ? 0.28 : 0.60),
-        ],
+        stops: const [0.0, 0.5, 1.0],
+        colors: isDark
+            ? const [Color(0x80FFFFFF), Color(0x1CFFFFFF), Color(0x5293A9F7)]
+            : const [Color(0xEBFFFFFF), Color(0x45FFFFFF), Color(0x594169E1)],
       ).createShader(rect);
     canvas.drawRRect(rrect, rimPaint);
     final innerPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 6
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4)
-      ..color = Colors.white.withValues(alpha: isDark ? 0.10 : 0.20);
+      ..color = Colors.white.withValues(alpha: 0.20);
     canvas.save();
     canvas.clipRRect(
       RRect.fromRectAndRadius(rect, Radius.circular(size.height / 2)),
@@ -136,50 +259,80 @@ class _LiquidGlassRimPainter extends CustomPainter {
   bool shouldRepaint(_LiquidGlassRimPainter old) => old.isDark != isDark;
 }
 
-/// Bold '+' glyph for the add button: two round-capped strokes.
-class _BoldPlusPainter extends CustomPainter {
-  const _BoldPlusPainter({required this.color, required this.strokeWidth});
-
-  final Color color;
-  final double strokeWidth;
-
+/// Compose `spring(dampingRatio, stiffness)` equivalent (legacy nav
+/// motion): mass 1, damping = ratio * 2 * sqrt(stiffness). Compose
+/// stiffness constants: MediumLow 400, Medium 1500, High 10000.
+class _LegacySpringValue extends StatefulWidget {
+  const _LegacySpringValue({
+    required this.target,
+    required this.dampingRatio,
+    required this.stiffness,
+    required this.builder,
+  });
+  final double target;
+  final double dampingRatio;
+  final double stiffness;
+  final Widget Function(BuildContext context, double value) builder;
   @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round;
-    final c = size.center(Offset.zero);
-    final half = size.width / 2;
-    canvas.drawLine(
-      Offset(c.dx - half, c.dy),
-      Offset(c.dx + half, c.dy),
-      paint,
+  State<_LegacySpringValue> createState() => _LegacySpringValueState();
+}
+
+class _LegacySpringValueState extends State<_LegacySpringValue>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController.unbounded(
+    vsync: this,
+    value: widget.target,
+  );
+
+  void _animate() {
+    final simulation = SpringSimulation(
+      SpringDescription(
+        mass: 1,
+        stiffness: widget.stiffness,
+        damping: widget.dampingRatio * 2 * math.sqrt(widget.stiffness),
+      ),
+      _controller.value,
+      widget.target,
+      _controller.velocity,
     );
-    canvas.drawLine(
-      Offset(c.dx, c.dy - half),
-      Offset(c.dx, c.dy + half),
-      paint,
-    );
+    _controller.animateWith(simulation);
   }
 
   @override
-  bool shouldRepaint(_BoldPlusPainter old) =>
-      old.color != color || old.strokeWidth != strokeWidth;
+  void didUpdateWidget(covariant _LegacySpringValue oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.target != widget.target ||
+        oldWidget.dampingRatio != widget.dampingRatio ||
+        oldWidget.stiffness != widget.stiffness) {
+      _animate();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) => widget.builder(context, _controller.value),
+    );
+  }
 }
 
 class _LegacyNavColors {
   static Color pillBg(bool dark) =>
-      dark ? const Color(0x1AFFFFFF) : const Color(0x33FFFFFF);
+      dark ? const Color(0x4020242F) : const Color(0x73FFFFFF);
   static Color active(bool dark) =>
-      dark ? const Color(0x33FFFFFF) : const Color(0x80DCE4FD);
+      dark ? const Color(0xA62F3543) : const Color(0xE6DCE4FD);
   static Color activeFg(bool dark) =>
       dark ? Colors.white : const Color(0xFF3559C6);
   static Color inactive(bool dark) =>
       dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
-  static const addBg = Color(0xFF2454E8);
-  static const addFg = Colors.white;
+  static const addFg = Color(0xFF4169E1);
 }
 
 class OpenVaultFloatingPillNavBar extends StatefulWidget {
@@ -298,141 +451,144 @@ class _OpenVaultFloatingPillNavBarState
 
     final tabs = MainTab.values;
     final activeTab = _isDragging ? _hoveredTab : widget.selectedTab;
-    const activePillAlpha = 1.0;
 
-    final navPill = AnimatedContainer(
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutBack,
-      width: targetPillW,
-      height: pillHeight,
-      onEnd: () =>
-          WidgetsBinding.instance.addPostFrameCallback((_) => _measureLayout()),
-      child: _LegacyNavSurface(
-        color: _LegacyNavColors.pillBg(ov.isDark),
-        padding: EdgeInsets.symmetric(
-          horizontal: isNarrow ? 6 : 8,
-          vertical: isNarrow ? 6 : 7,
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final innerW = constraints.maxWidth;
-            // Compute the active pill from icon + label metrics instead of
-            // measured slot bounds: measurement during the AnimatedSize
-            // expansion captured a mid-animation (too narrow) width, so
-            // the label spilled past the pill background.
-            final hasMeasuredPill = innerW > 0;
-            final targetWidth = hasMeasuredPill
-                ? _activeSlotWidth(
-                    context: context,
-                    label: activeTab.label(l10n),
-                    isNarrow: isNarrow,
-                    innerWidth: innerW,
-                  )
-                : 0.0;
-            final activeIndex = tabs.indexOf(activeTab);
-            final restingLeft =
-                activeIndex * math.max(0.0, innerW - targetWidth) / 2.0;
-            final double targetLeft = hasMeasuredPill
-                ? (_isDragging
-                      ? (_dragFingerX - targetWidth / 2.0)
-                            .clamp(0.0, math.max(0.0, innerW - targetWidth))
-                            .toDouble()
-                      : restingLeft)
-                : 0.0;
+    final navPill = _LegacySpringValue(
+      target: targetPillW,
+      dampingRatio: 0.78,
+      stiffness: 400,
+      builder: (context, pillW) => SizedBox(
+        width: pillW,
+        height: pillHeight,
+        child: _LegacyNavSurface(
+          color: _LegacyNavColors.pillBg(ov.isDark),
+          padding: EdgeInsets.symmetric(
+            horizontal: isNarrow ? 6 : 8,
+            vertical: isNarrow ? 6 : 7,
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final innerW = constraints.maxWidth;
+              // Compute the active pill from icon + label metrics instead of
+              // measured slot bounds: measurement during the AnimatedSize
+              // expansion captured a mid-animation (too narrow) width, so
+              // the label spilled past the pill background.
+              final hasMeasuredPill = innerW > 0;
+              final targetWidth = hasMeasuredPill
+                  ? _activeSlotWidth(
+                      context: context,
+                      label: activeTab.label(l10n),
+                      isNarrow: isNarrow,
+                      innerWidth: innerW,
+                    )
+                  : 0.0;
+              final activeIndex = tabs.indexOf(activeTab);
+              final restingLeft =
+                  activeIndex * math.max(0.0, innerW - targetWidth) / 2.0;
+              final double targetLeft = hasMeasuredPill
+                  ? (_isDragging
+                        ? (_dragFingerX - targetWidth / 2.0)
+                              .clamp(0.0, math.max(0.0, innerW - targetWidth))
+                              .toDouble()
+                        : restingLeft)
+                  : 0.0;
 
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onHorizontalDragStart: (d) {
-                if (innerW <= 0) return;
-                final idx = ((d.localPosition.dx / innerW) * tabs.length)
-                    .floor()
-                    .clamp(0, tabs.length - 1);
-                setState(() {
-                  _isDragging = true;
-                  _dragFingerX = d.localPosition.dx;
-                  _hoveredTab = tabs[idx];
-                });
-                ovHapticSelection();
-              },
-              onHorizontalDragUpdate: (d) {
-                if (!_isDragging || innerW <= 0) return;
-                final idx = ((d.localPosition.dx / innerW) * tabs.length)
-                    .floor()
-                    .clamp(0, tabs.length - 1);
-                setState(() {
-                  _dragFingerX = d.localPosition.dx;
-                  if (tabs[idx] != _hoveredTab) {
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragStart: (d) {
+                  if (innerW <= 0) return;
+                  final idx = ((d.localPosition.dx / innerW) * tabs.length)
+                      .floor()
+                      .clamp(0, tabs.length - 1);
+                  setState(() {
+                    _isDragging = true;
+                    _dragFingerX = d.localPosition.dx;
                     _hoveredTab = tabs[idx];
-                    ovHapticSelection();
+                  });
+                  ovHapticSelection();
+                },
+                onHorizontalDragUpdate: (d) {
+                  if (!_isDragging || innerW <= 0) return;
+                  final idx = ((d.localPosition.dx / innerW) * tabs.length)
+                      .floor()
+                      .clamp(0, tabs.length - 1);
+                  setState(() {
+                    _dragFingerX = d.localPosition.dx;
+                    if (tabs[idx] != _hoveredTab) {
+                      _hoveredTab = tabs[idx];
+                      ovHapticSelection();
+                    }
+                  });
+                },
+                onHorizontalDragEnd: (_) {
+                  if (!_isDragging) return;
+                  final committed = _hoveredTab;
+                  setState(() => _isDragging = false);
+                  if (committed != widget.selectedTab) {
+                    widget.onSelect(committed);
                   }
-                });
-              },
-              onHorizontalDragEnd: (_) {
-                if (!_isDragging) return;
-                final committed = _hoveredTab;
-                setState(() => _isDragging = false);
-                if (committed != widget.selectedTab) {
-                  widget.onSelect(committed);
-                }
-              },
-              onHorizontalDragCancel: () {
-                setState(() {
-                  _isDragging = false;
-                  _hoveredTab = widget.selectedTab;
-                });
-              },
-              child: Stack(
-                key: _pillInnerKey,
-                clipBehavior: Clip.none,
-                children: [
-                  if (hasMeasuredPill)
-                    AnimatedPositioned(
-                      duration: Duration(milliseconds: _isDragging ? 75 : 240),
-                      curve: _isDragging
-                          ? Curves.easeOut
-                          : OvMotion.surfaceEnterCurve,
-                      left: targetLeft,
-                      top: 0,
-                      bottom: 0,
-                      width: targetWidth,
-                      child: AnimatedOpacity(
-                        duration: const Duration(milliseconds: 160),
-                        opacity: activePillAlpha,
-                        child: AnimatedScale(
-                          duration: const Duration(milliseconds: 150),
-                          curve: Curves.easeOutBack,
-                          scale: 1.0,
-                          child: Transform.scale(
-                            scaleX: _isDragging ? 1.04 : 1.0,
-                            scaleY: _isDragging ? 0.96 : 1.0,
-                            child: _LegacyNavSurface(
-                              color: _LegacyNavColors.active(ov.isDark),
-                              child: const SizedBox.expand(),
+                },
+                onHorizontalDragCancel: () {
+                  setState(() {
+                    _isDragging = false;
+                    _hoveredTab = widget.selectedTab;
+                  });
+                },
+                child: Stack(
+                  key: _pillInnerKey,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (hasMeasuredPill)
+                      _LegacySpringValue(
+                        target: targetLeft,
+                        dampingRatio: _isDragging ? 0.88 : 0.72,
+                        stiffness: _isDragging ? 10000 : 400,
+                        builder: (context, pillLeft) => _LegacySpringValue(
+                          target: targetWidth,
+                          dampingRatio: 0.78,
+                          stiffness: 400,
+                          builder: (context, pillWidth) => _LegacySpringValue(
+                            target: _isDragging ? 1.0 : 0.0,
+                            dampingRatio: 0.65,
+                            stiffness: 1500,
+                            builder: (context, dragT) => Positioned(
+                              left: pillLeft,
+                              top: 0,
+                              bottom: 0,
+                              width: pillWidth,
+                              child: Transform.scale(
+                                scaleX: 1.0 + 0.04 * dragT,
+                                scaleY: 1.0 - 0.04 * dragT,
+                                child: _LegacyNavSurface(
+                                  color: _LegacyNavColors.active(ov.isDark),
+                                  refract: false,
+                                  child: const SizedBox.expand(),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        for (final tab in tabs)
+                          _buildTabSlot(
+                            tab: tab,
+                            active: tab == activeTab,
+                            innerWidth: innerW,
+                            isNarrow: isNarrow,
+                            l10n: l10n,
+                            ov: ov,
+                            fallbackActiveBg: !hasMeasuredPill,
+                          ),
+                      ],
                     ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      for (final tab in tabs)
-                        _buildTabSlot(
-                          tab: tab,
-                          active: tab == activeTab,
-                          innerWidth: innerW,
-                          isNarrow: isNarrow,
-                          l10n: l10n,
-                          ov: ov,
-                          fallbackActiveBg: !hasMeasuredPill,
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -452,26 +608,24 @@ class _OpenVaultFloatingPillNavBarState
         child: Semantics(
           button: true,
           label: l10n.newItem,
-          child: AnimatedScale(
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOutBack,
-            scale: _isPressingAdd ? 0.92 : 1.0,
-            // Bùi 2026-12-18: '+' is flat solid blue — no Liquid Glass
-            // (no blur, gradient, rim or shadow) on this button — with
-            // a white border ring and a bold, thick-stroke plus glyph
-            // (drawn, so the stroke weight is exact on every font).
-            child: Container(
-              decoration: BoxDecoration(
-                color: _LegacyNavColors.addBg,
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white, width: 1.05),
-              ),
-              child: Center(
-                child: CustomPaint(
-                  size: Size.square(isNarrow ? 20.0 : 22.0),
-                  painter: _BoldPlusPainter(
+          // Legacy '+' exactly (Bùi 2026-12-19, no quick action):
+          // GlassStyle.PILL circle tinted floatingPillBg, rounded add
+          // icon 26/30 in floatingAddFg, press scale spring
+          // (damping 0.55, stiffness Medium) to 0.92. Tap only — no
+          // hold, no charge ring, no radial menu.
+          child: _LegacySpringValue(
+            target: _isPressingAdd ? 0.92 : 1.0,
+            dampingRatio: 0.55,
+            stiffness: 1500,
+            builder: (context, pressScale) => Transform.scale(
+              scale: pressScale,
+              child: _LegacyNavSurface(
+                color: _LegacyNavColors.pillBg(ov.isDark),
+                child: Center(
+                  child: Icon(
+                    Symbols.add,
+                    size: isNarrow ? 26.0 : 30.0,
                     color: _LegacyNavColors.addFg,
-                    strokeWidth: isNarrow ? 4.0 : 4.4,
                   ),
                 ),
               ),
@@ -521,7 +675,7 @@ class _OpenVaultFloatingPillNavBarState
         text: label,
         style: TextStyle(
           fontFamily: OpenVaultTheme.sansFontFamily,
-          fontSize: isNarrow ? 14.0 : 16.0,
+          fontSize: isNarrow ? 14.0 : 17.0,
           fontWeight: FontWeight.w600,
         ),
       ),
@@ -585,44 +739,69 @@ class _OpenVaultFloatingPillNavBarState
             widget.onSelect(tab);
           }
         },
-        child: AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: OvMotion.surfaceEnterCurve,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.center,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Transform.scale(
-                  scale: active ? 1.08 : 0.94,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Legacy: icon scale spring (0.52, Medium) 0.94<->1.08,
+              // tint spring (MediumLow), label expand spring
+              // (0.75, MediumLow) + fadeIn 180 / shrink (0.85, Medium)
+              // + fadeOut 110.
+              _LegacySpringValue(
+                target: active ? 1.0 : 0.0,
+                dampingRatio: 0.52,
+                stiffness: 1500,
+                builder: (context, iconT) => Transform.scale(
+                  scale: 0.94 + 0.14 * iconT,
                   child: Icon(
                     tab.icon,
                     size: active ? (isNarrow ? 24.0 : 30.0) : 20.0,
                     fill: active ? 1.0 : 0.0,
-                    color: active
-                        ? _LegacyNavColors.activeFg(ov.isDark)
-                        : _LegacyNavColors.inactive(ov.isDark),
-                  ),
-                ),
-                if (active) ...[
-                  SizedBox(width: isNarrow ? 6 : 8),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: OpenVaultTheme.sansFontFamily,
-                      fontSize: isNarrow ? 14.0 : 16.0,
-                      fontWeight: FontWeight.w600,
-                      color: _LegacyNavColors.activeFg(ov.isDark),
+                    color: Color.lerp(
+                      _LegacyNavColors.inactive(ov.isDark),
+                      _LegacyNavColors.activeFg(ov.isDark),
+                      iconT.clamp(0.0, 1.0),
                     ),
                   ),
-                ],
-              ],
-            ),
+                ),
+              ),
+              _LegacySpringValue(
+                target: active ? 1.0 : 0.0,
+                dampingRatio: active ? 0.75 : 0.85,
+                stiffness: active ? 400 : 1500,
+                builder: (context, labelT) => ClipRect(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: labelT.clamp(0.0, 1.0),
+                    child: AnimatedOpacity(
+                      duration: Duration(milliseconds: active ? 180 : 110),
+                      opacity: active ? 1 : 0,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(width: isNarrow ? 6 : 8),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: OpenVaultTheme.sansFontFamily,
+                              fontSize: isNarrow ? 14.0 : 17.0,
+                              fontWeight: FontWeight.w600,
+                              color: _LegacyNavColors.activeFg(ov.isDark),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

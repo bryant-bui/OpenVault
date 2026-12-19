@@ -4635,6 +4635,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeStorageBackups => 'Backups';
 
   @override
+  String homeStorageDocumentCount(int count) {
+    return '$count documents';
+  }
+
+  @override
+  String homeStorageItemCount(int count) {
+    return '$count items';
+  }
+
+  @override
+  String homeStorageBackupCount(int count) {
+    return '$count backups';
+  }
+
+  @override
   String get homeStorageOpenVaultPlus => 'Open Vault+';
 
   @override
@@ -4661,4 +4676,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusLockVaultPlus => 'Lock Vault+';
+
+  @override
+  String get vaultPlusBiometricReady => 'Biometrics · Ready';
+
+  @override
+  String get vaultPlusUnlockWithFingerprintTitle => 'Unlock with fingerprint';
+
+  @override
+  String get vaultPlusTapSensorToConfirm => 'Tap the sensor above to confirm';
+
+  @override
+  String get vaultPlusScanningFingerprint => 'Scanning fingerprint...';
+
+  @override
+  String get vaultPlusUnlockWithPassword => 'Unlock with password';
+
+  @override
+  String get vaultPlusEnterMasterPasswordDots => 'Enter master password...';
 }

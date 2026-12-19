@@ -157,8 +157,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       if (!mounted || _widgetExpandTouched) return;
       setState(() {
         _recentExpanded = prefs.getBool('ov_home_recent_expanded') ?? true;
-        _frequentExpanded =
-            prefs.getBool('ov_home_frequent_expanded') ?? true;
+        _frequentExpanded = prefs.getBool('ov_home_frequent_expanded') ?? true;
       });
     } catch (_) {}
   }
@@ -167,7 +166,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     _widgetExpandTouched = true;
     setState(() => _recentExpanded = !_recentExpanded);
     SharedPreferences.getInstance()
-        .then((prefs) => prefs.setBool('ov_home_recent_expanded', _recentExpanded))
+        .then(
+          (prefs) => prefs.setBool('ov_home_recent_expanded', _recentExpanded),
+        )
         .catchError((_) => false);
   }
 
@@ -617,9 +618,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     return '$text $unit';
   }
 
-  /// Storage tile tap: breakdown sheet (Vault+ documents / vault data /
-  /// backups) instead of jumping straight into Vault+, so the total is
-  /// explained and the user picks where to go next.
+  /// Storage tile tap: informational breakdown sheet (Vault+ documents /
+  /// vault data / backups) with concise count descriptions and no
+  /// bottom actions (Bùi 2026-12-19). Swipe down or tap outside to close.
   void _showStorageDetail(ServerStorageUsage? usage) {
     final l10n = context.l10n;
     final locale = Localizations.localeOf(context).languageCode;
@@ -628,28 +629,34 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           children: [
-            Icon(icon,
-                size: 22, color: Theme.of(context).colorScheme.primary),
+            Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label,
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w600)),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                   if (sub != null)
-                    Text(sub,
-                        style: TextStyle(
-                            fontSize: 12,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant)),
+                    Text(
+                      sub,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                 ],
               ),
             ),
-            Text(_formatStorageBytes(bytes, locale),
-                style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700)),
+            Text(
+              _formatStorageBytes(bytes, locale),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
           ],
         ),
       );
@@ -675,79 +682,57 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   width: 40,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurfaceVariant
+                    color: Theme.of(context).colorScheme.onSurfaceVariant
                         .withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
               ),
               const SizedBox(height: 16),
-              Text(l10n.homeServerStorage,
-                  style: const TextStyle(
-                      fontSize: 20, fontWeight: FontWeight.w700)),
+              Text(
+                l10n.homeServerStorage,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
               const SizedBox(height: 4),
               if (usage == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(l10n.homeStorageError,
-                      style: TextStyle(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant)),
+                  child: Text(
+                    l10n.homeStorageError,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 )
               else ...[
-                row(Symbols.cloud, l10n.homeStorageTotal, usage.totalBytes,
-                    null),
+                row(
+                  Symbols.cloud,
+                  l10n.homeStorageTotal,
+                  usage.totalBytes,
+                  null,
+                ),
                 row(
                   Symbols.folder,
                   l10n.homeStorageDocuments,
                   usage.documentsBytes,
-                  '${usage.documentCount} · ${l10n.homeStorageUsedOfQuota(_formatStorageBytes(usage.documentsR2Bytes, locale), _formatStorageBytes(usage.documentsQuotaBytes, locale))}',
+                  l10n.homeStorageDocumentCount(usage.documentCount),
                 ),
-                row(Symbols.lock, l10n.homeStorageVaultData,
-                    usage.vaultBytes, '${usage.vaultItemCount}'),
-                row(Symbols.backup, l10n.homeStorageBackups,
-                    usage.backupsBytes, '${usage.backupCount}'),
+                row(
+                  Symbols.lock,
+                  l10n.homeStorageVaultData,
+                  usage.vaultBytes,
+                  l10n.homeStorageItemCount(usage.vaultItemCount),
+                ),
+                row(
+                  Symbols.backup,
+                  l10n.homeStorageBackups,
+                  usage.backupsBytes,
+                  l10n.homeStorageBackupCount(usage.backupCount),
+                ),
               ],
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () {
-                        Navigator.of(sheetContext).pop();
-                        context.push('/vault-plus');
-                      },
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          l10n.homeStorageOpenVaultPlus,
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () {
-                        Navigator.of(sheetContext).pop();
-                        context.push('/settings/backup');
-                      },
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          l10n.homeStorageOpenBackups,
-                          maxLines: 1,
-                          softWrap: false,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
             ],
           ),
         ),
@@ -2736,8 +2721,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   borderRadius: BorderRadius.circular(OvRadius.xl),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(OvRadius.xl),
-                    onTap: () =>
-                        _showStorageDetail(storageAsync.asData?.value),
+                    onTap: () => _showStorageDetail(storageAsync.asData?.value),
                     child: CustomPaint(
                       painter: _StorageRadarPainter(dotColor: ov.onPrimary),
                       child: Padding(
@@ -2925,22 +2909,35 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     key: const ValueKey('home-entrance-bento'),
                     index: 4,
                     child: (() {
-                      final rightTiles = <Widget>[
+                      final rightTiles = <({HomeWidgetId id, Widget child})>[
                         for (final id in homeLayout.order)
                           if (id == HomeWidgetId.liveTotp && showTotpTile)
-                            totpTile
+                            (id: id, child: totpTile)
                           else if (id == HomeWidgetId.quickGenerator &&
                               showQuickGenTile)
-                            storageTile,
+                            (id: id, child: storageTile),
                       ];
                       // Definite bento height (scaled with font size):
-                      // Favorites fills it via LayoutBuilder, the two
-                      // right tiles split it evenly.
+                      // Favorites fills it via LayoutBuilder. On the
+                      // right, 2FA is only as tall as its content needs
+                      // (Bùi 2026-12-19: it had too much empty space)
+                      // and storage takes the remaining height, in
+                      // whichever order the user arranged them.
                       final bentoTextScale =
                           MediaQuery.textScalerOf(context).scale(10) / 10;
                       final bentoHeight =
                           (screenH * 0.46).clamp(316.0, 384.0) *
                           bentoTextScale.clamp(1.0, 1.35);
+                      final double totpHeight =
+                          (128.0 * bentoTextScale.clamp(1.0, 1.35))
+                              .clamp(
+                                124.0,
+                                math.max(
+                                  124.0,
+                                  bentoHeight - OvSpacing.gutterMd - 156.0,
+                                ),
+                              )
+                              .toDouble();
                       if (showFavTile && rightTiles.isNotEmpty) {
                         return SizedBox(
                           height: bentoHeight,
@@ -2964,7 +2961,15 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         const SizedBox(
                                           height: OvSpacing.gutterMd,
                                         ),
-                                      Expanded(child: rightTiles[i]),
+                                      if (rightTiles.length == 1 ||
+                                          rightTiles[i].id !=
+                                              HomeWidgetId.liveTotp)
+                                        Expanded(child: rightTiles[i].child)
+                                      else
+                                        SizedBox(
+                                          height: totpHeight,
+                                          child: rightTiles[i].child,
+                                        ),
                                     ],
                                   ],
                                 ),
@@ -2976,15 +2981,20 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       if (showFavTile) {
                         return SizedBox(height: bentoHeight, child: favCard);
                       }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var i = 0; i < rightTiles.length; i++) ...[
-                            if (i > 0)
-                              const SizedBox(width: OvSpacing.gutterMd),
-                            Expanded(child: rightTiles[i]),
+                      // No Favorites: tiles sit side by side at their
+                      // natural content height (IntrinsicHeight gives
+                      // the storage tile's Expanded body a bound).
+                      return IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < rightTiles.length; i++) ...[
+                              if (i > 0)
+                                const SizedBox(width: OvSpacing.gutterMd),
+                              Expanded(child: rightTiles[i].child),
+                            ],
                           ],
-                        ],
+                        ),
                       );
                     })(),
                   );

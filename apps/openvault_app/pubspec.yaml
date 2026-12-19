@@ -72,6 +72,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/openvault_logo.png
+  shaders:
+    - shaders/liquid_glass_nav.frag
   fonts:
     - family: Wix Madefor Display
       fonts:

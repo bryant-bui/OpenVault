@@ -4636,6 +4636,21 @@ class AppLocalizationsVi extends AppLocalizations {
   String get homeStorageBackups => 'Bản sao lưu';
 
   @override
+  String homeStorageDocumentCount(int count) {
+    return '$count tài liệu';
+  }
+
+  @override
+  String homeStorageItemCount(int count) {
+    return '$count mục';
+  }
+
+  @override
+  String homeStorageBackupCount(int count) {
+    return '$count bản sao lưu';
+  }
+
+  @override
   String get homeStorageOpenVaultPlus => 'Mở Vault+';
 
   @override
@@ -4662,4 +4677,23 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusLockVaultPlus => 'Khóa Vault+';
+
+  @override
+  String get vaultPlusBiometricReady => 'Sinh trắc học · Sẵn sàng';
+
+  @override
+  String get vaultPlusUnlockWithFingerprintTitle => 'Mở khóa bằng vân tay';
+
+  @override
+  String get vaultPlusTapSensorToConfirm =>
+      'Chạm vào cảm biến phía trên để xác nhận';
+
+  @override
+  String get vaultPlusScanningFingerprint => 'Đang quét vân tay...';
+
+  @override
+  String get vaultPlusUnlockWithPassword => 'Mở khóa bằng mật khẩu';
+
+  @override
+  String get vaultPlusEnterMasterPasswordDots => 'Nhập mật khẩu chính...';
 }
