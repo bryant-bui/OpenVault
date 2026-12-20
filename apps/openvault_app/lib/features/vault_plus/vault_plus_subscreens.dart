@@ -572,8 +572,9 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
-                    // Offline-marked encrypted cache (only documents
-                    // explicitly marked; clearing unmarks them).
+                    // Explicit pinned-cache management. This is
+                    // separate from Advanced cleanup, which keeps
+                    // pinned offline documents.
                     _OvFlatCard(
                       radius: OvRadius.md,
                       color: ov.surfaceContainerLowest,
@@ -588,7 +589,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                             ? 'Chạm để xoá cache và bỏ đánh dấu ngoại tuyến'
                             : 'Tap to clear cache and unmark offline docs',
                         onTap: () async {
-                          final size = await notifier.offlineCacheSizeBytes();
+                          final usage = await notifier.documentCacheUsage();
                           if (!context.mounted) return;
                           final vi = l10n.localeName.startsWith('vi');
                           final confirmed = await showDialog<bool>(
@@ -601,8 +602,8 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                               ),
                               content: Text(
                                 vi
-                                    ? 'Cache hiện tại ${(size / (1024 * 1024)).toStringAsFixed(1)} MB. Xoá sẽ bỏ đánh dấu ngoại tuyến của mọi tài liệu; tài liệu trên máy chủ không bị ảnh hưởng.'
-                                    : 'Current cache ${(size / (1024 * 1024)).toStringAsFixed(1)} MB. Clearing unmarks all offline documents; server documents are unaffected.',
+                                    ? 'Tổng cache ${formatVaultPlusCacheBytes(usage.totalBytes)}, trong đó ngoại tuyến cố định ${formatVaultPlusCacheBytes(usage.pinnedBytes)}. Xoá tại đây sẽ xoá cả cache tạm và bản ngoại tuyến, đồng thời bỏ mọi đánh dấu; tài liệu trên máy chủ không bị ảnh hưởng.'
+                                    : 'Total cache ${formatVaultPlusCacheBytes(usage.totalBytes, vietnamese: false)}, including pinned offline ${formatVaultPlusCacheBytes(usage.pinnedBytes, vietnamese: false)}. Clearing here removes temporary and offline copies and unmarks all documents; server documents are unaffected.',
                               ),
                               actions: [
                                 TextButton(

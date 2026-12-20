@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,36 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+
+/// Stable default colour slot for a card identity. Colour must never
+/// be derived from the card's current index/depth, or reordering would
+/// repaint the card while it moves.
+int stableWalletColorIndex(String itemId) {
+  var hash = 0x811c9dc5;
+  for (final unit in itemId.codeUnits) {
+    hash ^= unit;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return hash % 4;
+}
+
+/// Preview order while dragging [start] to [target]: every card
+/// between them shifts one slot toward the vacated position, so rear
+/// cards naturally move forward when the dragged card goes to the back.
+List<String> walletPreviewOrder(List<String> ids, int start, int target) {
+  final order = [...ids];
+  final moved = order.removeAt(start);
+  order.insert(target, moved);
+  return order;
+}
+
+int? walletPreviewActiveIndex(int? active, int start, int target) {
+  if (active == null) return null;
+  if (active == start) return target;
+  if (start < target && active > start && active <= target) return active - 1;
+  if (target < start && active >= target && active < start) return active + 1;
+  return active;
+}
 
 /// 1:1 Stitch 3D Depth Wallet Stack supporting all 4 Financial categories:
 /// Payment Cards, Bank Accounts, Crypto Wallets, and 3D Membership Cards.
@@ -48,10 +79,8 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   double _dragOffsetY = 0;
   int? _reorderPointer;
   Offset _reorderStart = Offset.zero;
-  double _dragStartGlobalTop = 0;
   Timer? _reorderTimer;
   List<double> _lastTops = const [];
-  double _lastCardHeight = 0;
   // Stable geometry/order snapshot for the active reorder drag.
   // Neighbours animate between these slots; the dragged card is
   // positioned from the snapshot + finger, never from animated
@@ -59,13 +88,43 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   List<double> _dragTops = const [];
   List<String> _dragOrder = const [];
   int _dragStartIndex = -1;
+  int? _dragActiveIndex;
   String? _deletingId;
   double _deleteDirection = 1;
+  final GlobalKey _stackKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointerDown);
+  }
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_handleGlobalPointerDown);
     _reorderTimer?.cancel();
     super.dispose();
+  }
+
+  /// A tap on the page background/header outside the stack widget
+  /// also closes an open delete tray. Taps inside the stack are
+  /// handled by the stack/card gesture detectors, so the delete
+  /// button itself is never closed before it can be pressed.
+  void _handleGlobalPointerDown(PointerEvent event) {
+    if (event is! PointerDownEvent ||
+        (_openDeleteId == null && _swipeFocusId == null)) {
+      return;
+    }
+    final box = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    if (rect.contains(event.position)) return;
+    setState(() {
+      _openDeleteId = null;
+      _swipeFocusId = null;
+      _activeIndex = null;
+      _flippedIds.clear();
+    });
   }
 
   bool get _expanded => _expandedOverride ?? widget.expanded;
@@ -287,7 +346,18 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
 
   final Set<String> _revealedIds = <String>{};
 
+  void _closeDeleteTray() {
+    if (_openDeleteId == null && _swipeFocusId == null) return;
+    setState(() {
+      _openDeleteId = null;
+      _swipeFocusId = null;
+    });
+  }
+
   void _handleCardTap(int index, String id) {
+    // Tapping another card first closes an open delete tray and
+    // unblurs the stack, then raises the tapped card as usual.
+    if (_openDeleteId != null && _openDeleteId != id) _closeDeleteTray();
     setState(() {
       if (_expanded || _activeIndex == index || widget.items.length == 1) {
         final wasFlipped = _flippedIds.contains(id);
@@ -343,7 +413,6 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     if (_reorderPointer != null || widget.items.length < 2) return;
     _reorderPointer = event.pointer;
     _reorderStart = event.position;
-    _dragStartGlobalTop = event.position.dy - event.localPosition.dy;
     _reorderTimer?.cancel();
     _reorderTimer = Timer(const Duration(milliseconds: 320), () {
       if (!mounted || _reorderPointer != event.pointer) return;
@@ -352,6 +421,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         _dragId = id;
         _dragIndex = index;
         _dragStartIndex = index;
+        _dragActiveIndex = _activeIndex;
         _dragTops = List.of(_lastTops);
         _dragOrder = [for (final item in _orderedItems(widget.items)) item.id];
         _dragOffsetY = 0;
@@ -373,30 +443,24 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       return;
     }
     if (_dragTops.length != _dragOrder.length || _dragOrder.isEmpty) return;
-    final anchorInset = _expanded ? _lastCardHeight / 2 : 26.0;
-    // Finger anchor in snapshot slot coordinates: where the grabbed
-    // point started inside its slot, plus finger travel.
     final startTop = _dragTops[_dragStartIndex];
-    final grabInset = (_reorderStart.dy - _dragStartGlobalTop).clamp(
-      0.0,
-      _lastCardHeight,
-    );
-    final fingerAnchor = startTop + grabInset + dy;
-    // Target slot: last slot whose anchor the finger has passed.
+    // Nearest fixed slot to the dragged card's top. As soon as the
+    // preview target changes, every card between start and target
+    // shifts one slot into the vacated space (rear cards move
+    // forward when the dragged card goes back, and vice versa).
+    final draggedTop = startTop + dy;
     var target = _dragStartIndex;
-    while (target < _dragTops.length - 1 &&
-        fingerAnchor >= _dragTops[target + 1] + anchorInset) {
-      target++;
-    }
-    while (target > 0 && fingerAnchor <= _dragTops[target - 1] + anchorInset) {
-      target--;
+    var bestDistance = double.infinity;
+    for (var i = 0; i < _dragTops.length; i++) {
+      final distance = (draggedTop - _dragTops[i]).abs();
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        target = i;
+      }
     }
     final changed = target != _dragIndex;
     if (changed) {
-      final order = [..._dragOrder];
-      final moved = order.removeAt(_dragStartIndex);
-      order.insert(target, moved);
-      _orderIds = order;
+      _orderIds = walletPreviewOrder(_dragOrder, _dragStartIndex, target);
       _dragIndex = target;
       HapticFeedback.selectionClick();
     }
@@ -407,25 +471,33 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     setState(() => _dragOffsetY = offset);
   }
 
-  void _reorderPointerEnd(PointerEvent event) {
+  void _reorderPointerEnd(PointerEvent event, {bool cancelled = false}) {
     if (event.pointer != _reorderPointer) return;
     _reorderTimer?.cancel();
     _reorderPointer = null;
     if (_dragId == null) return;
-    final items = _orderedItems(widget.items);
-    _persistOrder(items);
-    final settledIndex = _dragIndex;
+    final settledActive = walletPreviewActiveIndex(
+      _dragActiveIndex,
+      _dragStartIndex,
+      _dragIndex,
+    );
+    if (cancelled) {
+      _orderIds = _dragOrder;
+    } else {
+      _persistOrder(_orderedItems(widget.items));
+    }
+    final originalActive = _dragActiveIndex;
     setState(() {
       _dragId = null;
       _dragIndex = -1;
       _dragStartIndex = -1;
+      _dragActiveIndex = null;
       _dragTops = const [];
       _dragOrder = const [];
       _dragOffsetY = 0;
-      if (_activeIndex != null && settledIndex >= 0) {
-        _activeIndex = settledIndex;
-      }
+      _activeIndex = cancelled ? originalActive : settledActive;
     });
+    if (cancelled) return;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
@@ -458,7 +530,15 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
               ? constraints.maxWidth
               : 350.0;
           final cardHeight = width / (85.6 / 53.98);
-          final activeIdx = expanded ? null : _activeIndex;
+          final activeIdx = expanded
+              ? null
+              : (_dragId != null
+                    ? walletPreviewActiveIndex(
+                        _dragActiveIndex,
+                        _dragStartIndex,
+                        _dragIndex,
+                      )
+                    : _activeIndex);
           final hasActive = activeIdx != null && activeIdx < items.length;
 
           // Stitch geometry: stack padding-top 8; collapsed cards
@@ -478,9 +558,14 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
               cursor += cardHeight - 158.0 * width / 350.0;
             }
           }
-          _lastTops = tops;
-          _lastCardHeight = cardHeight;
-          final totalHeight = tops.last + cardHeight;
+          // During reorder the slot geometry is frozen: cards move
+          // between fixed slots instead of the slots themselves
+          // resizing around the active card.
+          final slotTops = _dragId != null && _dragTops.length == items.length
+              ? _dragTops
+              : tops;
+          if (_dragId == null) _lastTops = tops;
+          final totalHeight = slotTops.last + cardHeight;
 
           // Paint order: inactive first, active above them, the
           // dragged/deleting card on top (Stitch z-index).
@@ -501,10 +586,21 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
           // and header/add/filter live outside this widget.
           // Expanded mode only unflips; it does not collapse.
           return GestureDetector(
+            key: _stackKey,
             behavior: HitTestBehavior.translucent,
             onTap: () {
-              if (_activeIndex == null && _flippedIds.isEmpty) return;
+              // Blank area / hint / background around the stack:
+              // close an open delete tray, unblur, and return any
+              // raised/flipped card to the default arrangement.
+              if (_openDeleteId == null &&
+                  _swipeFocusId == null &&
+                  _activeIndex == null &&
+                  _flippedIds.isEmpty) {
+                return;
+              }
               setState(() {
+                _openDeleteId = null;
+                _swipeFocusId = null;
                 _activeIndex = null;
                 _flippedIds.clear();
               });
@@ -526,7 +622,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
                               ? Duration.zero
                               : const Duration(milliseconds: 420),
                           curve: const Cubic(0.22, 1, 0.36, 1),
-                          top: tops[i],
+                          top: slotTops[i],
                           left: 0,
                           right: 0,
                           child: Listener(
@@ -535,7 +631,8 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
                                 _reorderPointerDown(i, items[i].id, event),
                             onPointerMove: _reorderPointerMove,
                             onPointerUp: _reorderPointerEnd,
-                            onPointerCancel: _reorderPointerEnd,
+                            onPointerCancel: (event) =>
+                                _reorderPointerEnd(event, cancelled: true),
                             child: _buildDepthTransformedCard(
                               context,
                               index: i,
@@ -1079,7 +1176,7 @@ Color? _customCardColor(
     _parseHexColor(item.fieldValue('_ov_card_brand_color'));
 
 ({List<Color> colors, Color shadow}) _cardGradient(
-  int index,
+  String itemId,
   OpenVaultThemeTokens ov, {
   Color? customColor,
 }) {
@@ -1096,7 +1193,7 @@ Color? _customCardColor(
   double relLum(Color c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
   final rawBase =
       customColor ??
-      switch (index % 4) {
+      switch (stableWalletColorIndex(itemId)) {
         0 => ov.primaryContainer,
         1 => ov.secondary,
         2 => ov.tertiaryContainer,
@@ -1161,7 +1258,7 @@ class _WalletCardFront extends StatelessWidget {
     // items parse empty and render exactly as before.
     final customization = ItemAvatarCustomization.parse(item.ovIcon);
     final palette = _cardGradient(
-      index,
+      item.id,
       ov,
       customColor: _customCardColor(item, customization),
     );

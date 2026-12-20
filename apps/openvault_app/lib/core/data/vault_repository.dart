@@ -5808,6 +5808,191 @@ const safeLabelPalette = <int>[
   0xFF475569,
 ];
 
+/// Live Vault+ document-cache usage for Settings. [pinnedBytes] is the
+/// subset marked "Lưu ngoại tuyến"; the rest is temporary viewed cache.
+class VaultPlusCacheUsage {
+  const VaultPlusCacheUsage({this.totalBytes = 0, this.pinnedBytes = 0});
+  final int totalBytes;
+  final int pinnedBytes;
+  int get temporaryBytes =>
+      totalBytes > pinnedBytes ? totalBytes - pinnedBytes : 0;
+}
+
+String formatVaultPlusCacheBytes(int bytes, {bool vietnamese = true}) {
+  if (bytes < 1024) return '$bytes B';
+  final units = ['KB', 'MB', 'GB'];
+  var value = bytes / 1024;
+  var unit = units.first;
+  for (final next in units.skip(1)) {
+    if (value < 1024) break;
+    value /= 1024;
+    unit = next;
+  }
+  final text = value >= 100
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+  return '${vietnamese ? text.replaceAll('.', ',') : text} $unit';
+}
+
+/// Pure LRU policy: evict oldest unpinned entries until within [capBytes].
+/// Pinned entries are never returned, even if pinned data alone exceeds
+/// the cap; a newly viewed unpinned entry can evict itself if it cannot
+/// fit beside pinned data.
+List<String> vaultPlusCacheEvictions(
+  Map<String, Map<String, dynamic>> entries, {
+  required int capBytes,
+  required Set<String> pinnedHashes,
+}) {
+  var total = entries.values.fold<int>(
+    0,
+    (sum, e) => sum + ((e['size'] as num?)?.toInt() ?? 0),
+  );
+  if (total <= capBytes) return const [];
+  final candidates =
+      entries.entries.where((entry) {
+        final hash = entry.key.split('.').first;
+        return !pinnedHashes.contains(hash) && entry.value['pinned'] != true;
+      }).toList()..sort(
+        (a, b) => ((a.value['lastUsed'] as num?)?.toInt() ?? 0).compareTo(
+          (b.value['lastUsed'] as num?)?.toInt() ?? 0,
+        ),
+      );
+  final evictions = <String>[];
+  for (final entry in candidates) {
+    if (total <= capBytes) break;
+    evictions.add(entry.key);
+    total -= (entry.value['size'] as num?)?.toInt() ?? 0;
+  }
+  return evictions;
+}
+
+/// Last verified Vault+ metadata, persisted only as a SafeKey-encrypted
+/// blob in app-private storage. It lets unlock render folders, labels
+/// and document metadata immediately while the server refresh runs in
+/// the background (stale-while-revalidate). No plaintext title, folder,
+/// label, note or thumbnail is ever written to disk.
+class SafeMetadataSnapshot {
+  const SafeMetadataSnapshot({
+    required this.documents,
+    required this.folders,
+    required this.labels,
+    required this.labelOrder,
+    required this.convertedCategories,
+    required this.folderIdsByKey,
+    required this.labelIdsByKey,
+  });
+  final List<SafeDocumentItem> documents;
+  final List<String> folders;
+  final List<SafeLabel> labels;
+  final List<String> labelOrder;
+  final Set<SafeStorageFilter> convertedCategories;
+  final Map<String, String> folderIdsByKey;
+  final Map<String, String> labelIdsByKey;
+}
+
+Map<String, dynamic> safeMetadataSnapshotToJson(
+  SafeMetadataSnapshot snapshot, {
+  required String identityHash,
+  required String keyFingerprint,
+}) => {
+  'v': 1,
+  'identityHash': identityHash,
+  'keyFingerprint': keyFingerprint,
+  'documents': [
+    for (final d in snapshot.documents)
+      {
+        'id': d.id,
+        'title': d.title,
+        'mimeType': d.mimeType,
+        'byteLength': d.byteLength,
+        'createdAt': d.createdAt,
+        'folderId': d.folderId,
+        'isFavorite': d.isFavorite,
+        'isQuickNote': d.isQuickNote,
+        'noteContent': d.noteContent,
+        'previewTag': d.previewTag,
+        'digestHex': d.digestHex,
+        'category': d.category,
+        'fileName': d.fileName,
+        'fileKeyB64': d.fileKeyB64,
+        'thumbKeyB64': d.thumbKeyB64,
+        'hasThumbnail': d.hasThumbnail,
+        'notes': d.notes,
+        'expiresAt': d.expiresAt,
+        'labels': [for (final l in d.labels) l.toJson()],
+      },
+  ],
+  'folders': snapshot.folders,
+  'labels': [for (final l in snapshot.labels) l.toJson()],
+  'labelOrder': snapshot.labelOrder,
+  'convertedCategories': [for (final f in snapshot.convertedCategories) f.name],
+  'folderIdsByKey': snapshot.folderIdsByKey,
+  'labelIdsByKey': snapshot.labelIdsByKey,
+};
+
+SafeMetadataSnapshot? safeMetadataSnapshotFromJson(
+  dynamic raw, {
+  required String identityHash,
+  required String keyFingerprint,
+}) {
+  if (raw is! Map) return null;
+  if (raw['identityHash'] != identityHash ||
+      raw['keyFingerprint'] != keyFingerprint) {
+    return null;
+  }
+  List<String> strings(dynamic v) =>
+      v is List ? [for (final e in v) e.toString()] : const [];
+  Map<String, String> stringMap(dynamic v) => v is Map
+      ? {for (final e in v.entries) e.key.toString(): e.value.toString()}
+      : const {};
+  final documents = <SafeDocumentItem>[];
+  final rawDocs = raw['documents'];
+  if (rawDocs is List) {
+    for (final e in rawDocs) {
+      if (e is! Map || (e['id']?.toString() ?? '').isEmpty) continue;
+      documents.add(
+        SafeDocumentItem(
+          id: e['id'].toString(),
+          title: e['title']?.toString() ?? 'Encrypted File',
+          mimeType: e['mimeType']?.toString() ?? 'application/octet-stream',
+          byteLength: (e['byteLength'] as num?)?.toInt() ?? 0,
+          createdAt: e['createdAt']?.toString() ?? '',
+          folderId: e['folderId']?.toString(),
+          isFavorite: e['isFavorite'] == true,
+          isQuickNote: e['isQuickNote'] == true,
+          noteContent: e['noteContent']?.toString(),
+          previewTag: e['previewTag']?.toString(),
+          digestHex: e['digestHex']?.toString(),
+          category: e['category']?.toString() ?? 'other',
+          fileName: e['fileName']?.toString(),
+          fileKeyB64: e['fileKeyB64']?.toString(),
+          thumbKeyB64: e['thumbKeyB64']?.toString(),
+          hasThumbnail: e['hasThumbnail'] == true,
+          notes: e['notes']?.toString(),
+          expiresAt: e['expiresAt']?.toString(),
+          labels: e['labels'] is List
+              ? [for (final l in e['labels'] as List) ?SafeLabel.fromJson(l)]
+              : const [],
+        ),
+      );
+    }
+  }
+  return SafeMetadataSnapshot(
+    documents: documents,
+    folders: strings(raw['folders']),
+    labels: raw['labels'] is List
+        ? [for (final l in raw['labels'] as List) ?SafeLabel.fromJson(l)]
+        : const [],
+    labelOrder: strings(raw['labelOrder']),
+    convertedCategories: {
+      for (final name in strings(raw['convertedCategories']))
+        ...SafeStorageFilter.values.where((f) => f.name == name),
+    },
+    folderIdsByKey: stringMap(raw['folderIdsByKey']),
+    labelIdsByKey: stringMap(raw['labelIdsByKey']),
+  );
+}
+
 /// Vault+ State — strictly 0% Mobile PIN. Passphrase + Biometric + 15-min cooldown + OVSF v1.
 class VaultPlusState {
   const VaultPlusState({
@@ -6074,21 +6259,145 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// Decrypted thumbnails, RAM only; cleared on lock/sign-out.
   final Map<String, Uint8List> _thumbCache = {};
 
-  // --- Vault+ offline-marked encrypted cache ---------------------------
-  // Only documents the user explicitly marks "Lưu ngoại tuyến" are
-  // persisted, and only as the original server ciphertext envelope in
-  // app-private storage (hashed filenames, minimal index: size/hash/
-  // last-used/plain size — no titles/folders/labels). Unmarked
-  // documents/thumbnails/preloads never touch disk; they live in the
-  // bounded RAM LRU below while Vault+ is unlocked and are zeroed on
-  // lock/sign-out/auto-lock.
+  // --- Vault+ encrypted document cache --------------------------------
+  // Every successfully viewed document/thumbnail is persisted only as
+  // its original ciphertext envelope in app-private, account-keyed
+  // storage (hashed filenames; minimal index with size/hash/version/
+  // last-used — no titles/folders/labels/plaintext). Documents marked
+  // "Lưu ngoại tuyến" are pinned and never LRU-evicted or removed by
+  // Advanced cleanup. Unmarked viewed cache is generous but temporary:
+  // oldest entries evict first and Settings cleanup removes it.
   static const _offlineMarksKey = 'ov_vaultplus_offline_marks_v1';
-  static const _offlineCacheCapBytes = 256 * 1024 * 1024;
+  static const _offlineCacheCapBytes = 1024 * 1024 * 1024;
   static const _ramDocCacheCapBytes = 64 * 1024 * 1024;
   final Map<String, Uint8List> _docRamCache = {};
   int _docRamCacheBytes = 0;
   Set<String> _offlineMarkedHashes = {};
   bool _offlineMarksLoaded = false;
+  final ValueNotifier<VaultPlusCacheUsage> _cacheUsage = ValueNotifier(
+    const VaultPlusCacheUsage(),
+  );
+  ValueListenable<VaultPlusCacheUsage> get cacheUsageListenable => _cacheUsage;
+  Future<bool>? _syncInFlight;
+
+  String get _metadataIdentityHash {
+    final auth = ref.read(authStateProvider);
+    return crypto.sha256
+        .convert(
+          utf8.encode(
+            '${auth.serverUrl.trim().toLowerCase()}|${auth.email.trim().toLowerCase()}',
+          ),
+        )
+        .toString();
+  }
+
+  String _safeKeyFingerprint(String safeKey) =>
+      crypto.sha256.convert(utf8.encode(safeKey)).toString();
+
+  Future<File> _metadataCacheFile() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/vault_plus_metadata_cache');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return File('${dir.path}/$_metadataIdentityHash.ovmeta');
+  }
+
+  Future<SafeMetadataSnapshot?> _loadMetadataCache(String safeKey) async {
+    try {
+      final file = await _metadataCacheFile();
+      if (!await file.exists()) return null;
+      final encrypted = await file.readAsString();
+      if (encrypted.trim().isEmpty) return null;
+      final plain = RustCryptoBridge.instance.decryptStringAuto(
+        encrypted.trim(),
+        safeKey,
+      );
+      final snapshot = safeMetadataSnapshotFromJson(
+        jsonDecode(plain),
+        identityHash: _metadataIdentityHash,
+        keyFingerprint: _safeKeyFingerprint(safeKey),
+      );
+      if (snapshot == null) {
+        await file.delete();
+        return null;
+      }
+      await _loadOfflineMarks();
+      return SafeMetadataSnapshot(
+        documents: [
+          for (final d in snapshot.documents)
+            d.copyWith(isOfflineReady: isOfflineMarked(d.id)),
+        ],
+        folders: snapshot.folders,
+        labels: snapshot.labels,
+        labelOrder: snapshot.labelOrder,
+        convertedCategories: snapshot.convertedCategories,
+        folderIdsByKey: snapshot.folderIdsByKey,
+        labelIdsByKey: snapshot.labelIdsByKey,
+      );
+    } catch (_) {
+      // Wrong/rotated key or corrupt cache: fail closed to a normal
+      // server load and remove the unusable encrypted blob.
+      try {
+        final file = await _metadataCacheFile();
+        if (await file.exists()) await file.delete();
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  void _applyMetadataCache(SafeMetadataSnapshot? snapshot) {
+    if (snapshot == null) return;
+    _knownFolders
+      ..clear()
+      ..addAll(snapshot.folders);
+    _safeFolderIdsByKey
+      ..clear()
+      ..addAll(snapshot.folderIdsByKey);
+    _safeLabelIdsByKey
+      ..clear()
+      ..addAll(snapshot.labelIdsByKey);
+    _labelOrder = snapshot.labelOrder;
+    _convertedCategoryFilters
+      ..clear()
+      ..addAll(snapshot.convertedCategories);
+  }
+
+  Future<void> _persistMetadataCache() async {
+    final safeKey = _safeKeyB64;
+    if (safeKey == null || !state.isUnlocked) return;
+    try {
+      final snapshot = SafeMetadataSnapshot(
+        documents: state.documents,
+        folders: state.folders,
+        labels: state.labels,
+        labelOrder: _labelOrder,
+        convertedCategories: {..._convertedCategoryFilters},
+        folderIdsByKey: {..._safeFolderIdsByKey},
+        labelIdsByKey: {..._safeLabelIdsByKey},
+      );
+      final encrypted = RustCryptoBridge.instance.encryptString(
+        jsonEncode(
+          safeMetadataSnapshotToJson(
+            snapshot,
+            identityHash: _metadataIdentityHash,
+            keyFingerprint: _safeKeyFingerprint(safeKey),
+          ),
+        ),
+        safeKey,
+      );
+      final file = await _metadataCacheFile();
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(encrypted, flush: true);
+      await tmp.rename(file.path);
+    } catch (_) {}
+  }
+
+  Future<void> _clearMetadataCache() async {
+    try {
+      final base = await getApplicationSupportDirectory();
+      final dir = Directory('${base.path}/vault_plus_metadata_cache');
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+  }
 
   String _offlineHash(String docId) =>
       crypto.sha256.convert(utf8.encode(docId)).toString();
@@ -6116,16 +6425,61 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   bool isOfflineMarked(String docId) =>
       _offlineMarkedHashes.contains(_offlineHash(docId));
 
-  Future<Directory> _offlineCacheDir() async {
+  Future<Directory> _documentCacheRoot() async {
     final base = await getApplicationSupportDirectory();
-    final dir = Directory('${base.path}/vault_plus_offline_cache');
+    return Directory('${base.path}/vault_plus_document_cache');
+  }
+
+  Future<Directory> _offlineCacheDir() async {
+    final root = await _documentCacheRoot();
+    final dir = Directory('${root.path}/$_metadataIdentityHash');
     if (!await dir.exists()) await dir.create(recursive: true);
+    await _migrateLegacyPinnedCache(dir);
     return dir;
   }
 
-  Future<Map<String, dynamic>> _loadOfflineIndex() async {
+  /// One-time upgrade path: the old cache held pinned documents only.
+  /// Move only entries still marked pinned into the account-keyed
+  /// directory and stamp them with the current identity/key. Anything
+  /// unmarked or unrecognised is deleted rather than adopted.
+  Future<void> _migrateLegacyPinnedCache(Directory dir) async {
     try {
-      final dir = await _offlineCacheDir();
+      final base = await getApplicationSupportDirectory();
+      final legacy = Directory('${base.path}/vault_plus_offline_cache');
+      if (!await legacy.exists()) return;
+      await _loadOfflineMarks();
+      final legacyIndexFile = File('${legacy.path}/index.json');
+      final index = await _loadOfflineIndexFrom(dir);
+      if (await legacyIndexFile.exists()) {
+        final decoded = jsonDecode(await legacyIndexFile.readAsString());
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final key = entry.key.toString();
+            final hash = key.split('.').first;
+            if (!_offlineMarkedHashes.contains(hash) || entry.value is! Map) {
+              continue;
+            }
+            final source = File('${legacy.path}/$key.ovsf');
+            if (!await source.exists()) continue;
+            await source.copy('${dir.path}/$key.ovsf');
+            index[key] = {
+              ...Map<String, dynamic>.from(entry.value as Map),
+              'identityHash': _metadataIdentityHash,
+              'keyFingerprint': _safeKeyB64 == null
+                  ? null
+                  : _safeKeyFingerprint(_safeKeyB64!),
+              'pinned': true,
+            };
+          }
+        }
+      }
+      await _saveOfflineIndexTo(dir, index);
+      await legacy.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> _loadOfflineIndexFrom(Directory dir) async {
+    try {
       final file = File('${dir.path}/index.json');
       if (!await file.exists()) return {};
       final decoded = jsonDecode(await file.readAsString());
@@ -6135,38 +6489,106 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  Future<void> _saveOfflineIndex(Map<String, dynamic> index) async {
+  Future<void> _saveOfflineIndexTo(
+    Directory dir,
+    Map<String, dynamic> index,
+  ) async {
     try {
-      final dir = await _offlineCacheDir();
-      await File('${dir.path}/index.json')
-          .writeAsString(jsonEncode(index), flush: true);
+      if (!await dir.exists()) await dir.create(recursive: true);
+      final tmp = File('${dir.path}/index.json.tmp');
+      await tmp.writeAsString(jsonEncode(index), flush: true);
+      await tmp.rename('${dir.path}/index.json');
     } catch (_) {}
   }
 
-  /// Reads cached ciphertext for a marked document. Validates size,
-  /// SHA-256 and expected plaintext size; stale/corrupt entries are
-  /// deleted and reported as a miss so the caller falls back to the
-  /// server (or an honest offline error).
+  Future<Map<String, dynamic>> _loadOfflineIndex() async =>
+      _loadOfflineIndexFrom(await _offlineCacheDir());
+
+  Future<void> _saveOfflineIndex(Map<String, dynamic> index) async =>
+      _saveOfflineIndexTo(await _offlineCacheDir(), index);
+
+  String _documentCacheVersion(SafeDocumentItem? doc, String kind) {
+    if (doc == null) return '';
+    final material = kind == 'thumb'
+        ? 'thumb|${doc.thumbKeyB64 ?? ''}|${doc.hasThumbnail}'
+        : 'blob|${doc.fileKeyB64 ?? ''}|${doc.byteLength}|'
+              '${doc.digestHex ?? ''}|${doc.mimeType}|${doc.isQuickNote}';
+    return crypto.sha256.convert(utf8.encode(material)).toString();
+  }
+
+  bool _cacheEntryMatchesIdentity(Map meta) {
+    if (meta['identityHash'] != _metadataIdentityHash) return false;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) return false;
+    final fingerprint = meta['keyFingerprint'];
+    // Legacy pinned migration may run before unlock; stamp it on the
+    // first unlocked read/write instead of deleting the pinned copy.
+    return fingerprint == null || fingerprint == _safeKeyFingerprint(safeKey);
+  }
+
+  Future<void> refreshDocumentCacheUsage() async {
+    try {
+      await _loadOfflineMarks();
+      final index = await _loadOfflineIndex();
+      var total = 0;
+      var pinned = 0;
+      for (final entry in index.entries) {
+        if (entry.value is! Map) continue;
+        final meta = entry.value as Map;
+        if (meta['identityHash'] != _metadataIdentityHash) continue;
+        final size = (meta['size'] as num?)?.toInt() ?? 0;
+        total += size;
+        final hash = entry.key.split('.').first;
+        if (_offlineMarkedHashes.contains(hash) || meta['pinned'] == true) {
+          pinned += size;
+        }
+      }
+      _cacheUsage.value = VaultPlusCacheUsage(
+        totalBytes: total,
+        pinnedBytes: pinned,
+      );
+    } catch (_) {}
+  }
+
+  Future<VaultPlusCacheUsage> documentCacheUsage() async {
+    await refreshDocumentCacheUsage();
+    return _cacheUsage.value;
+  }
+
+  /// Reads cached ciphertext for any viewed or pinned document.
+  /// Validates account/key identity, document version, size and
+  /// SHA-256; stale/corrupt entries are deleted and reported as a
+  /// miss so the caller falls back to the server or an honest error.
   Future<Uint8List?> _readOfflineCiphertext(
     String docId, {
     required String kind,
     int expectedPlainSize = 0,
+    String version = '',
   }) async {
-    if (!isOfflineMarked(docId)) return null;
+    if (_safeKeyB64 == null) return null;
     try {
+      await _loadOfflineMarks();
       final hash = _offlineHash(docId);
       final key = '$hash.$kind';
       final index = await _loadOfflineIndex();
       final meta = index[key];
       if (meta is! Map) return null;
-      if (expectedPlainSize > 0 &&
-          (meta['plainSize'] as num?)?.toInt() != expectedPlainSize) {
+      final storedVersion = meta['version']?.toString() ?? '';
+      if (!_cacheEntryMatchesIdentity(meta) ||
+          (version.isNotEmpty &&
+              storedVersion.isNotEmpty &&
+              storedVersion != version) ||
+          (expectedPlainSize > 0 &&
+              (meta['plainSize'] as num?)?.toInt() != expectedPlainSize)) {
         await _evictOfflineEntry(docId, kind: kind);
         return null;
       }
       final dir = await _offlineCacheDir();
       final file = File('${dir.path}/$key.ovsf');
-      if (!await file.exists()) return null;
+      if (!await file.exists()) {
+        await _evictOfflineEntry(docId, kind: kind);
+        return null;
+      }
       final bytes = await file.readAsBytes();
       final digest = crypto.sha256.convert(bytes).toString();
       if (bytes.length != (meta['size'] as num?)?.toInt() ||
@@ -6175,8 +6597,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         return null;
       }
       meta['lastUsed'] = DateTime.now().millisecondsSinceEpoch;
+      meta['pinned'] = _offlineMarkedHashes.contains(hash);
+      meta['keyFingerprint'] = _safeKeyFingerprint(_safeKeyB64!);
+      if (version.isNotEmpty) meta['version'] = version;
       index[key] = meta;
       await _saveOfflineIndex(index);
+      await refreshDocumentCacheUsage();
       return bytes;
     } catch (_) {
       return null;
@@ -6188,42 +6614,62 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     Uint8List ciphertext, {
     required String kind,
     int plainSize = 0,
+    String version = '',
   }) async {
-    if (!isOfflineMarked(docId)) return;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) return;
     try {
+      await _loadOfflineMarks();
       final hash = _offlineHash(docId);
       final key = '$hash.$kind';
       final dir = await _offlineCacheDir();
-      await File('${dir.path}/$key.ovsf').writeAsBytes(ciphertext, flush: true);
+      final tmp = File('${dir.path}/$key.ovsf.tmp');
+      await tmp.writeAsBytes(ciphertext, flush: true);
+      await tmp.rename('${dir.path}/$key.ovsf');
       final index = await _loadOfflineIndex();
       index[key] = {
         'size': ciphertext.length,
         'sha256': crypto.sha256.convert(ciphertext).toString(),
         'plainSize': plainSize,
         'lastUsed': DateTime.now().millisecondsSinceEpoch,
+        'identityHash': _metadataIdentityHash,
+        'keyFingerprint': _safeKeyFingerprint(safeKey),
+        'version': version,
+        'pinned': _offlineMarkedHashes.contains(hash),
       };
-      // LRU eviction over the cap (marked content only).
-      var total = index.values.fold<int>(
-        0,
-        (acc, m) => acc + ((m as Map)['size'] as num).toInt(),
-      );
-      if (total > _offlineCacheCapBytes) {
-        final keys = index.keys.toList()
-          ..sort(
-            (a, b) => ((index[a] as Map)['lastUsed'] as num).compareTo(
-              (index[b] as Map)['lastUsed'] as num,
-            ),
-          );
-        for (final k in keys) {
-          if (total <= _offlineCacheCapBytes || k == key) continue;
-          total -= ((index[k] as Map)['size'] as num).toInt();
-          index.remove(k);
-          final f = File('${dir.path}/$k.ovsf');
-          if (await f.exists()) await f.delete();
-        }
-      }
+      await _enforceDocumentCacheCap(index, dir);
       await _saveOfflineIndex(index);
+      await refreshDocumentCacheUsage();
     } catch (_) {}
+  }
+
+  Future<void> _enforceDocumentCacheCap(
+    Map<String, dynamic> index,
+    Directory dir,
+  ) async {
+    await _loadOfflineMarks();
+    // Keep the pinned flag in sync with the user's marks.
+    for (final entry in index.entries) {
+      if (entry.value is Map) {
+        (entry.value as Map)['pinned'] = _offlineMarkedHashes.contains(
+          entry.key.split('.').first,
+        );
+      }
+    }
+    final typed = <String, Map<String, dynamic>>{
+      for (final e in index.entries)
+        if (e.value is Map) e.key: Map<String, dynamic>.from(e.value as Map),
+    };
+    final evictions = vaultPlusCacheEvictions(
+      typed,
+      capBytes: _offlineCacheCapBytes,
+      pinnedHashes: _offlineMarkedHashes,
+    );
+    for (final key in evictions) {
+      index.remove(key);
+      final file = File('${dir.path}/$key.ovsf');
+      if (await file.exists()) await file.delete();
+    }
   }
 
   Future<void> _evictOfflineEntry(String docId, {String? kind}) async {
@@ -6239,25 +6685,102 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         }
       }
       await _saveOfflineIndex(index);
+      await refreshDocumentCacheUsage();
     } catch (_) {}
   }
 
-  Future<int> offlineCacheSizeBytes() async {
-    final index = await _loadOfflineIndex();
-    return index.values.fold<int>(
-      0,
-      (acc, m) => acc + (((m as Map)['size'] as num?)?.toInt() ?? 0),
-    );
+  /// After an authoritative sync, remove cache for deleted documents,
+  /// changed document versions and a rotated Vault+ key.
+  Future<void> _pruneDocumentCache(List<SafeDocumentItem> documents) async {
+    if (_safeKeyB64 == null) return;
+    try {
+      await _loadOfflineMarks();
+      final dir = await _offlineCacheDir();
+      final index = await _loadOfflineIndex();
+      final byHash = {for (final doc in documents) _offlineHash(doc.id): doc};
+      var changed = false;
+      for (final key in index.keys.toList()) {
+        final parts = key.split('.');
+        final hash = parts.first;
+        final kind = parts.length > 1 ? parts[1] : '';
+        final doc = byHash[hash];
+        final meta = index[key];
+        final version = doc == null ? '' : _documentCacheVersion(doc, kind);
+        final storedVersion = meta is Map
+            ? meta['version']?.toString() ?? ''
+            : '';
+        if (doc == null ||
+            meta is! Map ||
+            !_cacheEntryMatchesIdentity(meta) ||
+            (storedVersion.isNotEmpty && storedVersion != version)) {
+          index.remove(key);
+          changed = true;
+          final file = File('${dir.path}/$key.ovsf');
+          if (await file.exists()) await file.delete();
+          if (doc == null && _offlineMarkedHashes.remove(hash)) {
+            await _saveOfflineMarks();
+          }
+        } else {
+          meta['pinned'] = _offlineMarkedHashes.contains(hash);
+          meta['keyFingerprint'] = _safeKeyFingerprint(_safeKeyB64!);
+          if (storedVersion.isEmpty && version.isNotEmpty) {
+            meta['version'] = version;
+          }
+        }
+      }
+      if (changed) await _saveOfflineIndex(index);
+      await refreshDocumentCacheUsage();
+    } catch (_) {}
   }
 
-  /// Clears every marked offline copy and unmarks all documents.
-  Future<void> clearOfflineCache() async {
+  Future<int> offlineCacheSizeBytes() async =>
+      (await documentCacheUsage()).totalBytes;
+
+  /// Advanced cleanup: temporary viewed cache only. Pinned
+  /// "Lưu ngoại tuyến" documents and their marks are kept.
+  Future<void> clearTemporaryDocumentCache() async {
     try {
+      await _loadOfflineMarks();
       final dir = await _offlineCacheDir();
-      if (await dir.exists()) await dir.delete(recursive: true);
+      final index = await _loadOfflineIndex();
+      for (final key in index.keys.toList()) {
+        final hash = key.split('.').first;
+        final meta = index[key];
+        final pinned =
+            _offlineMarkedHashes.contains(hash) ||
+            (meta is Map && meta['pinned'] == true);
+        if (pinned) continue;
+        index.remove(key);
+        final file = File('${dir.path}/$key.ovsf');
+        if (await file.exists()) await file.delete();
+      }
+      await _saveOfflineIndex(index);
+    } catch (_) {}
+    _clearDocRamCache();
+    for (final thumb in _thumbCache.values) {
+      thumb.fillRange(0, thumb.length, 0);
+    }
+    _thumbCache.clear();
+    await refreshDocumentCacheUsage();
+  }
+
+  /// Explicit pinned-cache clear (Vault+ settings / sign-out / reset).
+  /// This is separate from Advanced cleanup and unmarks everything.
+  Future<void> clearOfflineCache({bool includePinned = true}) async {
+    if (!includePinned) {
+      await clearTemporaryDocumentCache();
+      return;
+    }
+    try {
+      final root = await _documentCacheRoot();
+      if (await root.exists()) await root.delete(recursive: true);
+      final base = await getApplicationSupportDirectory();
+      final legacy = Directory('${base.path}/vault_plus_offline_cache');
+      if (await legacy.exists()) await legacy.delete(recursive: true);
     } catch (_) {}
     _offlineMarkedHashes = {};
     await _saveOfflineMarks();
+    _cacheUsage.value = const VaultPlusCacheUsage();
     if (!ref.mounted) return;
     state = state.copyWith(
       documents: [
@@ -7228,6 +7751,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       _safeKdfParallelism = null;
       _pinVerifierEnabled = auth.isRemoteAuthenticated;
 
+      unawaited(_clearMetadataCache());
+      unawaited(clearOfflineCache());
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
@@ -7396,11 +7921,20 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               ?.toString();
         }
       }
+      final cached = state.documents.isEmpty
+          ? await _loadMetadataCache(safeKey)
+          : null;
+      _applyMetadataCache(cached);
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
+        documents: cached?.documents ?? state.documents,
+        folders: cached?.folders ?? state.folders,
+        labels: cached?.labels ?? state.labels,
+        convertedCategoryFilters:
+            cached?.convertedCategories ?? state.convertedCategoryFilters,
         recoveryConfirmed: true,
         failedAttempts: 0,
         clearCooldown: true,
@@ -7533,6 +8067,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _labelOrder = const [];
     _convertedCategoryFilters.clear();
     unawaited(_deleteBiometricBlob());
+    unawaited(_clearMetadataCache());
+    unawaited(clearOfflineCache());
     state = const VaultPlusState();
     return true;
   }
@@ -7772,11 +8308,20 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       if (safeKey.isEmpty) throw StateError('vault_plus_key_unavailable');
       _safeKeyB64 = safeKey;
       _cacheSafeKeyForBiometric(safeKey);
+      final cached = state.documents.isEmpty
+          ? await _loadMetadataCache(safeKey)
+          : null;
+      _applyMetadataCache(cached);
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
+        documents: cached?.documents ?? state.documents,
+        folders: cached?.folders ?? state.folders,
+        labels: cached?.labels ?? state.labels,
+        convertedCategoryFilters:
+            cached?.convertedCategories ?? state.convertedCategoryFilters,
         failedAttempts: 0,
         clearCooldown: true,
         clearError: true,
@@ -7866,7 +8411,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
       if (!ref.mounted) return false;
       _safeKeyB64 = safeKey;
-      state = state.copyWith(isUnlocked: true, clearError: true);
+      final cached = state.documents.isEmpty
+          ? await _loadMetadataCache(safeKey)
+          : null;
+      _applyMetadataCache(cached);
+      state = state.copyWith(
+        isUnlocked: true,
+        clearError: true,
+        documents: cached?.documents ?? state.documents,
+        folders: cached?.folders ?? state.folders,
+        labels: cached?.labels ?? state.labels,
+        convertedCategoryFilters:
+            cached?.convertedCategories ?? state.convertedCategoryFilters,
+      );
       debugPrint('Vault+ biometric unlock: ok');
       return true;
     } catch (e) {
@@ -7913,6 +8470,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     // Sign-out/account change: marked offline copies must not carry
     // over to another account on this device.
     unawaited(clearOfflineCache());
+    unawaited(_clearMetadataCache());
     for (final thumb in _thumbCache.values) {
       thumb.fillRange(0, thumb.length, 0);
     }
@@ -8048,7 +8606,18 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// (401 after a failed refresh, timeout, 5xx) leaves it unknown so
   /// the UI shows checking/retry instead of offering to initialize
   /// a new safe over the existing one.
-  Future<bool> syncSafeFromServer() async {
+  Future<bool> syncSafeFromServer() {
+    final inFlight = _syncInFlight;
+    if (inFlight != null) return inFlight;
+    late final Future<bool> future;
+    future = _syncSafeFromServerOnce().whenComplete(() {
+      if (identical(_syncInFlight, future)) _syncInFlight = null;
+    });
+    _syncInFlight = future;
+    return future;
+  }
+
+  Future<bool> _syncSafeFromServerOnce() async {
     if (_failIfRemoteSessionExpired()) {
       state = state.copyWith(isCheckingConfig: false);
       return false;
@@ -8102,6 +8671,18 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         return true;
       }
       _captureSafeConfig(cfg);
+      if (_safeKeyB64 == null) {
+        // Locked: metadata cannot be decrypted yet. Do not build
+        // "Encrypted File" placeholder documents that flash before
+        // the real list; unlock restores the encrypted cache, then
+        // this sync refreshes it in the background.
+        state = state.copyWith(
+          isConfigured: true,
+          configStatusKnown: true,
+          isCheckingConfig: false,
+        );
+        return true;
+      }
       // Mark configured as soon as the server confirms it, before
       // listing items: a failure below must not drop the UI back to
       // the initialize-a-new-safe flow.
@@ -8225,9 +8806,33 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       var serverFolderNames = <String>[];
       var foldersAuthoritative = false;
       var folderSyncFailed = false;
+      // Folder entities, label entities and encrypted preferences are
+      // independent: fetch them together instead of three sequential
+      // round-trips while the cached list is already on screen.
+      Future<({dynamic value, Object? error})> capture(
+        Future<dynamic> Function() call,
+      ) async {
+        try {
+          return (value: await call(), error: null);
+        } catch (e) {
+          return (value: null, error: e);
+        }
+      }
+
+      final folderRowsFuture = safeKey == null
+          ? null
+          : capture(() => _withSessionRefresh(auth.api.listSafeFolders));
+      final labelRowsFuture = safeKey == null
+          ? null
+          : capture(() => _withSessionRefresh(auth.api.listSafeLabels));
+      final prefsFuture = safeKey == null
+          ? null
+          : capture(() => _withSessionRefresh(auth.api.fetchSafePreferences));
       if (safeKey != null) {
         try {
-          final rows = await _withSessionRefresh(auth.api.listSafeFolders);
+          final fetched = await folderRowsFuture!;
+          if (fetched.error != null) throw fetched.error!;
+          final rows = fetched.value as List<Map<String, dynamic>>;
           final applied = _applySafeFolderRows(rows, safeKey);
           serverFolderNames = applied.names;
           if (applied.undecryptable > 0) {
@@ -8326,7 +8931,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       var labelSyncFailed = false;
       if (safeKey != null) {
         try {
-          final rows = await _withSessionRefresh(auth.api.listSafeLabels);
+          final fetchedLabels = await labelRowsFuture!;
+          if (fetchedLabels.error != null) throw fetchedLabels.error!;
+          final rows = fetchedLabels.value as List<Map<String, dynamic>>;
           final applied = _applySafeLabelRows(rows, safeKey);
           serverLabels = applied.labels;
           if (applied.undecryptable > 0) {
@@ -8365,9 +8972,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               }
             }
           }
-          final prefs = await _withSessionRefresh(
-            auth.api.fetchSafePreferences,
-          );
+          final fetchedPrefs = await prefsFuture!;
+          if (fetchedPrefs.error != null) throw fetchedPrefs.error!;
+          final prefs = fetchedPrefs.value as Map<String, dynamic>?;
           final encryptedPrefs = prefs?['encryptedMetadata']?.toString();
           if (encryptedPrefs == null || encryptedPrefs.isEmpty) {
             // Server positively has no preferences blob yet.
@@ -8441,11 +9048,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           }
           final failedDocIds = <String>{};
           if (migrationOk) {
-            for (final doc in migration.documents) {
-              if (!migration.changedDocumentIds.contains(doc.id)) continue;
-              if (!await _syncSafeDocumentMetadata(doc)) {
+            final changedDocs = [
+              for (final doc in migration.documents)
+                if (migration.changedDocumentIds.contains(doc.id)) doc,
+            ];
+            final results = await Future.wait([
+              for (final doc in changedDocs) _syncSafeDocumentMetadata(doc),
+            ]);
+            for (var i = 0; i < changedDocs.length; i++) {
+              if (!results[i]) {
                 migrationOk = false;
-                failedDocIds.add(doc.id);
+                failedDocIds.add(changedDocs[i].id);
               }
             }
           }
@@ -8524,6 +9137,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             : (labelSyncFailed ? 'safe_label_sync_failed' : null),
         clearError: !folderSyncFailed && !labelSyncFailed,
       );
+      if (undecryptable == 0) {
+        unawaited(_pruneDocumentCache(labelledDocs));
+      }
+      if (undecryptable == 0 && !folderSyncFailed && !labelSyncFailed) {
+        unawaited(_persistMetadataCache());
+      }
       debugPrint(
         'Vault+ sync timing: items=${docs.length} '
         'totalMs=${syncWatch.elapsedMilliseconds}',
@@ -8658,9 +9277,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return base64Encode(keyBytes.sublist(0, 32));
   }
 
-  /// Downloads OVSF v1 blob from `/api/openvault/safe/items/:id/blob` and decrypts strictly in RAM.
+  /// Opens a Vault+ document from RAM, encrypted viewed/pinned cache,
+  /// or the server. Server ciphertext is persisted only after it has
+  /// decrypted successfully, so a corrupt download cannot poison the
+  /// cache. Cached documents open offline after Vault+ unlock.
   Future<Uint8List?> downloadEncryptedDocumentRemote(String docId) async {
-    if (_failIfRemoteSessionExpired()) return null;
     final safeKey = _safeKeyB64;
     if (safeKey == null) {
       state = state.copyWith(lastError: 'safe_locked');
@@ -8669,25 +9290,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     final ramHit = _ramDocGet(docId);
     if (ramHit != null) return ramHit;
     final auth = ref.read(authStateProvider.notifier);
-    try {
-      await _loadOfflineMarks();
-      final doc = _docById(docId);
-      var ovsfBytes = await _readOfflineCiphertext(
-        docId,
-        kind: 'blob',
-        expectedPlainSize: doc?.byteLength ?? 0,
-      );
-      if (ovsfBytes == null) {
-        if (!auth.isRemoteAuthenticated) return null;
-        ovsfBytes = await auth.api.downloadSafeItemBlob(docId);
-        // Persist ciphertext only for explicitly marked documents.
-        await _writeOfflineCiphertext(
-          docId,
-          ovsfBytes,
-          kind: 'blob',
-          plainSize: doc?.byteLength ?? 0,
-        );
-      }
+    final doc = _docById(docId);
+    final version = _documentCacheVersion(doc, 'blob');
+
+    Future<Uint8List> decrypt(Uint8List ovsfBytes) async {
       final dec = await RustCryptoBridge.instance.callAsync(
         'decrypt_safe_file_binary',
         {
@@ -8697,7 +9303,38 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           'kind': 'blob',
         },
       );
-      final plain = base64Decode(dec['plaintextB64'].toString());
+      return base64Decode(dec['plaintextB64'].toString());
+    }
+
+    try {
+      await _loadOfflineMarks();
+      final cached = await _readOfflineCiphertext(
+        docId,
+        kind: 'blob',
+        expectedPlainSize: doc?.byteLength ?? 0,
+        version: version,
+      );
+      if (cached != null) {
+        try {
+          final plain = await decrypt(cached);
+          _ramDocPut(docId, plain);
+          return plain;
+        } catch (_) {
+          await _evictOfflineEntry(docId, kind: 'blob');
+        }
+      }
+      if (_failIfRemoteSessionExpired() || !auth.isRemoteAuthenticated) {
+        return null;
+      }
+      final ovsfBytes = await auth.api.downloadSafeItemBlob(docId);
+      final plain = await decrypt(ovsfBytes);
+      await _writeOfflineCiphertext(
+        docId,
+        ovsfBytes,
+        kind: 'blob',
+        plainSize: doc?.byteLength ?? plain.length,
+        version: version,
+      );
       _ramDocPut(docId, plain);
       return plain;
     } catch (e) {
@@ -8706,8 +9343,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  /// Preloads ciphertext for adjacent marked documents only;
-  /// unmarked neighbours are never written to disk.
+  /// Preloads ciphertext for adjacent pinned documents only;
+  /// merely neighbouring a viewed document does not cache it.
   Future<void> preloadOfflineDocuments(List<String> docIds) async {
     await _loadOfflineMarks();
     for (final id in docIds) {
@@ -8752,24 +9389,46 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     try {
       if (_safeKeyB64 == null) return null;
       final auth = ref.read(authStateProvider.notifier);
-      if (!auth.isRemoteAuthenticated) return null;
       await _loadOfflineMarks();
-      var ovsfBytes = await _readOfflineCiphertext(doc.id, kind: 'thumb');
-      if (ovsfBytes == null) {
-        ovsfBytes = await auth.api.downloadSafeItemThumbnail(doc.id);
-        await _writeOfflineCiphertext(doc.id, ovsfBytes, kind: 'thumb');
+      final version = _documentCacheVersion(doc, 'thumb');
+      Future<Uint8List> decrypt(Uint8List ovsfBytes) async {
+        final dec = await RustCryptoBridge.instance.callAsync(
+          'decrypt_safe_file_binary',
+          {
+            'envelopeB64': base64Encode(ovsfBytes),
+            'fileKeyB64': doc.thumbKeyB64!,
+            'itemId': doc.id,
+            'kind': 'thumb',
+          },
+        );
+        return base64Decode(dec['plaintextB64'].toString());
       }
-      final dec = await RustCryptoBridge.instance.callAsync(
-        'decrypt_safe_file_binary',
-        {
-          'envelopeB64': base64Encode(ovsfBytes),
-          'fileKeyB64': doc.thumbKeyB64!,
-          'itemId': doc.id,
-          'kind': 'thumb',
-        },
+
+      Uint8List? bytes;
+      final cached = await _readOfflineCiphertext(
+        doc.id,
+        kind: 'thumb',
+        version: version,
       );
+      if (cached != null) {
+        try {
+          bytes = await decrypt(cached);
+        } catch (_) {
+          await _evictOfflineEntry(doc.id, kind: 'thumb');
+        }
+      }
+      if (bytes == null) {
+        if (!auth.isRemoteAuthenticated) return null;
+        final ovsfBytes = await auth.api.downloadSafeItemThumbnail(doc.id);
+        bytes = await decrypt(ovsfBytes);
+        await _writeOfflineCiphertext(
+          doc.id,
+          ovsfBytes,
+          kind: 'thumb',
+          version: version,
+        );
+      }
       if (_safeKeyB64 == null) return null;
-      final bytes = base64Decode(dec['plaintextB64'].toString());
       _thumbCache[doc.id] = bytes;
       return bytes;
     } catch (_) {
@@ -8828,9 +9487,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             'kind': 'blob',
           },
         );
-        await auth.api.uploadSafeItemBlob(
+        final envelope = base64Decode(encBlob['envelopeB64'].toString());
+        await auth.api.uploadSafeItemBlob(updated.id, envelope);
+        await _writeOfflineCiphertext(
           updated.id,
-          base64Decode(encBlob['envelopeB64'].toString()),
+          envelope,
+          kind: 'blob',
+          plainSize: plainBytes.length,
+          version: _documentCacheVersion(
+            updated.copyWith(byteLength: plainBytes.length),
+            'blob',
+          ),
         );
       }
       final metaJson = _safeMetadataJson(
@@ -8962,16 +9629,40 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return ok;
   }
 
-  /// Marks/unmarks a document for offline use. Marking downloads and
-  /// stores the encrypted envelope in app-private cache; unmarking
-  /// deletes that ciphertext immediately. Nothing is auto-marked.
+  Future<bool> _setCachedDocumentPinned(String id, bool pinned) async {
+    try {
+      final hash = _offlineHash(id);
+      final dir = await _offlineCacheDir();
+      final index = await _loadOfflineIndex();
+      var hasBlob = false;
+      for (final entry in index.entries) {
+        if (!entry.key.startsWith('$hash.')) continue;
+        if (entry.key == '$hash.blob') hasBlob = true;
+        if (entry.value is Map) {
+          (entry.value as Map)['pinned'] = pinned;
+        }
+      }
+      if (!pinned) await _enforceDocumentCacheCap(index, dir);
+      await _saveOfflineIndex(index);
+      await refreshDocumentCacheUsage();
+      return hasBlob;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Marks/unmarks a document for offline use. Marking pins the
+  /// encrypted viewed cache (downloading it first if needed).
+  /// Unmarking only removes the pin: the ciphertext becomes ordinary
+  /// temporary viewed cache and may later be LRU-evicted or cleaned.
+  /// The offline badge therefore means pinned, not merely cached.
   Future<bool> toggleOfflineDocument(String id) async {
     await _loadOfflineMarks();
     final hash = _offlineHash(id);
     if (_offlineMarkedHashes.contains(hash)) {
       _offlineMarkedHashes.remove(hash);
       await _saveOfflineMarks();
-      await _evictOfflineEntry(id);
+      await _setCachedDocumentPinned(id, false);
       state = state.copyWith(
         documents: [
           for (final d in state.documents)
@@ -8988,14 +9679,22 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           d.id == id ? d.copyWith(isOfflineReady: true) : d,
       ],
     );
-    // Fetch + persist the ciphertext now (also warms the RAM cache).
+    // Pin an existing viewed copy without network; otherwise fetch
+    // and persist the ciphertext now (also warms the RAM cache).
+    final alreadyCached = await _setCachedDocumentPinned(id, true);
+    if (alreadyCached) return true;
+    final ram = _docRamCache.remove(id);
+    if (ram != null) {
+      _docRamCacheBytes -= ram.length;
+      ram.fillRange(0, ram.length, 0);
+    }
     final bytes = await downloadEncryptedDocumentRemote(id);
     if (bytes == null) {
       // Could not obtain the offline copy: revert the mark instead
       // of showing a badge that would fail offline.
       _offlineMarkedHashes.remove(hash);
       await _saveOfflineMarks();
-      await _evictOfflineEntry(id);
+      await _setCachedDocumentPinned(id, false);
       state = state.copyWith(
         documents: [
           for (final d in state.documents)

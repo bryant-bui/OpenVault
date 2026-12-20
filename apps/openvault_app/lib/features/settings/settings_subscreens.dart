@@ -2582,11 +2582,30 @@ class _BackupPasswordDialogState extends State<_BackupPasswordDialog> {
 // Screen 9 — Advanced (`Cài Đặt · Nâng Cao`, Stitch 009)
 // ---------------------------------------------------------------------------
 
-class SettingsAdvancedScreen extends ConsumerWidget {
+class SettingsAdvancedScreen extends ConsumerStatefulWidget {
   const SettingsAdvancedScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsAdvancedScreen> createState() =>
+      _SettingsAdvancedScreenState();
+}
+
+class _SettingsAdvancedScreenState
+    extends ConsumerState<SettingsAdvancedScreen> {
+  bool _clearingCache = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(vaultPlusStateProvider.notifier).refreshDocumentCacheUsage();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
@@ -2672,8 +2691,39 @@ class SettingsAdvancedScreen extends ConsumerWidget {
                             color: ov.onSurface,
                           ),
                         ),
+                        ValueListenableBuilder<VaultPlusCacheUsage>(
+                          valueListenable: ref
+                              .read(vaultPlusStateProvider.notifier)
+                              .cacheUsageListenable,
+                          builder: (context, usage, _) {
+                            final vietnamese =
+                                Localizations.localeOf(context).languageCode ==
+                                'vi';
+                            final total = formatVaultPlusCacheBytes(
+                              usage.totalBytes,
+                              vietnamese: vietnamese,
+                            );
+                            final pinned = formatVaultPlusCacheBytes(
+                              usage.pinnedBytes,
+                              vietnamese: vietnamese,
+                            );
+                            return Text(
+                              usage.pinnedBytes > 0
+                                  ? (vietnamese
+                                        ? '$total · Ngoại tuyến $pinned'
+                                        : '$total · Offline $pinned')
+                                  : total,
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: ov.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            );
+                          },
+                        ),
                         Text(
-                          l10n.settingsClearImageCacheAndRecentSearchHistory,
+                          Localizations.localeOf(context).languageCode == 'vi'
+                              ? 'Xóa cache tạm Vault+, ảnh và tìm kiếm gần đây. Tài liệu ngoại tuyến được giữ.'
+                              : 'Clear temporary Vault+ cache, images and recent searches. Offline documents are kept.',
                           style: textTheme.bodySmall?.copyWith(
                             color: ov.onSurfaceVariant,
                           ),
@@ -2694,15 +2744,27 @@ class SettingsAdvancedScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(OvRadius.full),
                       ),
                     ),
-                    onPressed: () {
-                      PaintingBinding.instance.imageCache.clear();
-                      ref
-                          .read(vaultStateProvider.notifier)
-                          .clearRecentSearches();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(l10n.settingsCacheCleared)),
-                      );
-                    },
+                    onPressed: _clearingCache
+                        ? null
+                        : () async {
+                            setState(() => _clearingCache = true);
+                            PaintingBinding.instance.imageCache.clear();
+                            PaintingBinding.instance.imageCache
+                                .clearLiveImages();
+                            ref
+                                .read(vaultStateProvider.notifier)
+                                .clearRecentSearches();
+                            await ref
+                                .read(vaultPlusStateProvider.notifier)
+                                .clearTemporaryDocumentCache();
+                            if (!context.mounted) return;
+                            setState(() => _clearingCache = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(l10n.settingsCacheCleared),
+                              ),
+                            );
+                          },
                     child: Text(
                       l10n.settingsClear,
                       maxLines: 1,
