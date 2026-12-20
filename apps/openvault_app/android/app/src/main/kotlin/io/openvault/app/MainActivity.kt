@@ -26,6 +26,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.flutter.embedding.android.FlutterActivityLaunchConfigs
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -131,7 +132,7 @@ open class MainActivity : FlutterFragmentActivity() {
     /** Autofill/passkey route extra. Legacy quick-unlock intents
      * (route or flag, from already-issued PendingIntents) map to
      * the system-auth gate; the quick-unlock page no longer exists. */
-    private fun routeFromIntent(intent: Intent?): String? {
+    protected fun routeFromIntent(intent: Intent?): String? {
         val route = intent?.getStringExtra(EXTRA_OV_ROUTE)
         if (!route.isNullOrEmpty()) {
             if (route == "/autofill/unlock" ||
@@ -982,4 +983,18 @@ open class MainActivity : FlutterFragmentActivity() {
  * OpenVault app in recents. The launcher [MainActivity] is
  * singleTask, so the app itself always has exactly one task.
  */
-class ExternalAuthActivity : MainActivity()
+class ExternalAuthActivity : MainActivity() {
+    // Transparent Flutter surface: with the default opaque mode the
+    // cached-engine view painted a full black screen behind the
+    // transparent auth scaffold while the fingerprint prompt was up
+    // (device video 2026-12-20). Screens that need UI paint their
+    // own opaque scaffold over this.
+    override fun getBackgroundMode():
+        FlutterActivityLaunchConfigs.BackgroundMode =
+        FlutterActivityLaunchConfigs.BackgroundMode.transparent
+
+    // Cold start straight into the external route: no splash/logo
+    // flash before the fingerprint prompt.
+    override fun getInitialRoute(): String =
+        routeFromIntent(intent) ?: "/"
+}

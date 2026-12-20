@@ -792,7 +792,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAutoLockTimeout => 'Auto-lock timeout';
 
   @override
-  String get settingsAutofillPasskey => 'Autofill & Passkeys';
+  String get settingsAutofillPasskey => 'Autofill';
 
   @override
   String get settingsAutofillSetup => 'Autofill Setup';

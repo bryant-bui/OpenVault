@@ -85,6 +85,19 @@ const _lockedAllowedRoutes = <String>{
   '/auth/recovery',
 };
 
+/// Cold start from a system credential/autofill flow goes straight
+/// to that route: showing splash/logo first reads as a black/white
+/// intermediate screen before the fingerprint prompt.
+String _initialLocation() {
+  try {
+    final route = WidgetsBinding.instance.platformDispatcher.defaultRouteName;
+    if (route.startsWith('/autofill/')) return route;
+  } catch (_) {
+    // No binding yet (tests): normal splash start.
+  }
+  return '/splash';
+}
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshListenable = ValueNotifier<int>(0);
   ref.listen<AuthState>(authStateProvider, (_, _) {
@@ -93,7 +106,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refreshListenable.dispose);
 
   return GoRouter(
-    initialLocation: '/splash',
+    initialLocation: _initialLocation(),
     refreshListenable: refreshListenable,
     // Unknown locations (e.g. a stale external deep link) must never
     // surface a GoException screen; splash re-resolves auth state.

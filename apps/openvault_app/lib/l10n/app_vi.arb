@@ -321,7 +321,7 @@
   },
   "settingsAutoLock": "Tự động khóa",
   "settingsAutoLockTimeout": "Khóa khi thoát",
-  "settingsAutofillPasskey": "Tự động điền & Passkeys",
+  "settingsAutofillPasskey": "Tự động điền",
   "settingsAutofillSetup": "Thiết lập Tự động điền",
   "settingsBackgroundPattern": "Họa tiết nền",
   "settingsBgTheme": "Chủ đề nền",

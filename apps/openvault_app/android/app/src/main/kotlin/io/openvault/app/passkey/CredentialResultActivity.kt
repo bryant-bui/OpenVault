@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -81,11 +82,18 @@ class CredentialResultActivity : Activity() {
     private var awaitingUnlock = false
     private var pausedSinceUnlockLaunch = false
     private var justUnlocked = false
+    private var reuseToken: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // No content view in the direct flow: keep the window fully
+        // transparent so the biometric prompt floats over Chrome
+        // instead of a full black screen (device video 2026-12-20).
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
         mode = intent?.getStringExtra(EXTRA_MODE) ?: MODE_PASSWORD_GET
         entryId = intent?.getStringExtra(EXTRA_ENTRY_ID).orEmpty()
+        reuseToken = intent?.getStringExtra(EXTRA_REUSE_TOKEN)
         Log.i(TAG, "selection mode=$mode")
         when (mode) {
             MODE_PASSWORD_GET -> finishPasswordGet()
@@ -576,6 +584,17 @@ class CredentialResultActivity : Activity() {
             onSuccess()
             return
         }
+        // Unlock happened inside this same Credential Manager flow
+        // (AuthenticationAction -> selector -> entry tap): that
+        // fresh fingerprint authorizes this signing too. One-time,
+        // entry-bound, 90s RAM grant; anything else prompts again.
+        if (CredentialUnlockReuse.consume(reuseToken, entryId)) {
+            reuseToken = null
+            Log.i(TAG, "biometric reuse after in-flow unlock")
+            onSuccess()
+            return
+        }
+        reuseToken = null
         val manager = getSystemService(BiometricManager::class.java)
         // Fingerprint only (BIOMETRIC_STRONG excludes 2D face and
         // device PIN), fresh scan for every signing. Fail closed:
@@ -588,12 +607,35 @@ class CredentialResultActivity : Activity() {
             else setBusy(null, "Vân tay chưa sẵn sàng.")
             return
         }
-        val prompt = BiometricPrompt.Builder(this)
-            .setTitle(title)
-            .setSubtitle("OpenVault")
-            .setAllowedAuthenticators(authenticators)
-            .build()
-        prompt.authenticate(
+        // BIOMETRIC_STRONG without DEVICE_CREDENTIAL requires a
+        // negative button. Omitting it crashed the process with
+        // "Negative text must be set and non-empty" on every
+        // already-unlocked sign-in tap (device log 2026-12-20
+        // 20:21:57), which killed the vault session and made the
+        // provider look unstable. Fail closed on any prompt error
+        // instead of crashing.
+        val prompt = runCatching {
+            BiometricPrompt.Builder(this)
+                .setTitle(title)
+                .setSubtitle("OpenVault")
+                .setAllowedAuthenticators(authenticators)
+                .setNegativeButton(
+                    "Hủy",
+                    mainExecutor,
+                ) { _, _ ->
+                    Log.w(TAG, "biometric cancelled by user")
+                    if (statusView == null) cancel()
+                    else setBusy(null, "Đã hủy xác thực.")
+                }
+                .build()
+        }.getOrElse {
+            Log.w(TAG, "biometric prompt build failed", it)
+            if (statusView == null) cancel()
+            else setBusy(null, "Vân tay chưa sẵn sàng.")
+            return
+        }
+        runCatching {
+            prompt.authenticate(
             CancellationSignal(),
             mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
@@ -610,7 +652,12 @@ class CredentialResultActivity : Activity() {
                     else setBusy(null, "Đã huỷ xác thực.")
                 }
             },
-        )
+            )
+        }.onFailure {
+            Log.w(TAG, "biometric prompt start failed", it)
+            if (statusView == null) cancel()
+            else setBusy(null, "Vân tay chưa sẵn sàng.")
+        }
     }
 
     private fun cancel() {
@@ -878,6 +925,8 @@ class CredentialResultActivity : Activity() {
         private val ROYAL_BLUE = Color.parseColor("#2454E8")
         const val EXTRA_ENTRY_ID = "io.openvault.app.extra.CREDENTIAL_ENTRY_ID"
         const val EXTRA_MODE = "io.openvault.app.extra.CREDENTIAL_MODE"
+        const val EXTRA_REUSE_TOKEN =
+            "io.openvault.app.extra.CREDENTIAL_REUSE_TOKEN"
         const val MODE_PASSWORD_GET = "password_get"
         const val MODE_PASSWORD_CREATE = "password_create"
         const val MODE_PASSKEY_CREATE = "passkey_create"

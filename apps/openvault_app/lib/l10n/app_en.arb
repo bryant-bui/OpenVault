@@ -290,7 +290,7 @@
   "settingsAutoClearSensitiveDataAfterS": "Auto-clear sensitive data after {seconds}s",
   "settingsAutoLock": "Auto-Lock",
   "settingsAutoLockTimeout": "Auto-lock timeout",
-  "settingsAutofillPasskey": "Autofill & Passkeys",
+  "settingsAutofillPasskey": "Autofill",
   "settingsAutofillSetup": "Autofill Setup",
   "settingsBackgroundPattern": "Background pattern",
   "settingsBgTheme": "Background theme",

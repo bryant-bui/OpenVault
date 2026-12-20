@@ -149,7 +149,11 @@ class _OpenVaultAppState extends ConsumerState<OpenVaultApp>
     if (!allowed.contains(uri.path) && !uri.path.startsWith('/settings')) {
       return false;
     }
-    ref.read(appRouterProvider).push(uri.toString());
+    final router = ref.read(appRouterProvider);
+    // Cold start may already be on this exact external route
+    // (initialLocation); pushing again would stack a second gate.
+    if (router.state.uri.toString() == uri.toString()) return true;
+    router.push(uri.toString());
     return true;
   }
 

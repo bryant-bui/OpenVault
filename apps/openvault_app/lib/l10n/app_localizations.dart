@@ -1562,7 +1562,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAutofillPasskey.
   ///
   /// In vi, this message translates to:
-  /// **'Tự động điền & Passkeys'**
+  /// **'Tự động điền'**
   String get settingsAutofillPasskey;
 
   /// No description provided for @settingsAutofillSetup.

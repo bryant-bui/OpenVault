@@ -94,6 +94,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
     ): BeginGetCredentialResponse? {
         val builder = BeginGetCredentialResponse.Builder()
         if (!OpenVaultAutofillService.ramVaultUnlocked) {
+            Log.i(TAG, "beginGet locked, offering unlock")
             // Locked / process restarted: offer unlock instead of
             // silently returning nothing (also for passkey-only
             // requests, which previously got an empty response).
@@ -240,6 +241,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         fun buildUnlockedGetResponse(
             context: Context,
             request: BeginGetCredentialRequest,
+            justUnlocked: Boolean = false,
         ): BeginGetCredentialResponse? {
             val builder = BeginGetCredentialResponse.Builder()
             val entries = AutofillSnapshot.parse(
@@ -332,6 +334,19 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                                             PasskeyCrypto.normalizeCredentialId(
                                                 passkey.credentialId,
                                             ),
+                                            // Unlock happened inside
+                                            // this same flow moments
+                                            // ago: carry a one-time
+                                            // RAM grant so tapping
+                                            // the entry signs without
+                                            // a second fingerprint.
+                                            reuseToken = if (justUnlocked) {
+                                                CredentialUnlockReuse.issue(
+                                                    passkey.credentialId,
+                                                )
+                                            } else {
+                                                null
+                                            },
                                         ),
                                         option,
                                     ).setDisplayName(
@@ -347,7 +362,10 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                     else -> Unit
                 }
             }
-            Log.i(TAG, "beginGet entries=$added host=$host")
+            Log.i(
+                TAG,
+                "beginGet entries=$added host=$host justUnlocked=$justUnlocked",
+            )
             return if (added == 0) null else builder.build()
         }
 
@@ -377,7 +395,11 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                 return result
             }
             val response = runCatching {
-                buildUnlockedGetResponse(activity, request)
+                buildUnlockedGetResponse(
+                    activity,
+                    request,
+                    justUnlocked = true,
+                )
             }.onFailure { Log.w(TAG, "unlock result failed", it) }
                 .getOrNull()
             if (response == null) {
@@ -400,6 +422,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
             context: Context,
             mode: String,
             key: String,
+            reuseToken: String? = null,
         ): PendingIntent {
             val intent = Intent(
                 context,
@@ -415,6 +438,12 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                     entryRequestCode.incrementAndGet()
                 putExtra(CredentialResultActivity.EXTRA_MODE, mode)
                 putExtra(CredentialResultActivity.EXTRA_ENTRY_ID, key)
+                if (reuseToken != null) {
+                    putExtra(
+                        CredentialResultActivity.EXTRA_REUSE_TOKEN,
+                        reuseToken,
+                    )
+                }
             }
             return PendingIntent.getActivity(
                 context,

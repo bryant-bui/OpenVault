@@ -882,7 +882,6 @@ class SettingsHubScreen extends ConsumerWidget {
     final ov = context.ov;
     final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
-    final settings = ref.watch(appSettingsProvider);
     final displayName = settingsAccountDisplayName(auth, l10n);
     final signedIn = auth.email.trim().isNotEmpty;
     final emailSubtitle = signedIn
@@ -970,7 +969,6 @@ class SettingsHubScreen extends ConsumerWidget {
               iconBg: OvStitchIcon.indigoBg,
               iconColor: OvStitchIcon.indigoFg,
               title: l10n.settingsGeneral,
-              badge: l10n.settingsLight,
               onTap: () => context.push('/settings/general'),
             ),
             SettingsNavRow(
@@ -985,9 +983,6 @@ class SettingsHubScreen extends ConsumerWidget {
               iconBg: OvStitchIcon.amberBg,
               iconColor: OvStitchIcon.amberFg,
               title: l10n.settingsRemindersNotifications,
-              badge: settings.notificationsEnabled
-                  ? (l10n.settingsOn)
-                  : (l10n.settingsOff),
               onTap: () => context.push('/settings/reminders'),
             ),
             SettingsNavRow(
@@ -1030,7 +1025,6 @@ class SettingsHubScreen extends ConsumerWidget {
               iconBg: ov.secondaryContainer.withValues(alpha: 0.65),
               iconColor: ov.primary,
               title: l10n.settingsAbout2,
-              badge: 'v$kOpenVaultAppVersion',
               onTap: () => context.push('/settings/about'),
             ),
           ],

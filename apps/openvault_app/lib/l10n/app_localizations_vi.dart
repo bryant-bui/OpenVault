@@ -797,7 +797,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsAutoLockTimeout => 'Khóa khi thoát';
 
   @override
-  String get settingsAutofillPasskey => 'Tự động điền & Passkeys';
+  String get settingsAutofillPasskey => 'Tự động điền';
 
   @override
   String get settingsAutofillSetup => 'Thiết lập Tự động điền';
