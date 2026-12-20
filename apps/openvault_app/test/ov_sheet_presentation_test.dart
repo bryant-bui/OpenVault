@@ -45,10 +45,36 @@ void main() {
     // rect is narrower than the full test surface (800 wide).
     final rect = tester.getRect(find.text('page'));
     expect(rect.left, greaterThan(0));
+    final clipRect = tester.getRect(find.byType(ClipRRect).first);
+    expect(clipRect.top, closeTo(OvSheetUnderlayEffect.statusBarGap, 0.01));
 
     ovSheetPresentationProgress.value = 0;
     await tester.pump();
     expect(find.byType(ImageFiltered), findsNothing);
+  });
+
+  testWidgets('page top sits below status bar with gap', (tester) async {
+    const statusBarHeight = 24.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OpenVaultTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            padding: const EdgeInsets.only(top: statusBarHeight),
+            viewPadding: const EdgeInsets.only(top: statusBarHeight),
+          ),
+          child: child!,
+        ),
+        home: const Scaffold(body: Text('page')),
+      ),
+    );
+    ovSheetPresentationProgress.value = 1;
+    await tester.pump();
+    final clipRect = tester.getRect(find.byType(ClipRRect).first);
+    expect(
+      clipRect.top,
+      closeTo(statusBarHeight + OvSheetUnderlayEffect.statusBarGap, 0.01),
+    );
   });
 
   testWidgets('reduce motion disables underlay effect', (tester) async {

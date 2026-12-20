@@ -509,7 +509,9 @@ class OvSheetUnderlayEffect extends StatelessWidget {
 
   /// Clearly visible iOS-like page shrink, with only a light blur/dim.
   static const double targetScale = 0.888;
-  static const double translateY = 17;
+
+  /// Gap below the Android status bar for the shrunken page top.
+  static const double statusBarGap = 12;
   static const double cornerRadius = 32;
   static const double blurSigma = 2.5;
   static const double dimAlpha = 0.08;
@@ -527,6 +529,13 @@ class OvSheetUnderlayEffect extends StatelessWidget {
         final t = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0));
         if (t <= 0.001) return child!;
         final scale = 1 - (1 - targetScale) * t;
+        // Top edge lands below the status bar: safe-area top + gap.
+        // viewPadding stays stable while the keyboard is open.
+        final viewTop = MediaQuery.viewPaddingOf(context).top;
+        final safeTop = viewTop > 0
+            ? viewTop
+            : MediaQuery.paddingOf(context).top;
+        final topOffset = (safeTop + statusBarGap) * t;
         final ov = context.ov;
         // Noticeably darker stage behind the shrunken page so its
         // rounded shape reads clearly against the backdrop in both
@@ -539,7 +548,7 @@ class OvSheetUnderlayEffect extends StatelessWidget {
           key: const ValueKey('ov-sheet-grey-backdrop'),
           color: backdrop,
           child: Transform.translate(
-            offset: Offset(0, translateY * t),
+            offset: Offset(0, topOffset),
             child: Transform.scale(
               scale: scale,
               alignment: Alignment.topCenter,
