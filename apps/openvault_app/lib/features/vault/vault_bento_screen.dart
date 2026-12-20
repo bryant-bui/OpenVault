@@ -2724,45 +2724,13 @@ class _VaultFolderDetailScreenState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      folder?.name ??
-                                          (context.l10n.vaultFolder),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.headlineMedium?.copyWith(
-                                        color: ov.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.secondaryContainer.withValues(
-                                        alpha: 0.75,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      context.l10n.favoritesCountItems(
-                                        folderItems.length,
-                                      ),
-                                      style: OpenVaultTheme.monoStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: ov.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                folder?.name ?? context.l10n.vaultFolder,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.headlineMedium?.copyWith(
+                                  color: ov.onSurface,
+                                ),
                               ),
                               Text(
                                 context.l10n.vaultEndToEndAES256,
@@ -2775,11 +2743,6 @@ class _VaultFolderDetailScreenState
                             ],
                           ),
                         ),
-                        OvSortButton(
-                          contextKey: 'folder:${widget.folderId}',
-                          iconOnly: true,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterSm),
                         _VaultAddOrb(onTap: () => context.push('/items/new')),
                       ],
                     ),
@@ -2845,11 +2808,9 @@ class _VaultFolderDetailScreenState
                                   color: ov.onSurface,
                                 ),
                               ),
-                              Text(
-                                context.l10n.favoritesCountItems(quick.length),
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: ov.onSurfaceVariant,
-                                ),
+                              OvSortButton(
+                                contextKey: 'folder:${widget.folderId}',
+                                iconOnly: true,
                               ),
                             ],
                           ),
@@ -2865,22 +2826,11 @@ class _VaultFolderDetailScreenState
                           ),
                           if (rest.isNotEmpty) ...[
                             const SizedBox(height: OvSpacing.gutterLg),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  context.l10n.vaultMoreInFolder,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    color: ov.onSurface,
-                                  ),
-                                ),
-                                Text(
-                                  context.l10n.favoritesCountItems(rest.length),
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: ov.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              context.l10n.vaultMoreInFolder,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: ov.onSurface,
+                              ),
                             ),
                             const SizedBox(height: OvSpacing.gutterSm),
                             _VaultGroupedCard(
@@ -3217,6 +3167,8 @@ class _VaultCategoryListScreenState
           : items.where(filters[safeIdx].match).toList(growable: false),
       sortChoice,
     );
+    final title = widget.kind.labelL10n(context.l10n);
+    final subtitle = _subtitle();
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -3243,63 +3195,26 @@ class _VaultCategoryListScreenState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      widget.kind.labelL10n(context.l10n),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.headlineMedium?.copyWith(
-                                        color: ov.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.secondaryContainer.withValues(
-                                        alpha: 0.75,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      _isFinancial
-                                          ? '${filtered.length}'
-                                          : (context.l10n.favoritesCountItems(
-                                              filtered.length,
-                                            )),
-                                      style: OpenVaultTheme.monoStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: ov.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
                               Text(
-                                _subtitle(),
+                                title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: ov.onSurfaceVariant,
+                                style: textTheme.headlineMedium?.copyWith(
+                                  color: ov.onSurface,
                                 ),
                               ),
+                              if (subtitle != title)
+                                Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
+                                ),
                             ],
                           ),
                         ),
-                        OvSortButton(
-                          contextKey: 'category:${widget.kind.wireId}',
-                          iconOnly: true,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterSm),
                         // No expand/collapse button (Stitch 026 header has
                         // only the + orb): swipe down/up on the stack
                         // expands/collapses via onExpandedChanged below.
@@ -3381,6 +3296,30 @@ class _VaultCategoryListScreenState
                           OvSpacing.gutterXl,
                         ),
                         children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterXs,
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _sectionHeader(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      color: ov.onSurface,
+                                    ),
+                                  ),
+                                ),
+                                OvSortButton(
+                                  contextKey: 'category:${widget.kind.wireId}',
+                                  iconOnly: true,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: OvSpacing.gutterSm),
                           if (_isFinancial)
                             FinancialWalletStack(
                               items: filtered,
@@ -3389,32 +3328,6 @@ class _VaultCategoryListScreenState
                                   setState(() => _expandedWallet = value),
                             )
                           else ...[
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterXs,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    _sectionHeader(),
-                                    style: textTheme.titleMedium?.copyWith(
-                                      color: ov.onSurface,
-                                    ),
-                                  ),
-                                  Text(
-                                    context.l10n.favoritesCountItems(
-                                      filtered.length,
-                                    ),
-                                    style: textTheme.bodySmall?.copyWith(
-                                      color: ov.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: OvSpacing.gutterSm),
                             _VaultGroupedCard(
                               children: [
                                 for (var i = 0; i < filtered.length; i++)

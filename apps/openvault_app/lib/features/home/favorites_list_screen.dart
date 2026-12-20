@@ -164,46 +164,13 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      l10n.favoritesTitle,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .headlineMedium,
-                                    ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.secondaryContainer.withValues(
-                                        alpha: 0.75,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      l10n.favoritesCountItems(countAll),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            color: ov.primary,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
-                                            ],
-                                          ),
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                l10n.favoritesTitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium,
                               ),
                               Text(
                                 l10n.favoritesPriorityPinsShownOnHome,
@@ -214,11 +181,6 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(width: OvSpacing.gutterSm),
-                        const OvSortButton(
-                          contextKey: 'favourites',
-                          iconOnly: true,
                         ),
                         const SizedBox(width: OvSpacing.gutterSm),
                         Material(
@@ -437,10 +399,9 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 ),
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
-                              Text(
-                                l10n.favoritesCountTop(pinnedTop3.length),
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: ov.onSurfaceVariant),
+                              const OvSortButton(
+                                contextKey: 'favourites',
+                                iconOnly: true,
                               ),
                             ],
                           ),
@@ -449,26 +410,11 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
 
                           if (restFavs.isNotEmpty) ...[
                             const SizedBox(height: OvSpacing.gutterLg),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    l10n.favoritesOtherFavorites,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium,
-                                  ),
-                                ),
-                                const SizedBox(width: OvSpacing.gutterSm),
-                                Text(
-                                  l10n.favoritesCountItems(restFavs.length),
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: ov.onSurfaceVariant),
-                                ),
-                              ],
+                            Text(
+                              l10n.favoritesOtherFavorites,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium,
                             ),
                             const SizedBox(height: OvSpacing.gutterSm),
                             _buildGroupedCard(restFavs, ov, alpha: 0.85),

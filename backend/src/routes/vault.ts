@@ -720,9 +720,46 @@ vaultRoutes.post("/api/ciphers", async (c) => {
     }
   }
 
-  const id = crypto.randomUUID();
+  const id = input.id ?? crypto.randomUUID();
   const now = new Date().toISOString();
   const dataJson = extractCipherDataJson(input);
+
+  // Idempotent retry of an optimistic create: same client id from
+  // the same user updates that cipher instead of duplicating it.
+  if (input.id) {
+    const existing = await c.env.DB.prepare(
+      "SELECT * FROM ciphers WHERE id = ? AND user_id = ?",
+    )
+      .bind(id, user.id)
+      .first<CipherRow>();
+    if (existing) {
+      await c.env.DB.prepare(
+        "UPDATE ciphers SET folder_id = ?, type = ?, data_json = ?, favorite = ?, reprompt = ?, revision_date = ? WHERE id = ? AND user_id = ?",
+      )
+        .bind(
+          input.folderId ?? null,
+          input.type,
+          dataJson,
+          input.favorite ? 1 : 0,
+          input.reprompt ?? 0,
+          now,
+          id,
+          user.id,
+        )
+        .run();
+      await c.env.DB.prepare(
+        "UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?",
+      )
+        .bind(now, now, user.id)
+        .run();
+      const updated = await c.env.DB.prepare(
+        "SELECT * FROM ciphers WHERE id = ? AND user_id = ?",
+      )
+        .bind(id, user.id)
+        .first<CipherRow>();
+      return c.json(serializeCipher(updated!), 200);
+    }
+  }
 
   const inserted = await insertCiphersBatchIfUnderQuota(
     c.env.DB,

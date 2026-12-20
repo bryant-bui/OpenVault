@@ -572,6 +572,57 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: OvSpacing.gutterMd),
+                    // Offline-marked encrypted cache (only documents
+                    // explicitly marked; clearing unmarks them).
+                    _OvFlatCard(
+                      radius: OvRadius.md,
+                      color: ov.surfaceContainerLowest,
+                      child: _OvSettingsNavRow(
+                        icon: Symbols.cloud_done,
+                        iconColor: ov.success,
+                        iconBackground: ov.success.withValues(alpha: 0.15),
+                        title: l10n.localeName.startsWith('vi')
+                            ? 'Bản sao ngoại tuyến (đã mã hoá)'
+                            : 'Offline copies (encrypted)',
+                        subtitle: l10n.localeName.startsWith('vi')
+                            ? 'Chạm để xoá cache và bỏ đánh dấu ngoại tuyến'
+                            : 'Tap to clear cache and unmark offline docs',
+                        onTap: () async {
+                          final size = await notifier.offlineCacheSizeBytes();
+                          if (!context.mounted) return;
+                          final vi = l10n.localeName.startsWith('vi');
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text(
+                                vi
+                                    ? 'Xoá bản sao ngoại tuyến?'
+                                    : 'Clear offline copies?',
+                              ),
+                              content: Text(
+                                vi
+                                    ? 'Cache hiện tại ${(size / (1024 * 1024)).toStringAsFixed(1)} MB. Xoá sẽ bỏ đánh dấu ngoại tuyến của mọi tài liệu; tài liệu trên máy chủ không bị ảnh hưởng.'
+                                    : 'Current cache ${(size / (1024 * 1024)).toStringAsFixed(1)} MB. Clearing unmarks all offline documents; server documents are unaffected.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: Text(vi ? 'Huỷ' : 'Cancel'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: Text(vi ? 'Xoá' : 'Clear'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed == true) {
+                            await notifier.clearOfflineCache();
+                          }
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: OvSpacing.gutterMd),
                     // Danger zone.
                     _OvFlatCard(
                       radius: OvRadius.md,

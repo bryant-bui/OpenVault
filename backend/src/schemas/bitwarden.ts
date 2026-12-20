@@ -131,6 +131,8 @@ const passwordHistoryItemSchema = z.object({
 });
 
 export const cipherInputSchema = z.object({
+  // Optional client-generated id (optimistic save idempotency key).
+  id: z.string().uuid().nullable().optional(),
   type: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
   folderId: z.string().uuid().nullable().optional(),
   organizationId: z.string().uuid().nullable().optional(),

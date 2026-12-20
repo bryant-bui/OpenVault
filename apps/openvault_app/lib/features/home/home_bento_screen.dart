@@ -215,19 +215,33 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     } catch (_) {}
   }
 
+  bool _loadingWatchtowerState = false;
+
   Future<void> _loadMonthlyHistory() async {
-    final repo = ref.read(vaultStateProvider.notifier);
-    await repo.loadWatchtowerMonthlyHistory();
-    if (!mounted) return;
-    setState(() {
-      _monthlyHistoryByScope = {
-        for (final scope in const ['overview', 'work', 'personal', 'finance'])
-          scope: repo.watchtowerMonthlyHistoryFor(scope),
-        _watchtowerScopeKey: repo.watchtowerMonthlyHistoryFor(
-          _watchtowerScopeKey,
-        ),
-      };
-    });
+    if (_loadingWatchtowerState) return;
+    _loadingWatchtowerState = true;
+    try {
+      final repo = ref.read(vaultStateProvider.notifier);
+      // Persisted last-scan results (breached/phishing/passkey/TOTP
+      // aggregates) must load with Home, not only when the Watchtower
+      // page opens — otherwise the alert slides show a stale dash
+      // after login. This reads local storage only; no HIBP/network
+      // scan runs on unlock.
+      await repo.loadWatchtowerScanState();
+      await repo.loadWatchtowerMonthlyHistory();
+      if (!mounted) return;
+      setState(() {
+        _monthlyHistoryByScope = {
+          for (final scope in const ['overview', 'work', 'personal', 'finance'])
+            scope: repo.watchtowerMonthlyHistoryFor(scope),
+          _watchtowerScopeKey: repo.watchtowerMonthlyHistoryFor(
+            _watchtowerScopeKey,
+          ),
+        };
+      });
+    } finally {
+      _loadingWatchtowerState = false;
+    }
   }
 
   /// Persists the current month's aggregate for [scopeKey] only.
@@ -1525,6 +1539,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     final l10n = AppLocalizations.of(context);
     final auth = ref.watch(authStateProvider);
     final vault = ref.watch(vaultStateProvider);
+    // Lock clears the in-memory scan state; if Home stayed mounted
+    // across lock/unlock, reload the persisted results once items
+    // are back instead of leaving the alert slides on a dash.
+    if (vault.activeItems.isNotEmpty &&
+        !ref.read(vaultStateProvider.notifier).watchtowerScanStateLoaded &&
+        !_loadingWatchtowerState) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadMonthlyHistory();
+      });
+    }
     final clipboard = ref.watch(clipboardCountdownProvider);
     final homeLayout = ref.watch(homeLayoutProvider);
     final storageAsync = ref.watch(serverStorageProvider);

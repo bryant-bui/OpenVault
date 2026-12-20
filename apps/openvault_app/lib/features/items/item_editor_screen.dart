@@ -132,6 +132,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   /// unsaved changes prompts save/discard/cancel (Bùi 2026-12-20).
   String _initialSnapshot = '';
   bool _allowPop = false;
+  bool _saving = false;
 
   String _snapshot() => jsonEncode({
     'kind': _kind.name,
@@ -778,9 +779,14 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         ? (_detectCardBrand(_cardNumberCtrl.text) ?? _cardBrand)
         : _cardBrand;
 
-    final saved = await ref
+    if (_saving) return;
+    _saving = true;
+    // Optimistic save: encrypt + apply locally + queue the encrypted
+    // change for background sync, then return immediately instead of
+    // waiting for the server round-trip.
+    final saved = ref
         .read(vaultStateProvider.notifier)
-        .syncUpsertItem(
+        .saveItemOptimistic(
           VaultItem(
             id: widget.itemId ?? '',
             kind: _kind,
@@ -842,32 +848,30 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           ),
         );
     if (!mounted) return;
-    if (saved == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
-      );
-      return;
-    }
-    // Preserve the navigation stack below the editor: using go() here
-    // replaced the whole stack with the detail screen as root, so the
-    // Android back gesture exited the app instead of returning to the
-    // vault/list the user came from.
-    if (widget.itemId != null && context.canPop()) {
-      // Editing: return to the detail screen already below.
-      context.pop();
-    } else if (context.canPop()) {
-      // Creating: swap the editor for the new item's detail, keeping
-      // the vault/list underneath for the back gesture.
-      context.pushReplacement('/items/detail/${saved.id}');
-    } else {
-      // Deep-linked editor with nothing below: land on the vault tab
-      // first, then push detail so back returns there, not out of app.
-      final router = GoRouter.of(context);
-      router.go('/items');
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        router.push('/items/detail/${saved.id}');
-      });
-    }
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Preserve the navigation stack below the editor: using go() here
+      // replaced the whole stack with the detail screen as root, so the
+      // Android back gesture exited the app instead of returning to the
+      // vault/list the user came from.
+      if (widget.itemId != null && context.canPop()) {
+        // Editing: return to the detail screen already below.
+        context.pop();
+      } else if (context.canPop()) {
+        // Creating: swap the editor for the new item's detail, keeping
+        // the vault/list underneath for the back gesture.
+        context.pushReplacement('/items/detail/${saved.id}');
+      } else {
+        // Deep-linked editor with nothing below: land on the vault tab
+        // first, then push detail so back returns there, not out of app.
+        final router = GoRouter.of(context);
+        router.go('/items');
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          router.push('/items/detail/${saved.id}');
+        });
+      }
+    });
   }
 
   /// Move-to-trash from the editor (existing items only). The

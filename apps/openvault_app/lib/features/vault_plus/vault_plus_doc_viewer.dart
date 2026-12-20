@@ -71,6 +71,113 @@ class _VaultPlusDocViewerPageState
   int? _pdfPageCount;
   _DocKind _currentKind = _DocKind.unsupported;
 
+  // Vertical swipe-to-dismiss (gallery style). Tracked with a passive
+  // Listener so horizontal paging, tap, pinch and filmstrip gestures
+  // keep their own recognizers; only a clearly vertical drag at fit
+  // scale moves the page. Zoomed content pans instead.
+  double _dismissOffset = 0;
+  bool _dismissDragging = false;
+  bool _dismissEligible = false;
+  int _dismissPointers = 0;
+  Offset? _dismissStart;
+  Offset? _dismissLast;
+  DateTime? _dismissLastAt;
+  double _dismissVelocity = 0;
+  int _dismissPdfIndexAtStart = 0;
+
+  void _resetDismiss() {
+    _dismissStart = null;
+    _dismissLast = null;
+    _dismissLastAt = null;
+    _dismissEligible = false;
+    _dismissVelocity = 0;
+    if (_dismissOffset != 0 || _dismissDragging) {
+      setState(() {
+        _dismissOffset = 0;
+        _dismissDragging = false;
+      });
+    }
+  }
+
+  void _onDismissPointerDown(PointerDownEvent event) {
+    _dismissPointers++;
+    if (_dismissPointers > 1) {
+      // Pinch: never dismiss.
+      _resetDismiss();
+      return;
+    }
+    _dismissStart = event.position;
+    _dismissLast = event.position;
+    _dismissLastAt = DateTime.now();
+    _dismissVelocity = 0;
+    _dismissEligible = false;
+    _dismissPdfIndexAtStart = _pdfIndex;
+  }
+
+  void _onDismissPointerMove(PointerMoveEvent event) {
+    final start = _dismissStart;
+    if (start == null || _zoomed || _dismissPointers != 1) return;
+    final delta = event.position - start;
+    if (!_dismissEligible) {
+      if (delta.dy.abs() < 24 || delta.dy.abs() < delta.dx.abs() * 1.2) {
+        return;
+      }
+      // Multi-page PDF: vertical swipe pages through the document.
+      // Dismiss only past the edge (down on first page, up on last),
+      // or on a single-page PDF.
+      if (_currentKind == _DocKind.pdf && (_pdfPageCount ?? 0) > 1) {
+        final atFirst = _pdfIndex == 0 && delta.dy > 0;
+        final atLast = _pdfIndex >= (_pdfPageCount ?? 1) - 1 && delta.dy < 0;
+        if (!atFirst && !atLast) {
+          _dismissStart = null;
+          return;
+        }
+      }
+      _dismissEligible = true;
+    }
+    final now = DateTime.now();
+    final last = _dismissLast;
+    final lastAt = _dismissLastAt;
+    if (last != null && lastAt != null) {
+      final dt = now.difference(lastAt).inMicroseconds / 1000000;
+      if (dt > 0) _dismissVelocity = (event.position.dy - last.dy) / dt;
+    }
+    _dismissLast = event.position;
+    _dismissLastAt = now;
+    setState(() {
+      _dismissOffset = delta.dy;
+      _dismissDragging = true;
+    });
+  }
+
+  void _onDismissPointerEnd(PointerEvent event) {
+    if (_dismissPointers > 0) _dismissPointers--;
+    if (!_dismissEligible) {
+      _dismissStart = null;
+      return;
+    }
+    final offset = _dismissOffset;
+    final shouldDismiss =
+        offset.abs() > 110 ||
+        (_dismissVelocity.abs() > 700 &&
+            _dismissVelocity.sign == offset.sign &&
+            offset.abs() > 40);
+    _dismissStart = null;
+    _dismissEligible = false;
+    if (shouldDismiss) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    // Snap back; restore the PDF page if the drag nudged it.
+    setState(() {
+      _dismissOffset = 0;
+      _dismissDragging = false;
+    });
+    if (_currentKind == _DocKind.pdf && _pdfIndex != _dismissPdfIndexAtStart) {
+      _currentPage?.goToPdfPage(_dismissPdfIndexAtStart);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -395,58 +502,83 @@ class _VaultPlusDocViewerPageState
       // the light-surface dark icons.
       value: ovDarkSurfaceOverlayStyle,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: Colors.black.withValues(
+          alpha: 1 - (_dismissOffset.abs() / 320).clamp(0.0, 0.65),
+        ),
         body: Stack(
           fit: StackFit.expand,
           children: [
-            PageView.builder(
-              controller: _pageController,
-              physics: _zoomed
-                  ? const NeverScrollableScrollPhysics()
-                  : const PageScrollPhysics(),
-              itemCount: _docs.length,
-              onPageChanged: (i) {
-                setState(() {
-                  _index = i;
-                  _zoomed = false;
-                  _quarterTurns = 0;
-                  _currentReady = false;
-                  _pdfIndex = 0;
-                  _pdfPageCount = null;
-                });
-                _scrollFilmstrip();
-              },
-              itemBuilder: (context, i) => _ViewerPage(
-                key: _keyFor(i),
-                doc: _docs[i],
-                quarterTurns: i == _index ? _quarterTurns : 0,
-                onTap: () => setState(() => _barsVisible = !_barsVisible),
-                onZoomChanged: (zoomed) {
-                  if (i == _index && _zoomed != zoomed) {
-                    setState(() => _zoomed = zoomed);
-                  }
-                },
-                onReady: (kind) {
-                  if (i == _index && mounted) {
+            Listener(
+              onPointerDown: _onDismissPointerDown,
+              onPointerMove: _onDismissPointerMove,
+              onPointerUp: _onDismissPointerEnd,
+              onPointerCancel: _onDismissPointerEnd,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween<double>(end: _dismissOffset),
+                duration: _dismissDragging
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                builder: (context, offset, child) => Transform.translate(
+                  offset: Offset(0, offset),
+                  child: Transform.scale(
+                    scale: 1 - (offset.abs() / 2400).clamp(0.0, 0.07),
+                    child: child,
+                  ),
+                ),
+                child: PageView.builder(
+                  controller: _pageController,
+                  physics: _zoomed
+                      ? const NeverScrollableScrollPhysics()
+                      : const PageScrollPhysics(),
+                  itemCount: _docs.length,
+                  onPageChanged: (i) {
                     setState(() {
-                      _currentReady = true;
-                      _currentKind = kind;
+                      _index = i;
+                      _zoomed = false;
+                      _quarterTurns = 0;
+                      _currentReady = false;
+                      _pdfIndex = 0;
+                      _pdfPageCount = null;
                     });
-                  }
-                },
-                onPdfChanged: (index, count) {
-                  if (i == _index && mounted) {
-                    setState(() {
-                      _pdfIndex = index;
-                      _pdfPageCount = count;
-                    });
-                  }
-                },
+                    _scrollFilmstrip();
+                  },
+                  itemBuilder: (context, i) => _ViewerPage(
+                    key: _keyFor(i),
+                    doc: _docs[i],
+                    quarterTurns: i == _index ? _quarterTurns : 0,
+                    dismissActive: _dismissDragging,
+                    onTap: () => setState(() => _barsVisible = !_barsVisible),
+                    onZoomChanged: (zoomed) {
+                      if (i == _index && _zoomed != zoomed) {
+                        setState(() => _zoomed = zoomed);
+                      }
+                    },
+                    onReady: (kind) {
+                      if (i == _index && mounted) {
+                        setState(() {
+                          _currentReady = true;
+                          _currentKind = kind;
+                        });
+                      }
+                    },
+                    onPdfChanged: (index, count) {
+                      if (i == _index && mounted) {
+                        setState(() {
+                          _pdfIndex = index;
+                          _pdfPageCount = count;
+                        });
+                      }
+                    },
+                  ),
+                ),
               ),
             ),
             // Top bar
             AnimatedOpacity(
-              opacity: _barsVisible ? 1 : 0,
+              opacity: _barsVisible
+                  ? 1 - (_dismissOffset.abs() / 260).clamp(0.0, 1.0)
+                  : 0,
               duration: const Duration(milliseconds: 200),
               child: IgnorePointer(
                 ignoring: !_barsVisible,
@@ -508,6 +640,15 @@ class _VaultPlusDocViewerPageState
                               ],
                             ),
                           ),
+                          if (doc.isOfflineReady)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 4),
+                              child: Icon(
+                                Symbols.cloud_done,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
                           IconButton(
                             tooltip: _t(context, 'Yêu thích', 'Favourite'),
                             onPressed: () => unawaited(_toggleFavorite(doc)),
@@ -550,6 +691,12 @@ class _VaultPlusDocViewerPageState
                                     ref: ref,
                                     doc: doc,
                                   );
+                                case 'offline':
+                                  unawaited(
+                                    ref
+                                        .read(vaultPlusStateProvider.notifier)
+                                        .toggleOfflineDocument(doc.id),
+                                  );
                                 case 'save':
                                   unawaited(_saveCopy(doc));
                                 case 'delete':
@@ -573,6 +720,22 @@ class _VaultPlusDocViewerPageState
                                     'Chuyển thư mục',
                                     'Move to folder',
                                   ),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'offline',
+                                child: Text(
+                                  doc.isOfflineReady
+                                      ? _t(
+                                          context,
+                                          'Bỏ lưu ngoại tuyến',
+                                          'Remove offline copy',
+                                        )
+                                      : _t(
+                                          context,
+                                          'Lưu ngoại tuyến',
+                                          'Save offline',
+                                        ),
                                 ),
                               ),
                               PopupMenuItem(
@@ -600,7 +763,9 @@ class _VaultPlusDocViewerPageState
             ),
             // Bottom bar: PDF nav + filmstrip + actions
             AnimatedOpacity(
-              opacity: _barsVisible ? 1 : 0,
+              opacity: _barsVisible
+                  ? 1 - (_dismissOffset.abs() / 260).clamp(0.0, 1.0)
+                  : 0,
               duration: const Duration(milliseconds: 200),
               child: IgnorePointer(
                 ignoring: !_barsVisible,
@@ -954,6 +1119,7 @@ class _ViewerPage extends ConsumerStatefulWidget {
     super.key,
     required this.doc,
     required this.quarterTurns,
+    required this.dismissActive,
     required this.onTap,
     required this.onZoomChanged,
     required this.onReady,
@@ -962,6 +1128,7 @@ class _ViewerPage extends ConsumerStatefulWidget {
 
   final SafeDocumentItem doc;
   final int quarterTurns;
+  final bool dismissActive;
   final VoidCallback onTap;
   final ValueChanged<bool> onZoomChanged;
   final ValueChanged<_DocKind> onReady;
@@ -1026,8 +1193,9 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
     _transformController.removeListener(_onTransformChanged);
     _transformController.dispose();
     _pdfPageController.dispose();
-    final bytes = _bytes;
-    if (bytes != null) bytes.fillRange(0, bytes.length, 0);
+    // Decrypted bytes belong to the repository RAM LRU (zeroed on
+    // Vault+ lock/sign-out); do not zero them here or reopening the
+    // same document would read wiped memory.
     _bytes = null;
     for (final page in _pdfPages.values) {
       page.fillRange(0, page.length, 0);
@@ -1355,6 +1523,9 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
         // Vertical paging: horizontal swipe stays document-to-document.
         return PageView.builder(
           controller: _pdfPageController,
+          physics: widget.dismissActive
+              ? const NeverScrollableScrollPhysics()
+              : null,
           scrollDirection: Axis.vertical,
           itemCount: count,
           onPageChanged: (index) {

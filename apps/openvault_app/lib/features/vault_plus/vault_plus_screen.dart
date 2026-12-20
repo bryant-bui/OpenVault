@@ -1347,358 +1347,402 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTap: () => FocusScope.of(context).unfocus(),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.pageMargin,
-              56,
-              OvSpacing.pageMargin,
-              OvSpacing.dockClearance,
-            ),
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.accentSoft,
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: ov.primaryContainer,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              l10n.vaultPlusBiometricReady,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: ov.primaryContainer,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+          // Cluster vertically centred in the usable area above the
+          // bottom nav; scrollable + keyboard-safe when the password
+          // field expands or the screen is short.
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+              final bottomPad = OvSpacing.dockClearance + keyboard;
+              return SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterLg,
+                  OvSpacing.pageMargin,
+                  bottomPad,
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight:
+                        (constraints.maxHeight - OvSpacing.gutterLg - bottomPad)
+                            .clamp(0.0, double.infinity),
                   ),
-                  const SizedBox(height: OvSpacing.gutterLg),
-                  SizedBox(
-                    height: 176,
-                    child: Stack(
-                      alignment: Alignment.center,
+                  child: Center(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Center(
                           child: Container(
-                            height: 1,
-                            margin: const EdgeInsets.symmetric(horizontal: 0),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 5,
+                            ),
                             decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                colors: [
-                                  ov.primaryContainer.withValues(alpha: 0),
-                                  ov.primaryContainer.withValues(alpha: 0.35),
-                                  ov.primaryContainer.withValues(alpha: 0),
-                                ],
+                              color: ov.accentSoft,
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
                               ),
                             ),
-                          ),
-                        ),
-                        const _BioPulseRing(delay: 0),
-                        const _BioPulseRing(delay: 0.5),
-                        Material(
-                          color: Colors.transparent,
-                          shape: const CircleBorder(),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: scanning
-                                ? null
-                                : biometricReady
-                                ? _unlockBiometric
-                                : () => setState(
-                                    () => _showPasswordDrawer = true,
-                                  ),
-                            customBorder: const CircleBorder(),
-                            child: Container(
-                              width: 128,
-                              height: 128,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: ov.surfaceContainerLowest.withValues(
-                                  alpha: 0.55,
-                                ),
-                                border: Border.all(
-                                  color: ov.surfaceContainerLowest.withValues(
-                                    alpha: 0.85,
-                                  ),
-                                ),
-                              ),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [ov.primary, ov.primaryContainer],
-                                  ),
-                                ),
-                                child: scanning
-                                    ? Center(
-                                        child: SizedBox(
-                                          width: 34,
-                                          height: 34,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 3,
-                                            color: ov.onPrimary,
-                                          ),
-                                        ),
-                                      )
-                                    : Icon(
-                                        Symbols.fingerprint,
-                                        size: 46,
-                                        color: ov.onPrimary,
-                                      ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  Text(
-                    l10n.vaultPlusUnlockWithFingerprintTitle,
-                    textAlign: TextAlign.center,
-                    style: textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    scanning
-                        ? l10n.vaultPlusScanningFingerprint
-                        : biometricReady
-                        ? l10n.vaultPlusTapSensorToConfirm
-                        : l10n.vaultPlusUnlockWithPassword,
-                    textAlign: TextAlign.center,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
-                  ),
-                  if (safe.lastError != null) ...[
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    _vpErrorRow(
-                      ov,
-                      localizeVaultPlusError(safe.lastError!, l10n),
-                    ),
-                  ],
-                  const SizedBox(height: OvSpacing.gutterXl),
-                  Center(
-                    child: TextButton.icon(
-                      onPressed: () {
-                        setState(
-                          () => _showPasswordDrawer = !_showPasswordDrawer,
-                        );
-                        if (!_showPasswordDrawer) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _passFocusNode.requestFocus();
-                          });
-                        } else {
-                          _passFocusNode.unfocus();
-                        }
-                      },
-                      icon: const Icon(Symbols.key, size: 18),
-                      label: Text(l10n.vaultPlusUnlockWithPassword),
-                      style: TextButton.styleFrom(
-                        foregroundColor: ov.primaryContainer,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 7,
-                        ),
-                        shape: const StadiumBorder(),
-                      ),
-                    ),
-                  ),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
-                    alignment: Alignment.topCenter,
-                    child: showPassword
-                        ? Padding(
-                            padding: const EdgeInsets.only(
-                              top: OvSpacing.gutterSm,
-                            ),
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 310,
-                                ),
-                                child: Container(
-                                  height: 48,
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    6,
-                                    6,
-                                    6,
-                                  ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
                                   decoration: BoxDecoration(
-                                    color: ov.surfaceContainerLowest,
-                                    borderRadius: BorderRadius.circular(
-                                      OvRadius.full,
+                                    shape: BoxShape.circle,
+                                    color: ov.primaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    l10n.vaultPlusBiometricReady,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: ov.primaryContainer,
                                     ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _passCtrl,
-                                          focusNode: _passFocusNode,
-                                          obscureText: _obscure,
-                                          autocorrect: false,
-                                          enableSuggestions: false,
-                                          textInputAction: TextInputAction.go,
-                                          onSubmitted: (_) => _submitUnlock(),
-                                          decoration: InputDecoration(
-                                            isDense: true,
-                                            border: InputBorder.none,
-                                            enabledBorder: InputBorder.none,
-                                            focusedBorder: InputBorder.none,
-                                            hintText: l10n
-                                                .vaultPlusEnterMasterPasswordDots,
-                                            hintStyle: textTheme.bodyMedium
-                                                ?.copyWith(
-                                                  color: ov.onSurfaceVariant,
-                                                ),
-                                          ),
-                                          style: textTheme.bodyMedium,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        visualDensity: VisualDensity.compact,
-                                        onPressed: () => setState(
-                                          () => _obscure = !_obscure,
-                                        ),
-                                        icon: Icon(
-                                          _obscure
-                                              ? Symbols.visibility
-                                              : Symbols.visibility_off,
-                                          size: 20,
-                                          color: ov.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      Material(
-                                        color: ov.primaryContainer,
-                                        shape: const CircleBorder(),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: InkWell(
-                                          onTap: safe.isBusy
-                                              ? null
-                                              : _submitUnlock,
-                                          customBorder: const CircleBorder(),
-                                          child: SizedBox(
-                                            width: 36,
-                                            height: 36,
-                                            child: safe.isBusy
-                                                ? Center(
-                                                    child: SizedBox(
-                                                      width: 18,
-                                                      height: 18,
-                                                      child:
-                                                          CircularProgressIndicator(
-                                                            strokeWidth: 2,
-                                                            color: ov.onPrimary,
-                                                          ),
-                                                    ),
-                                                  )
-                                                : Icon(
-                                                    Symbols.arrow_forward,
-                                                    size: 20,
-                                                    color: ov.onPrimary,
-                                                  ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
                                 ),
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                  // Text secondary actions (Bùi 2026-12-19):
-                  // shown only together with the password field;
-                  // reset is red to mark the destructive action.
-                  if (showPassword) ...[
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Flexible(
-                          child: TextButton(
-                            onPressed: () =>
-                                context.push('/vault-plus/recover'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: ov.primaryContainer,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: Text(
-                              l10n.vaultPlusForgotPassphrase,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall,
+                              ],
                             ),
                           ),
                         ),
+                        const SizedBox(height: OvSpacing.gutterLg),
+                        SizedBox(
+                          height: 176,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Center(
+                                child: Container(
+                                  height: 1,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 0,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        ov.primaryContainer.withValues(
+                                          alpha: 0,
+                                        ),
+                                        ov.primaryContainer.withValues(
+                                          alpha: 0.35,
+                                        ),
+                                        ov.primaryContainer.withValues(
+                                          alpha: 0,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const _BioPulseRing(delay: 0),
+                              const _BioPulseRing(delay: 0.5),
+                              Material(
+                                color: Colors.transparent,
+                                shape: const CircleBorder(),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: scanning
+                                      ? null
+                                      : biometricReady
+                                      ? _unlockBiometric
+                                      : () => setState(
+                                          () => _showPasswordDrawer = true,
+                                        ),
+                                  customBorder: const CircleBorder(),
+                                  child: Container(
+                                    width: 128,
+                                    height: 128,
+                                    padding: const EdgeInsets.all(12),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: ov.surfaceContainerLowest
+                                          .withValues(alpha: 0.55),
+                                      border: Border.all(
+                                        color: ov.surfaceContainerLowest
+                                            .withValues(alpha: 0.85),
+                                      ),
+                                    ),
+                                    child: Container(
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            ov.primary,
+                                            ov.primaryContainer,
+                                          ],
+                                        ),
+                                      ),
+                                      child: scanning
+                                          ? Center(
+                                              child: SizedBox(
+                                                width: 34,
+                                                height: 34,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 3,
+                                                      color: ov.onPrimary,
+                                                    ),
+                                              ),
+                                            )
+                                          : Icon(
+                                              Symbols.fingerprint,
+                                              size: 46,
+                                              color: ov.onPrimary,
+                                            ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: OvSpacing.gutterSm),
                         Text(
-                          '·',
+                          l10n.vaultPlusUnlockWithFingerprintTitle,
+                          textAlign: TextAlign.center,
+                          style: textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          scanning
+                              ? l10n.vaultPlusScanningFingerprint
+                              : biometricReady
+                              ? l10n.vaultPlusTapSensorToConfirm
+                              : l10n.vaultPlusUnlockWithPassword,
+                          textAlign: TextAlign.center,
                           style: textTheme.bodyMedium?.copyWith(
                             color: ov.onSurfaceVariant,
                           ),
                         ),
-                        Flexible(
-                          child: TextButton(
-                            onPressed: () => context.push('/vault-plus/delete'),
+                        if (safe.lastError != null) ...[
+                          const SizedBox(height: OvSpacing.gutterLg),
+                          _vpErrorRow(
+                            ov,
+                            localizeVaultPlusError(safe.lastError!, l10n),
+                          ),
+                        ],
+                        const SizedBox(height: OvSpacing.gutterXl),
+                        Center(
+                          child: TextButton.icon(
+                            onPressed: () {
+                              setState(
+                                () =>
+                                    _showPasswordDrawer = !_showPasswordDrawer,
+                              );
+                              if (!_showPasswordDrawer) {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (mounted) _passFocusNode.requestFocus();
+                                });
+                              } else {
+                                _passFocusNode.unfocus();
+                              }
+                            },
+                            icon: const Icon(Symbols.key, size: 18),
+                            label: Text(l10n.vaultPlusUnlockWithPassword),
                             style: TextButton.styleFrom(
-                              foregroundColor: ov.error,
+                              foregroundColor: ov.primaryContainer,
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 4,
+                                horizontal: 14,
+                                vertical: 7,
                               ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            child: Text(
-                              l10n.vaultPlusResetVault,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: ov.error,
-                              ),
+                              shape: const StadiumBorder(),
                             ),
                           ),
                         ),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: showPassword
+                              ? Padding(
+                                  padding: const EdgeInsets.only(
+                                    top: OvSpacing.gutterSm,
+                                  ),
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 310,
+                                      ),
+                                      child: Container(
+                                        height: 48,
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          6,
+                                          6,
+                                          6,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: ov.surfaceContainerLowest,
+                                          borderRadius: BorderRadius.circular(
+                                            OvRadius.full,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: TextField(
+                                                controller: _passCtrl,
+                                                focusNode: _passFocusNode,
+                                                obscureText: _obscure,
+                                                autocorrect: false,
+                                                enableSuggestions: false,
+                                                textInputAction:
+                                                    TextInputAction.go,
+                                                onSubmitted: (_) =>
+                                                    _submitUnlock(),
+                                                decoration: InputDecoration(
+                                                  isDense: true,
+                                                  border: InputBorder.none,
+                                                  enabledBorder:
+                                                      InputBorder.none,
+                                                  focusedBorder:
+                                                      InputBorder.none,
+                                                  hintText: l10n
+                                                      .vaultPlusEnterMasterPasswordDots,
+                                                  hintStyle: textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        color:
+                                                            ov.onSurfaceVariant,
+                                                      ),
+                                                ),
+                                                style: textTheme.bodyMedium,
+                                              ),
+                                            ),
+                                            IconButton(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed: () => setState(
+                                                () => _obscure = !_obscure,
+                                              ),
+                                              icon: Icon(
+                                                _obscure
+                                                    ? Symbols.visibility
+                                                    : Symbols.visibility_off,
+                                                size: 20,
+                                                color: ov.onSurfaceVariant,
+                                              ),
+                                            ),
+                                            Material(
+                                              color: ov.primaryContainer,
+                                              shape: const CircleBorder(),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: InkWell(
+                                                onTap: safe.isBusy
+                                                    ? null
+                                                    : _submitUnlock,
+                                                customBorder:
+                                                    const CircleBorder(),
+                                                child: SizedBox(
+                                                  width: 36,
+                                                  height: 36,
+                                                  child: safe.isBusy
+                                                      ? Center(
+                                                          child: SizedBox(
+                                                            width: 18,
+                                                            height: 18,
+                                                            child:
+                                                                CircularProgressIndicator(
+                                                                  strokeWidth:
+                                                                      2,
+                                                                  color: ov
+                                                                      .onPrimary,
+                                                                ),
+                                                          ),
+                                                        )
+                                                      : Icon(
+                                                          Symbols.arrow_forward,
+                                                          size: 20,
+                                                          color: ov.onPrimary,
+                                                        ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                        // Text secondary actions (Bùi 2026-12-19):
+                        // shown only together with the password field;
+                        // reset is red to mark the destructive action.
+                        if (showPassword) ...[
+                          const SizedBox(height: OvSpacing.gutterLg),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: TextButton(
+                                  onPressed: () =>
+                                      context.push('/vault-plus/recover'),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: ov.primaryContainer,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    l10n.vaultPlusForgotPassphrase,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.labelSmall,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '·',
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                ),
+                              ),
+                              Flexible(
+                                child: TextButton(
+                                  onPressed: () =>
+                                      context.push('/vault-plus/delete'),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: ov.error,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    l10n.vaultPlusResetVault,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: ov.error,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
-                  ],
-                ],
-              ),
-            ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -1760,7 +1804,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         safe.selectedFolder == null &&
         query.isEmpty &&
         safe.selectedLabel == null;
-    final shownCount = docs.length + (showFolders ? safe.folders.length : 0);
+    // Existing labels must always appear in the filter row: merge
+    // the synced label entities with labels assigned on documents,
+    // so a failed label-entity fetch (or a locked placeholder sync
+    // clearing state) never hides labels the user already created.
+    final displayedLabels = mergeSafeLabels(
+      serverLabels: safe.labels,
+      documentLabels: [for (final d in safe.documents) ...d.labels],
+    );
 
     // Hero usage is the server-measured Vault+ footprint (encrypted
     // blobs + thumbnails in R2, incl. trashed items still stored)
@@ -1991,6 +2042,10 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
         children: [
           Flexible(child: categoryChip(catLabel, catColor)),
+          if (doc.isOfflineReady) ...[
+            const SizedBox(width: 4),
+            Icon(Symbols.cloud_done, size: 16, color: ov.success),
+          ],
           if (!listTile) const Spacer(),
           IconButton(
             visualDensity: VisualDensity.compact,
@@ -2739,7 +2794,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                     scrollDirection: Axis.horizontal,
                                     child: Row(
                                       children: [
-                                        for (final label in safe.labels) ...[
+                                        for (final label
+                                            in displayedLabels) ...[
                                           _LabelFilterChip(
                                             label: label,
                                             selected:
@@ -2772,11 +2828,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                           ),
                                         ],
                                         _LabelCreateChip(
-                                          label: safe.labels.isEmpty
-                                              ? (vi
-                                                    ? 'Tạo label'
-                                                    : 'Create label')
-                                              : null,
+                                          label: vi
+                                              ? 'Tạo label'
+                                              : 'Create label',
                                           tooltip: vi
                                               ? 'Tạo label'
                                               : 'Create label',
@@ -2786,7 +2840,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                 ref: ref,
                                               ),
                                         ),
-                                        if (safe.labels.isNotEmpty) ...[
+                                        if (displayedLabels.isNotEmpty) ...[
                                           const SizedBox(
                                             width: OvSpacing.gutterXs,
                                           ),
@@ -2840,8 +2894,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               visualDensity: VisualDensity.compact,
                               padding: EdgeInsets.zero,
                               constraints: const BoxConstraints.tightFor(
-                                width: 32,
-                                height: 32,
+                                width: 26,
+                                height: 36,
                               ),
                               tooltip: vi ? 'Quay lại' : 'Back',
                               onPressed: () {
@@ -2861,53 +2915,55 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 color: ov.onSurface,
                               ),
                             ),
-                          Flexible(
+                          Expanded(
                             child: Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Flexible(
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(
-                                      OvRadius.sm,
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.sm,
+                                  ),
+                                  onTap:
+                                      safe.selectedFolder == null &&
+                                          safe.selectedLabel == null
+                                      ? null
+                                      : () {
+                                          final n = ref.read(
+                                            vaultPlusStateProvider.notifier,
+                                          );
+                                          n.setSelectedFolder(null);
+                                          n.setSelectedLabel(null);
+                                        },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                      vertical: 4,
                                     ),
-                                    onTap:
-                                        safe.selectedFolder == null &&
-                                            safe.selectedLabel == null
-                                        ? null
-                                        : () {
-                                            final n = ref.read(
-                                              vaultPlusStateProvider.notifier,
-                                            );
-                                            n.setSelectedFolder(null);
-                                            n.setSelectedLabel(null);
-                                          },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 2,
-                                        vertical: 4,
-                                      ),
-                                      child: Text(
-                                        'Vault+',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: textTheme.titleSmall?.copyWith(
-                                          color:
-                                              safe.selectedFolder == null &&
-                                                  safe.selectedLabel == null
-                                              ? ov.onSurface
-                                              : ov.primary,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                    child: Text(
+                                      'Vault+',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color:
+                                            safe.selectedFolder == null &&
+                                                safe.selectedLabel == null
+                                            ? ov.onSurface
+                                            : ov.primary,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ),
                                 ),
                                 if (safe.selectedFolder != null ||
                                     safe.selectedLabel != null) ...[
-                                  Text(
-                                    '/',
-                                    style: textTheme.titleSmall?.copyWith(
-                                      color: ov.onSurfaceVariant,
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                    child: Text(
+                                      '/',
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color: ov.onSurfaceVariant,
+                                      ),
                                     ),
                                   ),
                                   Flexible(
@@ -2926,50 +2982,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               ],
                             ),
                           ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: ov.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(
-                                OvRadius.full,
-                              ),
-                            ),
-                            child: Text(
-                              '$shownCount',
-                              style: OpenVaultTheme.monoStyle(
-                                fontSize: 11,
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          if (safe.selectedFolder != null)
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 28,
-                                height: 28,
-                              ),
-                              onPressed: () => showVaultPlusFolderOptionsSheet(
-                                context,
-                                ref: ref,
-                                folderName: safe.selectedFolder!,
-                                itemCount: safe.documents
-                                    .where(
-                                      (d) => d.folderId == safe.selectedFolder,
-                                    )
-                                    .length,
-                              ),
-                              icon: Icon(
-                                Symbols.more_horiz,
-                                size: 20,
-                                color: ov.onSurfaceVariant,
-                              ),
-                            ),
                         ],
                       ),
                     ),

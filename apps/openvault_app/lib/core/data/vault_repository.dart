@@ -187,6 +187,86 @@ class AuthNotifier extends Notifier<AuthState> {
   /// an already-invalidated refresh token (401 loop).
   Future<void> persistBiometricSession() => _persistBiometricBlob();
 
+  // Offline master-password unlock material, in Keystore-backed
+  // secure storage: protected user key + KDF params + a canary
+  // encrypted under the user key. No plaintext secrets, no master
+  // password hash. Wrong password fails the canary check closed.
+  static const _offlineStorage = FlutterSecureStorage();
+  static const _offlineUnlockKey = 'ov_offline_unlock_v1';
+
+  Future<void> _persistOfflineUnlockBlob() async {
+    if (_userKeyB64 == null ||
+        _protectedUserKey == null ||
+        !isRemoteServerUrl(state.serverUrl)) {
+      return;
+    }
+    try {
+      final canary = RustCryptoBridge.instance.encryptString(
+        'openvault-offline-canary',
+        _userKeyB64!,
+      );
+      await _offlineStorage.write(
+        key: _offlineUnlockKey,
+        value: jsonEncode({
+          'serverUrl': state.serverUrl,
+          'email': state.email,
+          'protectedUserKey': _protectedUserKey,
+          'kdf': _localKdf,
+          'kdfIterations': _localKdfIterations,
+          'kdfMemory': _localKdfMemory,
+          'kdfParallelism': _localKdfParallelism,
+          'kdfSalt': _localKdfSalt,
+          'canary': canary,
+          'accessToken': api.accessToken,
+          'refreshToken': api.refreshToken,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<bool> _tryOfflineMasterUnlock(String masterPassword) async {
+    try {
+      final raw = await _offlineStorage.read(key: _offlineUnlockKey);
+      if (raw == null || raw.isEmpty) return false;
+      final blob = jsonDecode(raw) as Map<String, dynamic>;
+      if (blob['serverUrl']?.toString() != state.serverUrl ||
+          blob['email']?.toString() != state.email) {
+        return false;
+      }
+      final bridge = RustCryptoBridge.instance;
+      final masterKeyB64 = await bridge.deriveMasterKeyB64Async(
+        password: masterPassword,
+        email: state.email.trim().toLowerCase(),
+        kdf: (blob['kdf'] as num?)?.toInt() ?? 0,
+        kdfIterations: (blob['kdfIterations'] as num?)?.toInt() ?? 600000,
+        kdfMemory: (blob['kdfMemory'] as num?)?.toInt(),
+        kdfParallelism: (blob['kdfParallelism'] as num?)?.toInt(),
+        saltB64: blob['kdfSalt']?.toString(),
+      );
+      final stretched = bridge.stretchMasterKeyB64(masterKeyB64);
+      final userKey = bridge.unprotectSymmetricKeyB64(
+        blob['protectedUserKey'].toString(),
+        stretched,
+      );
+      final canary = bridge.decryptString(blob['canary'].toString(), userKey);
+      if (canary != 'openvault-offline-canary') return false;
+      _userKeyB64 = userKey;
+      _protectedUserKey = blob['protectedUserKey']?.toString();
+      _localKdf = (blob['kdf'] as num?)?.toInt() ?? _localKdf;
+      _localKdfIterations =
+          (blob['kdfIterations'] as num?)?.toInt() ?? _localKdfIterations;
+      _localKdfMemory = (blob['kdfMemory'] as num?)?.toInt();
+      _localKdfParallelism = (blob['kdfParallelism'] as num?)?.toInt();
+      _localKdfSalt = blob['kdfSalt']?.toString();
+      api.setServerUrl(state.serverUrl);
+      api.setAccessToken(blob['accessToken']?.toString());
+      api.setRefreshToken(blob['refreshToken']?.toString());
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> _deleteBiometricBlob() async {
     try {
       await _biometricStorage.delete(key: _biometricBlobKey);
@@ -616,6 +696,7 @@ class AuthNotifier extends Notifier<AuthState> {
         await p.setBool('ov_onboarding_done', true);
       });
       _cacheBiometricKey();
+      unawaited(_persistOfflineUnlockBlob());
       ref.read(vaultStateProvider.notifier).clearDemoItemsIfPresent();
       if (remote) {
         var synced = await ref
@@ -659,6 +740,26 @@ class AuthNotifier extends Notifier<AuthState> {
         state = state.copyWith(lastError: 'Session expired — sign in again');
         return false;
       }
+      // Cold start offline: verify against protected local key
+      // material and open the encrypted vault cache. Online sign-in
+      // remains the fallback when no cache exists.
+      state = state.copyWith(isBusy: true, clearError: true);
+      if (await _tryOfflineMasterUnlock(masterPassword)) {
+        final loaded = await ref
+            .read(vaultStateProvider.notifier)
+            .loadOfflineVaultCache();
+        if (loaded) {
+          _cacheBiometricKey();
+          state = state.copyWith(
+            isUnlocked: true,
+            isBusy: false,
+            clearError: true,
+          );
+          unawaited(ref.read(vaultStateProvider.notifier).triggerSyncNow());
+          return true;
+        }
+      }
+      state = state.copyWith(isBusy: false);
       return signIn(
         serverUrl: state.serverUrl,
         email: state.email,
@@ -716,13 +817,21 @@ class AuthNotifier extends Notifier<AuthState> {
             .read(vaultStateProvider.notifier)
             .triggerSyncNow();
         if (!synced) {
-          // Token may have expired while locked: one full re-login retry.
-          final ok = await signIn(
-            serverUrl: state.serverUrl,
-            email: state.email,
-            masterPassword: masterPassword,
-          );
-          if (!ok) return false;
+          // Offline: open the encrypted cache instead of bouncing
+          // back to sign-in. Pending edits stay queued.
+          final loaded = await ref
+              .read(vaultStateProvider.notifier)
+              .loadOfflineVaultCache();
+          if (!loaded) {
+            // Token may have expired while locked: one full
+            // re-login retry.
+            final ok = await signIn(
+              serverUrl: state.serverUrl,
+              email: state.email,
+              masterPassword: masterPassword,
+            );
+            if (!ok) return false;
+          }
         }
       }
       return true;
@@ -835,6 +944,19 @@ class AuthNotifier extends Notifier<AuthState> {
         synced = await ref.read(vaultStateProvider.notifier).triggerSyncNow();
       }
       if (!synced) {
+        // Offline after fingerprint: encrypted cache opens the vault;
+        // authentication already passed, nothing is bypassed.
+        final loaded = await ref
+            .read(vaultStateProvider.notifier)
+            .loadOfflineVaultCache();
+        if (loaded) {
+          state = state.copyWith(
+            isUnlocked: true,
+            isBusy: false,
+            clearError: true,
+          );
+          return true;
+        }
         final detail = ref.read(vaultStateProvider).syncStatus;
         debugPrint('Biometric unlock sync failed: $detail');
         await _wipeEphemeralSecrets();
@@ -1377,6 +1499,10 @@ class AuthNotifier extends Notifier<AuthState> {
     _protectedUserKey = null;
     _biometricCachedUserKeyB64 = null;
     await _deleteBiometricBlob();
+    try {
+      await _offlineStorage.delete(key: _offlineUnlockKey);
+    } catch (_) {}
+    await ref.read(vaultStateProvider.notifier).clearOfflineVaultCache();
     _localMasterVerifier = null;
     _localKdfSalt = null;
     api.setAccessToken(null);
@@ -1445,6 +1571,28 @@ final serverStorageProvider = FutureProvider.autoDispose<ServerStorageUsage?>((
   }
 });
 
+/// Coalesces [entry] into the item outbox: one queued change per
+/// item, latest encrypted payload wins, but the original create flag
+/// and expected revision are kept so conflict detection still
+/// compares against the server version the first edit was based on.
+List<Map<String, dynamic>> coalesceItemOutboxEntry(
+  List<Map<String, dynamic>> entries,
+  Map<String, dynamic> entry,
+) {
+  final localId = entry['localId'].toString();
+  final existing = entries.where((e) => e['localId'].toString() == localId);
+  final merged = Map<String, dynamic>.from(entry);
+  if (existing.isNotEmpty) {
+    merged['isCreate'] = existing.first['isCreate'];
+    merged['expectedRevisionDate'] = existing.first['expectedRevisionDate'];
+  }
+  return [
+    for (final e in entries)
+      if (e['localId'].toString() != localId) e,
+    merged,
+  ];
+}
+
 class VaultState {
   const VaultState({
     this.items = const [],
@@ -1463,6 +1611,7 @@ class VaultState {
     this.neverSaveDomains = const ['localhost', '127.0.0.1'],
     this.antiPhishingEnabled = true,
     this.syncStatus = 'Synced',
+    this.pendingSyncItemIds = const {},
     this.lastSyncedAt,
     this.selectedKindFilter,
   });
@@ -1476,6 +1625,11 @@ class VaultState {
   final List<String> neverSaveDomains;
   final bool antiPhishingEnabled;
   final String syncStatus;
+
+  /// Items saved locally whose encrypted change is still queued for
+  /// the server (optimistic save outbox). UI can mark them pending;
+  /// they are never silently reverted on a sync failure.
+  final Set<String> pendingSyncItemIds;
   final String? lastSyncedAt;
   final VaultItemKind? selectedKindFilter;
 
@@ -1501,6 +1655,7 @@ class VaultState {
     List<String>? neverSaveDomains,
     bool? antiPhishingEnabled,
     String? syncStatus,
+    Set<String>? pendingSyncItemIds,
     String? lastSyncedAt,
     bool clearLastSyncedAt = false,
     VaultItemKind? selectedKindFilter,
@@ -1516,6 +1671,7 @@ class VaultState {
       neverSaveDomains: neverSaveDomains ?? this.neverSaveDomains,
       antiPhishingEnabled: antiPhishingEnabled ?? this.antiPhishingEnabled,
       syncStatus: syncStatus ?? this.syncStatus,
+      pendingSyncItemIds: pendingSyncItemIds ?? this.pendingSyncItemIds,
       lastSyncedAt: clearLastSyncedAt
           ? null
           : (lastSyncedAt ?? this.lastSyncedAt),
@@ -1715,6 +1871,18 @@ class VaultNotifier extends Notifier<VaultState> {
   String _newId() {
     final bytes = List<int>.generate(16, (_) => _rng.nextInt(256));
     return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// RFC 4122 v4 UUID for optimistic creates: the server accepts it
+  /// as the cipher id / idempotency key.
+  String _newUuid() {
+    final bytes = List<int>.generate(16, (_) => _rng.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
   }
 
   void clearVault() {
@@ -2007,8 +2175,12 @@ class VaultNotifier extends Notifier<VaultState> {
   }
 
   VaultItem? findById(String id) {
+    // Optimistic creates use a client id; if an older server assigns
+    // its own id, the alias keeps an already-open detail screen (and
+    // any route holding the client id) resolving to the same item.
+    final resolved = _itemIdAliases[id] ?? id;
     for (final item in state.items) {
-      if (item.id == id) return item;
+      if (item.id == resolved || item.id == id) return item;
     }
     return null;
   }
@@ -2810,6 +2982,106 @@ class VaultNotifier extends Notifier<VaultState> {
     return result;
   }
 
+  // --- Encrypted local vault cache (outer vault offline) --------------
+  // After each successful sync the vault is re-encrypted with the
+  // user key (Bitwarden CipherStrings, same codec as the server
+  // payload) into app-private storage. No plaintext titles,
+  // usernames, URLs or secrets are persisted. Offline unlock still
+  // requires master password/biometric verification first.
+  Future<File> _vaultCacheFile() async {
+    final auth = ref.read(authStateProvider);
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/vault_cache');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final key = crypto.sha256
+        .convert(utf8.encode('${auth.serverUrl}|${auth.email}'))
+        .toString();
+    return File('${dir.path}/$key.json');
+  }
+
+  Future<void> _persistEncryptedVaultCache() async {
+    final auth = ref.read(authStateProvider.notifier);
+    final userKey = auth.userKeyB64;
+    if (userKey == null) return;
+    try {
+      final payload = {
+        'version': 1,
+        'savedAt': DateTime.now().toUtc().toIso8601String(),
+        'folders': [
+          for (final f in state.folders)
+            {
+              'id': f.id,
+              'name': encryptFolderName(f.name, userKey),
+              'revisionDate': f.revisionDate,
+            },
+        ],
+        'ciphers': [
+          for (final item in state.items)
+            {
+              ...encryptVaultItem(item, userKey),
+              'id': item.id,
+              'revisionDate': item.revisionDate,
+              'deletedDate': item.deletedDate,
+            },
+        ],
+      };
+      final file = await _vaultCacheFile();
+      await file.writeAsString(jsonEncode(payload), flush: true);
+    } catch (_) {}
+  }
+
+  /// Loads the encrypted cache after offline authentication.
+  /// Returns false when no usable cache exists (fail closed).
+  Future<bool> loadOfflineVaultCache() async {
+    final auth = ref.read(authStateProvider.notifier);
+    final userKey = auth.userKeyB64;
+    if (userKey == null) return false;
+    try {
+      final file = await _vaultCacheFile();
+      if (!await file.exists()) return false;
+      final payload =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final folders = <VaultFolder>[];
+      for (final raw in (payload['folders'] as List? ?? const [])) {
+        try {
+          folders.add(
+            decryptVaultFolder(Map<String, dynamic>.from(raw as Map), userKey),
+          );
+        } catch (_) {}
+      }
+      final items = <VaultItem>[];
+      for (final raw in (payload['ciphers'] as List? ?? const [])) {
+        try {
+          items.add(
+            decryptVaultItem(Map<String, dynamic>.from(raw as Map), userKey),
+          );
+        } catch (_) {}
+      }
+      if (items.isEmpty && folders.isEmpty) return false;
+      _isDemoSeeded = false;
+      state = state.copyWith(
+        folders: folders,
+        items: items,
+        syncStatus: 'Offline — cached vault',
+      );
+      syncAutofillSnapshot();
+      await _restorePendingItemOutbox(userKey);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> clearOfflineVaultCache() async {
+    try {
+      final base = await getApplicationSupportDirectory();
+      final dir = Directory('${base.path}/vault_cache');
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+    await _persistItemOutbox(const []);
+    state = state.copyWith(pendingSyncItemIds: const {});
+  }
+
   Future<bool> triggerSyncNow() async {
     if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
@@ -2952,6 +3224,10 @@ class VaultNotifier extends Notifier<VaultState> {
         syncStatus: 'Synced $hh:$mm',
       );
       syncAutofillSnapshot();
+      unawaited(_persistEncryptedVaultCache());
+      // Queued optimistic edits (offline/app-kill) overlay the synced
+      // state and flush in the background.
+      unawaited(_restorePendingItemOutbox(userKey));
       // Keep the signed-in device count current without waiting for
       // the user to open Account > Devices.
       unawaited(refreshDevices(reportStatus: false));
@@ -2970,6 +3246,264 @@ class VaultNotifier extends Notifier<VaultState> {
       state = state.copyWith(syncStatus: 'Sync error: $e');
       return false;
     }
+  }
+
+  // --- Optimistic item save outbox -------------------------------------
+  // Tapping Save must return immediately: the item is encrypted and
+  // applied locally first, then the encrypted payload is queued in a
+  // persistent outbox and sent in the background. Only Bitwarden
+  // CipherStrings are persisted — never plaintext secrets. Entries
+  // coalesce per item (latest edit wins, original create/expected
+  // revision kept), retry after failure/reconnect/unlock, and a 409
+  // surfaces through the existing conflict flow instead of
+  // overwriting newer server data.
+  static const _itemOutboxKey = 'ov_item_outbox_v1';
+  bool _flushingItemOutbox = false;
+  Timer? _itemOutboxRetryTimer;
+  final Map<String, String> _itemIdAliases = {};
+
+  Future<List<Map<String, dynamic>>> _loadItemOutbox() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getStringList(_itemOutboxKey) ?? const [];
+      return [
+        for (final entry in raw)
+          if (jsonDecode(entry) is Map<String, dynamic>)
+            jsonDecode(entry) as Map<String, dynamic>,
+      ];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _persistItemOutbox(List<Map<String, dynamic>> entries) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_itemOutboxKey, [
+        for (final entry in entries) jsonEncode(entry),
+      ]);
+    } catch (_) {}
+  }
+
+  /// Saves [draft] locally right away and queues the encrypted change
+  /// for background sync. Returns the local item synchronously so the
+  /// editor can pop without waiting for the network.
+  VaultItem saveItemOptimistic(VaultItem draft) {
+    final auth = ref.read(authStateProvider.notifier);
+    final authState = ref.read(authStateProvider);
+    // Queue whenever this is a remote account with an unlocked key,
+    // even offline / token-expired: the encrypted outbox syncs when
+    // the network and session return.
+    if (!isRemoteServerUrl(authState.serverUrl) ||
+        !authState.isAuthenticated ||
+        auth.userKeyB64 == null) {
+      return upsertItem(draft);
+    }
+    final isCreate = draft.id.isEmpty;
+    final local = upsertItem(isCreate ? draft.copyWith(id: _newUuid()) : draft);
+    final encrypted = encryptVaultItem(local, auth.userKeyB64!);
+    if (isCreate) {
+      // Client-generated id doubles as the idempotency key on
+      // servers that support it; older servers ignore it and the
+      // returned id is aliased to this one.
+      encrypted['id'] = local.id;
+    }
+    state = state.copyWith(
+      pendingSyncItemIds: {...state.pendingSyncItemIds, local.id},
+      syncStatus: 'Pending sync',
+    );
+    unawaited(() async {
+      final entries = await _loadItemOutbox();
+      final next = coalesceItemOutboxEntry(entries, {
+        'localId': local.id,
+        'isCreate': isCreate,
+        'expectedRevisionDate': draft.revisionDate,
+        'encrypted': encrypted,
+        'queuedAt': DateTime.now().toUtc().toIso8601String(),
+      });
+      await _persistItemOutbox(next);
+      await flushItemOutbox();
+    }());
+    return local;
+  }
+
+  /// Sends queued encrypted item changes. Safe to call repeatedly;
+  /// failures keep the entry queued and schedule a retry.
+  Future<void> flushItemOutbox() async {
+    if (_flushingItemOutbox) return;
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated || _failIfRemoteSessionExpired()) {
+      return;
+    }
+    _flushingItemOutbox = true;
+    try {
+      var entries = await _loadItemOutbox();
+      if (entries.isEmpty) return;
+      state = state.copyWith(
+        pendingSyncItemIds: {for (final e in entries) e['localId'].toString()},
+      );
+      for (final entry in List.of(entries)) {
+        final localId = entry['localId'].toString();
+        try {
+          final op = entry['op']?.toString() ?? 'upsert';
+          if (op != 'upsert') {
+            try {
+              if (op == 'softDelete') {
+                await auth.api.softDeleteCipher(localId);
+              } else if (op == 'restore') {
+                await auth.api.restoreCipher(localId);
+              } else if (op == 'purge') {
+                await auth.api.deleteCipherPermanently(localId);
+              }
+            } on ApiException catch (e) {
+              // Created offline then deleted before first sync:
+              // server never had it, goal already achieved.
+              if (e.statusCode != 404) rethrow;
+            }
+            entries = [
+              for (final e in await _loadItemOutbox())
+                if (!(e['localId'].toString() == localId &&
+                    e['queuedAt'] == entry['queuedAt']))
+                  e,
+            ];
+            await _persistItemOutbox(entries);
+            continue;
+          }
+          final encrypted = Map<String, dynamic>.from(
+            entry['encrypted'] as Map,
+          );
+          final res = entry['isCreate'] == true
+              ? await auth.api.createCipher(encrypted)
+              : await auth.api.updateCipher(
+                  localId,
+                  encrypted,
+                  expectedRevisionDate: entry['expectedRevisionDate']
+                      ?.toString(),
+                );
+          final saved = decryptVaultItem(res, auth.userKeyB64!);
+          if (saved.id != localId) _itemIdAliases[localId] = saved.id;
+          entries = await _loadItemOutbox();
+          final newerQueued = entries.any(
+            (e) =>
+                e['localId'].toString() == localId &&
+                e['queuedAt'] != entry['queuedAt'],
+          );
+          entries = [
+            for (final e in entries)
+              if (!(e['localId'].toString() == localId &&
+                  e['queuedAt'] == entry['queuedAt']))
+                e,
+          ];
+          await _persistItemOutbox(entries);
+          if (!newerQueued) {
+            final list = List<VaultItem>.from(state.items);
+            final idx = list.indexWhere(
+              (i) => i.id == localId || i.id == saved.id,
+            );
+            if (idx >= 0) {
+              list[idx] = saved;
+            } else {
+              list.insert(0, saved);
+            }
+            state = state.copyWith(items: list);
+            syncAutofillSnapshot();
+          }
+        } on SyncConflictException catch (e) {
+          // Never overwrite newer server data: drop the queued entry
+          // (retrying would loop) and surface the existing conflict
+          // resolution UI, keeping the local edit visible/pending.
+          final serverItem = decryptVaultItem(e.serverCipher, auth.userKeyB64!);
+          final localItem = findById(localId);
+          entries = [
+            for (final x in await _loadItemOutbox())
+              if (x['localId'].toString() != localId) x,
+          ];
+          await _persistItemOutbox(entries);
+          if (localItem != null) {
+            addConflict(
+              VaultConflict(
+                itemId: localId,
+                localVersion: localItem,
+                serverVersion: serverItem,
+                serverRevisionDate: e.serverRevisionDate,
+              ),
+            );
+          }
+          state = state.copyWith(syncStatus: 'Conflict (409)');
+        } catch (e) {
+          // Offline / server error: keep the encrypted entry queued,
+          // keep the local edit, retry shortly and on next sync.
+          state = state.copyWith(syncStatus: 'Pending sync — will retry');
+          _itemOutboxRetryTimer?.cancel();
+          _itemOutboxRetryTimer = Timer(
+            const Duration(seconds: 30),
+            () => unawaited(flushItemOutbox()),
+          );
+          return;
+        }
+      }
+      final remaining = await _loadItemOutbox();
+      state = state.copyWith(
+        pendingSyncItemIds: {
+          for (final e in remaining) e['localId'].toString(),
+          // Conflicted items stay marked until resolved.
+          for (final c in state.pendingConflicts) c.itemId,
+        },
+        syncStatus: remaining.isEmpty && state.pendingConflicts.isEmpty
+            ? 'Synced'
+            : state.syncStatus,
+      );
+    } finally {
+      _flushingItemOutbox = false;
+    }
+  }
+
+  /// After a server sync (e.g. cold login), overlay still-queued
+  /// encrypted edits onto the synced state so an edit made before an
+  /// app kill/offline period is visible immediately, then flush.
+  Future<void> _restorePendingItemOutbox(String userKey) async {
+    final entries = await _loadItemOutbox();
+    if (entries.isEmpty) return;
+    var list = List<VaultItem>.from(state.items);
+    for (final entry in entries) {
+      final op = entry['op']?.toString() ?? 'upsert';
+      if (op != 'upsert') {
+        final id = entry['localId'].toString();
+        if (op == 'purge') {
+          list = list.where((i) => i.id != id).toList();
+        } else {
+          list = [
+            for (final i in list)
+              if (i.id == id)
+                op == 'softDelete'
+                    ? i.copyWith(deletedDate: entry['queuedAt']?.toString())
+                    : i.copyWith(clearDeletedDate: true)
+              else
+                i,
+          ];
+        }
+        continue;
+      }
+      try {
+        final payload = Map<String, dynamic>.from(entry['encrypted'] as Map);
+        payload['id'] = entry['localId'];
+        payload['revisionDate'] = entry['queuedAt'];
+        final item = decryptVaultItem(payload, userKey);
+        final idx = list.indexWhere((i) => i.id == item.id);
+        if (idx >= 0) {
+          list[idx] = item;
+        } else {
+          list.insert(0, item);
+        }
+      } catch (_) {}
+    }
+    state = state.copyWith(
+      items: list,
+      pendingSyncItemIds: {for (final e in entries) e['localId'].toString()},
+      syncStatus: 'Pending sync',
+    );
+    syncAutofillSnapshot();
+    unawaited(flushItemOutbox());
   }
 
   /// Creates or updates a cipher on the remote backend (when connected) with
@@ -3025,58 +3559,47 @@ class VaultNotifier extends Notifier<VaultState> {
     }
   }
 
+  void _queueItemOp(String op, String id) {
+    state = state.copyWith(
+      pendingSyncItemIds: {...state.pendingSyncItemIds, id},
+      syncStatus: 'Pending sync',
+    );
+    unawaited(() async {
+      final entries = await _loadItemOutbox();
+      await _persistItemOutbox(
+        coalesceItemOutboxEntry(entries, {
+          'localId': id,
+          'op': op,
+          'isCreate': false,
+          'expectedRevisionDate': null,
+          'queuedAt': DateTime.now().toUtc().toIso8601String(),
+        }),
+      );
+      await flushItemOutbox();
+    }());
+  }
+
+  bool get _isRemoteAccount {
+    final authState = ref.read(authStateProvider);
+    return isRemoteServerUrl(authState.serverUrl) && authState.isAuthenticated;
+  }
+
   Future<bool> syncSoftDelete(String id) async {
-    if (_failIfRemoteSessionExpired()) return false;
-    final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) {
-      softDelete(id);
-      return true;
-    }
-    try {
-      await auth.api.softDeleteCipher(id);
-      softDelete(id);
-      state = state.copyWith(syncStatus: 'Synced');
-      return true;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Sync error: $e');
-      return false;
-    }
+    softDelete(id);
+    if (_isRemoteAccount) _queueItemOp('softDelete', id);
+    return true;
   }
 
   Future<bool> syncRestore(String id) async {
-    if (_failIfRemoteSessionExpired()) return false;
-    final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) {
-      restore(id);
-      return true;
-    }
-    try {
-      await auth.api.restoreCipher(id);
-      restore(id);
-      state = state.copyWith(syncStatus: 'Synced');
-      return true;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Sync error: $e');
-      return false;
-    }
+    restore(id);
+    if (_isRemoteAccount) _queueItemOp('restore', id);
+    return true;
   }
 
   Future<bool> syncPurge(String id) async {
-    if (_failIfRemoteSessionExpired()) return false;
-    final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) {
-      purge(id);
-      return true;
-    }
-    try {
-      await auth.api.deleteCipherPermanently(id);
-      purge(id);
-      state = state.copyWith(syncStatus: 'Synced');
-      return true;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Sync error: $e');
-      return false;
-    }
+    purge(id);
+    if (_isRemoteAccount) _queueItemOp('purge', id);
+    return true;
   }
 
   Future<VaultFolder?> syncCreateFolder(String name) async {
@@ -3460,6 +3983,10 @@ class VaultNotifier extends Notifier<VaultState> {
   /// ran this session or a previous scan's snapshot was restored, so
   /// the UI can tell "0 breached" apart from "not scanned yet".
   bool get watchtowerRemoteScanned => _watchtowerRemoteScanned;
+
+  /// True once the persisted last-scan state has been read into
+  /// memory (Home uses this to reload after lock/unlock).
+  bool get watchtowerScanStateLoaded => _watchtowerScanStateLoaded;
 
   /// True when the phishing category has real results to show
   /// (scanned this session or restored from the previous scan).
@@ -5387,6 +5914,231 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// Decrypted thumbnails, RAM only; cleared on lock/sign-out.
   final Map<String, Uint8List> _thumbCache = {};
 
+  // --- Vault+ offline-marked encrypted cache ---------------------------
+  // Only documents the user explicitly marks "Lưu ngoại tuyến" are
+  // persisted, and only as the original server ciphertext envelope in
+  // app-private storage (hashed filenames, minimal index: size/hash/
+  // last-used/plain size — no titles/folders/labels). Unmarked
+  // documents/thumbnails/preloads never touch disk; they live in the
+  // bounded RAM LRU below while Vault+ is unlocked and are zeroed on
+  // lock/sign-out/auto-lock.
+  static const _offlineMarksKey = 'ov_vaultplus_offline_marks_v1';
+  static const _offlineCacheCapBytes = 256 * 1024 * 1024;
+  static const _ramDocCacheCapBytes = 64 * 1024 * 1024;
+  final Map<String, Uint8List> _docRamCache = {};
+  int _docRamCacheBytes = 0;
+  Set<String> _offlineMarkedHashes = {};
+  bool _offlineMarksLoaded = false;
+
+  String _offlineHash(String docId) =>
+      crypto.sha256.convert(utf8.encode(docId)).toString();
+
+  Future<void> _loadOfflineMarks() async {
+    if (_offlineMarksLoaded) return;
+    _offlineMarksLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _offlineMarkedHashes = (prefs.getStringList(_offlineMarksKey) ?? const [])
+          .toSet();
+    } catch (_) {}
+  }
+
+  Future<void> _saveOfflineMarks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _offlineMarksKey,
+        _offlineMarkedHashes.toList(),
+      );
+    } catch (_) {}
+  }
+
+  bool isOfflineMarked(String docId) =>
+      _offlineMarkedHashes.contains(_offlineHash(docId));
+
+  Future<Directory> _offlineCacheDir() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/vault_plus_offline_cache');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return dir;
+  }
+
+  Future<Map<String, dynamic>> _loadOfflineIndex() async {
+    try {
+      final dir = await _offlineCacheDir();
+      final file = File('${dir.path}/index.json');
+      if (!await file.exists()) return {};
+      final decoded = jsonDecode(await file.readAsString());
+      return decoded is Map<String, dynamic> ? decoded : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveOfflineIndex(Map<String, dynamic> index) async {
+    try {
+      final dir = await _offlineCacheDir();
+      await File('${dir.path}/index.json')
+          .writeAsString(jsonEncode(index), flush: true);
+    } catch (_) {}
+  }
+
+  /// Reads cached ciphertext for a marked document. Validates size,
+  /// SHA-256 and expected plaintext size; stale/corrupt entries are
+  /// deleted and reported as a miss so the caller falls back to the
+  /// server (or an honest offline error).
+  Future<Uint8List?> _readOfflineCiphertext(
+    String docId, {
+    required String kind,
+    int expectedPlainSize = 0,
+  }) async {
+    if (!isOfflineMarked(docId)) return null;
+    try {
+      final hash = _offlineHash(docId);
+      final key = '$hash.$kind';
+      final index = await _loadOfflineIndex();
+      final meta = index[key];
+      if (meta is! Map) return null;
+      if (expectedPlainSize > 0 &&
+          (meta['plainSize'] as num?)?.toInt() != expectedPlainSize) {
+        await _evictOfflineEntry(docId, kind: kind);
+        return null;
+      }
+      final dir = await _offlineCacheDir();
+      final file = File('${dir.path}/$key.ovsf');
+      if (!await file.exists()) return null;
+      final bytes = await file.readAsBytes();
+      final digest = crypto.sha256.convert(bytes).toString();
+      if (bytes.length != (meta['size'] as num?)?.toInt() ||
+          digest != meta['sha256']) {
+        await _evictOfflineEntry(docId, kind: kind);
+        return null;
+      }
+      meta['lastUsed'] = DateTime.now().millisecondsSinceEpoch;
+      index[key] = meta;
+      await _saveOfflineIndex(index);
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeOfflineCiphertext(
+    String docId,
+    Uint8List ciphertext, {
+    required String kind,
+    int plainSize = 0,
+  }) async {
+    if (!isOfflineMarked(docId)) return;
+    try {
+      final hash = _offlineHash(docId);
+      final key = '$hash.$kind';
+      final dir = await _offlineCacheDir();
+      await File('${dir.path}/$key.ovsf').writeAsBytes(ciphertext, flush: true);
+      final index = await _loadOfflineIndex();
+      index[key] = {
+        'size': ciphertext.length,
+        'sha256': crypto.sha256.convert(ciphertext).toString(),
+        'plainSize': plainSize,
+        'lastUsed': DateTime.now().millisecondsSinceEpoch,
+      };
+      // LRU eviction over the cap (marked content only).
+      var total = index.values.fold<int>(
+        0,
+        (acc, m) => acc + ((m as Map)['size'] as num).toInt(),
+      );
+      if (total > _offlineCacheCapBytes) {
+        final keys = index.keys.toList()
+          ..sort(
+            (a, b) => ((index[a] as Map)['lastUsed'] as num).compareTo(
+              (index[b] as Map)['lastUsed'] as num,
+            ),
+          );
+        for (final k in keys) {
+          if (total <= _offlineCacheCapBytes || k == key) continue;
+          total -= ((index[k] as Map)['size'] as num).toInt();
+          index.remove(k);
+          final f = File('${dir.path}/$k.ovsf');
+          if (await f.exists()) await f.delete();
+        }
+      }
+      await _saveOfflineIndex(index);
+    } catch (_) {}
+  }
+
+  Future<void> _evictOfflineEntry(String docId, {String? kind}) async {
+    try {
+      final hash = _offlineHash(docId);
+      final dir = await _offlineCacheDir();
+      final index = await _loadOfflineIndex();
+      for (final k in index.keys.toList()) {
+        if (k.startsWith('$hash.') && (kind == null || k == '$hash.$kind')) {
+          index.remove(k);
+          final f = File('${dir.path}/$k.ovsf');
+          if (await f.exists()) await f.delete();
+        }
+      }
+      await _saveOfflineIndex(index);
+    } catch (_) {}
+  }
+
+  Future<int> offlineCacheSizeBytes() async {
+    final index = await _loadOfflineIndex();
+    return index.values.fold<int>(
+      0,
+      (acc, m) => acc + (((m as Map)['size'] as num?)?.toInt() ?? 0),
+    );
+  }
+
+  /// Clears every marked offline copy and unmarks all documents.
+  Future<void> clearOfflineCache() async {
+    try {
+      final dir = await _offlineCacheDir();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+    _offlineMarkedHashes = {};
+    await _saveOfflineMarks();
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      documents: [
+        for (final d in state.documents) d.copyWith(isOfflineReady: false),
+      ],
+    );
+  }
+
+  void _clearDocRamCache() {
+    for (final bytes in _docRamCache.values) {
+      bytes.fillRange(0, bytes.length, 0);
+    }
+    _docRamCache.clear();
+    _docRamCacheBytes = 0;
+  }
+
+  Uint8List? _ramDocGet(String docId) {
+    final bytes = _docRamCache.remove(docId);
+    if (bytes == null) return null;
+    _docRamCache[docId] = bytes; // LRU touch
+    return bytes;
+  }
+
+  void _ramDocPut(String docId, Uint8List bytes) {
+    final old = _docRamCache.remove(docId);
+    if (old != null) {
+      _docRamCacheBytes -= old.length;
+      if (!identical(old, bytes)) old.fillRange(0, old.length, 0);
+    }
+    if (bytes.length > _ramDocCacheCapBytes) return;
+    _docRamCache[docId] = bytes;
+    _docRamCacheBytes += bytes.length;
+    while (_docRamCacheBytes > _ramDocCacheCapBytes &&
+        _docRamCache.length > 1) {
+      final evictKey = _docRamCache.keys.first;
+      final evicted = _docRamCache.remove(evictKey)!;
+      _docRamCacheBytes -= evicted.length;
+      evicted.fillRange(0, evicted.length, 0);
+    }
+  }
+
   /// When the server Vault+ config was last captured. Unlock skips
   /// re-fetching it while fresh (the entry sync just fetched it);
   /// a stale config still forces a refresh before any KDF runs.
@@ -6899,6 +7651,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   void lockSafe() {
     _safeKeyB64 = null;
+    _clearDocRamCache();
     for (final thumb in _thumbCache.values) {
       thumb.fillRange(0, thumb.length, 0);
     }
@@ -6925,6 +7678,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _safeLabelAliasIdsByKey.clear();
     _labelOrder = const [];
     unawaited(_deleteBiometricBlob());
+    _clearDocRamCache();
+    // Sign-out/account change: marked offline copies must not carry
+    // over to another account on this device.
+    unawaited(clearOfflineCache());
     for (final thumb in _thumbCache.values) {
       thumb.fillRange(0, thumb.length, 0);
     }
@@ -7123,7 +7880,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // While locked we cannot decrypt metadata. Keep any already
       // decrypted list instead of replacing it with placeholders;
       // the post-unlock sync refreshes it for real.
-      if (safeKey == null && state.documents.isNotEmpty) {
+      if (safeKey == null &&
+          (state.documents.isNotEmpty ||
+              state.labels.isNotEmpty ||
+              state.folders.isNotEmpty)) {
         state = state.copyWith(
           isConfigured: true,
           configStatusKnown: true,
@@ -7400,10 +8160,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         order: _labelOrder,
       );
       final canonicalLabelByKey = {for (final l in labels) l.key: l};
+      await _loadOfflineMarks();
       final labelledDocs = <SafeDocumentItem>[
         for (final d in normalizedDocs)
           d.copyWith(
             labels: [for (final l in d.labels) canonicalLabelByKey[l.key] ?? l],
+            isOfflineReady: isOfflineMarked(d.id),
           ),
       ];
       final selectedLabel = state.selectedLabel;
@@ -7580,23 +8342,53 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'safe_locked');
       return null;
     }
+    final ramHit = _ramDocGet(docId);
+    if (ramHit != null) return ramHit;
     final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) return null;
     try {
-      final ovsfBytes = await auth.api.downloadSafeItemBlob(docId);
+      await _loadOfflineMarks();
+      final doc = _docById(docId);
+      var ovsfBytes = await _readOfflineCiphertext(
+        docId,
+        kind: 'blob',
+        expectedPlainSize: doc?.byteLength ?? 0,
+      );
+      if (ovsfBytes == null) {
+        if (!auth.isRemoteAuthenticated) return null;
+        ovsfBytes = await auth.api.downloadSafeItemBlob(docId);
+        // Persist ciphertext only for explicitly marked documents.
+        await _writeOfflineCiphertext(
+          docId,
+          ovsfBytes,
+          kind: 'blob',
+          plainSize: doc?.byteLength ?? 0,
+        );
+      }
       final dec = await RustCryptoBridge.instance.callAsync(
         'decrypt_safe_file_binary',
         {
           'envelopeB64': base64Encode(ovsfBytes),
-          'fileKeyB64': _blobKeyB64(_docById(docId), safeKey),
+          'fileKeyB64': _blobKeyB64(doc, safeKey),
           'itemId': docId,
           'kind': 'blob',
         },
       );
-      return base64Decode(dec['plaintextB64'].toString());
+      final plain = base64Decode(dec['plaintextB64'].toString());
+      _ramDocPut(docId, plain);
+      return plain;
     } catch (e) {
       state = state.copyWith(lastError: e.toString());
       return null;
+    }
+  }
+
+  /// Preloads ciphertext for adjacent marked documents only;
+  /// unmarked neighbours are never written to disk.
+  Future<void> preloadOfflineDocuments(List<String> docIds) async {
+    await _loadOfflineMarks();
+    for (final id in docIds) {
+      if (!isOfflineMarked(id) || _docRamCache.containsKey(id)) continue;
+      await downloadEncryptedDocumentRemote(id);
     }
   }
 
@@ -7637,7 +8429,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       if (_safeKeyB64 == null) return null;
       final auth = ref.read(authStateProvider.notifier);
       if (!auth.isRemoteAuthenticated) return null;
-      final ovsfBytes = await auth.api.downloadSafeItemThumbnail(doc.id);
+      await _loadOfflineMarks();
+      var ovsfBytes = await _readOfflineCiphertext(doc.id, kind: 'thumb');
+      if (ovsfBytes == null) {
+        ovsfBytes = await auth.api.downloadSafeItemThumbnail(doc.id);
+        await _writeOfflineCiphertext(doc.id, ovsfBytes, kind: 'thumb');
+      }
       final dec = await RustCryptoBridge.instance.callAsync(
         'decrypt_safe_file_binary',
         {
@@ -7841,15 +8638,49 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return ok;
   }
 
-  void toggleOfflineDocument(String id) {
+  /// Marks/unmarks a document for offline use. Marking downloads and
+  /// stores the encrypted envelope in app-private cache; unmarking
+  /// deletes that ciphertext immediately. Nothing is auto-marked.
+  Future<bool> toggleOfflineDocument(String id) async {
+    await _loadOfflineMarks();
+    final hash = _offlineHash(id);
+    if (_offlineMarkedHashes.contains(hash)) {
+      _offlineMarkedHashes.remove(hash);
+      await _saveOfflineMarks();
+      await _evictOfflineEntry(id);
+      state = state.copyWith(
+        documents: [
+          for (final d in state.documents)
+            d.id == id ? d.copyWith(isOfflineReady: false) : d,
+        ],
+      );
+      return true;
+    }
+    _offlineMarkedHashes.add(hash);
+    await _saveOfflineMarks();
     state = state.copyWith(
-      documents: state.documents
-          .map(
-            (d) =>
-                d.id == id ? d.copyWith(isOfflineReady: !d.isOfflineReady) : d,
-          )
-          .toList(growable: false),
+      documents: [
+        for (final d in state.documents)
+          d.id == id ? d.copyWith(isOfflineReady: true) : d,
+      ],
     );
+    // Fetch + persist the ciphertext now (also warms the RAM cache).
+    final bytes = await downloadEncryptedDocumentRemote(id);
+    if (bytes == null) {
+      // Could not obtain the offline copy: revert the mark instead
+      // of showing a badge that would fail offline.
+      _offlineMarkedHashes.remove(hash);
+      await _saveOfflineMarks();
+      await _evictOfflineEntry(id);
+      state = state.copyWith(
+        documents: [
+          for (final d in state.documents)
+            d.id == id ? d.copyWith(isOfflineReady: false) : d,
+        ],
+      );
+      return false;
+    }
+    return true;
   }
 
   /// Creates a Vault+ folder. Remote accounts create the encrypted
@@ -8069,6 +8900,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   void deleteDocument(String id) {
+    unawaited(() async {
+      await _loadOfflineMarks();
+      _offlineMarkedHashes.remove(_offlineHash(id));
+      await _saveOfflineMarks();
+      await _evictOfflineEntry(id);
+    }());
+    final ram = _docRamCache.remove(id);
+    if (ram != null) {
+      _docRamCacheBytes -= ram.length;
+      ram.fillRange(0, ram.length, 0);
+    }
     state = state.copyWith(
       documents: state.documents
           .where((d) => d.id != id)

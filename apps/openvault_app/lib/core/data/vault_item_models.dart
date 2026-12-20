@@ -1509,7 +1509,7 @@ class SafeDocumentItem {
     this.folderId,
     this.isFavorite = false,
     this.isQuickNote = false,
-    this.isOfflineReady = true,
+    this.isOfflineReady = false,
     this.noteContent,
     this.previewTag,
     this.digestHex,

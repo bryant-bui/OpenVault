@@ -107,6 +107,16 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
                 : (l10n.walletCouldNotDeleteTryAgain),
           ),
           behavior: SnackBarBehavior.floating,
+          action: done
+              ? SnackBarAction(
+                  label: context.l10n.localeName.startsWith('vi')
+                      ? 'Hoàn tác'
+                      : 'Undo',
+                  onPressed: () => ref
+                      .read(vaultStateProvider.notifier)
+                      .syncRestore(item.id),
+                )
+              : null,
         ),
       );
   }
@@ -155,6 +165,45 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   }
 
   final Set<String> _flippedIds = <String>{};
+
+  /// Persisted wallet order lives in an encrypted custom field on
+  /// each item (synced through the optimistic outbox), so long-press
+  /// reorder survives restart and reaches other devices.
+  List<VaultItem> _orderedItems(List<VaultItem> items) {
+    final indexed = items.asMap().entries.toList()
+      ..sort((a, b) {
+        final ao = int.tryParse(a.value.fieldValue('_ov_wallet_order') ?? '');
+        final bo = int.tryParse(b.value.fieldValue('_ov_wallet_order') ?? '');
+        if (ao != null && bo != null && ao != bo) return ao.compareTo(bo);
+        if (ao != null && bo == null) return -1;
+        if (ao == null && bo != null) return 1;
+        return a.key.compareTo(b.key);
+      });
+    return [for (final e in indexed) e.value];
+  }
+
+  void _reorder(String draggedId, String targetId) {
+    final items = _orderedItems(widget.items);
+    final from = items.indexWhere((i) => i.id == draggedId);
+    final to = items.indexWhere((i) => i.id == targetId);
+    if (from < 0 || to < 0 || from == to) return;
+    final moved = items.removeAt(from);
+    items.insert(to, moved);
+    final notifier = ref.read(vaultStateProvider.notifier);
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.fieldValue('_ov_wallet_order') == '$i') continue;
+      final fields = [
+        for (final f in item.customFields)
+          if (f.name != '_ov_wallet_order') f,
+        VaultCustomField(name: '_ov_wallet_order', value: '$i', type: 0),
+      ];
+      notifier.saveItemOptimistic(item.copyWith(customFields: fields));
+    }
+    HapticFeedback.selectionClick();
+    setState(() => _activeIndex = null);
+  }
+
   final Set<String> _revealedIds = <String>{};
 
   void _handleCardTap(int index, String id) {
@@ -207,7 +256,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
 
   @override
   Widget build(BuildContext context) {
-    final items = widget.items;
+    final items = _orderedItems(widget.items);
     if (items.isEmpty) return const SizedBox.shrink();
 
     if (_expanded || items.length == 1) {
@@ -217,18 +266,72 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
           children: [
             for (var i = 0; i < items.length; i++) ...[
               if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
-              _swipeWrap(
-                items[i],
-                _WalletFlipCard(
-                  index: i,
-                  item: items[i],
-                  flipped: _flippedIds.contains(items[i].id),
-                  revealed: _revealedIds.contains(items[i].id),
-                  onTapCard: () => _handleCardTap(i, items[i].id),
-                  onToggleFlip: () => _toggleFlip(items[i].id),
-                  onToggleReveal: () => _toggleReveal(items[i].id),
-                  onCopy: (val, lbl) => _copyValue(context, val, lbl),
-                ),
+              DragTarget<String>(
+                onAcceptWithDetails: (details) =>
+                    _reorder(details.data, items[i].id),
+                builder: (context, candidate, rejected) =>
+                    LongPressDraggable<String>(
+                      data: items[i].id,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        child: SizedBox(
+                          width: MediaQuery.sizeOf(context).width - 48,
+                          child: Opacity(
+                            opacity: 0.92,
+                            child: _WalletFlipCard(
+                              index: i,
+                              item: items[i],
+                              flipped: false,
+                              revealed: false,
+                              onTapCard: () {},
+                              onToggleFlip: () {},
+                              onToggleReveal: () {},
+                              onCopy: (val, lbl) {},
+                            ),
+                          ),
+                        ),
+                      ),
+                      childWhenDragging: Opacity(
+                        opacity: 0.35,
+                        child: _swipeWrap(
+                          items[i],
+                          _WalletFlipCard(
+                            index: i,
+                            item: items[i],
+                            flipped: _flippedIds.contains(items[i].id),
+                            revealed: _revealedIds.contains(items[i].id),
+                            onTapCard: () => _handleCardTap(i, items[i].id),
+                            onToggleFlip: () => _toggleFlip(items[i].id),
+                            onToggleReveal: () => _toggleReveal(items[i].id),
+                            onCopy: (val, lbl) => _copyValue(context, val, lbl),
+                          ),
+                        ),
+                      ),
+                      child: _swipeWrap(
+                        items[i],
+                        _WalletFlipCard(
+                          index: i,
+                          item: items[i],
+                          flipped: _flippedIds.contains(items[i].id),
+                          revealed: _revealedIds.contains(items[i].id),
+                          onTapCard: () => _handleCardTap(i, items[i].id),
+                          onToggleFlip: () => _toggleFlip(items[i].id),
+                          onToggleReveal: () => _toggleReveal(items[i].id),
+                          onCopy: (val, lbl) => _copyValue(context, val, lbl),
+                        ),
+                      ),
+                    ),
+              ),
+            ],
+            if (items.length > 1) ...[
+              const SizedBox(height: OvSpacing.gutterMd),
+              Text(
+                context.l10n.localeName.startsWith('vi')
+                    ? 'Chạm để lật thẻ · Vuốt lên để thu gọn · Nhấn giữ để sắp xếp'
+                    : 'Tap to flip · Swipe up to collapse · Long-press to reorder',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: context.ov.onSurfaceVariant),
               ),
             ],
           ],
@@ -1327,7 +1430,7 @@ class _WalletCardBack extends StatelessWidget {
                   height: 32,
                   width: double.infinity,
                   child: CustomPaint(
-                    painter: _BarcodeStripesPainter(color: ov.onSurface),
+                    painter: _Code128Painter(data: qrData, color: ov.onSurface),
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1642,24 +1745,166 @@ class _CardRingsPainter extends CustomPainter {
       color != oldDelegate.color;
 }
 
-class _BarcodeStripesPainter extends CustomPainter {
-  const _BarcodeStripesPainter({required this.color});
+/// Real Code 128 (subset B) barcode encoding of the actual member
+/// code — scannable, never decorative stripes.
+class _Code128Painter extends CustomPainter {
+  const _Code128Painter({required this.data, required this.color});
 
+  final String data;
   final Color color;
+
+  static const _patterns = [
+    '212222',
+    '222122',
+    '222221',
+    '121223',
+    '121322',
+    '131222',
+    '122213',
+    '122312',
+    '132212',
+    '221213',
+    '221312',
+    '231212',
+    '112232',
+    '122132',
+    '122231',
+    '113222',
+    '123122',
+    '123221',
+    '223211',
+    '221132',
+    '221231',
+    '213212',
+    '223112',
+    '312131',
+    '311222',
+    '321122',
+    '321221',
+    '312212',
+    '322112',
+    '322211',
+    '212123',
+    '212321',
+    '232121',
+    '111323',
+    '131123',
+    '131321',
+    '112313',
+    '132113',
+    '132311',
+    '211313',
+    '231113',
+    '231311',
+    '112133',
+    '112331',
+    '132131',
+    '113123',
+    '113321',
+    '133121',
+    '313121',
+    '211331',
+    '231131',
+    '213113',
+    '213311',
+    '213131',
+    '311123',
+    '311321',
+    '331121',
+    '312113',
+    '312311',
+    '332111',
+    '314111',
+    '221411',
+    '431111',
+    '111224',
+    '111422',
+    '121124',
+    '121421',
+    '141122',
+    '141221',
+    '112214',
+    '112412',
+    '122114',
+    '122411',
+    '142112',
+    '142211',
+    '241211',
+    '221114',
+    '413111',
+    '241112',
+    '134111',
+    '111242',
+    '121142',
+    '121241',
+    '114212',
+    '124112',
+    '124211',
+    '411212',
+    '421112',
+    '421211',
+    '212141',
+    '214121',
+    '412121',
+    '111143',
+    '111341',
+    '131141',
+    '114113',
+    '114311',
+    '411113',
+    '411311',
+    '113141',
+    '114131',
+    '311141',
+    '411131',
+    '211412',
+    '211214',
+    '211232',
+    '2331112',
+  ];
+
+  /// Symbol values: Start B (104), data, checksum, Stop (106).
+  static List<int> encode(String input) {
+    final values = <int>[104];
+    var checksum = 104;
+    var position = 1;
+    for (final unit in input.codeUnits) {
+      final value = unit >= 32 && unit <= 126 ? unit - 32 : 0;
+      values.add(value);
+      checksum += value * position;
+      position++;
+    }
+    values.add(checksum % 103);
+    values.add(106);
+    return values;
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
-    const widths = [3, 5, 2, 4, 3, 6, 2, 4, 5, 2, 4, 3, 5, 2, 4, 6, 3, 4, 2, 5];
+    final values = encode(data);
+    var modules = 0;
+    for (final v in values) {
+      for (final digit in _patterns[v].split('')) {
+        modules += int.parse(digit);
+      }
+    }
+    if (modules == 0) return;
+    final unit = size.width / modules;
     final paint = Paint()..color = color;
-    double x = 0;
-    for (var i = 0; i < widths.length && x < size.width; i++) {
-      final w = widths[i].toDouble();
-      canvas.drawRect(Rect.fromLTWH(x, 0, w, size.height), paint);
-      x += w + (i.isEven ? 3.5 : 2.5);
+    var x = 0.0;
+    for (final v in values) {
+      final pattern = _patterns[v];
+      for (var i = 0; i < pattern.length; i++) {
+        final w = int.parse(pattern[i]) * unit;
+        if (i.isEven) {
+          canvas.drawRect(Rect.fromLTWH(x, 0, w, size.height), paint);
+        }
+        x += w;
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _BarcodeStripesPainter oldDelegate) =>
-      color != oldDelegate.color;
+  bool shouldRepaint(covariant _Code128Painter oldDelegate) =>
+      color != oldDelegate.color || data != oldDelegate.data;
 }
