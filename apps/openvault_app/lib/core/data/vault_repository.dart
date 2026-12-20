@@ -5645,6 +5645,127 @@ List<SafeStorageFilter> presentSafeCategoryFilters(
   ];
 }
 
+/// Display definition for a built-in document category. Bùi asked
+/// for the labels already printed on his documents to become real
+/// user-created labels, so migration uses exactly these names and
+/// colours, then the label is managed like any other custom label.
+SafeLabel safeCategoryLabelDefinition(
+  SafeStorageFilter filter, {
+  bool vietnamese = true,
+}) => switch (filter) {
+  SafeStorageFilter.idCard => const SafeLabel(
+    name: 'CCCD / ID',
+    colorValue: 0xFF0369A1,
+  ),
+  SafeStorageFilter.passport => SafeLabel(
+    name: vietnamese ? 'Hộ chiếu' : 'Passport',
+    colorValue: 0xFF0F766E,
+  ),
+  SafeStorageFilter.finance => SafeLabel(
+    name: vietnamese ? 'Tài chính' : 'Finance',
+    colorValue: 0xFF047857,
+  ),
+  SafeStorageFilter.photos => SafeLabel(
+    name: vietnamese ? 'Ảnh' : 'Photo',
+    colorValue: 0xFF0369A1,
+  ),
+  SafeStorageFilter.notes => SafeLabel(
+    name: vietnamese ? 'Ghi chú' : 'Note',
+    colorValue: 0xFF2563EB,
+  ),
+  _ => SafeLabel(
+    name: vietnamese ? 'Tài liệu' : 'Document',
+    colorValue: 0xFF475569,
+  ),
+};
+
+class SafeCategoryLabelMigration {
+  const SafeCategoryLabelMigration({
+    required this.labels,
+    required this.documents,
+    required this.convertedCategories,
+    required this.changedDocumentIds,
+    required this.newLabels,
+  });
+
+  final List<SafeLabel> labels;
+  final List<SafeDocumentItem> documents;
+
+  /// Category keys converted by this run (not previously converted).
+  final Set<SafeStorageFilter> convertedCategories;
+  final Set<String> changedDocumentIds;
+
+  /// Definitions that did not exist before this run.
+  final List<SafeLabel> newLabels;
+
+  bool get hasChanges =>
+      convertedCategories.isNotEmpty || changedDocumentIds.isNotEmpty;
+}
+
+/// One-time, idempotent conversion of built-in category labels that
+/// are actually present on documents into real user labels.
+///
+/// [alreadyConverted] is persisted in the encrypted Vault+
+/// preferences blob. Once a category is in that set it is never
+/// recreated, so deleting, renaming, recolouring, reordering or
+/// unassigning the converted label survives restart and sync.
+/// An existing custom label with the same normalized name is merged
+/// (kept as-is) instead of duplicated.
+SafeCategoryLabelMigration migrateSafeCategoryLabels({
+  required List<SafeDocumentItem> documents,
+  required List<SafeLabel> existingLabels,
+  required Set<SafeStorageFilter> alreadyConverted,
+  bool vietnamese = true,
+}) {
+  final labelsByKey = <String, SafeLabel>{
+    for (final label in existingLabels) label.key: label,
+  };
+  final converted = <SafeStorageFilter>{};
+  final newLabels = <SafeLabel>[];
+  final assignmentByCategory = <SafeStorageFilter, SafeLabel>{};
+  for (final filter in presentSafeCategoryFilters(documents)) {
+    if (alreadyConverted.contains(filter)) continue;
+    final definition = safeCategoryLabelDefinition(
+      filter,
+      vietnamese: vietnamese,
+    );
+    final label = labelsByKey.putIfAbsent(definition.key, () {
+      newLabels.add(definition);
+      return definition;
+    });
+    assignmentByCategory[filter] = label;
+    converted.add(filter);
+  }
+  final changed = <String>{};
+  final migratedDocs = <SafeDocumentItem>[];
+  for (final doc in documents) {
+    final label = assignmentByCategory[safeCategoryFilterOf(doc)];
+    if (label == null || doc.labels.any((l) => l.key == label.key)) {
+      // Canonicalise colour/casing of an already-assigned label.
+      migratedDocs.add(
+        label == null
+            ? doc
+            : doc.copyWith(
+                labels: [
+                  for (final l in doc.labels)
+                    if (l.key == label.key) label else l,
+                ],
+              ),
+      );
+      continue;
+    }
+    changed.add(doc.id);
+    migratedDocs.add(doc.copyWith(labels: [...doc.labels, label]));
+  }
+  return SafeCategoryLabelMigration(
+    labels: labelsByKey.values.toList(growable: false),
+    documents: migratedDocs,
+    convertedCategories: converted,
+    changedDocumentIds: changed,
+    newLabels: newLabels,
+  );
+}
+
 /// Merges Vault+ labels from server entities, document assignments
 /// and session state (priority in that order), deduped by
 /// case-insensitive name, then ordered by the user's saved label
@@ -5714,6 +5835,7 @@ class VaultPlusState {
     this.folders = const [],
     this.selectedFolder,
     this.labels = const [],
+    this.convertedCategoryFilters = const {},
     this.selectedLabel,
     this.safeRecoveryCode,
     this.hasRecoveryKey = false,
@@ -5748,6 +5870,11 @@ class VaultPlusState {
   /// User-created Vault+ labels in saved order. The filter row
   /// shows only these (no built-in chips).
   final List<SafeLabel> labels;
+
+  /// Built-in categories already converted into user labels. The
+  /// row chip for these comes from [labels]/document assignments,
+  /// never from a separate built-in category chip.
+  final Set<SafeStorageFilter> convertedCategoryFilters;
 
   /// Active label filter (label name), null = all documents.
   final String? selectedLabel;
@@ -5811,6 +5938,7 @@ class VaultPlusState {
     String? selectedFolder,
     bool clearFolder = false,
     List<SafeLabel>? labels,
+    Set<SafeStorageFilter>? convertedCategoryFilters,
     String? selectedLabel,
     bool clearLabel = false,
     String? safeRecoveryCode,
@@ -5844,6 +5972,8 @@ class VaultPlusState {
           ? null
           : (selectedFolder ?? this.selectedFolder),
       labels: labels ?? this.labels,
+      convertedCategoryFilters:
+          convertedCategoryFilters ?? this.convertedCategoryFilters,
       selectedLabel: clearLabel ? null : (selectedLabel ?? this.selectedLabel),
       safeRecoveryCode: clearSafeRecoveryCode
           ? null
@@ -6387,7 +6517,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   final Map<String, String> _safeLabelIdsByKey = {};
   final Map<String, List<String>> _safeLabelAliasIdsByKey = {};
   List<String> _labelOrder = const [];
+
+  /// Categories already converted to user labels. Persisted inside
+  /// the encrypted preferences blob (remote) so a converted label
+  /// the user deletes/renames is never recreated by migration.
+  final Set<SafeStorageFilter> _convertedCategoryFilters = {};
   static const _localLabelOrderKey = 'ov_vault_plus_label_order';
+  static const _localConvertedCategoriesKey =
+      'ov_vault_plus_converted_categories';
 
   String _encryptSafeLabelMetadata(SafeLabel label, String safeKey) =>
       RustCryptoBridge.instance.encryptString(
@@ -6535,6 +6672,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_localLabelOrderKey, jsonEncode(_labelOrder));
+        await prefs.setString(
+          _localConvertedCategoriesKey,
+          jsonEncode([for (final f in _convertedCategoryFilters) f.name]),
+        );
       } catch (_) {}
       return true;
     }
@@ -6547,7 +6688,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     try {
       final auth = ref.read(authStateProvider.notifier);
       final encrypted = RustCryptoBridge.instance.encryptString(
-        jsonEncode({'v': 1, 'labelOrder': _labelOrder}),
+        jsonEncode({
+          'v': 2,
+          'labelOrder': _labelOrder,
+          'convertedCategories': [
+            for (final f in _convertedCategoryFilters) f.name,
+          ],
+        }),
         safeKey,
       );
       await _withSessionRefresh(
@@ -6565,18 +6712,71 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_localLabelOrderKey);
-      if (raw == null) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        _labelOrder = [for (final e in decoded) e.toString()];
-        state = state.copyWith(
-          labels: mergeSafeLabels(
-            knownLabels: state.labels,
-            order: _labelOrder,
-          ),
-        );
+      if (raw != null) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _labelOrder = [for (final e in decoded) e.toString()];
+        }
       }
+      final rawConverted = prefs.getString(_localConvertedCategoriesKey);
+      if (rawConverted != null) {
+        final decoded = jsonDecode(rawConverted);
+        if (decoded is List) {
+          _convertedCategoryFilters
+            ..clear()
+            ..addAll(
+              decoded
+                  .map(
+                    (e) => SafeStorageFilter.values
+                        .where((f) => f.name == e.toString())
+                        .firstOrNull,
+                  )
+                  .whereType<SafeStorageFilter>(),
+            );
+        }
+      }
+      state = state.copyWith(
+        labels: mergeSafeLabels(knownLabels: state.labels, order: _labelOrder),
+        convertedCategoryFilters: {..._convertedCategoryFilters},
+      );
     } catch (_) {}
+  }
+
+  Future<bool> _vietnameseLabels() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return (prefs.getString('ov_locale') ?? 'vi') == 'vi';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Local sandbox migration: same conversion, persisted locally.
+  /// Only runs unlocked with documents already decrypted in state.
+  Future<void> _migrateLocalCategoryLabels() async {
+    if (!state.isUnlocked || state.documents.isEmpty) return;
+    final migration = migrateSafeCategoryLabels(
+      documents: state.documents,
+      existingLabels: state.labels,
+      alreadyConverted: _convertedCategoryFilters,
+      vietnamese: await _vietnameseLabels(),
+    );
+    if (!migration.hasChanges) return;
+    for (final label in migration.newLabels) {
+      if (!_labelOrder.any((n) => n.trim().toLowerCase() == label.key)) {
+        _labelOrder = [..._labelOrder, label.name];
+      }
+    }
+    _convertedCategoryFilters.addAll(migration.convertedCategories);
+    state = state.copyWith(
+      documents: migration.documents,
+      labels: mergeSafeLabels(
+        knownLabels: migration.labels,
+        order: _labelOrder,
+      ),
+      convertedCategoryFilters: {..._convertedCategoryFilters},
+    );
+    await _saveLabelOrder();
   }
 
   /// Registered by VaultPlusScreen: closes search mode on system
@@ -7331,6 +7531,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _safeLabelIdsByKey.clear();
     _safeLabelAliasIdsByKey.clear();
     _labelOrder = const [];
+    _convertedCategoryFilters.clear();
     unawaited(_deleteBiometricBlob());
     state = const VaultPlusState();
     return true;
@@ -7858,6 +8059,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // so the local state is authoritative.
       state = state.copyWith(configStatusKnown: true, isCheckingConfig: false);
       await _loadLocalLabelOrder();
+      await _migrateLocalCategoryLabels();
       return true;
     }
     state = state.copyWith(isCheckingConfig: true, clearError: true);
@@ -8120,6 +8322,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       ];
       var serverLabels = <SafeLabel>[];
       var labelsAuthoritative = false;
+      var prefsAuthoritative = false;
       var labelSyncFailed = false;
       if (safeKey != null) {
         try {
@@ -8166,16 +8369,37 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             auth.api.fetchSafePreferences,
           );
           final encryptedPrefs = prefs?['encryptedMetadata']?.toString();
-          if (encryptedPrefs != null && encryptedPrefs.isNotEmpty) {
+          if (encryptedPrefs == null || encryptedPrefs.isEmpty) {
+            // Server positively has no preferences blob yet.
+            prefsAuthoritative = true;
+            _convertedCategoryFilters.clear();
+          } else {
             final decoded = jsonDecode(
               RustCryptoBridge.instance.decryptStringAuto(
                 encryptedPrefs,
                 safeKey,
               ),
             );
-            final order = decoded is Map ? decoded['labelOrder'] : null;
-            if (order is List) {
-              _labelOrder = [for (final e in order) e.toString()];
+            if (decoded is Map) {
+              prefsAuthoritative = true;
+              final order = decoded['labelOrder'];
+              if (order is List) {
+                _labelOrder = [for (final e in order) e.toString()];
+              }
+              final converted = decoded['convertedCategories'];
+              _convertedCategoryFilters
+                ..clear()
+                ..addAll(
+                  converted is List
+                      ? converted
+                            .map(
+                              (e) => SafeStorageFilter.values
+                                  .where((f) => f.name == e.toString())
+                                  .firstOrNull,
+                            )
+                            .whereType<SafeStorageFilter>()
+                      : const <SafeStorageFilter>[],
+                );
             }
           }
         } catch (e) {
@@ -8183,16 +8407,85 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           labelSyncFailed = true;
         }
       }
-      final labels = mergeSafeLabels(
+      var labels = mergeSafeLabels(
         serverLabels: serverLabels,
         documentLabels: documentLabels,
         knownLabels: labelsAuthoritative ? const [] : state.labels,
         order: _labelOrder,
       );
+      var migratedDocs = normalizedDocs;
+      // Convert built-in category labels present on documents into
+      // real user labels, once. Only on a verified unlocked sync:
+      // every document decrypted, label entities and the encrypted
+      // preferences blob (migration marker) read successfully.
+      // Offline/locked/error syncs never migrate or delete.
+      if (safeKey != null &&
+          state.isUnlocked &&
+          undecryptable == 0 &&
+          labelsAuthoritative &&
+          prefsAuthoritative &&
+          !labelSyncFailed) {
+        final migration = migrateSafeCategoryLabels(
+          documents: normalizedDocs,
+          existingLabels: labels,
+          alreadyConverted: _convertedCategoryFilters,
+          vietnamese: await _vietnameseLabels(),
+        );
+        if (migration.hasChanges) {
+          var migrationOk = true;
+          for (final label in migration.newLabels) {
+            if (!await _ensureSafeLabelEntity(label)) {
+              migrationOk = false;
+              break;
+            }
+          }
+          final failedDocIds = <String>{};
+          if (migrationOk) {
+            for (final doc in migration.documents) {
+              if (!migration.changedDocumentIds.contains(doc.id)) continue;
+              if (!await _syncSafeDocumentMetadata(doc)) {
+                migrationOk = false;
+                failedDocIds.add(doc.id);
+              }
+            }
+          }
+          // Keep successful assignments; revert failed documents to
+          // their pre-migration labels. Marker is only persisted
+          // when everything succeeded, so a partial failure retries
+          // idempotently on the next sync instead of losing labels.
+          final originalById = {for (final d in normalizedDocs) d.id: d};
+          migratedDocs = [
+            for (final d in migration.documents)
+              if (failedDocIds.contains(d.id)) originalById[d.id]! else d,
+          ];
+          for (final label in migration.newLabels) {
+            if (!_labelOrder.any((n) => n.trim().toLowerCase() == label.key)) {
+              _labelOrder = [..._labelOrder, label.name];
+            }
+          }
+          labels = mergeSafeLabels(
+            knownLabels: migration.labels,
+            order: _labelOrder,
+          );
+          if (migrationOk) {
+            _convertedCategoryFilters.addAll(migration.convertedCategories);
+            if (!await _saveLabelOrder()) {
+              // Assignments/labels exist; only the marker failed.
+              // Next sync re-runs idempotently and retries it.
+              _convertedCategoryFilters.removeAll(
+                migration.convertedCategories,
+              );
+              labelSyncFailed = true;
+            }
+          } else {
+            labelSyncFailed = true;
+          }
+        }
+      }
       final canonicalLabelByKey = {for (final l in labels) l.key: l};
       await _loadOfflineMarks();
       final labelledDocs = <SafeDocumentItem>[
-        for (final d in normalizedDocs)
+        for (final d in migratedDocs)
           d.copyWith(
             labels: [for (final l in d.labels) canonicalLabelByKey[l.key] ?? l],
             isOfflineReady: isOfflineMarked(d.id),
@@ -8215,6 +8508,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         documents: labelledDocs,
         folders: folders,
         labels: labels,
+        convertedCategoryFilters: {..._convertedCategoryFilters},
         selectedLabel: canonicalSelectedLabel ?? selectedLabel,
         clearLabel:
             labelsAuthoritative &&

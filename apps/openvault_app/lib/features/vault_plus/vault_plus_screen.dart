@@ -1767,10 +1767,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final textTheme = Theme.of(context).textTheme;
     final vi = l10n.localeName.startsWith('vi');
     final query = _searchCtrl.text.trim().toLowerCase();
-    final categoryActive = safe.storageFilter != SafeStorageFilter.all;
     final hasActiveFilter =
         query.isNotEmpty ||
-        categoryActive ||
         safe.selectedLabel != null ||
         safe.selectedFolder != null;
     // Root (Tất cả, no folder open, no search): filed documents live
@@ -1779,7 +1777,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final atRoot =
         safe.selectedFolder == null &&
         query.isEmpty &&
-        !categoryActive &&
         safe.selectedLabel == null;
     final sortChoice = ref.watch(listSortProvider('vaultplus'));
     final docs = sortSafeDocuments(
@@ -1806,7 +1803,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final showFolders =
         safe.selectedFolder == null &&
         query.isEmpty &&
-        !categoryActive &&
         safe.selectedLabel == null;
     // Existing labels must always appear in the filter row: merge
     // the synced label entities with labels assigned on documents,
@@ -1816,13 +1812,11 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
       serverLabels: safe.labels,
       documentLabels: [for (final d in safe.documents) ...d.labels],
     );
-    // The labels Bùi already sees printed on his document rows
-    // (Ảnh, CCCD / ID, Tài chính, ...) are document categories,
-    // not user-created labels — with none created yet the row
-    // showed only "+ Tạo label". Surface every category present
-    // on his documents as a filter chip, at root and in folders.
-    final displayedCategories = presentSafeCategoryFilters(safe.documents);
-
+    // Built-in categories present on documents are converted into
+    // real user labels on sync (see migrateSafeCategoryLabels);
+    // the filter row below shows only those converted/custom
+    // labels. This mapping only labels a row chip before the
+    // one-time conversion has run.
     (String, Color) categoryFilterMeta(SafeStorageFilter filter) =>
         switch (filter) {
           SafeStorageFilter.idCard => ('CCCD / ID', const Color(0xFF0369A1)),
@@ -2061,10 +2055,17 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
           ],
         ],
       );
+      // Once converted, the custom label chip above is the label;
+      // never show the built-in category chip beside it (also after
+      // rename/delete of the converted label).
+      final showCategoryChip =
+          !safe.convertedCategoryFilters.contains(safeCategoryFilterOf(doc)) &&
+          !doc.labels.any((l) => l.key == catLabel.trim().toLowerCase());
       final foot = Row(
         mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
         children: [
-          Flexible(child: categoryChip(catLabel, catColor)),
+          if (showCategoryChip)
+            Flexible(child: categoryChip(catLabel, catColor)),
           if (doc.isOfflineReady) ...[
             const SizedBox(width: 4),
             Icon(Symbols.cloud_done, size: 16, color: ov.success),
@@ -2800,11 +2801,10 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                           child: Column(
                             children: [
                               const SizedBox(height: OvSpacing.gutterLg),
-                              // Label row (Bùi 2026-12-20): the
-                              // category labels already printed on
-                              // his documents, then his own labels,
-                              // then create. Tap filters, tap again
-                              // clears; long-press manages labels.
+                              // Label row: only user labels
+                              // (including converted category
+                              // labels), then create. Tap filters,
+                              // tap again clears; long-press manages.
                               IgnorePointer(
                                 ignoring: _searchMode,
                                 child: GestureDetector(
@@ -2818,39 +2818,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                     scrollDirection: Axis.horizontal,
                                     child: Row(
                                       children: [
-                                        for (final filter
-                                            in displayedCategories) ...[
-                                          Builder(
-                                            builder: (context) {
-                                              final (name, color) =
-                                                  categoryFilterMeta(filter);
-                                              final selected =
-                                                  safe.storageFilter == filter;
-                                              return _LabelFilterChip(
-                                                label: SafeLabel(
-                                                  name: name,
-                                                  colorValue: color.toARGB32(),
-                                                ),
-                                                selected: selected,
-                                                onTap: () {
-                                                  final n = ref.read(
-                                                    vaultPlusStateProvider
-                                                        .notifier,
-                                                  );
-                                                  n.setSelectedLabel(null);
-                                                  n.setFilter(
-                                                    selected
-                                                        ? SafeStorageFilter.all
-                                                        : filter,
-                                                  );
-                                                },
-                                              );
-                                            },
-                                          ),
-                                          const SizedBox(
-                                            width: OvSpacing.gutterXs,
-                                          ),
-                                        ],
                                         for (final label
                                             in displayedLabels) ...[
                                           _LabelFilterChip(
@@ -2870,9 +2837,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                       .toLowerCase() ==
                                                   label.key;
                                               n.setSelectedFolder(null);
-                                              n.setFilter(
-                                                SafeStorageFilter.all,
-                                              );
                                               n.setSelectedLabel(
                                                 isSelected ? null : label.name,
                                               );
@@ -2949,7 +2913,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                       child: Row(
                         children: [
                           if (safe.selectedFolder != null ||
-                              categoryActive ||
                               safe.selectedLabel != null)
                             IconButton(
                               visualDensity: VisualDensity.compact,
@@ -2963,12 +2926,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 final n = ref.read(
                                   vaultPlusStateProvider.notifier,
                                 );
-                                // One level: category (picked last,
-                                // possibly inside the folder), then
-                                // folder, then label.
-                                if (categoryActive) {
-                                  n.setFilter(SafeStorageFilter.all);
-                                } else if (safe.selectedFolder != null) {
+                                // One level: folder, then label.
+                                if (safe.selectedFolder != null) {
                                   n.setSelectedFolder(null);
                                 } else {
                                   n.setSelectedLabel(null);
@@ -2989,14 +2948,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   ),
                                   onTap:
                                       safe.selectedFolder == null &&
-                                          !categoryActive &&
                                           safe.selectedLabel == null
                                       ? null
                                       : () {
                                           final n = ref.read(
                                             vaultPlusStateProvider.notifier,
                                           );
-                                          n.setFilter(SafeStorageFilter.all);
                                           n.setSelectedFolder(null);
                                           n.setSelectedLabel(null);
                                         },
@@ -3012,7 +2969,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                       style: textTheme.titleSmall?.copyWith(
                                         color:
                                             safe.selectedFolder == null &&
-                                                !categoryActive &&
                                                 safe.selectedLabel == null
                                             ? ov.onSurface
                                             : ov.primary,
@@ -3022,7 +2978,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   ),
                                 ),
                                 if (safe.selectedFolder != null ||
-                                    categoryActive ||
                                     safe.selectedLabel != null) ...[
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -3038,9 +2993,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   Flexible(
                                     child: Text(
                                       safe.selectedFolder ??
-                                          safe.selectedLabel ??
-                                          categoryFilterMeta(safe.storageFilter)
-                                              .$1,
+                                          safe.selectedLabel!,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: textTheme.titleSmall?.copyWith(
@@ -3176,7 +3129,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               final n = ref.read(
                                 vaultPlusStateProvider.notifier,
                               );
-                              n.setFilter(SafeStorageFilter.all);
                               n.setSelectedFolder(null);
                               n.setSelectedLabel(null);
                               setState(() {});

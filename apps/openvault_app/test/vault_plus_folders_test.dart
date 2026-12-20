@@ -124,13 +124,14 @@ void main() {
     ]);
   });
 
-  test('existing category labels on documents become filter chips', () {
+  test('category labels migrate once into real user labels', () {
     SafeDocumentItem doc(
       String id, {
       String category = 'other',
       String mimeType = 'application/pdf',
       bool isQuickNote = false,
       String? folderId,
+      List<SafeLabel> labels = const [],
     }) => SafeDocumentItem(
       id: id,
       title: id,
@@ -140,9 +141,9 @@ void main() {
       category: category,
       isQuickNote: isQuickNote,
       folderId: folderId,
+      labels: labels,
     );
     final docs = [
-      // A CCCD photo carries the CCCD / ID label, not Ảnh.
       doc('id-photo', category: 'id_card', mimeType: 'image/jpeg'),
       doc('photo', mimeType: 'image/jpeg', folderId: 'Folder'),
       doc('receipt', category: 'financial', folderId: 'Folder'),
@@ -150,29 +151,107 @@ void main() {
       doc('paper'),
       doc('note', mimeType: 'text/plain', isQuickNote: true),
     ];
-    // Only categories actually present, stable order, folder
-    // documents included so the row is the same inside a folder.
-    expect(presentSafeCategoryFilters(docs), [
-      SafeStorageFilter.idCard,
-      SafeStorageFilter.passport,
-      SafeStorageFilter.finance,
-      SafeStorageFilter.photos,
-      SafeStorageFilter.documents,
-      SafeStorageFilter.notes,
+    final first = migrateSafeCategoryLabels(
+      documents: docs,
+      existingLabels: const [],
+      alreadyConverted: const {},
+    );
+    expect(first.labels.map((l) => l.name), [
+      'CCCD / ID',
+      'Hộ chiếu',
+      'Tài chính',
+      'Ảnh',
+      'Tài liệu',
+      'Ghi chú',
     ]);
-    expect(presentSafeCategoryFilters(const []), isEmpty);
-    // Filtering matches the label printed on the row.
-    final photos = VaultPlusState(
-      documents: docs,
-      storageFilter: SafeStorageFilter.photos,
+    expect(first.changedDocumentIds, hasLength(docs.length));
+    for (final d in first.documents) {
+      expect(d.labels, hasLength(1), reason: d.id);
+    }
+    expect(
+      first.documents.firstWhere((d) => d.id == 'id-photo').labels.single.name,
+      'CCCD / ID',
     );
-    expect(photos.filteredDocuments.map((d) => d.id), ['photo']);
-    final inFolder = VaultPlusState(
-      documents: docs,
-      selectedFolder: 'Folder',
-      storageFilter: SafeStorageFilter.finance,
+    // Second run with the persisted marker: no recreation, no
+    // duplicate assignments.
+    final second = migrateSafeCategoryLabels(
+      documents: first.documents,
+      existingLabels: first.labels,
+      alreadyConverted: first.convertedCategories,
     );
-    expect(inFolder.filteredDocuments.map((d) => d.id), ['receipt']);
+    expect(second.hasChanges, isFalse);
+    expect(second.labels, hasLength(first.labels.length));
+    // Deleting a converted label does not resurrect it.
+    final afterDelete = migrateSafeCategoryLabels(
+      documents: [
+        for (final d in first.documents)
+          d.copyWith(labels: d.labels.where((l) => l.key != 'ảnh').toList()),
+      ],
+      existingLabels: first.labels.where((l) => l.key != 'ảnh').toList(),
+      alreadyConverted: first.convertedCategories,
+    );
+    expect(afterDelete.hasChanges, isFalse);
+    expect(afterDelete.labels.any((l) => l.key == 'ảnh'), isFalse);
+    // Renaming/recolouring a converted label is preserved.
+    const renamed = SafeLabel(name: 'Ảnh gia đình', colorValue: 0xFFDB2777);
+    final afterRename = migrateSafeCategoryLabels(
+      documents: [
+        for (final d in first.documents)
+          d.copyWith(
+            labels: [
+              for (final l in d.labels)
+                if (l.key == 'ảnh') renamed else l,
+            ],
+          ),
+      ],
+      existingLabels: [
+        for (final l in first.labels)
+          if (l.key == 'ảnh') renamed else l,
+      ],
+      alreadyConverted: first.convertedCategories,
+    );
+    expect(afterRename.hasChanges, isFalse);
+    expect(afterRename.labels, contains(renamed));
+    // Filtering by the converted label matches its documents.
+    final filtered = VaultPlusState(
+      documents: first.documents,
+      labels: first.labels,
+      selectedLabel: 'Ảnh',
+    );
+    expect(filtered.filteredDocuments.map((d) => d.id), ['photo']);
+  });
+
+  test('category migration merges an existing same-name label', () {
+    const existing = SafeLabel(name: 'ảnh', colorValue: 0xFFDB2777);
+    final docs = [
+      const SafeDocumentItem(
+        id: 'photo',
+        title: 'photo',
+        mimeType: 'image/jpeg',
+        byteLength: 1,
+        createdAt: '2026-11-24T00:00:00Z',
+      ),
+      const SafeDocumentItem(
+        id: 'photo-2',
+        title: 'photo-2',
+        mimeType: 'image/jpeg',
+        byteLength: 1,
+        createdAt: '2026-11-24T00:00:00Z',
+        labels: [existing],
+      ),
+    ];
+    final migration = migrateSafeCategoryLabels(
+      documents: docs,
+      existingLabels: const [existing],
+      alreadyConverted: const {},
+    );
+    expect(migration.newLabels, isEmpty);
+    expect(migration.labels, [existing]);
+    expect(migration.changedDocumentIds, {'photo'});
+    expect(
+      migration.documents.every((d) => d.labels.single == existing),
+      isTrue,
+    );
   });
 
   test('mergeSafeLabels keeps empty labels, dedupes, honours order', () {

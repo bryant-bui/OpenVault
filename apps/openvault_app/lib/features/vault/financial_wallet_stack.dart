@@ -48,9 +48,17 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   double _dragOffsetY = 0;
   int? _reorderPointer;
   Offset _reorderStart = Offset.zero;
+  double _dragStartGlobalTop = 0;
   Timer? _reorderTimer;
   List<double> _lastTops = const [];
   double _lastCardHeight = 0;
+  // Stable geometry/order snapshot for the active reorder drag.
+  // Neighbours animate between these slots; the dragged card is
+  // positioned from the snapshot + finger, never from animated
+  // intermediate positions (that caused overlap/duplication).
+  List<double> _dragTops = const [];
+  List<String> _dragOrder = const [];
+  int _dragStartIndex = -1;
   String? _deletingId;
   double _deleteDirection = 1;
 
@@ -335,6 +343,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     if (_reorderPointer != null || widget.items.length < 2) return;
     _reorderPointer = event.pointer;
     _reorderStart = event.position;
+    _dragStartGlobalTop = event.position.dy - event.localPosition.dy;
     _reorderTimer?.cancel();
     _reorderTimer = Timer(const Duration(milliseconds: 320), () {
       if (!mounted || _reorderPointer != event.pointer) return;
@@ -342,6 +351,9 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       setState(() {
         _dragId = id;
         _dragIndex = index;
+        _dragStartIndex = index;
+        _dragTops = List.of(_lastTops);
+        _dragOrder = [for (final item in _orderedItems(widget.items)) item.id];
         _dragOffsetY = 0;
         _openDeleteId = null;
         _swipeFocusId = null;
@@ -360,38 +372,38 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       }
       return;
     }
-    final items = _orderedItems(widget.items);
-    if (_dragIndex < 0 || _dragIndex >= items.length) return;
-    final anchorInset = (_expanded || items.length == 1)
-        ? _lastCardHeight / 2
-        : 26.0;
-    var offset = dy.clamp(-42.0, 42.0);
-    // The finger may travel further than the ±42 visual clamp;
-    // swaps are decided by where the finger actually is.
-    var fingerTop = _lastTops[_dragIndex] + dy;
-    var changed = false;
-    while (_dragIndex < items.length - 1 &&
-        fingerTop + anchorInset >= _lastTops[_dragIndex + 1] + anchorInset) {
-      final order = [for (final item in items) item.id];
-      final moved = order.removeAt(_dragIndex);
-      order.insert(_dragIndex + 1, moved);
-      _orderIds = order;
-      fingerTop -= _lastTops[_dragIndex + 1] - _lastTops[_dragIndex];
-      _dragIndex += 1;
-      changed = true;
+    if (_dragTops.length != _dragOrder.length || _dragOrder.isEmpty) return;
+    final anchorInset = _expanded ? _lastCardHeight / 2 : 26.0;
+    // Finger anchor in snapshot slot coordinates: where the grabbed
+    // point started inside its slot, plus finger travel.
+    final startTop = _dragTops[_dragStartIndex];
+    final grabInset = (_reorderStart.dy - _dragStartGlobalTop).clamp(
+      0.0,
+      _lastCardHeight,
+    );
+    final fingerAnchor = startTop + grabInset + dy;
+    // Target slot: last slot whose anchor the finger has passed.
+    var target = _dragStartIndex;
+    while (target < _dragTops.length - 1 &&
+        fingerAnchor >= _dragTops[target + 1] + anchorInset) {
+      target++;
     }
-    while (_dragIndex > 0 &&
-        fingerTop + anchorInset <= _lastTops[_dragIndex - 1] + anchorInset) {
-      final order = [for (final item in items) item.id];
-      final moved = order.removeAt(_dragIndex);
-      order.insert(_dragIndex - 1, moved);
-      _orderIds = order;
-      fingerTop += _lastTops[_dragIndex] - _lastTops[_dragIndex - 1];
-      _dragIndex -= 1;
-      changed = true;
+    while (target > 0 && fingerAnchor <= _dragTops[target - 1] + anchorInset) {
+      target--;
     }
-    offset = (fingerTop - _lastTops[_dragIndex]).clamp(-42.0, 42.0);
-    if (changed) HapticFeedback.selectionClick();
+    final changed = target != _dragIndex;
+    if (changed) {
+      final order = [..._dragOrder];
+      final moved = order.removeAt(_dragStartIndex);
+      order.insert(target, moved);
+      _orderIds = order;
+      _dragIndex = target;
+      HapticFeedback.selectionClick();
+    }
+    // Dragged card sits in its target slot, offset by the finger's
+    // remaining travel (clamped ±42 like Stitch), so it follows the
+    // finger while neighbours animate into the vacated slot.
+    final offset = (startTop + dy - _dragTops[target]).clamp(-42.0, 42.0);
     setState(() => _dragOffsetY = offset);
   }
 
@@ -402,11 +414,17 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     if (_dragId == null) return;
     final items = _orderedItems(widget.items);
     _persistOrder(items);
+    final settledIndex = _dragIndex;
     setState(() {
       _dragId = null;
       _dragIndex = -1;
+      _dragStartIndex = -1;
+      _dragTops = const [];
+      _dragOrder = const [];
       _dragOffsetY = 0;
-      _activeIndex = null;
+      if (_activeIndex != null && settledIndex >= 0) {
+        _activeIndex = settledIndex;
+      }
     });
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
@@ -444,8 +462,9 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
           final hasActive = activeIdx != null && activeIdx < items.length;
 
           // Stitch geometry: stack padding-top 8; collapsed cards
-          // overlap by margin-top -158 at the 390px design width,
-          // scaled to the actual card width; the card after the
+          // overlap by margin-top -158 at the 350px design card
+          // width (390 frame minus page margins), scaled to the
+          // actual card width; the card after the
           // active one gets margin-top 16; expanded margin-top 14.
           final tops = <double>[];
           var cursor = 8.0;
@@ -456,7 +475,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
             } else if (hasActive && i == activeIdx) {
               cursor += cardHeight + 16.0;
             } else {
-              cursor += cardHeight - 158.0 * width / 390.0;
+              cursor += cardHeight - 158.0 * width / 350.0;
             }
           }
           _lastTops = tops;
@@ -475,57 +494,78 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
               return byRank != 0 ? byRank : a.compareTo(b);
             });
 
-          return Column(
-            children: [
-              SizedBox(
-                height: totalHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    for (final i in paintOrder)
-                      AnimatedPositioned(
-                        key: ValueKey('wallet-${items[i].id}'),
-                        duration: const Duration(milliseconds: 420),
-                        curve: const Cubic(0.22, 1, 0.36, 1),
-                        top: tops[i],
-                        left: 0,
-                        right: 0,
-                        child: Listener(
-                          behavior: HitTestBehavior.translucent,
-                          onPointerDown: (event) =>
-                              _reorderPointerDown(i, items[i].id, event),
-                          onPointerMove: _reorderPointerMove,
-                          onPointerUp: _reorderPointerEnd,
-                          onPointerCancel: _reorderPointerEnd,
-                          child: _buildDepthTransformedCard(
-                            context,
-                            index: i,
-                            item: items[i],
-                            activeIndex: activeIdx,
-                            total: items.length,
-                            expanded: expanded,
+          // Tap blank area around the stack: raised/flipped card
+          // returns to the default arrangement (420ms via the
+          // existing AnimatedPositioned/AnimatedContainer). Card
+          // taps win the gesture arena, scroll drags are not taps,
+          // and header/add/filter live outside this widget.
+          // Expanded mode only unflips; it does not collapse.
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              if (_activeIndex == null && _flippedIds.isEmpty) return;
+              setState(() {
+                _activeIndex = null;
+                _flippedIds.clear();
+              });
+            },
+            child: Column(
+              children: [
+                SizedBox(
+                  height: totalHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (final i in paintOrder)
+                        AnimatedPositioned(
+                          key: ValueKey('wallet-${items[i].id}'),
+                          // Dragged card follows the finger/slot
+                          // directly; neighbours animate 420ms into
+                          // their new slots around it.
+                          duration: items[i].id == _dragId
+                              ? Duration.zero
+                              : const Duration(milliseconds: 420),
+                          curve: const Cubic(0.22, 1, 0.36, 1),
+                          top: tops[i],
+                          left: 0,
+                          right: 0,
+                          child: Listener(
+                            behavior: HitTestBehavior.translucent,
+                            onPointerDown: (event) =>
+                                _reorderPointerDown(i, items[i].id, event),
+                            onPointerMove: _reorderPointerMove,
+                            onPointerUp: _reorderPointerEnd,
+                            onPointerCancel: _reorderPointerEnd,
+                            child: _buildDepthTransformedCard(
+                              context,
+                              index: i,
+                              item: items[i],
+                              activeIndex: activeIdx,
+                              total: items.length,
+                              expanded: expanded,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              if (items.length > 1) ...[
-                const SizedBox(height: OvSpacing.gutterMd),
-                Text(
-                  expanded
-                      ? (vi
-                            ? 'Chạm để lật thẻ · Vuốt lên để thu gọn · Nhấn giữ để sắp xếp'
-                            : 'Tap to flip · Swipe up to collapse · Long-press to reorder')
-                      : (vi
-                            ? 'Vuốt xuống mở rộng · Vuốt ngang xoá thẻ · Giữ để sắp xếp'
-                            : 'Swipe down to expand · Swipe sideways to delete · Hold to reorder'),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: context.ov.onSurfaceVariant),
-                ),
+                if (items.length > 1) ...[
+                  const SizedBox(height: OvSpacing.gutterMd),
+                  Text(
+                    expanded
+                        ? (vi
+                              ? 'Chạm để lật thẻ · Vuốt lên để thu gọn · Nhấn giữ để sắp xếp'
+                              : 'Tap to flip · Swipe up to collapse · Long-press to reorder')
+                        : (vi
+                              ? 'Vuốt xuống mở rộng · Vuốt ngang xoá thẻ · Giữ để sắp xếp'
+                              : 'Swipe down to expand · Swipe sideways to delete · Hold to reorder'),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: context.ov.onSurfaceVariant),
+                  ),
+                ],
               ],
-            ],
+            ),
           );
         },
       ),
@@ -553,14 +593,14 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         : hasOtherActive
         ? 0.94 - depth * 0.03
         : 1.0 - depth * 0.036;
-    if (dragging) scale *= 1.03;
-    final rotateX = expanded || isSelected
+    if (dragging) scale = 1.03;
+    final rotateX = expanded || isSelected || dragging
         ? 0.0
         : -(depth * 2.8 + (hasOtherActive ? 2.0 : 0.0)) * math.pi / 180;
     final translateY =
-        (expanded || isSelected ? 0.0 : depth * -2.0) +
+        (expanded || isSelected || dragging ? 0.0 : depth * -2.0) +
         (dragging ? _dragOffsetY : 0.0);
-    final translateZ = expanded
+    final translateZ = expanded || dragging
         ? 0.0
         : isSelected
         ? 16.0
@@ -602,7 +642,10 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       curve: const Cubic(0.22, 1, 0.36, 1),
       transformAlignment: Alignment.topCenter,
       transform: Matrix4.identity()
-        ..setEntry(3, 2, 1 / perspective)
+        // CSS perspective(d) is -1/d in the matrix; a positive
+        // entry here cancelled translateZ/scale, leaving rear
+        // cards nearly full-width instead of narrower with depth.
+        ..setEntry(3, 2, -1 / perspective)
         ..translateByDouble(0.0, translateY, translateZ, 1.0)
         ..scaleByDouble(scale, scale, 1.0, 1.0)
         ..rotateX(rotateX),
@@ -988,7 +1031,7 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
             return Transform(
               alignment: Alignment.center,
               transform: Matrix4.identity()
-                ..setEntry(3, 2, 1 / 1200)
+                ..setEntry(3, 2, -1 / 1200)
                 ..rotateY(angle),
               child: showBack
                   ? Transform(
@@ -1040,45 +1083,27 @@ Color? _customCardColor(
   OpenVaultThemeTokens ov, {
   Color? customColor,
 }) {
-  if (customColor != null) {
-    // Derive a card-face gradient from the customized color: a lighter
-    // shade top-left deepening to a darker shade bottom-right. Lightness
-    // is capped so the white card text stays readable even when the user
-    // picked a pale color; near-grey picks keep their low saturation.
-    final hsl = HSLColor.fromColor(customColor);
-    final saturation = hsl.saturation < 0.12
-        ? hsl.saturation
-        : hsl.saturation.clamp(0.35, 1.0);
-    final baseLightness = hsl.lightness.clamp(0.18, 0.38);
-    Color shade(double delta) => hsl
-        .withSaturation(saturation)
-        .withLightness((baseLightness + delta).clamp(0.08, 0.46))
-        .toColor();
-    // Stitch surface: deep → mid → base, coloured shadow.
-    return (
-      colors: [shade(-0.14), shade(-0.04), shade(0.07)],
-      shadow: shade(-0.04),
-    );
-  }
-  // Default palettes as deep → mid → base with a coloured shadow.
-  return switch (index % 4) {
-    0 => (
-      colors: [ov.onPrimaryContainer, ov.primary, ov.primaryContainer],
-      shadow: ov.primary,
-    ),
-    1 => (
-      colors: [ov.onSecondaryContainer, ov.secondary, ov.secondaryContainer],
-      shadow: ov.secondary,
-    ),
-    2 => (
-      colors: [ov.onTertiaryContainer, ov.tertiary, ov.tertiaryContainer],
-      shadow: ov.tertiary,
-    ),
-    _ => (
-      colors: [ov.inverseSurface, ov.primary, ov.primaryContainer],
-      shadow: ov.inverseSurface,
-    ),
-  };
+  // Stitch applyCardTheme: base is darkened first when light, then
+  // deep = base*0.62, mid = base*0.84, face = deep→mid→base.
+  // No pale container colour and no lightness lift, so rear cards
+  // keep saturated colour instead of a milky wash.
+  Color shade(Color color, double factor) => Color.fromARGB(
+    255,
+    (color.r * 255 * factor).round().clamp(0, 255),
+    (color.g * 255 * factor).round().clamp(0, 255),
+    (color.b * 255 * factor).round().clamp(0, 255),
+  );
+  double relLum(Color c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  final rawBase =
+      customColor ??
+      switch (index % 4) {
+        0 => ov.primaryContainer,
+        1 => ov.secondary,
+        2 => ov.tertiaryContainer,
+        _ => ov.primary,
+      };
+  final base = relLum(rawBase) > 0.34 ? shade(rawBase, 0.78) : rawBase;
+  return (colors: [shade(base, 0.62), shade(base, 0.84), base], shadow: base);
 }
 
 String _initials(String name) {
@@ -1260,13 +1285,14 @@ class _WalletCardFront extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(OvRadius.xl),
             border: Border.all(
-              color: ov.onPrimary.withValues(alpha: 0.28),
+              color: ov.onPrimary.withValues(alpha: 0.14),
               width: 1.0,
             ),
           ),
           child: Stack(
             children: [
-              // Gloss: linear-gradient(125deg, white .20, transparent).
+              // Gloss: Stitch 125deg highlight, barely visible;
+              // stronger white washed the face pale on device.
               Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
@@ -1274,10 +1300,12 @@ class _WalletCardFront extends StatelessWidget {
                       begin: const Alignment(-0.82, -0.57),
                       end: const Alignment(0.82, 0.57),
                       colors: [
-                        ov.onPrimary.withValues(alpha: 0.20),
-                        ov.onPrimary.withValues(alpha: 0.0),
+                        ov.onPrimary.withValues(alpha: 0.06),
+                        ov.onPrimary.withValues(alpha: 0.02),
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.10),
                       ],
-                      stops: const [0, 0.55],
+                      stops: const [0, 0.34, 0.58, 1],
                     ),
                   ),
                 ),

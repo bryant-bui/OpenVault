@@ -28,13 +28,7 @@ bool shouldCloseVaultPlusFolder({
 /// reverses the last Vault+ action before walking tab history —
 /// close search, then clear the label filter, then close the
 /// folder, then (none) the tab history takes over.
-enum VaultPlusBackAction {
-  none,
-  closeSearch,
-  clearCategory,
-  clearLabel,
-  closeFolder,
-}
+enum VaultPlusBackAction { none, closeSearch, clearLabel, closeFolder }
 
 VaultPlusBackAction vaultPlusBackAction({
   required MainTab tab,
@@ -42,15 +36,11 @@ VaultPlusBackAction vaultPlusBackAction({
   required bool searchActive,
   required String? selectedLabel,
   required String? selectedFolder,
-  bool categoryActive = false,
 }) {
   if (tab != MainTab.vaultPlus || !isUnlocked) {
     return VaultPlusBackAction.none;
   }
   if (searchActive) return VaultPlusBackAction.closeSearch;
-  // A category chip can be picked inside a folder, so it is the
-  // most recent layer and clears before the folder closes.
-  if (categoryActive) return VaultPlusBackAction.clearCategory;
   if (selectedFolder != null) return VaultPlusBackAction.closeFolder;
   if (selectedLabel != null) return VaultPlusBackAction.clearLabel;
   return VaultPlusBackAction.none;

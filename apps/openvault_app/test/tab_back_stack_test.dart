@@ -89,7 +89,6 @@ void main() {
       bool search = false,
       String? label,
       String? folder,
-      bool category = false,
       bool unlocked = true,
       MainTab tab = MainTab.vaultPlus,
     }) => vaultPlusBackAction(
@@ -98,16 +97,10 @@ void main() {
       searchActive: search,
       selectedLabel: label,
       selectedFolder: folder,
-      categoryActive: category,
     );
     expect(
       action(search: true, label: 'A', folder: 'F'),
       VaultPlusBackAction.closeSearch,
-    );
-    // Category picked inside a folder clears before folder closes.
-    expect(
-      action(category: true, folder: 'F'),
-      VaultPlusBackAction.clearCategory,
     );
     expect(action(label: 'A', folder: 'F'), VaultPlusBackAction.closeFolder);
     expect(action(label: 'A'), VaultPlusBackAction.clearLabel);
