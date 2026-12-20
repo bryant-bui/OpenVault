@@ -128,6 +128,100 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   /// holds a value or is re-added from the add-field picker.
   bool _showCountry = false;
 
+  /// Snapshot of every editable value at open; back/close with
+  /// unsaved changes prompts save/discard/cancel (Bùi 2026-12-20).
+  String _initialSnapshot = '';
+  bool _allowPop = false;
+
+  String _snapshot() => jsonEncode({
+    'kind': _kind.name,
+    'folderId': _folderId,
+    'favorite': _favorite,
+    'allowSubdomain': _allowSubdomain,
+    'cardBrand': _cardBrand,
+    'avatar': _avatar.encode(),
+    'passkeys': [for (final p in _passkeys) p.credentialId],
+    'fields': [
+      _nameCtrl.text,
+      _notesCtrl.text,
+      _usernameCtrl.text,
+      _passwordCtrl.text,
+      _totpCtrl.text,
+      _uriCtrl.text,
+      _appPackageCtrl.text,
+      _cardHolderCtrl.text,
+      _cardNumberCtrl.text,
+      _cardExpMonthCtrl.text,
+      _cardExpYearCtrl.text,
+      _cardCvvCtrl.text,
+      _idFirstCtrl.text,
+      _idLastCtrl.text,
+      _idEmailCtrl.text,
+      _idPhoneCtrl.text,
+      _idAddressCtrl.text,
+      _idCountryCtrl.text,
+      for (final c in _extraUriCtrls) c.text,
+    ],
+    'custom': {for (final e in _customCtrls.entries) e.key: e.value.text},
+    'bools': _boolFields,
+    'extra': [
+      for (final e in _extraFields)
+        [e.labelCtrl.text, e.valueCtrl.text, e.isSecret],
+    ],
+  });
+
+  bool get _isDirty =>
+      _initialSnapshot.isNotEmpty && _snapshot() != _initialSnapshot;
+
+  Future<void> _requestClose() async {
+    if (!_isDirty) {
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/items');
+      }
+      return;
+    }
+    final vi = context.l10n.localeName.startsWith('vi');
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(vi ? 'Chưa lưu thay đổi' : 'Unsaved changes'),
+        content: Text(
+          vi
+              ? 'Bạn có thay đổi chưa lưu. Lưu lại hay bỏ?'
+              : 'You have unsaved changes. Save or discard them?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: Text(vi ? 'Huỷ' : 'Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('discard'),
+            child: Text(vi ? 'Bỏ' : 'Discard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop('save'),
+            child: Text(vi ? 'Lưu' : 'Save'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'save':
+        await _save();
+      case 'discard':
+        setState(() => _allowPop = true);
+        if (context.canPop()) {
+          context.pop();
+        } else {
+          context.go('/items');
+        }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -231,6 +325,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         );
       }
     }
+    _initialSnapshot = _snapshot();
   }
 
   void _initCustomControllers(VaultItem? existing) {
@@ -1375,251 +1470,259 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       VaultItemKind.wifi => l10n.itemNewWifiNetwork,
     };
 
-    return Scaffold(
-      backgroundColor: ov.surface,
-      body: DotWaveBackground(
-        mode: ref.watch(dynamicBackgroundProvider),
-        enabled: ref.watch(dynamicBgEnabledProvider),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Stitch Light Editor Header
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  OvSpacing.pageMargin,
-                  OvSpacing.gutterXl,
-                  OvSpacing.pageMargin,
-                  OvSpacing.gutterMd,
-                ),
-                child: Row(
-                  children: [
-                    ItemGlassCircleButton(
-                      icon: Symbols.close,
-                      iconSize: 16,
-                      onTap: () => context.canPop()
-                          ? context.pop()
-                          : context.go('/items'),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      // Same title size/layout as other screens
-                      // (headlineMedium, never scaled down by the
-                      // star + Save buttons beside it). A long
-                      // create title truncates with an ellipsis
-                      // instead of shrinking the whole title.
-                      child: Text(
-                        widget.itemId == null
-                            ? createTitle
-                            : (l10n.itemEditing),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.headlineMedium?.copyWith(
-                          color: ov.onSurface,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    ItemGlassCircleButton(
-                      icon: Symbols.star,
-                      iconSize: 16,
-                      fill: _favorite ? 1.0 : 0.0,
-                      iconColor: ov.primaryContainer,
-                      onTap: () => setState(() => _favorite = !_favorite),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    FilledButton(
-                      onPressed: _save,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ov.primaryContainer,
-                        foregroundColor: ov.onPrimary,
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterLg,
-                          vertical: OvSpacing.gutterSm,
-                        ),
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(
-                        l10n.vaultSaveItem,
-                        style: textTheme.labelLarge?.copyWith(
-                          color: ov.onPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              Expanded(
-                child: ListView(
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.onDrag,
+    return PopScope(
+      canPop: _allowPop || !_isDirty,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _requestClose();
+      },
+      child: Scaffold(
+        backgroundColor: ov.surface,
+        body: DotWaveBackground(
+          mode: ref.watch(dynamicBackgroundProvider),
+          enabled: ref.watch(dynamicBgEnabledProvider),
+          child: SafeArea(
+            child: Column(
+              children: [
+                // Stitch Light Editor Header
+                Padding(
                   padding: const EdgeInsets.fromLTRB(
                     OvSpacing.pageMargin,
-                    0,
-                    OvSpacing.pageMargin,
                     OvSpacing.gutterXl,
+                    OvSpacing.pageMargin,
+                    OvSpacing.gutterMd,
                   ),
-                  children: [
-                    // Stitch identity row for every kind: avatar
-                    // initial (kind icon while unnamed) + editable
-                    // name + folder chip opening the real-folder picker.
-                    _buildIdentityRow(
-                      ov,
-                      l10n,
-                      textTheme,
-                      folders,
-                      folderLabel,
-                    ),
-                    const SizedBox(height: OvSpacing.gutterLg),
-
-                    // Flat white form card: solid surface, no grey border,
-                    // no gradient/glass. Clipped so swipe-reveal delete
-                    // stays inside the rounded corners.
-                    Container(
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(OvRadius.xl),
+                  child: Row(
+                    children: [
+                      ItemGlassCircleButton(
+                        icon: Symbols.close,
+                        iconSize: 16,
+                        onTap: _requestClose,
                       ),
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ..._buildKindFormRows(ov, l10n, textTheme),
-                          for (final entry in _extraFields.where(
-                            (e) => !_isPromotedExtra(e),
-                          )) ...[
-                            _formDivider(ov),
-                            _buildExtraFieldRow(entry, ov, l10n),
-                          ],
-                        ],
-                      ),
-                    ),
-
-                    const SizedBox(height: OvSpacing.gutterLg),
-
-                    // Stitch add-field: centered text pill below the card.
-                    Center(
-                      child: InkWell(
-                        onTap: () => _openAddFieldTypeSheet(),
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterMd,
-                            vertical: OvSpacing.gutterXs,
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Expanded(
+                        // Same title size/layout as other screens
+                        // (headlineMedium, never scaled down by the
+                        // star + Save buttons beside it). A long
+                        // create title truncates with an ellipsis
+                        // instead of shrinking the whole title.
+                        child: Text(
+                          widget.itemId == null
+                              ? createTitle
+                              : (l10n.itemEditing),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.headlineMedium?.copyWith(
+                            color: ov.onSurface,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      ItemGlassCircleButton(
+                        icon: Symbols.star,
+                        iconSize: 16,
+                        fill: _favorite ? 1.0 : 0.0,
+                        iconColor: ov.primaryContainer,
+                        onTap: () => setState(() => _favorite = !_favorite),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      FilledButton(
+                        onPressed: _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ov.primaryContainer,
+                          foregroundColor: ov.onPrimary,
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterLg,
+                            vertical: OvSpacing.gutterSm,
+                          ),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: Text(
+                          l10n.vaultSaveItem,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: ov.onPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                Expanded(
+                  child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.fromLTRB(
+                      OvSpacing.pageMargin,
+                      0,
+                      OvSpacing.pageMargin,
+                      OvSpacing.gutterXl,
+                    ),
+                    children: [
+                      // Stitch identity row for every kind: avatar
+                      // initial (kind icon while unnamed) + editable
+                      // name + folder chip opening the real-folder picker.
+                      _buildIdentityRow(
+                        ov,
+                        l10n,
+                        textTheme,
+                        folders,
+                        folderLabel,
+                      ),
+                      const SizedBox(height: OvSpacing.gutterLg),
+
+                      // Flat white form card: solid surface, no grey border,
+                      // no gradient/glass. Clipped so swipe-reveal delete
+                      // stays inside the rounded corners.
+                      Container(
+                        decoration: BoxDecoration(
+                          color: ov.surfaceContainerLowest,
+                          borderRadius: BorderRadius.circular(OvRadius.xl),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ..._buildKindFormRows(ov, l10n, textTheme),
+                            for (final entry in _extraFields.where(
+                              (e) => !_isPromotedExtra(e),
+                            )) ...[
+                              _formDivider(ov),
+                              _buildExtraFieldRow(entry, ov, l10n),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: OvSpacing.gutterLg),
+
+                      // Stitch add-field: centered text pill below the card.
+                      Center(
+                        child: InkWell(
+                          onTap: () => _openAddFieldTypeSheet(),
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterMd,
+                              vertical: OvSpacing.gutterXs,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Symbols.add, size: 14, color: ov.primary),
+                                const SizedBox(width: OvSpacing.gutterXs),
+                                Text(
+                                  _kind == VaultItemKind.login
+                                      ? (l10n.itemAddField)
+                                      : (l10n.itemAddNewField),
+                                  style: textTheme.labelLarge?.copyWith(
+                                    color: ov.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      if (_kind != VaultItemKind.secureNote) ...[
+                        const SizedBox(height: OvSpacing.gutterLg),
+
+                        // Stitch notes: plain px4 label + borderless field,
+                        // no nested card.
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterXs,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(Symbols.add, size: 14, color: ov.primary),
-                              const SizedBox(width: OvSpacing.gutterXs),
-                              Text(
-                                _kind == VaultItemKind.login
-                                    ? (l10n.itemAddField)
-                                    : (l10n.itemAddNewField),
-                                style: textTheme.labelLarge?.copyWith(
-                                  color: ov.primary,
+                              _fieldLabel(context, l10n.vaultNotes),
+                              const SizedBox(height: OvSpacing.gutterXs),
+                              TextField(
+                                controller: _notesCtrl,
+                                maxLines: 4,
+                                style: textTheme.bodyMedium?.copyWith(
+                                  color: ov.onSurface,
+                                ),
+                                decoration: const InputDecoration(
+                                  filled: false,
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: EdgeInsets.zero,
                                 ),
                               ),
                             ],
                           ),
                         ),
-                      ),
-                    ),
-
-                    if (_kind != VaultItemKind.secureNote) ...[
-                      const SizedBox(height: OvSpacing.gutterLg),
-
-                      // Stitch notes: plain px4 label + borderless field,
-                      // no nested card.
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterXs,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _fieldLabel(context, l10n.vaultNotes),
-                            const SizedBox(height: OvSpacing.gutterXs),
-                            TextField(
-                              controller: _notesCtrl,
-                              maxLines: 4,
-                              style: textTheme.bodyMedium?.copyWith(
-                                color: ov.onSurface,
-                              ),
-                              decoration: const InputDecoration(
-                                filled: false,
-                                isDense: true,
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (_existing?.revisionDate != null &&
-                        DateTime.tryParse(_existing!.revisionDate!) !=
-                            null) ...[
-                      const SizedBox(height: OvSpacing.gutterLg),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterXs,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Symbols.history,
-                              size: 14,
-                              color: ov.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: OvSpacing.gutterXs),
-                            Text(
-                              '${l10n.itemUpdated}: '
-                              '${_formatRevisionDate(_existing!.revisionDate!)}',
-                              style: textTheme.bodySmall?.copyWith(
+                      ],
+                      if (_existing?.revisionDate != null &&
+                          DateTime.tryParse(_existing!.revisionDate!) !=
+                              null) ...[
+                        const SizedBox(height: OvSpacing.gutterLg),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterXs,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Symbols.history,
+                                size: 14,
                                 color: ov.onSurfaceVariant,
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    // Flat delete action, existing items only (same
-                    // look as the detail screen footer: plain error
-                    // text, no border/shadow/gradient).
-                    if (widget.itemId != null) ...[
-                      const SizedBox(height: OvSpacing.gutterLg),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          style: TextButton.styleFrom(
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterMd,
-                              vertical: OvSpacing.gutterSm,
-                            ),
-                            shape: const StadiumBorder(),
+                              const SizedBox(width: OvSpacing.gutterXs),
+                              Text(
+                                '${l10n.itemUpdated}: '
+                                '${_formatRevisionDate(_existing!.revisionDate!)}',
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
-                          onPressed: _confirmDeleteItem,
-                          icon: Icon(Symbols.delete, size: 14, color: ov.error),
-                          label: Text(
-                            l10n.itemMoveToTrash,
-                            style: textTheme.labelSmall?.copyWith(
+                        ),
+                      ],
+                      // Flat delete action, existing items only (same
+                      // look as the detail screen footer: plain error
+                      // text, no border/shadow/gradient).
+                      if (widget.itemId != null) ...[
+                        const SizedBox(height: OvSpacing.gutterLg),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterMd,
+                                vertical: OvSpacing.gutterSm,
+                              ),
+                              shape: const StadiumBorder(),
+                            ),
+                            onPressed: _confirmDeleteItem,
+                            icon: Icon(
+                              Symbols.delete,
+                              size: 14,
                               color: ov.error,
                             ),
+                            label: Text(
+                              l10n.itemMoveToTrash,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: ov.error,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

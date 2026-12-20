@@ -126,8 +126,20 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   bool _avatarDragging = false;
   bool _avatarThresholdHit = false;
   bool _justCheckedHero = false;
-  List<WatchtowerMonthlySnapshot> _monthlyHistory = const [];
-  String? _monthlyHistoryRecordSignature;
+  Map<String, List<WatchtowerMonthlySnapshot>> _monthlyHistoryByScope =
+      const {};
+  final Map<String, String> _monthlyHistoryRecordSignatures = {};
+
+  /// History scope for the selected Home filter. Folder scopes key
+  /// on the folder id, so a rename keeps its series and a deleted
+  /// folder's series is never shown for another folder.
+  String get _watchtowerScopeKey => switch (_contextTab) {
+    _HomeContextTab.overview => 'overview',
+    _HomeContextTab.work => 'work',
+    _HomeContextTab.personal => 'personal',
+    _HomeContextTab.finance => 'finance',
+    _HomeContextTab.folder => 'folder:${_selectedFolderId ?? ''}',
+  };
 
   String? _copiedFavItemId;
   bool _totpCopied = false;
@@ -204,32 +216,50 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   }
 
   Future<void> _loadMonthlyHistory() async {
-    final history = await ref
-        .read(vaultStateProvider.notifier)
-        .loadWatchtowerMonthlyHistory();
+    final repo = ref.read(vaultStateProvider.notifier);
+    await repo.loadWatchtowerMonthlyHistory();
     if (!mounted) return;
-    setState(() => _monthlyHistory = history);
+    setState(() {
+      _monthlyHistoryByScope = {
+        for (final scope in const ['overview', 'work', 'personal', 'finance'])
+          scope: repo.watchtowerMonthlyHistoryFor(scope),
+        _watchtowerScopeKey: repo.watchtowerMonthlyHistoryFor(
+          _watchtowerScopeKey,
+        ),
+      };
+    });
   }
 
-  void _recordMonthlyHistory(WatchtowerSummary summary) {
+  /// Persists the current month's aggregate for [scopeKey] only.
+  /// Each Home filter keeps its own series (score/issues/logins),
+  /// so Công việc never inherits Tổng quan's red line.
+  void _recordMonthlyHistory(
+    WatchtowerSummary summary, {
+    required String scopeKey,
+  }) {
     if (summary.totalLogins <= 0) return;
     final now = DateTime.now();
     final signature =
         '${now.year}-${now.month}:${summary.score}:'
         '${summary.totalIssues}:${summary.totalLogins}';
-    if (_monthlyHistoryRecordSignature == signature) return;
-    _monthlyHistoryRecordSignature = signature;
+    if (_monthlyHistoryRecordSignatures[scopeKey] == signature) return;
+    _monthlyHistoryRecordSignatures[scopeKey] = signature;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       final repo = ref.read(vaultStateProvider.notifier);
-      await repo.recordWatchtowerMonthlySnapshot(summary);
+      await repo.recordWatchtowerMonthlySnapshot(summary, scopeKey: scopeKey);
       if (!mounted) return;
-      final history = repo.watchtowerMonthlyHistory;
-      if (history.length != _monthlyHistory.length ||
-          history.lastOrNull?.score != _monthlyHistory.lastOrNull?.score ||
-          history.lastOrNull?.totalIssues !=
-              _monthlyHistory.lastOrNull?.totalIssues) {
-        setState(() => _monthlyHistory = history);
+      final history = repo.watchtowerMonthlyHistoryFor(scopeKey);
+      final previous = _monthlyHistoryByScope[scopeKey] ?? const [];
+      if (history.length != previous.length ||
+          history.lastOrNull?.score != previous.lastOrNull?.score ||
+          history.lastOrNull?.totalIssues != previous.lastOrNull?.totalIssues) {
+        setState(() {
+          _monthlyHistoryByScope = {
+            ..._monthlyHistoryByScope,
+            scopeKey: history,
+          };
+        });
       }
     });
   }
@@ -633,11 +663,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   /// the quarters of that year, and year every year with data. Past
   /// points are backfilled from item creation/revision dates, real
   /// recorded snapshots override the estimate, and the current point
-  /// always uses the live whole-vault summary.
+  /// always uses the live summary. Everything is scoped to the
+  /// selected Home filter: blue score, red issues, tooltip and the
+  /// selected point all describe the same folder/category, and a
+  /// scope with zero issues draws a flat red line at zero.
   List<_WavePoint> _wavePointsFor(
     WatchtowerSummary current,
-    AppLocalizations l10n,
-  ) {
+    AppLocalizations l10n, {
+    required String scopeKey,
+    required Set<String>? onlyItemIds,
+  }) {
     final now = DateTime.now();
     final repo = ref.read(vaultStateProvider.notifier);
     final vi = l10n.localeName.toLowerCase().startsWith('vi');
@@ -646,7 +681,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       bool Function(WatchtowerMonthlySnapshot) test,
     ) {
       WatchtowerMonthlySnapshot? best;
-      for (final snapshot in _monthlyHistory) {
+      final recordedSeries =
+          _monthlyHistoryByScope[scopeKey] ??
+          repo.watchtowerMonthlyHistoryFor(scopeKey);
+      for (final snapshot in recordedSeries) {
         if (!test(snapshot)) continue;
         if (best == null || snapshot.recordedAt.isAfter(best.recordedAt)) {
           best = snapshot;
@@ -745,7 +783,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           ));
         }
       case _ChartPeriod.year:
-        final years = repo.watchtowerChartYears;
+        final years = repo.watchtowerChartYearsFor(
+          scopeKey: scopeKey,
+          onlyItemIds: onlyItemIds,
+        );
         for (final year in years.isEmpty ? [now.year] : years) {
           specs.add((
             cutoff: DateTime(year + 1, 1, 1),
@@ -760,7 +801,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
     final summaries = repo.watchtowerBackfillSummaries([
       for (final spec in specs) spec.cutoff,
-    ]);
+    ], onlyItemIds: onlyItemIds);
 
     // Chart band: 100% sits at y=16/96, 0% at y=80/96. Blue uses
     // score/maxScore so the uncapped total stays comparable when the
@@ -1520,10 +1561,19 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ? auth.email.split('@').first
               : (l10n.homeAccount));
     final cfg = _buildContextConfig(vault, watchtower, ov, l10n);
-    // Timeline is always the whole-vault total, even when the
-    // headline score above follows a Home filter tab.
-    _recordMonthlyHistory(globalWatchtower);
-    final wavePoints = _wavePointsFor(globalWatchtower, l10n);
+    // Timeline follows the selected filter scope, exactly like the
+    // headline score, tiles and alerts. Tổng quan also keeps its
+    // whole-vault series fresh while another scope is selected.
+    _recordMonthlyHistory(globalWatchtower, scopeKey: 'overview');
+    if (_watchtowerScopeKey != 'overview') {
+      _recordMonthlyHistory(watchtower, scopeKey: _watchtowerScopeKey);
+    }
+    final wavePoints = _wavePointsFor(
+      watchtower,
+      l10n,
+      scopeKey: _watchtowerScopeKey,
+      onlyItemIds: categoryIds,
+    );
     final activePoint = wavePoints[_scrubIndex.clamp(0, wavePoints.length - 1)];
 
     // Hero footer smart alerts (both tiles): comprehensive-check
@@ -2600,6 +2650,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     // category data changes (tab/filter),
                                     // not while scrubbing between points.
                                     key: ValueKey(
+                                      '$_watchtowerScopeKey:'
                                       '${_chartPeriod.name}:$_chartYear:'
                                       '${wavePoints.map((p) => '${p.label}:${p.score}/${p.issues}').join(',')}',
                                     ),

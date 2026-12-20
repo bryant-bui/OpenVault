@@ -10,8 +10,10 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
+import '../../core/widgets/list_sort.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../items/item_shared_widgets.dart';
 
 enum _FavFilter { all, login, twoFa, card }
 
@@ -95,15 +97,19 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
         .where((i) => _matchesFilter(i, _FavFilter.card))
         .length;
 
-    final filtered = favs
-        .where((item) {
-          if (!_matchesFilter(item, _filter)) return false;
-          if (q.isEmpty) return true;
-          return item.name.toLowerCase().contains(q) ||
-              (item.username ?? '').toLowerCase().contains(q) ||
-              item.subtitleL10n(context.l10n).toLowerCase().contains(q);
-        })
-        .toList(growable: false);
+    final sortChoice = ref.watch(listSortProvider('favourites'));
+    final filtered = sortVaultItems(
+      favs
+          .where((item) {
+            if (!_matchesFilter(item, _filter)) return false;
+            if (q.isEmpty) return true;
+            return item.name.toLowerCase().contains(q) ||
+                (item.username ?? '').toLowerCase().contains(q) ||
+                item.subtitleL10n(context.l10n).toLowerCase().contains(q);
+          })
+          .toList(growable: false),
+      sortChoice,
+    );
 
     final pinnedTop3 = filtered.take(3).toList(growable: false);
     final restFavs = filtered.length > 3
@@ -208,6 +214,11 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               ),
                             ],
                           ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        const OvSortButton(
+                          contextKey: 'favourites',
+                          iconOnly: true,
                         ),
                         const SizedBox(width: OvSpacing.gutterSm),
                         Material(
@@ -518,122 +529,129 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
       badgeFg = ov.onSurfaceVariant;
     }
 
-    return InkWell(
-      onTap: () => context.push('/items/detail/${item.id}'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
-          vertical: OvSpacing.gutterMd,
-        ),
-        child: Row(
-          children: [
-            BrandAvatar(
-              title: item.name,
-              customIconBase64: item.ovIcon,
-              domain: item.primaryDomain,
-              fallbackIcon: item.kind.icon,
-              size: 40,
-            ),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                      ),
-                      if (badge != null) ...[
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: badgeBg,
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                          ),
+    return SwipeVaultItemRow(
+      item: item,
+      child: InkWell(
+        onTap: () => context.push('/items/detail/${item.id}'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              BrandAvatar(
+                title: item.name,
+                customIconBase64: item.ovIcon,
+                domain: item.primaryDomain,
+                fallbackIcon: item.kind.icon,
+                size: 40,
+              ),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
                           child: Text(
-                            badge,
-                            style: Theme.of(context).textTheme.labelSmall
-                                ?.copyWith(fontSize: 10, color: badgeFg),
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
                         ),
+                        if (badge != null) ...[
+                          const SizedBox(width: OvSpacing.gutterXs),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
+                            ),
+                            child: Text(
+                              badge,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(fontSize: 10, color: badgeFg),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                  Text(
-                    item.subtitleL10n(context.l10n),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: item.kind == VaultItemKind.paymentCard
-                        ? OpenVaultTheme.monoStyle(
-                            fontSize: 12,
-                            color: ov.onSurfaceVariant,
-                          )
-                        : Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: ov.onSurfaceVariant),
-                  ),
-                ],
+                    ),
+                    Text(
+                      item.subtitleL10n(context.l10n),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: item.kind == VaultItemKind.paymentCard
+                          ? OpenVaultTheme.monoStyle(
+                              fontSize: 12,
+                              color: ov.onSurfaceVariant,
+                            )
+                          : Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: ov.onSurfaceVariant),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: OvSpacing.gutterXs),
-            Material(
-              color: ov.surfaceContainerLow,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => _copyItem(item),
-                child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: Icon(
-                    isCopied ? Symbols.check : Symbols.content_copy,
-                    size: 18,
-                    color: isCopied ? ov.success : ov.primary,
+              const SizedBox(width: OvSpacing.gutterXs),
+              Material(
+                color: ov.surfaceContainerLow,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => _copyItem(item),
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Icon(
+                      isCopied ? Symbols.check : Symbols.content_copy,
+                      size: 18,
+                      color: isCopied ? ov.success : ov.primary,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: OvSpacing.gutterXs),
-            Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final ok = await ref
-                      .read(vaultStateProvider.notifier)
-                      .syncToggleFavorite(item.id);
-                  if (!ok) {
-                    messenger.showSnackBar(
-                      SnackBar(
-                        content: Text(ref.read(vaultStateProvider).syncStatus),
-                      ),
-                    );
-                  }
-                },
-                child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: Icon(
-                    Symbols.star,
-                    fill: item.favorite ? 1.0 : 0.0,
-                    size: 20,
-                    color: item.favorite ? ov.warning : ov.onSurfaceVariant,
+              const SizedBox(width: OvSpacing.gutterXs),
+              Material(
+                color: Colors.transparent,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final ok = await ref
+                        .read(vaultStateProvider.notifier)
+                        .syncToggleFavorite(item.id);
+                    if (!ok) {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            ref.read(vaultStateProvider).syncStatus,
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Icon(
+                      Symbols.star,
+                      fill: item.favorite ? 1.0 : 0.0,
+                      size: 20,
+                      color: item.favorite ? ov.warning : ov.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

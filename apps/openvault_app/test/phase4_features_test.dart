@@ -1380,7 +1380,7 @@ void main() {
     expect(await notifier.setupPassphrase('Correct-Horse-2026'), isTrue);
     expect(container.read(vaultPlusStateProvider).documents, isEmpty);
 
-    notifier.createFolder('Medical');
+    await notifier.createFolder('Medical');
     expect(container.read(vaultPlusStateProvider).folders, contains('Medical'));
 
     notifier.addEncryptedDocument(
@@ -1398,13 +1398,13 @@ void main() {
       isTrue,
     );
 
-    notifier.renameFolder('Medical', 'Health');
+    await notifier.renameFolder('Medical', 'Health');
     expect(
       container.read(vaultPlusStateProvider).documents.single.folderId,
       'Health',
     );
 
-    notifier.deleteFolder('Health');
+    await notifier.deleteFolder('Health');
     expect(
       container.read(vaultPlusStateProvider).documents.single.folderId,
       isNull,
@@ -1584,11 +1584,17 @@ void main() {
       2048,
     );
 
-    // Duplicate folder rename guard (case-insensitive)
-    notifier.renameFolder('Legal & Tax', 'identity scans');
+    // Duplicate folder rename guard (case-insensitive). Folders are
+    // no longer seeded, so create both first.
+    await notifier.createFolder('Legal & Tax');
+    await notifier.createFolder('Identity Scans');
+    expect(
+      await notifier.renameFolder('Legal & Tax', 'identity scans'),
+      isFalse,
+    );
     expect(
       container.read(vaultPlusStateProvider).folders,
-      equals(['Legal & Tax', 'Identity Scans']),
+      equals(['Identity Scans', 'Legal & Tax']),
     );
 
     // Biometric fails closed when unauthenticated

@@ -13,6 +13,39 @@ import '../widgets/floating_pill_nav_bar.dart';
 /// Re-selecting a tab already in the stack truncates back to it
 /// (Home -> Vault+ -> Kho -> Home leaves just [home], so back on
 /// Home exits instead of bouncing back into Kho).
+/// True when system back should close the open Vault+ folder and
+/// return to the Vault+ list instead of walking the tab history
+/// (folder detail is selectedFolder state, not a route, so without
+/// this back from a folder landed on Home). Only while Vault+ is
+/// unlocked and the folder is actually showing.
+bool shouldCloseVaultPlusFolder({
+  required MainTab tab,
+  required bool isUnlocked,
+  required String? selectedFolder,
+}) => tab == MainTab.vaultPlus && isUnlocked && selectedFolder != null;
+
+/// One-level-at-a-time Vault+ back (Bùi 2026-12-20): system back
+/// reverses the last Vault+ action before walking tab history —
+/// close search, then clear the label filter, then close the
+/// folder, then (none) the tab history takes over.
+enum VaultPlusBackAction { none, closeSearch, clearLabel, closeFolder }
+
+VaultPlusBackAction vaultPlusBackAction({
+  required MainTab tab,
+  required bool isUnlocked,
+  required bool searchActive,
+  required String? selectedLabel,
+  required String? selectedFolder,
+}) {
+  if (tab != MainTab.vaultPlus || !isUnlocked) {
+    return VaultPlusBackAction.none;
+  }
+  if (searchActive) return VaultPlusBackAction.closeSearch;
+  if (selectedFolder != null) return VaultPlusBackAction.closeFolder;
+  if (selectedLabel != null) return VaultPlusBackAction.clearLabel;
+  return VaultPlusBackAction.none;
+}
+
 class TabBackStack {
   TabBackStack._();
 

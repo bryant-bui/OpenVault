@@ -73,11 +73,33 @@ object PasskeyCrypto {
      * [challenge] is the base64url string from the request options,
      * reused verbatim.
      */
-    fun clientDataJson(type: String, challenge: String, origin: String): ByteArray {
+    fun clientDataJson(
+        type: String,
+        challenge: String,
+        origin: String,
+        androidPackageName: String? = null,
+    ): ByteArray {
+        // Native Android callers: Google Password Manager's
+        // clientDataJSON carries androidPackageName after
+        // crossOrigin; RPs that check it reject assertions without
+        // it. Web origins pass null and keep the browser shape
+        // byte-for-byte. Package names are validated before this
+        // point, but escape anyway so a hostile value can never
+        // break out of the JSON string.
+        val packageField = if (androidPackageName.isNullOrEmpty()) {
+            ""
+        } else {
+            ",\"androidPackageName\":\"" +
+                escapeJsonString(androidPackageName) + "\""
+        }
         val json = "{\"type\":\"$type\",\"challenge\":\"$challenge\"," +
-            "\"origin\":\"$origin\",\"crossOrigin\":false}"
+            "\"origin\":\"$origin\",\"crossOrigin\":false" +
+            packageField + "}"
         return json.toByteArray(Charsets.UTF_8)
     }
+
+    private fun escapeJsonString(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun fixed32(value: BigInteger): ByteArray {
         val raw = value.toByteArray()

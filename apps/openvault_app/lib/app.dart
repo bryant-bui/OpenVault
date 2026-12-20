@@ -199,21 +199,14 @@ class _OpenVaultAppState extends ConsumerState<OpenVaultApp>
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: router,
       // Any pointer-down counts as activity for auto-lock. The
-      // AnnotatedRegion reasserts dark system icons on the light UI
-      // (Android dark mode otherwise flips them white/invisible);
-      // screens with a dark surface (camera/QR) can still override
-      // it with their own nested AnnotatedRegion.
+      // App-level default: dark system icons on the light UI
+      // (Android dark mode otherwise flips them white/invisible).
+      // Only screens whose dark/coloured surface runs under the
+      // status bar (flush Vault+ heroes, black viewer/camera)
+      // nest ovDarkSurfaceOverlayStyle; popping back restores
+      // dark icons immediately.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.dark,
-          statusBarBrightness: Brightness.light,
-          systemNavigationBarColor: Colors.transparent,
-          systemNavigationBarDividerColor: Colors.transparent,
-          systemNavigationBarIconBrightness: Brightness.dark,
-          systemStatusBarContrastEnforced: false,
-          systemNavigationBarContrastEnforced: false,
-        ),
+        value: ovLightSurfaceOverlayStyle,
         child: Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: (_) => _noteUserActivity(),

@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File;
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart' hide XFile;
 import 'package:material_symbols_icons/symbols.dart';
@@ -19,22 +20,43 @@ import '../items/item_shared_widgets.dart';
 import 'vault_plus_doc_viewer.dart';
 import 'vault_plus_document_scan.dart';
 
-String localizeVaultPlusError(String code, AppLocalizations l10n) =>
-    switch (code) {
-      'passphrase_too_short' => l10n.vaultPlusPassphraseMustBeAtLeast8,
-      'current_passphrase_mismatch' =>
-        l10n.vaultPlusCurrentPassphraseDoesNotMatch,
-      'invalid_recovery_key' => l10n.vaultPlusInvalidRecoveryKey,
-      'wrong_passphrase' => l10n.vaultPlusIncorrectVaultPassphrase,
-      'cooldown_active' => l10n.vaultPlusCooldownActive15MinLockAfter,
-      'biometric_failed' =>
-        l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
-      'vault_plus_already_configured' =>
-        l10n.localeName.startsWith('vi')
-            ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng mật khẩu Vault+ cũ.'
-            : 'Vault+ is already set up on the server. Unlock with your existing Vault+ passphrase.',
-      _ => code,
-    };
+String localizeVaultPlusError(
+  String code,
+  AppLocalizations l10n,
+) => switch (code) {
+  'passphrase_too_short' => l10n.vaultPlusPassphraseMustBeAtLeast8,
+  'current_passphrase_mismatch' => l10n.vaultPlusCurrentPassphraseDoesNotMatch,
+  'invalid_recovery_key' => l10n.vaultPlusInvalidRecoveryKey,
+  'wrong_passphrase' => l10n.vaultPlusIncorrectVaultPassphrase,
+  'cooldown_active' => l10n.vaultPlusCooldownActive15MinLockAfter,
+  'biometric_failed' =>
+    l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
+  'vault_plus_already_configured' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng mật khẩu Vault+ cũ.'
+        : 'Vault+ is already set up on the server. Unlock with your existing Vault+ passphrase.',
+  'safe_folder_sync_failed' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Không đồng bộ được thư mục với máy chủ. Kiểm tra kết nối rồi thử lại.'
+        : 'Could not sync the folder with the server. Check your connection and try again.',
+  'safe_folder_duplicate' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Đã có thư mục với tên này.'
+        : 'A folder with this name already exists.',
+  'safe_label_sync_failed' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Không đồng bộ được nhãn với máy chủ. Kiểm tra kết nối rồi thử lại.'
+        : 'Could not sync the label with the server. Check your connection and try again.',
+  'safe_label_duplicate' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Đã có nhãn với tên này.'
+        : 'A label with this name already exists.',
+  'safe_locked' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Vault+ đang khoá. Hãy mở khoá rồi thử lại.'
+        : 'Vault+ is locked. Unlock it and try again.',
+  _ => code,
+};
 
 String localizeStrengthLevel(String level, AppLocalizations l10n) =>
     switch (level) {
@@ -329,10 +351,24 @@ Future<void> showVaultPlusDocOptionsSheet(
                 ? (l10n.vaultPlusRemoveFavorite)
                 : (l10n.vaultPlusFavorite),
             onTap: () {
-              ref
-                  .read(vaultPlusStateProvider.notifier)
-                  .toggleFavoriteDocument(doc.id);
+              unawaited(
+                ref
+                    .read(vaultPlusStateProvider.notifier)
+                    .toggleFavoriteDocument(doc.id),
+              );
               Navigator.of(ctx).pop();
+            },
+          ),
+          _OvSheetRow(
+            icon: Symbols.label,
+            title: _t(context, 'Gắn nhãn', 'Labels'),
+            subtitle: doc.labels.isEmpty
+                ? null
+                : doc.labels.map((l) => l.name).join(', '),
+            showChevron: true,
+            onTap: () {
+              Navigator.of(ctx).pop();
+              showVaultPlusLabelSheet(context, ref: ref, doc: doc);
             },
           ),
           _OvSheetRow(
@@ -744,20 +780,32 @@ Future<void> showVaultPlusCreateFolderSheet(
   String? existingName,
   String? moveDocId,
 }) {
+  final l10n = context.l10n;
+  String folderError() => localizeVaultPlusError(
+    ref.read(vaultPlusStateProvider).lastError ?? 'safe_folder_sync_failed',
+    l10n,
+  );
   return showItemGlassSheet<void>(
     context: context,
     builder: (ctx) => _CreateFolderSheetBody(
       existingName: existingName,
-      onSubmit: (name) {
+      // Returns an error message, or null on success. The sheet
+      // stays open on failure instead of pretending the folder was
+      // created/renamed on the server.
+      onSubmit: (name) async {
         final notifier = ref.read(vaultPlusStateProvider.notifier);
         if (existingName != null) {
-          notifier.renameFolder(existingName, name);
-        } else {
-          final created = notifier.createFolder(name);
-          if (created != null && moveDocId != null) {
-            notifier.moveDocumentToFolder(moveDocId, created);
-          }
+          if (name == existingName) return null;
+          final ok = await notifier.renameFolder(existingName, name);
+          return ok ? null : folderError();
         }
+        final created = await notifier.createFolder(name);
+        if (created == null) return folderError();
+        if (moveDocId != null) {
+          final ok = await notifier.moveDocumentToFolder(moveDocId, created);
+          if (!ok) return folderError();
+        }
+        return null;
       },
     ),
   );
@@ -767,7 +815,9 @@ class _CreateFolderSheetBody extends StatefulWidget {
   const _CreateFolderSheetBody({this.existingName, required this.onSubmit});
 
   final String? existingName;
-  final ValueChanged<String> onSubmit;
+
+  /// Returns an error message, or null on success.
+  final Future<String?> Function(String name) onSubmit;
 
   @override
   State<_CreateFolderSheetBody> createState() => _CreateFolderSheetBodyState();
@@ -775,6 +825,8 @@ class _CreateFolderSheetBody extends StatefulWidget {
 
 class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
   late final TextEditingController _ctrl;
+  bool _saving = false;
+  String? _error;
 
   @override
   void initState() {
@@ -829,6 +881,10 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
           context.l10n.vaultPlusFoldersSyncEncryptedAcrossYourSigned,
           style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
         ),
+        if (_error != null) ...[
+          const SizedBox(height: 6),
+          Text(_error!, style: textTheme.bodySmall?.copyWith(color: ov.error)),
+        ],
         const SizedBox(height: OvSpacing.gutterMd),
         Row(
           children: [
@@ -845,12 +901,26 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
             const SizedBox(width: OvSpacing.gutterSm),
             Expanded(
               child: FilledButton(
-                onPressed: () {
-                  if (_ctrl.text.trim().isNotEmpty) {
-                    widget.onSubmit(_ctrl.text.trim());
-                  }
-                  Navigator.of(context).pop();
-                },
+                onPressed: _saving
+                    ? null
+                    : () async {
+                        final name = _ctrl.text.trim();
+                        if (name.isEmpty) return;
+                        setState(() {
+                          _saving = true;
+                          _error = null;
+                        });
+                        final error = await widget.onSubmit(name);
+                        if (!mounted) return;
+                        if (error == null) {
+                          Navigator.of(this.context).pop();
+                        } else {
+                          setState(() {
+                            _saving = false;
+                            _error = error;
+                          });
+                        }
+                      },
                 style: FilledButton.styleFrom(
                   backgroundColor: ov.primaryContainer,
                   foregroundColor: ov.onPrimary,
@@ -952,11 +1022,24 @@ Future<void> showVaultPlusFolderOptionsSheet(
             titleColor: ov.error,
             subtitle: l10n.vaultPlusContainedFilesRemainSafeInRoot,
             showChevron: true,
-            onTap: () {
-              ref
+            onTap: () async {
+              final ok = await ref
                   .read(vaultPlusStateProvider.notifier)
                   .deleteFolder(folderName);
-              Navigator.of(ctx).pop();
+              if (!ctx.mounted) return;
+              if (ok) {
+                Navigator.of(ctx).pop();
+              } else {
+                // Keep the sheet open: the folder still exists.
+                final err =
+                    ref.read(vaultPlusStateProvider).lastError ??
+                    'safe_folder_sync_failed';
+                ScaffoldMessenger.of(ctx)
+                  ..clearSnackBars()
+                  ..showSnackBar(
+                    SnackBar(content: Text(localizeVaultPlusError(err, l10n))),
+                  );
+              }
             },
           ),
         ],
@@ -1907,10 +1990,15 @@ class _RamCameraPageState extends State<_RamCameraPage>
   @override
   Widget build(BuildContext context) {
     final shot = _shot;
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: SafeArea(
-        child: shot != null ? _buildPreview(shot) : _buildCamera(),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Black camera surface: white status icons while capturing;
+      // popping back restores the light-surface dark icons.
+      value: ovDarkSurfaceOverlayStyle,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: SafeArea(
+          child: shot != null ? _buildPreview(shot) : _buildCamera(),
+        ),
       ),
     );
   }
@@ -2519,4 +2607,450 @@ class _OvFlatField extends StatelessWidget {
       ],
     );
   }
+}
+
+/// ---------------------------------------------------------------------------
+/// Vault+ labels: user-created only. The filter row shows exactly
+/// these labels; assignments live in encrypted document metadata,
+/// definitions + order sync encrypted. Deleting a label removes
+/// assignments, never documents.
+/// ---------------------------------------------------------------------------
+
+Widget _labelDot(SafeLabel label, {double size = 12}) => Container(
+  width: size,
+  height: size,
+  decoration: BoxDecoration(
+    color: Color(label.colorValue),
+    shape: BoxShape.circle,
+  ),
+);
+
+Future<(String, int)?> _showLabelEditDialog(
+  BuildContext context, {
+  SafeLabel? existing,
+}) {
+  final nameCtrl = TextEditingController(text: existing?.name ?? '');
+  var color = existing?.colorValue ?? safeLabelPalette.first;
+  return showDialog<(String, int)>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) => AlertDialog(
+        title: Text(
+          existing == null
+              ? _t(ctx, 'Tạo nhãn', 'Create label')
+              : _t(ctx, 'Sửa nhãn', 'Edit label'),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              maxLength: 40,
+              decoration: InputDecoration(
+                hintText: _t(ctx, 'Tên nhãn', 'Label name'),
+                counterText: '',
+              ),
+              onSubmitted: (v) {
+                if (v.trim().isNotEmpty) {
+                  Navigator.of(ctx).pop((v.trim(), color));
+                }
+              },
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+            Wrap(
+              spacing: OvSpacing.gutterSm,
+              runSpacing: OvSpacing.gutterSm,
+              children: [
+                for (final c in safeLabelPalette)
+                  InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => setLocal(() => color = c),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: Color(c),
+                        shape: BoxShape.circle,
+                        border: color == c
+                            ? Border.all(
+                                color: Theme.of(ctx).colorScheme.onSurface,
+                                width: 2.5,
+                              )
+                            : null,
+                      ),
+                      child: color == c
+                          ? const Icon(
+                              Symbols.check,
+                              size: 18,
+                              color: Colors.white,
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(_t(ctx, 'Huỷ', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () {
+              final name = nameCtrl.text.trim();
+              if (name.isEmpty) return;
+              Navigator.of(ctx).pop((name, color));
+            },
+            child: Text(
+              existing == null
+                  ? _t(ctx, 'Tạo', 'Create')
+                  : _t(ctx, 'Lưu', 'Save'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Future<bool> _confirmDeleteLabel(BuildContext context, SafeLabel label) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(_t(ctx, 'Xoá nhãn?', 'Delete label?')),
+      content: Text(
+        _t(
+          ctx,
+          'Nhãn "${label.name}" sẽ bị gỡ khỏi mọi tài liệu. Tài liệu không bị xoá.',
+          'Label "${label.name}" will be removed from all documents. Documents are not deleted.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: Text(_t(ctx, 'Huỷ', 'Cancel')),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(ctx).colorScheme.error,
+          ),
+          onPressed: () => Navigator.of(ctx).pop(true),
+          child: Text(_t(ctx, 'Xoá', 'Delete')),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+void _labelErrorSnack(BuildContext context, WidgetRef ref) {
+  final err = ref.read(vaultPlusStateProvider).lastError;
+  _snack(
+    context,
+    localizeVaultPlusError(err ?? 'safe_label_sync_failed', context.l10n),
+  );
+}
+
+/// "Gắn nhãn" picker for one document: multi-select existing labels,
+/// create a new one (created + assigned), edit/delete via long-press
+/// or the trailing button. Same flow from list/grid and viewer.
+Future<void> showVaultPlusLabelSheet(
+  BuildContext context, {
+  required WidgetRef ref,
+  required SafeDocumentItem doc,
+}) {
+  return showItemGlassSheet<void>(
+    context: context,
+    builder: (ctx) => Consumer(
+      builder: (ctx, ref, _) {
+        final ov = ctx.ov;
+        final textTheme = Theme.of(ctx).textTheme;
+        final safe = ref.watch(vaultPlusStateProvider);
+        final current = safe.documents.where((d) => d.id == doc.id).firstOrNull;
+        final assignedKeys = {
+          for (final l in current?.labels ?? doc.labels) l.key,
+        };
+        final notifier = ref.read(vaultPlusStateProvider.notifier);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Symbols.label, color: ov.primary),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Text(
+                    _t(ctx, 'Gắn nhãn', 'Labels'),
+                    style: textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Symbols.close),
+                ),
+              ],
+            ),
+            if (safe.labels.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: OvSpacing.gutterMd,
+                ),
+                child: Text(
+                  _t(
+                    ctx,
+                    'Chưa có nhãn nào. Tạo nhãn đầu tiên để lọc tài liệu nhanh hơn.',
+                    'No labels yet. Create your first label to filter documents faster.',
+                  ),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final label in safe.labels)
+                    ListTile(
+                      dense: true,
+                      leading: _labelDot(label),
+                      title: Text(
+                        label.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
+                            icon: const Icon(Symbols.edit, size: 18),
+                            onPressed: () async {
+                              final edited = await _showLabelEditDialog(
+                                ctx,
+                                existing: label,
+                              );
+                              if (edited == null || !ctx.mounted) return;
+                              final ok = await notifier.renameLabel(
+                                label.name,
+                                edited.$1,
+                                edited.$2,
+                              );
+                              if (!ok && ctx.mounted) {
+                                _labelErrorSnack(ctx, ref);
+                              }
+                            },
+                          ),
+                          Icon(
+                            assignedKeys.contains(label.key)
+                                ? Symbols.check_circle
+                                : Symbols.circle,
+                            color: assignedKeys.contains(label.key)
+                                ? ov.primary
+                                : ov.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                      onTap: () async {
+                        final ok = await notifier.toggleDocumentLabel(
+                          doc.id,
+                          label,
+                        );
+                        if (!ok && ctx.mounted) _labelErrorSnack(ctx, ref);
+                      },
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: OvSpacing.gutterSm),
+            FilledButton.icon(
+              onPressed: () async {
+                final created = await _showLabelEditDialog(ctx);
+                if (created == null || !ctx.mounted) return;
+                final label = await notifier.createLabel(
+                  created.$1,
+                  created.$2,
+                );
+                if (label == null) {
+                  if (ctx.mounted) _labelErrorSnack(ctx, ref);
+                  return;
+                }
+                final ok = await notifier.toggleDocumentLabel(doc.id, label);
+                if (!ok && ctx.mounted) _labelErrorSnack(ctx, ref);
+              },
+              icon: const Icon(Symbols.add),
+              label: Text(_t(ctx, 'Tạo nhãn', 'Create label')),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Manage the label row itself: drag to reorder, rename/recolour,
+/// delete (with confirmation), create. Opened by long-pressing the
+/// label filter row or its edit affordance.
+Future<void> showVaultPlusManageLabelsSheet(
+  BuildContext context, {
+  required WidgetRef ref,
+}) {
+  return showItemGlassSheet<void>(
+    context: context,
+    builder: (ctx) => Consumer(
+      builder: (ctx, ref, _) {
+        final ov = ctx.ov;
+        final textTheme = Theme.of(ctx).textTheme;
+        final safe = ref.watch(vaultPlusStateProvider);
+        final notifier = ref.read(vaultPlusStateProvider.notifier);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Symbols.label, color: ov.primary),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Text(
+                    _t(ctx, 'Tuỳ biến nhãn', 'Customise labels'),
+                    style: textTheme.titleMedium,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Symbols.close),
+                ),
+              ],
+            ),
+            if (safe.labels.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  vertical: OvSpacing.gutterMd,
+                ),
+                child: Text(
+                  _t(ctx, 'Chưa có nhãn nào.', 'No labels yet.'),
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              Flexible(
+                child: ReorderableListView.builder(
+                  shrinkWrap: true,
+                  buildDefaultDragHandles: false,
+                  itemCount: safe.labels.length,
+                  onReorder: (oldIndex, newIndex) async {
+                    final ordered = [...safe.labels];
+                    if (newIndex > oldIndex) newIndex -= 1;
+                    ordered.insert(newIndex, ordered.removeAt(oldIndex));
+                    final ok = await notifier.reorderLabels(ordered);
+                    if (!ok && ctx.mounted) _labelErrorSnack(ctx, ref);
+                  },
+                  itemBuilder: (ctx, i) {
+                    final label = safe.labels[i];
+                    return ListTile(
+                      key: ValueKey('label-${label.key}'),
+                      dense: true,
+                      leading: _labelDot(label),
+                      title: Text(
+                        label.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
+                            icon: const Icon(Symbols.edit, size: 18),
+                            onPressed: () async {
+                              final edited = await _showLabelEditDialog(
+                                ctx,
+                                existing: label,
+                              );
+                              if (edited == null || !ctx.mounted) return;
+                              final ok = await notifier.renameLabel(
+                                label.name,
+                                edited.$1,
+                                edited.$2,
+                              );
+                              if (!ok && ctx.mounted) {
+                                _labelErrorSnack(ctx, ref);
+                              }
+                            },
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            tooltip: _t(ctx, 'Xoá nhãn', 'Delete label'),
+                            icon: Icon(
+                              Symbols.delete_outline,
+                              size: 18,
+                              color: ov.error,
+                            ),
+                            onPressed: () async {
+                              if (!await _confirmDeleteLabel(ctx, label)) {
+                                return;
+                              }
+                              if (!ctx.mounted) return;
+                              final ok = await notifier.deleteLabel(label.name);
+                              if (!ok && ctx.mounted) {
+                                _labelErrorSnack(ctx, ref);
+                              }
+                            },
+                          ),
+                          ReorderableDragStartListener(
+                            index: i,
+                            child: Icon(
+                              Symbols.drag_handle,
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            const SizedBox(height: OvSpacing.gutterSm),
+            FilledButton.icon(
+              onPressed: () async {
+                final created = await _showLabelEditDialog(ctx);
+                if (created == null || !ctx.mounted) return;
+                final label = await notifier.createLabel(
+                  created.$1,
+                  created.$2,
+                );
+                if (label == null && ctx.mounted) {
+                  _labelErrorSnack(ctx, ref);
+                }
+              },
+              icon: const Icon(Symbols.add),
+              label: Text(_t(ctx, 'Tạo nhãn', 'Create label')),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Create-label entry used by the filter row "+" affordance.
+Future<void> showVaultPlusCreateLabelDialog(
+  BuildContext context, {
+  required WidgetRef ref,
+}) async {
+  final created = await _showLabelEditDialog(context);
+  if (created == null || !context.mounted) return;
+  final label = await ref
+      .read(vaultPlusStateProvider.notifier)
+      .createLabel(created.$1, created.$2);
+  if (label == null && context.mounted) _labelErrorSnack(context, ref);
 }

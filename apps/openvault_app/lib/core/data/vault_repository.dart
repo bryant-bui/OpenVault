@@ -1729,7 +1729,7 @@ class VaultNotifier extends Notifier<VaultState> {
     _totpSupportedDomains.clear();
     _securityIndexEtag = null;
     _watchtowerRemoteScanned = false;
-    _watchtowerMonthlyHistory = const [];
+    _watchtowerMonthlyHistoryByScope = const {};
     _watchtowerMonthlyHistoryLoaded = false;
     // Force the next Watchtower visit to restore the persisted
     // previous-scan snapshot (counts/domains/hashed breached ids).
@@ -3443,7 +3443,13 @@ class VaultNotifier extends Notifier<VaultState> {
   bool _watchtowerRemoteScanned = false;
   DateTime? _watchtowerLastScanAt;
   bool _watchtowerScanStateLoaded = false;
-  List<WatchtowerMonthlySnapshot> _watchtowerMonthlyHistory = const [];
+
+  /// Monthly aggregates per Home filter scope ('overview', 'work',
+  /// 'personal', 'finance', '`folder:<id>`'). A scope only ever reads
+  /// its own series: switching filters must never show another
+  /// folder's score/issues (Bùi 2026-12-20).
+  Map<String, List<WatchtowerMonthlySnapshot>>
+  _watchtowerMonthlyHistoryByScope = const {};
   bool _watchtowerMonthlyHistoryLoaded = false;
   String? _watchtowerBackfillCacheKey;
   List<WatchtowerMonthlySnapshot> _watchtowerBackfillCache = const [];
@@ -3466,64 +3472,106 @@ class VaultNotifier extends Notifier<VaultState> {
   /// results instead of "not scanned / no data".
   DateTime? get watchtowerLastScanAt => _watchtowerLastScanAt;
 
-  /// Persisted monthly Watchtower aggregates for the Home timeline,
-  /// oldest first. Empty until [loadWatchtowerMonthlyHistory] runs.
+  /// Persisted monthly Watchtower aggregates for the whole vault
+  /// (Tổng quan scope), oldest first. Empty until
+  /// [loadWatchtowerMonthlyHistory] runs.
   List<WatchtowerMonthlySnapshot> get watchtowerMonthlyHistory =>
-      List<WatchtowerMonthlySnapshot>.unmodifiable(_watchtowerMonthlyHistory);
+      watchtowerMonthlyHistoryFor('overview');
+
+  /// Monthly aggregates for one Home filter scope, oldest first.
+  List<WatchtowerMonthlySnapshot> watchtowerMonthlyHistoryFor(
+    String scopeKey,
+  ) => List<WatchtowerMonthlySnapshot>.unmodifiable(
+    _watchtowerMonthlyHistoryByScope[scopeKey] ?? const [],
+  );
 
   static const _watchtowerMonthlyHistoryKey =
       'ov_watchtower_monthly_history_v1';
+  static const _watchtowerMonthlyHistoryV2Key =
+      'ov_watchtower_monthly_history_v2';
 
   /// Loads the local monthly history. This is aggregate-only data
   /// (score / issue count / login count per month); it never leaves
   /// the device and is removed on sign-out with the scan snapshot.
-  Future<List<WatchtowerMonthlySnapshot>> loadWatchtowerMonthlyHistory() async {
-    if (_watchtowerMonthlyHistoryLoaded) return watchtowerMonthlyHistory;
+  Future<List<WatchtowerMonthlySnapshot>> loadWatchtowerMonthlyHistory({
+    String scopeKey = 'overview',
+  }) async {
+    if (_watchtowerMonthlyHistoryLoaded) {
+      return watchtowerMonthlyHistoryFor(scopeKey);
+    }
     _watchtowerMonthlyHistoryLoaded = true;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_watchtowerMonthlyHistoryKey);
-      if (raw == null || raw.isEmpty) return watchtowerMonthlyHistory;
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return watchtowerMonthlyHistory;
-      final byMonth = <String, WatchtowerMonthlySnapshot>{};
-      for (final entry in decoded) {
-        final snapshot = WatchtowerMonthlySnapshot.fromJson(entry);
-        if (snapshot == null || snapshot.totalLogins <= 0) continue;
-        final key = '${snapshot.year}-${snapshot.month}';
-        final previous = byMonth[key];
-        if (previous == null ||
-            snapshot.recordedAt.isAfter(previous.recordedAt)) {
-          byMonth[key] = snapshot;
+      List<WatchtowerMonthlySnapshot> parseSeries(Object? raw) {
+        if (raw is! List) return const [];
+        final byMonth = <String, WatchtowerMonthlySnapshot>{};
+        for (final entry in raw) {
+          final snapshot = WatchtowerMonthlySnapshot.fromJson(entry);
+          if (snapshot == null || snapshot.totalLogins <= 0) continue;
+          final key = '${snapshot.year}-${snapshot.month}';
+          final previous = byMonth[key];
+          if (previous == null ||
+              snapshot.recordedAt.isAfter(previous.recordedAt)) {
+            byMonth[key] = snapshot;
+          }
+        }
+        final sorted = byMonth.values.toList()
+          ..sort((a, b) {
+            final byYear = a.year.compareTo(b.year);
+            return byYear != 0 ? byYear : a.month.compareTo(b.month);
+          });
+        // Three years is plenty for a month timeline and keeps the
+        // local aggregate store tiny.
+        return sorted.length <= 36
+            ? sorted
+            : sorted.sublist(sorted.length - 36);
+      }
+
+      final rawV2 = prefs.getString(_watchtowerMonthlyHistoryV2Key);
+      if (rawV2 != null && rawV2.isNotEmpty) {
+        final decoded = jsonDecode(rawV2);
+        if (decoded is Map) {
+          _watchtowerMonthlyHistoryByScope = {
+            for (final entry in decoded.entries)
+              entry.key.toString(): parseSeries(entry.value),
+          };
+          return watchtowerMonthlyHistoryFor(scopeKey);
         }
       }
-      final sorted = byMonth.values.toList()
-        ..sort((a, b) {
-          final byYear = a.year.compareTo(b.year);
-          return byYear != 0 ? byYear : a.month.compareTo(b.month);
-        });
-      // Three years is plenty for a month timeline and keeps the
-      // local aggregate store tiny.
-      _watchtowerMonthlyHistory = sorted.length <= 36
-          ? sorted
-          : sorted.sublist(sorted.length - 36);
+      // Migrate the pre-scope history: it was recorded from the
+      // whole-vault summary, so it belongs to Tổng quan only and
+      // must never seed a folder scope.
+      final rawV1 = prefs.getString(_watchtowerMonthlyHistoryKey);
+      if (rawV1 != null && rawV1.isNotEmpty) {
+        final overview = parseSeries(jsonDecode(rawV1));
+        if (overview.isNotEmpty) {
+          _watchtowerMonthlyHistoryByScope = {'overview': overview};
+        }
+      }
     } catch (_) {
       // Corrupt/unavailable local history must never block Home; the
-      // current month is still drawn from the live summary.
-      _watchtowerMonthlyHistory = const [];
+      // current point is still drawn from the live scoped summary.
+      _watchtowerMonthlyHistoryByScope = const {};
     }
-    return watchtowerMonthlyHistory;
+    return watchtowerMonthlyHistoryFor(scopeKey);
   }
 
-  /// Years the Home chart can show: every year present in item
-  /// creation/revision dates or recorded snapshots, plus this year.
-  List<int> get watchtowerChartYears {
+  /// Years the Home chart can show for one scope: every year
+  /// present in that scope's item creation/revision dates or its
+  /// recorded snapshots, plus this year.
+  List<int> watchtowerChartYearsFor({
+    String scopeKey = 'overview',
+    Set<String>? onlyItemIds,
+  }) {
     final years = <int>{DateTime.now().year};
-    for (final snapshot in _watchtowerMonthlyHistory) {
+    for (final snapshot in watchtowerMonthlyHistoryFor(scopeKey)) {
       years.add(snapshot.year);
     }
     for (final item in state.activeItems) {
       if (item.kind != VaultItemKind.login) continue;
+      if (onlyItemIds != null && !onlyItemIds.contains(item.id)) {
+        continue;
+      }
       for (final raw in [item.creationDate, item.revisionDate]) {
         final parsed = raw == null ? null : DateTime.tryParse(raw);
         if (parsed != null) years.add(parsed.toLocal().year);
@@ -3532,6 +3580,8 @@ class VaultNotifier extends Notifier<VaultState> {
     return years.toList()..sort();
   }
 
+  List<int> get watchtowerChartYears => watchtowerChartYearsFor();
+
   /// Reconstructs Watchtower totals at arbitrary period cutoffs
   /// (week / month / quarter / year ends) from item creation dates,
   /// falling back to revision dates. A login counts at a cutoff when
@@ -3539,19 +3589,34 @@ class VaultNotifier extends Notifier<VaultState> {
   /// the proxy for past periods because no historical password/TOTP
   /// state is stored. Aggregate-only and cached until vault or scan
   /// state changes.
-  List<WatchtowerSummary> watchtowerBackfillSummaries(List<DateTime> cutoffs) {
+  List<WatchtowerSummary> watchtowerBackfillSummaries(
+    List<DateTime> cutoffs, {
+    Set<String>? onlyItemIds,
+  }) {
+    // Scoped backfill: only logins inside the selected Home filter
+    // count toward its score/issues. Reuse detection still sees
+    // every login that existed at the cutoff (a password shared
+    // with another folder is still reused), via
+    // computeWatchtower's reuse context.
     final logins = <VaultItem>[];
+    final allLogins = <VaultItem>[];
     final seenIds = <String>{};
     for (final item in state.activeItems) {
       if (item.kind != VaultItemKind.login) continue;
       if (item.id.isNotEmpty && !seenIds.add(item.id)) continue;
-      logins.add(item);
+      allLogins.add(item);
+      if (onlyItemIds == null || onlyItemIds.contains(item.id)) {
+        logins.add(item);
+      }
     }
     final settings = ref.read(appSettingsProvider);
     final cacheKey = [
       for (final cutoff in cutoffs) cutoff.millisecondsSinceEpoch,
+      // Scope identity is part of the key: a cached Tổng quan
+      // series must never answer a Công việc request.
+      onlyItemIds == null ? 'all' : (onlyItemIds.toList()..sort()).join(','),
       logins.length,
-      for (final item in logins)
+      for (final item in allLogins)
         '${item.id}:${item.creationDate}:${item.revisionDate}:'
             '${item.password?.length}:${item.hasTotp}:${item.hasPasskey}',
       _breachedItemIds.length,
@@ -3577,14 +3642,19 @@ class VaultNotifier extends Notifier<VaultState> {
       return null;
     }
 
-    final starts = {for (final item in logins) item.id: startOf(item)};
+    final starts = {for (final item in allLogins) item.id: startOf(item)};
+    bool existedAt(VaultItem item, DateTime cutoff) =>
+        starts[item.id] == null || starts[item.id]!.isBefore(cutoff);
     final summaries = <WatchtowerSummary>[
       for (final cutoff in cutoffs)
         computeWatchtower(
           onlyItemIds: {
             for (final item in logins)
-              if (starts[item.id] == null || starts[item.id]!.isBefore(cutoff))
-                item.id,
+              if (existedAt(item, cutoff)) item.id,
+          },
+          reuseContextItemIds: {
+            for (final item in allLogins)
+              if (existedAt(item, cutoff)) item.id,
           },
         ),
     ];
@@ -3602,21 +3672,29 @@ class VaultNotifier extends Notifier<VaultState> {
   /// snapshots (real observed months) override these estimates in
   /// the UI. Aggregate-only, computed on-device, cached until the
   /// vault or scan state changes.
-  List<WatchtowerMonthlySnapshot> watchtowerMonthlyBackfill(int year) {
+  List<WatchtowerMonthlySnapshot> watchtowerMonthlyBackfill(
+    int year, {
+    Set<String>? onlyItemIds,
+  }) {
     final now = DateTime.now();
     final lastMonth = year == now.year ? now.month : 12;
     final logins = <VaultItem>[];
+    final allLogins = <VaultItem>[];
     final seenIds = <String>{};
     for (final item in state.activeItems) {
       if (item.kind != VaultItemKind.login) continue;
       if (item.id.isNotEmpty && !seenIds.add(item.id)) continue;
-      logins.add(item);
+      allLogins.add(item);
+      if (onlyItemIds == null || onlyItemIds.contains(item.id)) {
+        logins.add(item);
+      }
     }
     final settings = ref.read(appSettingsProvider);
     final cacheKey = [
       year,
+      onlyItemIds == null ? 'all' : (onlyItemIds.toList()..sort()).join(','),
       logins.length,
-      for (final item in logins)
+      for (final item in allLogins)
         '${item.id}:${item.creationDate}:${item.revisionDate}:'
             '${item.password?.length}:${item.hasTotp}:${item.hasPasskey}',
       _breachedItemIds.length,
@@ -3642,7 +3720,7 @@ class VaultNotifier extends Notifier<VaultState> {
       return null;
     }
 
-    final starts = {for (final item in logins) item.id: startOf(item)};
+    final starts = {for (final item in allLogins) item.id: startOf(item)};
     final snapshots = <WatchtowerMonthlySnapshot>[];
     for (var month = 1; month <= lastMonth; month++) {
       final monthEnd = DateTime(year, month + 1, 1);
@@ -3651,7 +3729,14 @@ class VaultNotifier extends Notifier<VaultState> {
           if (starts[item.id] == null || starts[item.id]!.isBefore(monthEnd))
             item.id,
       };
-      final summary = computeWatchtower(onlyItemIds: ids);
+      final summary = computeWatchtower(
+        onlyItemIds: ids,
+        reuseContextItemIds: {
+          for (final item in allLogins)
+            if (starts[item.id] == null || starts[item.id]!.isBefore(monthEnd))
+              item.id,
+        },
+      );
       snapshots.add(
         WatchtowerMonthlySnapshot(
           year: year,
@@ -3668,16 +3753,21 @@ class VaultNotifier extends Notifier<VaultState> {
     return snapshots;
   }
 
-  /// Records (or refreshes) the current month's aggregate. Called
-  /// with the whole-vault summary only — never a Home filter subset —
-  /// so the blue line is always the total Watchtower score and the
-  /// red line is always the total findings needing action.
+  /// Records (or refreshes) the current month's aggregate for one
+  /// Home filter scope. Only score / issue count / login count are
+  /// persisted — never names, domains, or passwords — and each
+  /// scope's series is stored separately so a folder can never
+  /// inherit another folder's history. A renamed folder keeps its
+  /// series (scope is the folder id); a deleted folder's series is
+  /// simply never shown again.
   Future<void> recordWatchtowerMonthlySnapshot(
     WatchtowerSummary summary, {
     DateTime? now,
+    String scopeKey = 'overview',
   }) async {
     if (summary.totalLogins <= 0) return;
-    await loadWatchtowerMonthlyHistory();
+    await loadWatchtowerMonthlyHistory(scopeKey: scopeKey);
+    final history = watchtowerMonthlyHistoryFor(scopeKey);
     final recordedAt = now ?? DateTime.now();
     final snapshot = WatchtowerMonthlySnapshot(
       year: recordedAt.year,
@@ -3687,18 +3777,18 @@ class VaultNotifier extends Notifier<VaultState> {
       totalLogins: summary.totalLogins,
       recordedAt: recordedAt,
     );
-    final existingIndex = _watchtowerMonthlyHistory.indexWhere(
+    final existingIndex = history.indexWhere(
       (entry) => entry.year == snapshot.year && entry.month == snapshot.month,
     );
     if (existingIndex >= 0) {
-      final existing = _watchtowerMonthlyHistory[existingIndex];
+      final existing = history[existingIndex];
       if (existing.score == snapshot.score &&
           existing.totalIssues == snapshot.totalIssues &&
           existing.totalLogins == snapshot.totalLogins) {
         return;
       }
     }
-    final next = [..._watchtowerMonthlyHistory];
+    final next = [...history];
     if (existingIndex >= 0) {
       next[existingIndex] = snapshot;
     } else {
@@ -3708,16 +3798,18 @@ class VaultNotifier extends Notifier<VaultState> {
       final byYear = a.year.compareTo(b.year);
       return byYear != 0 ? byYear : a.month.compareTo(b.month);
     });
-    _watchtowerMonthlyHistory = next.length <= 36
-        ? next
-        : next.sublist(next.length - 36);
+    _watchtowerMonthlyHistoryByScope = {
+      ..._watchtowerMonthlyHistoryByScope,
+      scopeKey: next.length <= 36 ? next : next.sublist(next.length - 36),
+    };
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
-        _watchtowerMonthlyHistoryKey,
-        jsonEncode([
-          for (final entry in _watchtowerMonthlyHistory) entry.toJson(),
-        ]),
+        _watchtowerMonthlyHistoryV2Key,
+        jsonEncode({
+          for (final entry in _watchtowerMonthlyHistoryByScope.entries)
+            entry.key: [for (final e in entry.value) e.toJson()],
+        }),
       );
     } catch (_) {}
   }
@@ -3829,11 +3921,12 @@ class VaultNotifier extends Notifier<VaultState> {
     _watchtowerLastScanAt = null;
     _watchtowerScanDueFlag = false;
     _watchtowerScanStateLoaded = false;
-    _watchtowerMonthlyHistory = const [];
+    _watchtowerMonthlyHistoryByScope = const {};
     _watchtowerMonthlyHistoryLoaded = false;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_watchtowerMonthlyHistoryKey);
+      await prefs.remove(_watchtowerMonthlyHistoryV2Key);
       await prefs.remove('ov_watchtower_last_scan_at');
       await prefs.remove('ov_watchtower_scan_due');
       await prefs.remove('ov_watchtower_breached_hashes');
@@ -4159,17 +4252,28 @@ class VaultNotifier extends Notifier<VaultState> {
 
   /// [onlyItemIds] scopes the summary to one Home filter category;
   /// null means the whole vault (Tổng quan / Watchtower screen).
-  WatchtowerSummary computeWatchtower({Set<String>? onlyItemIds}) {
+  WatchtowerSummary computeWatchtower({
+    Set<String>? onlyItemIds,
+    Set<String>? reuseContextItemIds,
+  }) {
     final bridge = RustCryptoBridge.instance;
     final settings = ref.read(appSettingsProvider);
     // Distinct active logins only: non-login kinds and trashed items never
     // count, and a duplicated sync entry must not double-count an account.
     final seenIds = <String>{};
     final logins = <VaultItem>[];
+    final reuseContext = <VaultItem>[];
     for (final item in state.activeItems) {
       if (item.kind != VaultItemKind.login) continue;
-      if (onlyItemIds != null && !onlyItemIds.contains(item.id)) continue;
       if (item.id.isNotEmpty && !seenIds.add(item.id)) continue;
+      // Reuse is a whole-vault fact: a Công việc login sharing its
+      // password with a Cá nhân login is still reused in both
+      // scopes, even though each scope only scores its own items.
+      if (reuseContextItemIds == null ||
+          reuseContextItemIds.contains(item.id)) {
+        reuseContext.add(item);
+      }
+      if (onlyItemIds != null && !onlyItemIds.contains(item.id)) continue;
       logins.add(item);
     }
     final findings = <WatchtowerFinding>[];
@@ -4178,7 +4282,7 @@ class VaultNotifier extends Notifier<VaultState> {
     // Empty passwords are never grouped, so passwordless logins (e.g.
     // passkey-only) cannot look "reused" with each other.
     final passwordGroups = <String, Set<Object>>{};
-    for (final item in logins) {
+    for (final item in reuseContext) {
       final pw = item.password ?? '';
       if (pw.isNotEmpty) {
         passwordGroups
@@ -4946,6 +5050,82 @@ String startTabRoute(String startTab) => switch (startTab) {
   _ => '/home',
 };
 
+/// Case-insensitive identity of a Vault+ folder name. Folder identity
+/// has always been the (encrypted) name in document metadata, and the
+/// create/rename UI already rejects case-insensitive duplicates, so
+/// server folder entities, document folderNames and session folders
+/// are merged on this key instead of showing near-duplicates.
+String safeFolderNameKey(String name) => name.trim().toLowerCase();
+
+/// Merges Vault+ folder names from the server folder entities, the
+/// encrypted folderName in document metadata (legacy/current docs),
+/// and folders known only this session. Priority server > document >
+/// session decides the displayed casing; result is sorted for a
+/// stable cross-device order. Pure so the empty-folder persistence
+/// merge is unit-testable without a server.
+List<String> mergeSafeFolderNames({
+  Iterable<String> serverNames = const [],
+  Iterable<String> documentNames = const [],
+  Iterable<String> knownNames = const [],
+}) {
+  final byKey = <String, String>{};
+  for (final names in [serverNames, documentNames, knownNames]) {
+    for (final raw in names) {
+      final name = raw.trim();
+      if (name.isEmpty) continue;
+      byKey.putIfAbsent(safeFolderNameKey(name), () => name);
+    }
+  }
+  final merged = byKey.values.toList(growable: false)
+    ..sort((a, b) {
+      final byKeyOrder = safeFolderNameKey(a).compareTo(safeFolderNameKey(b));
+      return byKeyOrder != 0 ? byKeyOrder : a.compareTo(b);
+    });
+  return merged;
+}
+
+/// Merges Vault+ labels from server entities, document assignments
+/// and session state (priority in that order), deduped by
+/// case-insensitive name, then ordered by the user's saved label
+/// order (unknown labels alphabetical after ordered ones).
+List<SafeLabel> mergeSafeLabels({
+  Iterable<SafeLabel> serverLabels = const [],
+  Iterable<SafeLabel> documentLabels = const [],
+  Iterable<SafeLabel> knownLabels = const [],
+  List<String> order = const [],
+}) {
+  final byKey = <String, SafeLabel>{};
+  for (final labels in [serverLabels, documentLabels, knownLabels]) {
+    for (final label in labels) {
+      if (label.name.trim().isEmpty) continue;
+      byKey.putIfAbsent(label.key, () => label);
+    }
+  }
+  final orderIndex = <String, int>{
+    for (var i = 0; i < order.length; i++) order[i].trim().toLowerCase(): i,
+  };
+  final merged = byKey.values.toList(growable: false)
+    ..sort((a, b) {
+      final ai = orderIndex[a.key] ?? 1 << 30;
+      final bi = orderIndex[b.key] ?? 1 << 30;
+      if (ai != bi) return ai.compareTo(bi);
+      return a.key.compareTo(b.key);
+    });
+  return merged;
+}
+
+/// Label colour palette offered in the picker (ARGB values).
+const safeLabelPalette = <int>[
+  0xFFE11D48,
+  0xFFD97706,
+  0xFF059669,
+  0xFF0284C7,
+  0xFF2563EB,
+  0xFF7C3AED,
+  0xFFDB2777,
+  0xFF475569,
+];
+
 /// Vault+ State — strictly 0% Mobile PIN. Passphrase + Biometric + 15-min cooldown + OVSF v1.
 class VaultPlusState {
   const VaultPlusState({
@@ -4964,13 +5144,16 @@ class VaultPlusState {
     this.storageFilter = SafeStorageFilter.all,
     this.isGridView = true,
     this.documents = const [],
-    // No seeded folders: Vault+ folders come from the server (the
-    // encrypted folderName in each document's metadata) plus folders
-    // created this session. Hardcoding starter folders here made
-    // deleted empty folders reappear on every app restart/sign-out,
-    // because clearAll()/build() reset state to this default.
+    // No seeded folders: Vault+ folders come from the server folder
+    // entities (empty folders included) merged with the encrypted
+    // folderName in each document's metadata. Hardcoding starter
+    // folders here made deleted empty folders reappear on every app
+    // restart/sign-out, because clearAll()/build() reset state to
+    // this default.
     this.folders = const [],
     this.selectedFolder,
+    this.labels = const [],
+    this.selectedLabel,
     this.safeRecoveryCode,
     this.hasRecoveryKey = false,
     this.lastError,
@@ -5001,6 +5184,13 @@ class VaultPlusState {
   final List<String> folders;
   final String? selectedFolder;
 
+  /// User-created Vault+ labels in saved order. The filter row
+  /// shows only these (no built-in chips).
+  final List<SafeLabel> labels;
+
+  /// Active label filter (label name), null = all documents.
+  final String? selectedLabel;
+
   /// Plaintext recovery code, RAM only and only right after it is
   /// created/regenerated (or recovered with a fresh one). The server
   /// stores only the wrapped Safe key, so an existing code can never
@@ -5018,6 +5208,12 @@ class VaultPlusState {
     return documents
         .where((doc) {
           if (selectedFolder != null && doc.folderId != selectedFolder) {
+            return false;
+          }
+          if (selectedLabel != null &&
+              !doc.labels.any(
+                (l) => l.key == selectedLabel!.trim().toLowerCase(),
+              )) {
             return false;
           }
           return switch (storageFilter) {
@@ -5057,6 +5253,9 @@ class VaultPlusState {
     List<String>? folders,
     String? selectedFolder,
     bool clearFolder = false,
+    List<SafeLabel>? labels,
+    String? selectedLabel,
+    bool clearLabel = false,
     String? safeRecoveryCode,
     bool clearSafeRecoveryCode = false,
     bool? hasRecoveryKey,
@@ -5087,6 +5286,8 @@ class VaultPlusState {
       selectedFolder: clearFolder
           ? null
           : (selectedFolder ?? this.selectedFolder),
+      labels: labels ?? this.labels,
+      selectedLabel: clearLabel ? null : (selectedLabel ?? this.selectedLabel),
       safeRecoveryCode: clearSafeRecoveryCode
           ? null
           : (safeRecoveryCode ?? this.safeRecoveryCode),
@@ -5199,14 +5400,644 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   int _thumbActive = 0;
   final List<Completer<void>> _thumbWaiters = [];
 
-  /// Folder names known this session (RAM only): folders derived
-  /// from synced documents plus empty folders created/emptied here.
-  /// The server has no folder entity — a folder exists only as the
-  /// encrypted folderName inside document metadata — so an empty
-  /// folder can only be remembered locally for the session, and a
-  /// deleted folder must be removed here too or the next sync would
-  /// resurrect it from stale state. Cleared on sign-out/reset.
+  /// Folder names known this session (RAM only). Used as a fail-closed
+  /// fallback view when a folder fetch fails (offline/401/5xx): the
+  /// local list is kept instead of falsely showing no folders. It is
+  /// NOT a backfill source on an authoritative sync, or a folder
+  /// deleted on another device would be resurrected from here.
+  /// Cleared on sign-out/reset.
   final Set<String> _knownFolders = {};
+
+  /// Server folder entity ids by [safeFolderNameKey] (RAM only, from
+  /// the last successful folder fetch/create). The primary id is the
+  /// oldest entity for the name; extra entities decrypting to the
+  /// same name (cross-device create race) are aliases, merged in the
+  /// UI and cleaned up on sync/rename/delete.
+  final Map<String, String> _safeFolderIdsByKey = {};
+  final Map<String, List<String>> _safeFolderAliasIdsByKey = {};
+
+  bool get _isRemoteSafe =>
+      ref.read(authStateProvider.notifier).isRemoteAuthenticated;
+
+  String _newSafeFolderId() {
+    final bytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-${hex.substring(16, 20)}-'
+        '${hex.substring(20)}';
+  }
+
+  /// Folder metadata encrypted with the Vault+ safe key, same
+  /// CipherString format as document metadata. The server stores
+  /// only this string; the plaintext name never leaves the device.
+  String _encryptSafeFolderMetadata(String name, String safeKey) =>
+      RustCryptoBridge.instance.encryptString(
+        jsonEncode({'v': 1, 'name': name}),
+        safeKey,
+      );
+
+  String? _decryptSafeFolderName(String encryptedMetadata, String safeKey) {
+    try {
+      final plain = RustCryptoBridge.instance.decryptStringAuto(
+        encryptedMetadata,
+        safeKey,
+      );
+      final trimmed = plain.trim();
+      if (trimmed.startsWith('{')) {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          final name = decoded['name']?.toString().trim() ?? '';
+          return name.isEmpty ? null : name;
+        }
+        return null;
+      }
+      // Tolerate a bare-name payload from a future/other client.
+      return trimmed.isEmpty ? null : trimmed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? _canonicalFolderName(String name) {
+    final key = safeFolderNameKey(name);
+    for (final folder in state.folders) {
+      if (safeFolderNameKey(folder) == key) return folder;
+    }
+    return null;
+  }
+
+  /// Rebuilds the id maps from a server folder list. Returns the
+  /// decrypted names (server order = oldest first) and how many rows
+  /// could not be decrypted with the current safe key.
+  ({List<String> names, int undecryptable}) _applySafeFolderRows(
+    List<Map<String, dynamic>> rows,
+    String safeKey,
+  ) {
+    final names = <String>[];
+    var undecryptable = 0;
+    _safeFolderIdsByKey.clear();
+    _safeFolderAliasIdsByKey.clear();
+    _safeLabelIdsByKey.clear();
+    _safeLabelAliasIdsByKey.clear();
+    _labelOrder = const [];
+    for (final row in rows) {
+      final id = row['id']?.toString() ?? '';
+      final encrypted = row['encryptedMetadata']?.toString() ?? '';
+      final name = encrypted.isEmpty
+          ? null
+          : _decryptSafeFolderName(encrypted, safeKey);
+      if (id.isEmpty || name == null) {
+        undecryptable++;
+        continue;
+      }
+      final key = safeFolderNameKey(name);
+      if (_safeFolderIdsByKey.containsKey(key)) {
+        (_safeFolderAliasIdsByKey[key] ??= []).add(id);
+      } else {
+        _safeFolderIdsByKey[key] = id;
+        names.add(name);
+      }
+    }
+    return (names: names, undecryptable: undecryptable);
+  }
+
+  /// Fetches the server folder list and rebuilds the id maps. False
+  /// (with lastError set) on any failure: callers must fail closed
+  /// and keep the local folder list untouched.
+  Future<bool> _refreshSafeFolderIds() async {
+    if (!_isRemoteSafe) return true;
+    if (_failIfRemoteSessionExpired()) return false;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    try {
+      final auth = ref.read(authStateProvider.notifier);
+      final rows = await _withSessionRefresh(auth.api.listSafeFolders);
+      final applied = _applySafeFolderRows(rows, safeKey);
+      if (applied.undecryptable > 0) {
+        state = state.copyWith(lastError: 'safe_folder_sync_failed');
+        return false;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Vault+ folder fetch failed: $e');
+      state = state.copyWith(lastError: 'safe_folder_sync_failed');
+      return false;
+    }
+  }
+
+  /// Ensures a server folder entity exists for [name] so the folder
+  /// persists even when empty. Local/offline-sandbox accounts have no
+  /// server, so this is a no-op success there. False (lastError set)
+  /// when the entity could not be created/confirmed remotely.
+  Future<bool> _ensureSafeFolderEntity(String name) async {
+    final key = safeFolderNameKey(name);
+    if (_safeFolderIdsByKey.containsKey(key)) return true;
+    if (!_isRemoteSafe) return true;
+    if (_failIfRemoteSessionExpired()) return false;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    try {
+      final auth = ref.read(authStateProvider.notifier);
+      final id = _newSafeFolderId();
+      final created = await _withSessionRefresh(
+        () => auth.api.createSafeFolder(
+          id: id,
+          encryptedMetadata: _encryptSafeFolderMetadata(name.trim(), safeKey),
+        ),
+      );
+      _safeFolderIdsByKey[key] = created['id']?.toString() ?? id;
+      return true;
+    } catch (e) {
+      debugPrint('Vault+ folder create failed: $e');
+      state = state.copyWith(lastError: 'safe_folder_sync_failed');
+      return false;
+    }
+  }
+
+  /// Deletes the server entities (primary + aliases) for [key]. A 404
+  /// counts as success (already gone, e.g. deleted on another
+  /// device). Ids that fail stay in the maps so a retry can finish.
+  Future<bool> _deleteSafeFolderEntities(String key) async {
+    final ids = <String>[
+      ?_safeFolderIdsByKey[key],
+      ...?_safeFolderAliasIdsByKey[key],
+    ];
+    if (ids.isEmpty || !_isRemoteSafe) return true;
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    final remaining = <String>[];
+    for (final id in ids) {
+      try {
+        await _withSessionRefresh(() => auth.api.deleteSafeFolder(id));
+      } on ApiException catch (e) {
+        if (e.statusCode != 404) remaining.add(id);
+      } catch (_) {
+        remaining.add(id);
+      }
+    }
+    if (remaining.isEmpty) {
+      _safeFolderIdsByKey.remove(key);
+      _safeFolderAliasIdsByKey.remove(key);
+      return true;
+    }
+    _safeFolderIdsByKey[key] = remaining.first;
+    if (remaining.length > 1) {
+      _safeFolderAliasIdsByKey[key] = remaining.sublist(1);
+    } else {
+      _safeFolderAliasIdsByKey.remove(key);
+    }
+    state = state.copyWith(lastError: 'safe_folder_sync_failed');
+    return false;
+  }
+
+  /// Server label entity ids by label key (RAM only), same model as
+  /// folders. [_labelOrder] is the user's label-row order, persisted
+  /// encrypted on the server (preferences blob) or locally in the
+  /// offline sandbox.
+  final Map<String, String> _safeLabelIdsByKey = {};
+  final Map<String, List<String>> _safeLabelAliasIdsByKey = {};
+  List<String> _labelOrder = const [];
+  static const _localLabelOrderKey = 'ov_vault_plus_label_order';
+
+  String _encryptSafeLabelMetadata(SafeLabel label, String safeKey) =>
+      RustCryptoBridge.instance.encryptString(
+        jsonEncode({'v': 1, 'name': label.name, 'color': label.colorValue}),
+        safeKey,
+      );
+
+  SafeLabel? _decryptSafeLabel(String encryptedMetadata, String safeKey) {
+    try {
+      final plain = RustCryptoBridge.instance.decryptStringAuto(
+        encryptedMetadata,
+        safeKey,
+      );
+      return SafeLabel.fromJson(jsonDecode(plain));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  SafeLabel? _canonicalLabel(String name) {
+    final key = name.trim().toLowerCase();
+    for (final label in state.labels) {
+      if (label.key == key) return label;
+    }
+    return null;
+  }
+
+  ({List<SafeLabel> labels, int undecryptable}) _applySafeLabelRows(
+    List<Map<String, dynamic>> rows,
+    String safeKey,
+  ) {
+    final labels = <SafeLabel>[];
+    var undecryptable = 0;
+    _safeLabelIdsByKey.clear();
+    _safeLabelAliasIdsByKey.clear();
+    for (final row in rows) {
+      final id = row['id']?.toString() ?? '';
+      final encrypted = row['encryptedMetadata']?.toString() ?? '';
+      final label = encrypted.isEmpty
+          ? null
+          : _decryptSafeLabel(encrypted, safeKey);
+      if (id.isEmpty || label == null) {
+        undecryptable++;
+        continue;
+      }
+      if (_safeLabelIdsByKey.containsKey(label.key)) {
+        (_safeLabelAliasIdsByKey[label.key] ??= []).add(id);
+      } else {
+        _safeLabelIdsByKey[label.key] = id;
+        labels.add(label);
+      }
+    }
+    return (labels: labels, undecryptable: undecryptable);
+  }
+
+  Future<bool> _refreshSafeLabelIds() async {
+    if (!_isRemoteSafe) return true;
+    if (_failIfRemoteSessionExpired()) return false;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    try {
+      final auth = ref.read(authStateProvider.notifier);
+      final rows = await _withSessionRefresh(auth.api.listSafeLabels);
+      final applied = _applySafeLabelRows(rows, safeKey);
+      if (applied.undecryptable > 0) {
+        state = state.copyWith(lastError: 'safe_label_sync_failed');
+        return false;
+      }
+      return true;
+    } catch (e) {
+      debugPrint('Vault+ label fetch failed: $e');
+      state = state.copyWith(lastError: 'safe_label_sync_failed');
+      return false;
+    }
+  }
+
+  Future<bool> _ensureSafeLabelEntity(SafeLabel label) async {
+    if (_safeLabelIdsByKey.containsKey(label.key)) return true;
+    if (!_isRemoteSafe) return true;
+    if (_failIfRemoteSessionExpired()) return false;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    try {
+      final auth = ref.read(authStateProvider.notifier);
+      final id = _newSafeFolderId();
+      final created = await _withSessionRefresh(
+        () => auth.api.createSafeLabel(
+          id: id,
+          encryptedMetadata: _encryptSafeLabelMetadata(label, safeKey),
+        ),
+      );
+      _safeLabelIdsByKey[label.key] = created['id']?.toString() ?? id;
+      return true;
+    } catch (e) {
+      debugPrint('Vault+ label create failed: $e');
+      state = state.copyWith(lastError: 'safe_label_sync_failed');
+      return false;
+    }
+  }
+
+  Future<bool> _deleteSafeLabelEntities(String key) async {
+    final ids = <String>[
+      ?_safeLabelIdsByKey[key],
+      ...?_safeLabelAliasIdsByKey[key],
+    ];
+    if (ids.isEmpty || !_isRemoteSafe) return true;
+    if (_failIfRemoteSessionExpired()) return false;
+    final auth = ref.read(authStateProvider.notifier);
+    final remaining = <String>[];
+    for (final id in ids) {
+      try {
+        await _withSessionRefresh(() => auth.api.deleteSafeLabel(id));
+      } on ApiException catch (e) {
+        if (e.statusCode != 404) remaining.add(id);
+      } catch (_) {
+        remaining.add(id);
+      }
+    }
+    if (remaining.isEmpty) {
+      _safeLabelIdsByKey.remove(key);
+      _safeLabelAliasIdsByKey.remove(key);
+      return true;
+    }
+    _safeLabelIdsByKey[key] = remaining.first;
+    if (remaining.length > 1) {
+      _safeLabelAliasIdsByKey[key] = remaining.sublist(1);
+    } else {
+      _safeLabelAliasIdsByKey.remove(key);
+    }
+    state = state.copyWith(lastError: 'safe_label_sync_failed');
+    return false;
+  }
+
+  /// Persists the label-row order: encrypted preferences blob on the
+  /// server, SharedPreferences in the local sandbox. False on remote
+  /// failure (callers roll back so the UI never fakes persistence).
+  Future<bool> _saveLabelOrder() async {
+    if (!_isRemoteSafe) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_localLabelOrderKey, jsonEncode(_labelOrder));
+      } catch (_) {}
+      return true;
+    }
+    if (_failIfRemoteSessionExpired()) return false;
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    try {
+      final auth = ref.read(authStateProvider.notifier);
+      final encrypted = RustCryptoBridge.instance.encryptString(
+        jsonEncode({'v': 1, 'labelOrder': _labelOrder}),
+        safeKey,
+      );
+      await _withSessionRefresh(
+        () => auth.api.updateSafePreferences(encrypted),
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Vault+ label order save failed: $e');
+      state = state.copyWith(lastError: 'safe_label_sync_failed');
+      return false;
+    }
+  }
+
+  Future<void> _loadLocalLabelOrder() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_localLabelOrderKey);
+      if (raw == null) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        _labelOrder = [for (final e in decoded) e.toString()];
+        state = state.copyWith(
+          labels: mergeSafeLabels(
+            knownLabels: state.labels,
+            order: _labelOrder,
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  /// Registered by VaultPlusScreen: closes search mode on system
+  /// back. Returns true when it consumed the back press.
+  bool Function()? onBackPressed;
+
+  void setSelectedLabel(String? label) {
+    state = label == null
+        ? state.copyWith(clearLabel: true)
+        : state.copyWith(selectedLabel: label);
+  }
+
+  /// Creates a label (server entity first when remote). Duplicate
+  /// names (case-insensitive) return the existing label.
+  Future<SafeLabel?> createLabel(String name, int colorValue) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return null;
+    final existing = _canonicalLabel(clean);
+    if (existing != null) return existing;
+    final label = SafeLabel(name: clean, colorValue: colorValue);
+    if (!await _ensureSafeLabelEntity(label)) return null;
+    _labelOrder = [..._labelOrder, clean];
+    state = state.copyWith(
+      labels: mergeSafeLabels(
+        knownLabels: [...state.labels, label],
+        order: _labelOrder,
+      ),
+      clearError: true,
+    );
+    if (!await _saveLabelOrder()) {
+      // Label exists; only its row position may not persist. Keep it
+      // visible and surface the error instead of dropping it.
+      return label;
+    }
+    return label;
+  }
+
+  /// Assigns/unassigns [label] on a document, syncing the encrypted
+  /// document metadata. Reverts locally on failure.
+  Future<bool> toggleDocumentLabel(String docId, SafeLabel label) async {
+    final doc = _docById(docId);
+    if (doc == null) return false;
+    final assigned = doc.labels.any((l) => l.key == label.key);
+    if (!assigned && !await _ensureSafeLabelEntity(label)) return false;
+    final updated = doc.copyWith(
+      labels: assigned
+          ? doc.labels.where((l) => l.key != label.key).toList()
+          : [...doc.labels, label],
+    );
+    _replaceLocalDoc(updated);
+    if (_canonicalLabel(label.name) == null) {
+      state = state.copyWith(
+        labels: mergeSafeLabels(
+          knownLabels: [...state.labels, label],
+          order: _labelOrder,
+        ),
+      );
+    }
+    final ok = await _syncSafeDocumentMetadata(updated);
+    if (!ok && _docById(docId) != null) _replaceLocalDoc(doc);
+    return ok;
+  }
+
+  /// Renames/recolours a label: entity first, then every assigned
+  /// document's encrypted metadata. Partial failure keeps both
+  /// labels listed; documents are never deleted.
+  Future<bool> renameLabel(
+    String oldName,
+    String newName,
+    int colorValue,
+  ) async {
+    final clean = newName.trim();
+    if (clean.isEmpty) return false;
+    final oldKey = oldName.trim().toLowerCase();
+    final duplicate = state.labels.any(
+      (l) => l.key != oldKey && l.key == clean.toLowerCase(),
+    );
+    if (duplicate) {
+      state = state.copyWith(lastError: 'safe_label_duplicate');
+      return false;
+    }
+    final newLabel = SafeLabel(name: clean, colorValue: colorValue);
+    if (_isRemoteSafe) {
+      if (_failIfRemoteSessionExpired()) return false;
+      final safeKey = _safeKeyB64;
+      if (safeKey == null) {
+        state = state.copyWith(lastError: 'safe_locked');
+        return false;
+      }
+      if (!_safeLabelIdsByKey.containsKey(oldKey) &&
+          !await _refreshSafeLabelIds()) {
+        return false;
+      }
+      final primaryId = _safeLabelIdsByKey[oldKey];
+      if (primaryId == null) {
+        if (!await _ensureSafeLabelEntity(newLabel)) return false;
+      } else {
+        try {
+          final auth = ref.read(authStateProvider.notifier);
+          await _withSessionRefresh(
+            () => auth.api.updateSafeLabel(
+              id: primaryId,
+              encryptedMetadata: _encryptSafeLabelMetadata(newLabel, safeKey),
+            ),
+          );
+        } catch (e) {
+          debugPrint('Vault+ label rename failed: $e');
+          state = state.copyWith(lastError: 'safe_label_sync_failed');
+          return false;
+        }
+        _safeLabelIdsByKey
+          ..remove(oldKey)
+          ..[newLabel.key] = primaryId;
+        final aliases = _safeLabelAliasIdsByKey.remove(oldKey);
+        if (aliases != null) {
+          _safeLabelAliasIdsByKey[newLabel.key] = aliases;
+        }
+      }
+    }
+    final affected = [
+      for (final d in state.documents)
+        if (d.labels.any((l) => l.key == oldKey)) d,
+    ];
+    _labelOrder = [
+      for (final n in _labelOrder)
+        if (n.trim().toLowerCase() == oldKey) clean else n,
+    ];
+    state = state.copyWith(
+      labels: mergeSafeLabels(
+        knownLabels: [
+          for (final l in state.labels)
+            if (l.key == oldKey) newLabel else l,
+        ],
+        order: _labelOrder,
+      ),
+      documents: [
+        for (final d in state.documents)
+          d.copyWith(
+            labels: [
+              for (final l in d.labels)
+                if (l.key == oldKey) newLabel else l,
+            ],
+          ),
+      ],
+      selectedLabel: state.selectedLabel?.trim().toLowerCase() == oldKey
+          ? clean
+          : state.selectedLabel,
+      clearError: true,
+    );
+    var allOk = true;
+    for (final doc in affected) {
+      final updated = doc.copyWith(
+        labels: [
+          for (final l in doc.labels)
+            if (l.key == oldKey) newLabel else l,
+        ],
+      );
+      final ok = await _syncSafeDocumentMetadata(updated);
+      if (!ok) {
+        allOk = false;
+        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
+      }
+    }
+    if (!allOk) {
+      state = state.copyWith(
+        labels: mergeSafeLabels(
+          knownLabels: [
+            ...state.labels,
+            SafeLabel(name: oldName, colorValue: colorValue),
+          ],
+          order: _labelOrder,
+        ),
+      );
+    }
+    await _saveLabelOrder();
+    return allOk;
+  }
+
+  /// Deletes a label: assignments are removed from documents first
+  /// (documents themselves are never deleted), then the entity.
+  /// Partial failure keeps the label listed for retry.
+  Future<bool> deleteLabel(String name) async {
+    final key = name.trim().toLowerCase();
+    if (_isRemoteSafe) {
+      if (_failIfRemoteSessionExpired()) return false;
+      if (_safeKeyB64 == null) {
+        state = state.copyWith(lastError: 'safe_locked');
+        return false;
+      }
+      if (!_safeLabelIdsByKey.containsKey(key) &&
+          !await _refreshSafeLabelIds()) {
+        return false;
+      }
+    }
+    final affected = [
+      for (final d in state.documents)
+        if (d.labels.any((l) => l.key == key)) d,
+    ];
+    var allOk = true;
+    for (final doc in affected) {
+      final updated = doc.copyWith(
+        labels: doc.labels.where((l) => l.key != key).toList(),
+      );
+      _replaceLocalDoc(updated);
+      final ok = await _syncSafeDocumentMetadata(updated);
+      if (!ok) {
+        allOk = false;
+        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
+      }
+    }
+    if (!allOk) return false;
+    if (_isRemoteSafe && !await _deleteSafeLabelEntities(key)) {
+      return false;
+    }
+    _labelOrder = [
+      for (final n in _labelOrder)
+        if (n.trim().toLowerCase() != key) n,
+    ];
+    state = state.copyWith(
+      labels: state.labels.where((l) => l.key != key).toList(),
+      clearLabel: state.selectedLabel?.trim().toLowerCase() == key,
+      clearError: true,
+    );
+    await _saveLabelOrder();
+    return true;
+  }
+
+  /// Reorders the label row and persists the order encrypted.
+  /// Rolls back on remote save failure.
+  Future<bool> reorderLabels(List<SafeLabel> ordered) async {
+    final previousOrder = _labelOrder;
+    final previousLabels = state.labels;
+    _labelOrder = [for (final l in ordered) l.name];
+    state = state.copyWith(
+      labels: mergeSafeLabels(knownLabels: ordered, order: _labelOrder),
+    );
+    if (!await _saveLabelOrder()) {
+      _labelOrder = previousOrder;
+      state = state.copyWith(labels: previousLabels);
+      return false;
+    }
+    return true;
+  }
 
   Map<String, dynamic> get _safeKdfConfig => {
     'kdf': _safeKdfType,
@@ -5713,6 +6544,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _passphraseSaltB64 = null;
     _encryptedSafeKey = null;
     _knownFolders.clear();
+    _safeFolderIdsByKey.clear();
+    _safeFolderAliasIdsByKey.clear();
+    _safeLabelIdsByKey.clear();
+    _safeLabelAliasIdsByKey.clear();
+    _labelOrder = const [];
     unawaited(_deleteBiometricBlob());
     state = const VaultPlusState();
     return true;
@@ -6083,6 +6919,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _pinVerifierEnabled = false;
     _safeConfigCapturedAt = null;
     _knownFolders.clear();
+    _safeFolderIdsByKey.clear();
+    _safeFolderAliasIdsByKey.clear();
+    _safeLabelIdsByKey.clear();
+    _safeLabelAliasIdsByKey.clear();
+    _labelOrder = const [];
     unawaited(_deleteBiometricBlob());
     for (final thumb in _thumbCache.values) {
       thumb.fillRange(0, thumb.length, 0);
@@ -6132,6 +6973,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     String? notes,
     String? expiresAt,
     String? sha256Hex,
+    List<SafeLabel> labels = const [],
   }) {
     return jsonEncode({
       'v': 1,
@@ -6151,6 +6993,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       'folderId': ?folderId,
       'isQuickNote': isQuickNote,
       'noteContent': ?noteContent,
+      // User labels live only inside this encrypted metadata.
+      if (labels.isNotEmpty) 'labels': [for (final l in labels) l.toJson()],
     });
   }
 
@@ -6226,6 +7070,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // Local/offline sandbox: there is no server safe to discover,
       // so the local state is authoritative.
       state = state.copyWith(configStatusKnown: true, isCheckingConfig: false);
+      await _loadLocalLabelOrder();
       return true;
     }
     state = state.copyWith(isCheckingConfig: true, clearError: true);
@@ -6303,6 +7148,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         String? thumbKeyB64;
         String? notes;
         String? expiresAt;
+        var docLabels = const <SafeLabel>[];
         if (safeKey != null && row['encryptedMetadata'] != null) {
           try {
             final metaJson = RustCryptoBridge.instance.decryptStringAuto(
@@ -6331,6 +7177,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             thumbKeyB64 = meta['thumbKeyB64']?.toString();
             notes = meta['notes']?.toString();
             expiresAt = meta['expiresAt']?.toString();
+            final rawLabels = meta['labels'];
+            if (rawLabels is List) {
+              docLabels = [for (final e in rawLabels) ?SafeLabel.fromJson(e)];
+            }
           } catch (_) {
             undecryptable++;
           }
@@ -6353,6 +7203,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             hasThumbnail: row['hasThumbnail'] == true,
             notes: notes,
             expiresAt: expiresAt,
+            labels: docLabels,
           ),
         );
       }
@@ -6364,30 +7215,234 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           'could not be decrypted with the current Safe key',
         );
       }
-      // Folders are derived from the synced documents (server truth)
-      // plus folders known this session (empty ones). Never union in
-      // stale state.folders: that resurrected deleted folders.
-      final folders = {..._knownFolders};
-      for (final d in docs) {
-        if (d.folderId != null && d.folderId!.isNotEmpty) {
-          folders.add(d.folderId!);
+      // Folders: server folder entities (empty folders included)
+      // merged with the encrypted folderName in document metadata.
+      // Document-only folders (created before folder entities, or by
+      // an older client) are backfilled as entities here so they
+      // survive being emptied later. Fail closed: if the folder
+      // fetch fails or a row cannot be decrypted, keep the local
+      // folder list (unioned with document folders) instead of
+      // falsely showing none, and report the sync as failed so the
+      // UI can surface it. While locked (no safe key) names cannot
+      // be decrypted, so the previous list is kept as-is.
+      final documentFolderNames = <String>[
+        for (final d in docs)
+          if (d.folderId != null && d.folderId!.trim().isNotEmpty)
+            d.folderId!.trim(),
+      ];
+      var serverFolderNames = <String>[];
+      var foldersAuthoritative = false;
+      var folderSyncFailed = false;
+      if (safeKey != null) {
+        try {
+          final rows = await _withSessionRefresh(auth.api.listSafeFolders);
+          final applied = _applySafeFolderRows(rows, safeKey);
+          serverFolderNames = applied.names;
+          if (applied.undecryptable > 0) {
+            debugPrint(
+              'Vault+ sync: ${applied.undecryptable} folder rows could '
+              'not be decrypted with the current Safe key',
+            );
+            folderSyncFailed = true;
+          } else {
+            foldersAuthoritative = true;
+            // Backfill document-only folders as server entities.
+            final backfill = mergeSafeFolderNames(
+              documentNames: documentFolderNames,
+            );
+            for (final name in backfill) {
+              if (_safeFolderIdsByKey.containsKey(safeFolderNameKey(name))) {
+                continue;
+              }
+              if (await _ensureSafeFolderEntity(name)) {
+                serverFolderNames = [...serverFolderNames, name];
+              } else {
+                folderSyncFailed = true;
+                break;
+              }
+            }
+            // Clean up duplicate entities for the same name (create
+            // race across devices); the merged UI already shows one.
+            for (final key in _safeFolderAliasIdsByKey.keys.toList()) {
+              final aliases = _safeFolderAliasIdsByKey[key] ?? const [];
+              if (aliases.isEmpty) continue;
+              final primary = _safeFolderIdsByKey[key];
+              var allDeleted = true;
+              for (final aliasId in aliases) {
+                try {
+                  await _withSessionRefresh(
+                    () => auth.api.deleteSafeFolder(aliasId),
+                  );
+                } on ApiException catch (e) {
+                  if (e.statusCode != 404) allDeleted = false;
+                } catch (_) {
+                  allDeleted = false;
+                }
+              }
+              if (allDeleted) {
+                _safeFolderAliasIdsByKey.remove(key);
+              } else {
+                // Keep the aliases tracked for rename/delete; the
+                // folder itself is still correct in the UI.
+                if (primary != null) _safeFolderIdsByKey[key] = primary;
+                folderSyncFailed = true;
+              }
+            }
+          }
+        } catch (e) {
+          debugPrint('Vault+ folder sync failed: $e');
+          folderSyncFailed = true;
         }
       }
+      final folders = mergeSafeFolderNames(
+        serverNames: serverFolderNames,
+        documentNames: documentFolderNames,
+        // Authoritative sync: only server + document folders exist,
+        // so a folder deleted on another device disappears here.
+        // Otherwise keep the local view rather than dropping folders
+        // on an offline/auth/unknown error.
+        knownNames: foldersAuthoritative
+            ? const []
+            : {..._knownFolders, ...state.folders},
+      );
+      // Normalize document folder casing to the canonical folder
+      // name so filtering/selection match the merged list.
+      final canonicalByKey = {for (final f in folders) safeFolderNameKey(f): f};
+      final normalizedDocs = <SafeDocumentItem>[
+        for (final d in docs)
+          if (d.folderId != null &&
+              canonicalByKey[safeFolderNameKey(d.folderId!)] != null &&
+              canonicalByKey[safeFolderNameKey(d.folderId!)] != d.folderId)
+            d.copyWith(folderId: canonicalByKey[safeFolderNameKey(d.folderId!)])
+          else
+            d,
+      ];
       _knownFolders
         ..clear()
         ..addAll(folders);
+      // Labels: server entities (empty labels included) merged with
+      // assignments in document metadata; document-only labels are
+      // backfilled as entities. Same fail-closed contract as
+      // folders. The label-row order comes from the encrypted
+      // preferences blob.
+      final documentLabels = <SafeLabel>[
+        for (final d in normalizedDocs) ...d.labels,
+      ];
+      var serverLabels = <SafeLabel>[];
+      var labelsAuthoritative = false;
+      var labelSyncFailed = false;
+      if (safeKey != null) {
+        try {
+          final rows = await _withSessionRefresh(auth.api.listSafeLabels);
+          final applied = _applySafeLabelRows(rows, safeKey);
+          serverLabels = applied.labels;
+          if (applied.undecryptable > 0) {
+            labelSyncFailed = true;
+          } else {
+            labelsAuthoritative = true;
+            for (final label in mergeSafeLabels(
+              documentLabels: documentLabels,
+            )) {
+              if (_safeLabelIdsByKey.containsKey(label.key)) continue;
+              if (await _ensureSafeLabelEntity(label)) {
+                serverLabels = [...serverLabels, label];
+              } else {
+                labelSyncFailed = true;
+                break;
+              }
+            }
+            for (final key in _safeLabelAliasIdsByKey.keys.toList()) {
+              final aliases = _safeLabelAliasIdsByKey[key] ?? const [];
+              var allDeleted = true;
+              for (final aliasId in aliases) {
+                try {
+                  await _withSessionRefresh(
+                    () => auth.api.deleteSafeLabel(aliasId),
+                  );
+                } on ApiException catch (e) {
+                  if (e.statusCode != 404) allDeleted = false;
+                } catch (_) {
+                  allDeleted = false;
+                }
+              }
+              if (allDeleted) {
+                _safeLabelAliasIdsByKey.remove(key);
+              } else {
+                labelSyncFailed = true;
+              }
+            }
+          }
+          final prefs = await _withSessionRefresh(
+            auth.api.fetchSafePreferences,
+          );
+          final encryptedPrefs = prefs?['encryptedMetadata']?.toString();
+          if (encryptedPrefs != null && encryptedPrefs.isNotEmpty) {
+            final decoded = jsonDecode(
+              RustCryptoBridge.instance.decryptStringAuto(
+                encryptedPrefs,
+                safeKey,
+              ),
+            );
+            final order = decoded is Map ? decoded['labelOrder'] : null;
+            if (order is List) {
+              _labelOrder = [for (final e in order) e.toString()];
+            }
+          }
+        } catch (e) {
+          debugPrint('Vault+ label sync failed: $e');
+          labelSyncFailed = true;
+        }
+      }
+      final labels = mergeSafeLabels(
+        serverLabels: serverLabels,
+        documentLabels: documentLabels,
+        knownLabels: labelsAuthoritative ? const [] : state.labels,
+        order: _labelOrder,
+      );
+      final canonicalLabelByKey = {for (final l in labels) l.key: l};
+      final labelledDocs = <SafeDocumentItem>[
+        for (final d in normalizedDocs)
+          d.copyWith(
+            labels: [for (final l in d.labels) canonicalLabelByKey[l.key] ?? l],
+          ),
+      ];
+      final selectedLabel = state.selectedLabel;
+      final canonicalSelectedLabel = selectedLabel == null
+          ? null
+          : canonicalLabelByKey[selectedLabel.trim().toLowerCase()]?.name;
+      // Preserve the selected folder; canonicalize its casing, and
+      // clear it only when an authoritative sync proves it is gone.
+      final selected = state.selectedFolder;
+      final canonicalSelected = selected == null
+          ? null
+          : canonicalByKey[safeFolderNameKey(selected)];
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
         isCheckingConfig: false,
-        documents: docs,
-        folders: folders.toList(growable: false),
+        documents: labelledDocs,
+        folders: folders,
+        labels: labels,
+        selectedLabel: canonicalSelectedLabel ?? selectedLabel,
+        clearLabel:
+            labelsAuthoritative &&
+            selectedLabel != null &&
+            canonicalSelectedLabel == null,
+        selectedFolder: canonicalSelected ?? selected,
+        clearFolder:
+            foldersAuthoritative &&
+            selected != null &&
+            canonicalSelected == null,
+        lastError: folderSyncFailed
+            ? 'safe_folder_sync_failed'
+            : (labelSyncFailed ? 'safe_label_sync_failed' : null),
+        clearError: !folderSyncFailed && !labelSyncFailed,
       );
       debugPrint(
         'Vault+ sync timing: items=${docs.length} '
         'totalMs=${syncWatch.elapsedMilliseconds}',
       );
-      return true;
+      return !folderSyncFailed && !labelSyncFailed;
     } catch (e) {
       // Unknown stays unknown: keep configStatusKnown/isConfigured
       // as they were so the UI retries instead of offering setup.
@@ -6427,6 +7482,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         category: category,
       );
       return state.documents.first;
+    }
+    // A document landing in a folder needs the folder entity to
+    // exist server-side, or emptying the folder later would delete
+    // it. Fail closed before uploading anything.
+    final targetFolder = folderId ?? state.selectedFolder;
+    if (targetFolder != null &&
+        targetFolder.trim().isNotEmpty &&
+        !await _ensureSafeFolderEntity(
+          _canonicalFolderName(targetFolder) ?? targetFolder.trim(),
+        )) {
+      return null;
     }
     String? createdDocId;
     try {
@@ -6595,12 +7661,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  void toggleFavoriteDocument(String id) {
-    state = state.copyWith(
-      documents: state.documents
-          .map((d) => d.id == id ? d.copyWith(isFavorite: !d.isFavorite) : d)
-          .toList(growable: false),
-    );
+  Future<bool> toggleFavoriteDocument(String id) async {
+    final doc = _docById(id);
+    if (doc == null) return false;
+    final updated = doc.copyWith(isFavorite: !doc.isFavorite);
+    _replaceLocalDoc(updated);
+    final ok = await _syncSafeDocumentMetadata(updated);
+    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
+    return ok;
   }
 
   /// Group 15 note/folder metadata sync.
@@ -6657,6 +7725,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         thumbKeyB64: updated.thumbKeyB64,
         notes: updated.notes,
         expiresAt: updated.expiresAt,
+        labels: updated.labels,
       );
       final encMeta = RustCryptoBridge.instance.encryptString(
         metaJson,
@@ -6709,12 +7778,39 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   Future<bool> moveDocumentToFolder(String id, String? folderId) async {
     final doc = _docById(id);
     if (doc == null) return false;
-    if (doc.folderId == folderId) return true;
-    final updated = folderId == null
+    // Canonicalize casing against the known folder list.
+    final target = folderId == null || folderId.trim().isEmpty
+        ? null
+        : (_canonicalFolderName(folderId) ?? folderId.trim());
+    if (doc.folderId == target) return true;
+    // The target folder must exist as a server entity before the
+    // document lands in it, and the source folder must too when this
+    // is its last document — otherwise emptying it would delete it.
+    // Fail closed: on error the document does not move.
+    if (target != null && !await _ensureSafeFolderEntity(target)) {
+      return false;
+    }
+    final source = doc.folderId;
+    if (source != null &&
+        safeFolderNameKey(source) !=
+            (target == null ? null : safeFolderNameKey(target)) &&
+        state.documents.where((d) => d.folderId == source).length <= 1 &&
+        !await _ensureSafeFolderEntity(source)) {
+      return false;
+    }
+    final updated = target == null
         ? doc.copyWith(clearFolder: true)
-        : doc.copyWith(folderId: folderId);
-    if (folderId != null && folderId.isNotEmpty) {
-      _knownFolders.add(folderId);
+        : doc.copyWith(folderId: target);
+    if (target != null) {
+      _knownFolders.add(target);
+      if (_canonicalFolderName(target) == null) {
+        state = state.copyWith(
+          folders: mergeSafeFolderNames(
+            serverNames: state.folders,
+            knownNames: [target],
+          ),
+        );
+      }
     }
     _replaceLocalDoc(updated);
     final ok = await _syncSafeDocumentMetadata(updated);
@@ -6756,39 +7852,129 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     );
   }
 
-  String? createFolder(String name) {
+  /// Creates a Vault+ folder. Remote accounts create the encrypted
+  /// server entity first and only show the folder once the server
+  /// confirms it, so an offline/auth failure never fakes a persisted
+  /// folder (returns null, lastError set). Local/offline-sandbox
+  /// accounts keep the session-only folder as before. Creating a
+  /// name that already exists returns the existing folder.
+  Future<String?> createFolder(String name) async {
     final clean = name.trim();
     if (clean.isEmpty) return null;
-    for (final f in state.folders) {
-      if (f.toLowerCase() == clean.toLowerCase()) return f;
+    final existing = _canonicalFolderName(clean);
+    if (existing != null) {
+      // A document-only folder gains its server entity now; if that
+      // fails but documents already carry the name, the folder still
+      // exists via them, so returning it is truthful.
+      final ensured = await _ensureSafeFolderEntity(existing);
+      final hasDocuments = state.documents.any((d) => d.folderId == existing);
+      if (!ensured && !hasDocuments) return null;
+      return existing;
     }
+    if (!await _ensureSafeFolderEntity(clean)) return null;
     _knownFolders.add(clean);
-    state = state.copyWith(folders: [...state.folders, clean]);
+    state = state.copyWith(
+      folders: mergeSafeFolderNames(
+        serverNames: state.folders,
+        knownNames: [clean],
+      ),
+      clearError: true,
+    );
     return clean;
   }
 
-  /// Renames a folder and syncs every contained document's encrypted
-  /// metadata. Partial failure keeps already-synced documents on the
-  /// new name, reverts the rest, lists both names and sets lastError.
+  /// Renames a folder: the encrypted server entity first (fail
+  /// closed, no local change on error), then every contained
+  /// document's encrypted metadata. Partial document failure keeps
+  /// already-synced documents on the new name, reverts the rest,
+  /// lists both names and sets lastError; the old name is backfilled
+  /// as an entity on the next sync from the remaining documents.
   Future<bool> renameFolder(String oldName, String newName) async {
     final clean = newName.trim();
-    if (clean.isEmpty || clean == oldName) return false;
+    if (clean.isEmpty) return false;
+    if (clean == oldName) return true;
     final duplicate = state.folders.any(
-      (f) => f != oldName && f.toLowerCase() == clean.toLowerCase(),
+      (f) =>
+          safeFolderNameKey(f) != safeFolderNameKey(oldName) &&
+          safeFolderNameKey(f) == safeFolderNameKey(clean),
     );
-    if (duplicate) return false;
+    if (duplicate) {
+      state = state.copyWith(lastError: 'safe_folder_duplicate');
+      return false;
+    }
     final affected = [
       for (final d in state.documents)
         if (d.folderId == oldName) d,
     ];
+    if (_isRemoteSafe) {
+      if (_failIfRemoteSessionExpired()) return false;
+      final safeKey = _safeKeyB64;
+      if (safeKey == null) {
+        state = state.copyWith(lastError: 'safe_locked');
+        return false;
+      }
+      final oldKey = safeFolderNameKey(oldName);
+      // Refresh ids if this session has not fetched folders yet, so
+      // a document-only folder is not duplicated under the new name.
+      if (!_safeFolderIdsByKey.containsKey(oldKey) &&
+          !await _refreshSafeFolderIds()) {
+        return false;
+      }
+      final primaryId = _safeFolderIdsByKey[oldKey];
+      if (primaryId == null) {
+        // Truly document-only: create the entity under the new name.
+        if (!await _ensureSafeFolderEntity(clean)) return false;
+      } else {
+        // Remove duplicate alias entities first; if that fails,
+        // abort before renaming so the old name cannot reappear.
+        final aliases = _safeFolderAliasIdsByKey[oldKey] ?? const <String>[];
+        if (aliases.isNotEmpty) {
+          final auth = ref.read(authStateProvider.notifier);
+          for (final aliasId in aliases) {
+            try {
+              await _withSessionRefresh(
+                () => auth.api.deleteSafeFolder(aliasId),
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 404) {
+                state = state.copyWith(lastError: 'safe_folder_sync_failed');
+                return false;
+              }
+            } catch (_) {
+              state = state.copyWith(lastError: 'safe_folder_sync_failed');
+              return false;
+            }
+          }
+          _safeFolderAliasIdsByKey.remove(oldKey);
+        }
+        try {
+          final auth = ref.read(authStateProvider.notifier);
+          await _withSessionRefresh(
+            () => auth.api.updateSafeFolder(
+              id: primaryId,
+              encryptedMetadata: _encryptSafeFolderMetadata(clean, safeKey),
+            ),
+          );
+        } catch (e) {
+          debugPrint('Vault+ folder rename failed: $e');
+          state = state.copyWith(lastError: 'safe_folder_sync_failed');
+          return false;
+        }
+        _safeFolderIdsByKey
+          ..remove(oldKey)
+          ..[safeFolderNameKey(clean)] = primaryId;
+      }
+    }
     _knownFolders
       ..remove(oldName)
       ..add(clean);
     state = state.copyWith(
-      folders: [
-        for (final f in state.folders)
-          if (f == oldName) clean else f,
-      ],
+      folders: mergeSafeFolderNames(
+        serverNames: [
+          for (final f in state.folders)
+            if (f == oldName) clean else f,
+        ],
+      ),
       documents: [
         for (final d in state.documents)
           d.folderId == oldName ? d.copyWith(folderId: clean) : d,
@@ -6796,6 +7982,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       selectedFolder: state.selectedFolder == oldName
           ? clean
           : state.selectedFolder,
+      clearError: true,
     );
     var allOk = true;
     for (final doc in affected) {
@@ -6807,17 +7994,39 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
     if (!allOk) {
       _knownFolders.addAll([oldName, clean]);
-      final folders = {...state.folders, oldName, clean}.toList();
-      state = state.copyWith(folders: folders);
+      state = state.copyWith(
+        folders: mergeSafeFolderNames(
+          serverNames: state.folders,
+          knownNames: [oldName, clean],
+        ),
+      );
     }
     return allOk;
   }
 
-  /// Deletes a folder (documents move to root, per Stitch 044) and
-  /// syncs each moved document's encrypted metadata. Partial failure
-  /// keeps synced documents at root, restores the folder for the rest
-  /// and sets lastError.
+  /// Deletes a folder. Contained documents are NOT deleted: they
+  /// become unfiled (root), per the existing UI copy, and each moved
+  /// document's encrypted metadata is synced first. Only then is the
+  /// server folder entity deleted. Partial failure restores the
+  /// folder locally (and the selection) and sets lastError, so the
+  /// user can retry; documents already unfiled stay unfiled.
   Future<bool> deleteFolder(String name) async {
+    final key = safeFolderNameKey(name);
+    final wasSelected = state.selectedFolder == name;
+    if (_isRemoteSafe) {
+      if (_failIfRemoteSessionExpired()) return false;
+      if (_safeKeyB64 == null) {
+        state = state.copyWith(lastError: 'safe_locked');
+        return false;
+      }
+      // Know the entity id before changing anything; fail closed
+      // offline instead of unfiling documents and leaving the
+      // folder to reappear on the next sync.
+      if (!_safeFolderIdsByKey.containsKey(key) &&
+          !await _refreshSafeFolderIds()) {
+        return false;
+      }
+    }
     final affected = [
       for (final d in state.documents)
         if (d.folderId == name) d,
@@ -6829,7 +8038,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         for (final d in state.documents)
           d.folderId == name ? d.copyWith(clearFolder: true) : d,
       ],
-      clearFolder: state.selectedFolder == name,
+      clearFolder: wasSelected,
     );
     var allOk = true;
     for (final doc in affected) {
@@ -6841,11 +8050,22 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         if (_docById(doc.id) != null) _replaceLocalDoc(doc);
       }
     }
-    if (!allOk && !state.folders.contains(name)) {
-      _knownFolders.add(name);
-      state = state.copyWith(folders: [...state.folders, name]);
+    if (allOk && _isRemoteSafe) {
+      allOk = await _deleteSafeFolderEntities(key);
     }
-    return allOk;
+    if (!allOk) {
+      _knownFolders.add(name);
+      state = state.copyWith(
+        folders: mergeSafeFolderNames(
+          serverNames: state.folders,
+          knownNames: [name],
+        ),
+        selectedFolder: wasSelected ? name : state.selectedFolder,
+      );
+      return false;
+    }
+    state = state.copyWith(clearError: true);
+    return true;
   }
 
   void deleteDocument(String id) {
@@ -6862,6 +8082,15 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     if (!auth.isRemoteAuthenticated) {
       deleteDocument(id);
       return true;
+    }
+    // Deleting a folder's last document must not delete the folder:
+    // make sure its server entity exists first (fail closed).
+    final doc = _docById(id);
+    final folder = doc?.folderId;
+    if (folder != null &&
+        state.documents.where((d) => d.folderId == folder).length <= 1 &&
+        !await _ensureSafeFolderEntity(folder)) {
+      return false;
     }
     try {
       await auth.api.deleteSafeItemPermanently(id);

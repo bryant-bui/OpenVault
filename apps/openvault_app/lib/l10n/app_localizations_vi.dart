@@ -2253,7 +2253,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get homeChartTotalScore => 'Tổng điểm';
 
   @override
-  String get homeChartNeedsAction => 'Vấn đề cần xử lý';
+  String get homeChartNeedsAction => 'Vấn đề';
 
   @override
   String get homeChartPeriodWeek => 'Tuần';
@@ -4811,4 +4811,40 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get settingsBuyMeCoffee => 'Mời mình một ly cà phê';
+
+  @override
+  String get sortTitle => 'Sắp xếp';
+
+  @override
+  String get sortByUpdated => 'Ngày cập nhật';
+
+  @override
+  String get sortByName => 'Chữ cái';
+
+  @override
+  String get sortBySequence => 'Số thứ tự';
+
+  @override
+  String get sortByRelevance => 'Liên quan nhất';
+
+  @override
+  String get sortNewestFirst => 'Mới nhất trước';
+
+  @override
+  String get sortOldestFirst => 'Cũ nhất trước';
+
+  @override
+  String get sortNameAscending => 'A–Z';
+
+  @override
+  String get sortNameDescending => 'Z–A';
+
+  @override
+  String get sortAscending => 'Tăng dần';
+
+  @override
+  String get sortDescending => 'Giảm dần';
+
+  @override
+  String get sortDirection => 'Thứ tự';
 }

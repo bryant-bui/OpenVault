@@ -13,6 +13,7 @@ import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
+import '../../core/widgets/list_sort.dart';
 import '../../l10n/app_localizations.dart';
 import '../items/item_shared_widgets.dart';
 
@@ -159,19 +160,23 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
 
     final recentChips = vault.recentSearches;
 
+    final sortChoice = ref.watch(listSortProvider('search'));
     final matchedVault = q.isEmpty
         ? const <VaultItem>[]
-        : _matchVaultItems(vault.activeItems, q);
+        : sortVaultItems(_matchVaultItems(vault.activeItems, q), sortChoice);
     final matchedSafe = (q.isEmpty || !safe.isUnlocked)
         ? const <SafeDocumentItem>[]
-        : safe.documents
-              .where(
-                (d) =>
-                    d.title.toLowerCase().contains(q) ||
-                    (d.folderId ?? '').toLowerCase().contains(q) ||
-                    (d.noteContent ?? '').toLowerCase().contains(q),
-              )
-              .toList(growable: false);
+        : sortSafeDocuments(
+            safe.documents
+                .where(
+                  (d) =>
+                      d.title.toLowerCase().contains(q) ||
+                      (d.folderId ?? '').toLowerCase().contains(q) ||
+                      (d.noteContent ?? '').toLowerCase().contains(q),
+                )
+                .toList(growable: false),
+            sortChoice,
+          );
 
     return Scaffold(
       // Keyboard overlays instead of resizing: resizing repainted the
@@ -595,8 +600,14 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
       );
     }
 
-    final bestMatch = matchedVault.isNotEmpty ? matchedVault.first : null;
-    final otherMatches = matchedVault.length > 1
+    final sortChoice = ref.watch(listSortProvider('search'));
+    final relevanceMode = sortChoice.field == OvSortField.relevance;
+    final bestMatch = relevanceMode && matchedVault.isNotEmpty
+        ? matchedVault.first
+        : null;
+    final otherMatches = bestMatch == null
+        ? matchedVault
+        : matchedVault.length > 1
         ? matchedVault.sublist(1)
         : const <VaultItem>[];
 
@@ -624,18 +635,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               ),
             ),
             const SizedBox(width: OvSpacing.gutterSm),
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Symbols.sort, size: 15, color: ov.primary),
-                const SizedBox(width: 4),
-                Text(
-                  l10n.searchBestMatch,
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: ov.primary),
-                ),
-              ],
-            ),
+            const OvSortButton(contextKey: 'search', includeRelevance: true),
           ],
         ),
 
@@ -1139,66 +1139,69 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
   Widget _buildOtherMatchRow(VaultItem item, OpenVaultThemeTokens ov) {
     final key = 'other_${item.id}';
     final copied = _copiedKey == key;
-    return InkWell(
-      onTap: () {
-        ref.read(vaultStateProvider.notifier).recordSearchQuery(_query);
-        context.push('/items/detail/${item.id}');
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
-          vertical: OvSpacing.gutterMd,
-        ),
-        child: Row(
-          children: [
-            BrandAvatar(
-              title: item.name,
-              customIconBase64: item.ovIcon,
-              domain: item.primaryDomain,
-              fallbackIcon: item.kind.icon,
-              size: 40,
-            ),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  Text(
-                    item.subtitleL10n(context.l10n),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: ov.onSurfaceVariant),
-                  ),
-                ],
+    return SwipeVaultItemRow(
+      item: item,
+      child: InkWell(
+        onTap: () {
+          ref.read(vaultStateProvider.notifier).recordSearchQuery(_query);
+          context.push('/items/detail/${item.id}');
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Row(
+            children: [
+              BrandAvatar(
+                title: item.name,
+                customIconBase64: item.ovIcon,
+                domain: item.primaryDomain,
+                fallbackIcon: item.kind.icon,
+                size: 40,
               ),
-            ),
-            const SizedBox(width: OvSpacing.gutterSm),
-            Material(
-              color: ov.surfaceContainerLow.withValues(alpha: 0.90),
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () =>
-                    _copyWithFeedback(key, item.name, _secretFor(item)),
-                child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: Icon(
-                    copied ? Symbols.check : Symbols.content_copy,
-                    size: 18,
-                    color: copied ? ov.success : ov.primary,
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      item.subtitleL10n(context.l10n),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: ov.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: OvSpacing.gutterSm),
+              Material(
+                color: ov.surfaceContainerLow.withValues(alpha: 0.90),
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () =>
+                      _copyWithFeedback(key, item.name, _secretFor(item)),
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Icon(
+                      copied ? Symbols.check : Symbols.content_copy,
+                      size: 18,
+                      color: copied ? ov.success : ov.primary,
+                    ),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

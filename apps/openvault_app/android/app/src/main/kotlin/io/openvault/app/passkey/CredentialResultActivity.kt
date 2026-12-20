@@ -193,18 +193,24 @@ class CredentialResultActivity : Activity() {
         val userDisplayName = user?.optString("displayName").orEmpty()
         val userHandle = user?.optString("id").orEmpty()
         val challenge = options.optString("challenge")
-        val origin = PasskeyOriginResolver.resolveWebOrigin(this, callingApp)
-        if (origin == null) {
-            // Native-app caller: no Digital Asset Links verification yet.
-            return createDomError(
-                SecurityError(), "Native-app passkeys not supported yet",
-            )
-        }
-        val host = AutofillSnapshot.normalizeHost(origin)
-        if (rpId.isEmpty() || challenge.isEmpty() ||
-            !OpenVaultCredentialProviderService.hostMatchesRpId(host, rpId)
-        ) {
-            return createDomError(SecurityError(), "Origin does not match rpId")
+        val webOrigin = PasskeyOriginResolver.resolveWebOrigin(this, callingApp)
+        // Web: proceed immediately, exactly as before. Native app:
+        // Digital Asset Links must prove the RP authorizes this
+        // exact package + signing certificate for rpId before any
+        // unlock prompt, fingerprint, or key creation. Fail closed
+        // with SecurityError otherwise; no user override.
+        fun proceed(origin: String, androidPackageName: String?) {
+        if (androidPackageName == null) {
+            val host = AutofillSnapshot.normalizeHost(origin)
+            if (rpId.isEmpty() || challenge.isEmpty() ||
+                !OpenVaultCredentialProviderService.hostMatchesRpId(host, rpId)
+            ) {
+                return createDomError(
+                    SecurityError(), "Origin does not match rpId",
+                )
+            }
+        } else if (challenge.isEmpty()) {
+            return createDomError(SecurityError(), "Missing challenge")
         }
         val algs = options.optJSONArray("pubKeyCredParams")
         var es256 = false
@@ -274,6 +280,7 @@ class CredentialResultActivity : Activity() {
                     }
                     val clientData = PasskeyCrypto.clientDataJson(
                         "webauthn.create", challenge, origin,
+                        androidPackageName,
                     )
                     val authData = PasskeyCrypto.authenticatorData(
                         rpId, 0, credentialId, keyPair.public as ECPublicKey,
@@ -314,6 +321,23 @@ class CredentialResultActivity : Activity() {
                 }
             }
         })
+        }
+        if (webOrigin != null) {
+            proceed(webOrigin, null)
+        } else {
+            verifyNativeCaller(
+                rpId, callingApp,
+                onVerified = { caller ->
+                    proceed(caller.origin, caller.packageName)
+                },
+                onRejected = {
+                    createDomError(
+                        SecurityError(),
+                        "App is not associated with $rpId",
+                    )
+                },
+            )
+        }
     }
 
     // -- passkey get ---------------------------------------------------
@@ -341,17 +365,22 @@ class CredentialResultActivity : Activity() {
             .getOrNull() ?: return getDomError(NotSupportedError(), "Bad options")
         val rpId = options.optString("rpId").lowercase()
         val challenge = options.optString("challenge")
-        val origin = PasskeyOriginResolver.resolveWebOrigin(this, callingApp)
-        if (origin == null) {
-            return getDomError(
-                SecurityError(), "Native-app passkeys not supported yet",
-            )
-        }
-        val host = AutofillSnapshot.normalizeHost(origin)
-        if (rpId.isEmpty() || challenge.isEmpty() ||
-            !OpenVaultCredentialProviderService.hostMatchesRpId(host, rpId)
-        ) {
-            return getDomError(SecurityError(), "Origin does not match rpId")
+        val webOrigin = PasskeyOriginResolver.resolveWebOrigin(this, callingApp)
+        // Same split as create: web proceeds immediately; native
+        // apps must pass Digital Asset Links verification for this
+        // rpId before unlock/fingerprint/signing. Fail closed.
+        fun proceed(origin: String, androidPackageName: String?) {
+        if (androidPackageName == null) {
+            val host = AutofillSnapshot.normalizeHost(origin)
+            if (rpId.isEmpty() || challenge.isEmpty() ||
+                !OpenVaultCredentialProviderService.hostMatchesRpId(host, rpId)
+            ) {
+                return getDomError(
+                    SecurityError(), "Origin does not match rpId",
+                )
+            }
+        } else if (challenge.isEmpty()) {
+            return getDomError(SecurityError(), "Missing challenge")
         }
         val allowIds = mutableSetOf<String>()
         options.optJSONArray("allowCredentials")?.let { arr ->
@@ -413,6 +442,7 @@ class CredentialResultActivity : Activity() {
                     val signCount = if (error == null) nextCounter else 0
                     val clientData = PasskeyCrypto.clientDataJson(
                         "webauthn.get", challenge, origin,
+                        androidPackageName,
                     )
                     val clientDataHash = PasskeyOriginResolver
                         .selectClientDataDigestInput(
@@ -451,6 +481,68 @@ class CredentialResultActivity : Activity() {
                     setResult(RESULT_OK, result)
                     finish()
                 }
+            }
+        }
+        }
+        if (webOrigin != null) {
+            proceed(webOrigin, null)
+        } else {
+            verifyNativeCaller(
+                rpId, callingApp,
+                onVerified = { caller ->
+                    proceed(caller.origin, caller.packageName)
+                },
+                onRejected = {
+                    getDomError(
+                        SecurityError(),
+                        "App is not associated with $rpId",
+                    )
+                },
+            )
+        }
+    }
+
+    /**
+     * Native-app association check. Runs before runOrShowSheet, so
+     * an unverified app never triggers an unlock or fingerprint
+     * prompt. The window stays transparent while the (usually
+     * cache-hit) check completes: no black/white intermediate
+     * screen. Exactly one fingerprint follows in the verified
+     * flow: the unlock scan when locked (reused for signing), or
+     * one fresh signing scan when already unlocked.
+     */
+    private fun verifyNativeCaller(
+        rpId: String,
+        callingApp: androidx.credentials.provider.CallingAppInfo,
+        onVerified: (PasskeyOriginResolver.NativeCaller) -> Unit,
+        onRejected: () -> Unit,
+    ) {
+        val caller = PasskeyOriginResolver.resolveNativeCaller(callingApp)
+        if (caller == null ||
+            !DigitalAssetLinksVerifier.isValidRpId(rpId)
+        ) {
+            Log.w(TAG, "native caller not identifiable rpId=$rpId")
+            onRejected()
+            return
+        }
+        DigitalAssetLinksVerifier.verifyAsync(
+            rpId, caller.packageName, caller.fingerprints,
+        ) { result ->
+            if (isFinishing || isDestroyed) return@verifyAsync
+            if (result is DigitalAssetLinksVerifier.Result.Verified) {
+                Log.i(
+                    TAG,
+                    "native DAL verified rpId=$rpId " +
+                        "package=${caller.packageName}",
+                )
+                onVerified(caller)
+            } else {
+                Log.w(
+                    TAG,
+                    "native DAL rejected rpId=$rpId " +
+                        "package=${caller.packageName}",
+                )
+                onRejected()
             }
         }
     }

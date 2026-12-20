@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_item_models.dart';
+import '../../core/data/vault_repository.dart';
+import '../../l10n/l10n_ext.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
@@ -499,4 +503,287 @@ DateTime? _tryParseDocDate(String? raw) {
       fg: ov.primary,
     ),
   };
+}
+
+/// Swipe actions on vault item rows (Bùi 2026-12-20), consistent
+/// across Kho/category/folder/search/favourites:
+///  - swipe left→right (startToEnd): "Chuyển thư mục" folder picker
+///  - swipe right→left (endToStart): "Xoá" soft-delete to trash
+///    with confirmation + undo, never permanent.
+/// The row itself never dismisses: state updates remove/move it, and
+/// cancelling leaves it unchanged. A deliberate 35% threshold keeps
+/// the predictive-back edge gesture winning at the screen edge.
+class SwipeVaultItemRow extends ConsumerStatefulWidget {
+  const SwipeVaultItemRow({super.key, required this.item, required this.child});
+
+  final VaultItem item;
+  final Widget child;
+
+  @override
+  ConsumerState<SwipeVaultItemRow> createState() => _SwipeVaultItemRowState();
+}
+
+class _SwipeVaultItemRowState extends ConsumerState<SwipeVaultItemRow> {
+  bool _thresholdBuzzed = false;
+
+  String _t(String vi, String en) =>
+      context.l10n.localeName.startsWith('vi') ? vi : en;
+
+  Widget _background({
+    required Alignment alignment,
+    required Color color,
+    required IconData icon,
+    required String label,
+  }) {
+    return Container(
+      alignment: alignment,
+      padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(OvRadius.lg),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 20),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _moveToFolder() async {
+    final folders = ref.read(vaultStateProvider).folders;
+    final picked = await showItemGlassSheet<Object?>(
+      context: context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Symbols.drive_file_move, color: ctx.ov.primary),
+              const SizedBox(width: OvSpacing.gutterMd),
+              Expanded(
+                child: Text(
+                  _t('Chuyển thư mục', 'Move to folder'),
+                  style: Theme.of(ctx).textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                icon: const Icon(Symbols.close),
+              ),
+            ],
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Symbols.folder_off),
+                  title: Text(_t('Không thư mục', 'No folder')),
+                  trailing: widget.item.folderId == null
+                      ? Icon(Symbols.check, color: ctx.ov.primary)
+                      : null,
+                  onTap: () => Navigator.of(ctx).pop('__none__'),
+                ),
+                for (final folder in folders)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Symbols.folder),
+                    title: Text(
+                      folder.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: widget.item.folderId == folder.id
+                        ? Icon(Symbols.check, color: ctx.ov.primary)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(folder.id),
+                  ),
+                ListTile(
+                  dense: true,
+                  leading: Icon(
+                    Symbols.create_new_folder,
+                    color: ctx.ov.primary,
+                  ),
+                  title: Text(_t('Tạo thư mục mới', 'Create folder')),
+                  onTap: () => Navigator.of(ctx).pop('__create__'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || picked == null) return;
+    final notifier = ref.read(vaultStateProvider.notifier);
+    String? targetId;
+    var clear = false;
+    if (picked == '__none__') {
+      clear = true;
+    } else if (picked == '__create__') {
+      final name = await _promptFolderName();
+      if (!mounted || name == null || name.trim().isEmpty) return;
+      final created = await notifier.syncCreateFolder(name.trim());
+      if (!mounted) return;
+      if (created == null) {
+        _snack(ref.read(vaultStateProvider).syncStatus);
+        return;
+      }
+      targetId = created.id;
+    } else {
+      targetId = picked as String;
+    }
+    if (!clear && targetId == widget.item.folderId) return;
+    if (clear && widget.item.folderId == null) return;
+    final saved = await notifier.syncUpsertItem(
+      widget.item.copyWith(folderId: targetId, clearFolder: clear),
+    );
+    if (!mounted) return;
+    _snack(
+      saved == null
+          ? ref.read(vaultStateProvider).syncStatus
+          : _t('Đã chuyển thư mục', 'Moved to folder'),
+    );
+  }
+
+  Future<String?> _promptFolderName() {
+    final ctrl = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_t('Tạo thư mục', 'Create folder')),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: _t('Tên thư mục', 'Folder name'),
+          ),
+          onSubmitted: (v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(_t('Huỷ', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text),
+            child: Text(_t('Tạo', 'Create')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _delete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(_t('Xoá mục này?', 'Delete this item?')),
+        content: Text(
+          _t(
+            '"${widget.item.name}" sẽ vào Thùng rác, khôi phục được.',
+            '"${widget.item.name}" moves to Trash and can be restored.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(_t('Huỷ', 'Cancel')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(_t('Xoá', 'Delete')),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    final notifier = ref.read(vaultStateProvider.notifier);
+    final ok = await notifier.syncSoftDelete(widget.item.id);
+    if (!mounted) return;
+    if (!ok) {
+      _snack(ref.read(vaultStateProvider).syncStatus);
+      return;
+    }
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(_t('Đã chuyển vào Thùng rác', 'Moved to Trash')),
+          action: SnackBarAction(
+            label: _t('Hoàn tác', 'Undo'),
+            onPressed: () => notifier.syncRestore(widget.item.id),
+          ),
+        ),
+      );
+  }
+
+  void _snack(String message) {
+    if (!mounted || message.isEmpty) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Dismissible(
+      key: ValueKey('swipe-${widget.item.id}'),
+      dismissThresholds: const {
+        DismissDirection.startToEnd: 0.35,
+        DismissDirection.endToStart: 0.35,
+      },
+      movementDuration: const Duration(milliseconds: 220),
+      background: _background(
+        alignment: Alignment.centerLeft,
+        color: ov.primaryContainer,
+        icon: Symbols.drive_file_move,
+        label: _t('Chuyển thư mục', 'Move to folder'),
+      ),
+      secondaryBackground: _background(
+        alignment: Alignment.centerRight,
+        color: ov.error,
+        icon: Symbols.delete,
+        label: _t('Xoá', 'Delete'),
+      ),
+      onUpdate: (details) {
+        if (details.progress >= 0.35 && !_thresholdBuzzed) {
+          _thresholdBuzzed = true;
+          HapticFeedback.mediumImpact();
+        } else if (details.progress < 0.2) {
+          _thresholdBuzzed = false;
+        }
+      },
+      confirmDismiss: (direction) async {
+        HapticFeedback.mediumImpact();
+        if (direction == DismissDirection.startToEnd) {
+          await _moveToFolder();
+        } else {
+          await _delete();
+        }
+        // Never dismiss the row itself: list state owns removal.
+        return false;
+      },
+      child: widget.child,
+    );
+  }
 }

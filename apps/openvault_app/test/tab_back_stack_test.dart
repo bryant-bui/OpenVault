@@ -48,6 +48,67 @@ void main() {
     expect(TabBackStack.backTarget(MainTab.items), MainTab.home);
   });
 
+  test('back inside a Vault+ folder closes the folder first', () {
+    expect(
+      shouldCloseVaultPlusFolder(
+        tab: MainTab.vaultPlus,
+        isUnlocked: true,
+        selectedFolder: 'ID Studen',
+      ),
+      isTrue,
+    );
+    // Root list, locked Vault+, and other tabs keep tab-history back.
+    expect(
+      shouldCloseVaultPlusFolder(
+        tab: MainTab.vaultPlus,
+        isUnlocked: true,
+        selectedFolder: null,
+      ),
+      isFalse,
+    );
+    expect(
+      shouldCloseVaultPlusFolder(
+        tab: MainTab.vaultPlus,
+        isUnlocked: false,
+        selectedFolder: 'ID Studen',
+      ),
+      isFalse,
+    );
+    expect(
+      shouldCloseVaultPlusFolder(
+        tab: MainTab.home,
+        isUnlocked: true,
+        selectedFolder: 'ID Studen',
+      ),
+      isFalse,
+    );
+  });
+
+  test('Vault+ back reverses one level: search, folder, label, tab', () {
+    VaultPlusBackAction action({
+      bool search = false,
+      String? label,
+      String? folder,
+      bool unlocked = true,
+      MainTab tab = MainTab.vaultPlus,
+    }) => vaultPlusBackAction(
+      tab: tab,
+      isUnlocked: unlocked,
+      searchActive: search,
+      selectedLabel: label,
+      selectedFolder: folder,
+    );
+    expect(
+      action(search: true, label: 'A', folder: 'F'),
+      VaultPlusBackAction.closeSearch,
+    );
+    expect(action(label: 'A', folder: 'F'), VaultPlusBackAction.closeFolder);
+    expect(action(label: 'A'), VaultPlusBackAction.clearLabel);
+    expect(action(), VaultPlusBackAction.none);
+    expect(action(folder: 'F', unlocked: false), VaultPlusBackAction.none);
+    expect(action(folder: 'F', tab: MainTab.home), VaultPlusBackAction.none);
+  });
+
   test('unrecorded arrival falls back to Home instead of exiting', () {
     expect(TabBackStack.backTarget(MainTab.vaultPlus), MainTab.home);
     TabBackStack.visit(MainTab.home); // arrival via back

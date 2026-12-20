@@ -999,7 +999,7 @@
   "homeSecurityVault": "Kho bảo mật",
   "homeTapTheChartForDetails": "Chạm biểu đồ để xem chi tiết",
   "homeChartTotalScore": "Tổng điểm",
-  "homeChartNeedsAction": "Vấn đề cần xử lý",
+  "homeChartNeedsAction": "Vấn đề",
   "homeChartPeriodWeek": "Tuần",
   "homeChartPeriodMonth": "Tháng",
   "homeChartPeriodQuarter": "Quý",
@@ -2881,5 +2881,17 @@
   "settingsMadeWithLoveByBryantBui": "Làm với ❤️ bởi Bryant Bui",
   "settingsContactSupport": "Liên hệ & Hỗ trợ",
   "settingsSourceCode": "Mã nguồn",
-  "settingsBuyMeCoffee": "Mời mình một ly cà phê"
+  "settingsBuyMeCoffee": "Mời mình một ly cà phê",
+  "sortTitle": "Sắp xếp",
+  "sortByUpdated": "Ngày cập nhật",
+  "sortByName": "Chữ cái",
+  "sortBySequence": "Số thứ tự",
+  "sortByRelevance": "Liên quan nhất",
+  "sortNewestFirst": "Mới nhất trước",
+  "sortOldestFirst": "Cũ nhất trước",
+  "sortNameAscending": "A–Z",
+  "sortNameDescending": "Z–A",
+  "sortAscending": "Tăng dần",
+  "sortDescending": "Giảm dần",
+  "sortDirection": "Thứ tự"
 }

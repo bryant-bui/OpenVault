@@ -10,6 +10,7 @@ import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/list_sort.dart';
 import '../../core/widgets/tour_coachmark_overlay.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
@@ -57,6 +58,18 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     // then answered 409 already_initialized). With the refresh an
     // existing Vault+ goes straight to the unlock view.
     _searchFocusNode.addListener(_onSearchFocusChanged);
+    // System back closes search first (one level at a time); the
+    // shell tab handler asks the notifier, which forwards here.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(vaultPlusStateProvider.notifier).onBackPressed = () {
+        if (!_searchMode && _searchCtrl.text.trim().isEmpty) return false;
+        _searchCtrl.clear();
+        _searchFocusNode.unfocus();
+        setState(() => _searchMode = false);
+        return true;
+      };
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (!ref.read(vaultPlusStateProvider).isUnlocked) {
@@ -1712,7 +1725,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final query = _searchCtrl.text.trim().toLowerCase();
     final hasActiveFilter =
         query.isNotEmpty ||
-        safe.storageFilter != SafeStorageFilter.all ||
+        safe.selectedLabel != null ||
         safe.selectedFolder != null;
     // Root (Tất cả, no folder open, no search): filed documents live
     // inside their folder cards only. Search and category/favorite
@@ -1720,24 +1733,33 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final atRoot =
         safe.selectedFolder == null &&
         query.isEmpty &&
-        safe.storageFilter == SafeStorageFilter.all;
-    final docs = safe.filteredDocuments
-        .where(
-          (d) =>
-              (!atRoot || (d.folderId ?? '').trim().isEmpty) &&
-              (query.isEmpty ||
-                  d.title.toLowerCase().contains(query) ||
-                  (d.noteContent ?? '').toLowerCase().contains(query)),
-        )
-        .toList(growable: false);
+        safe.selectedLabel == null;
+    final sortChoice = ref.watch(listSortProvider('vaultplus'));
+    final docs = sortSafeDocuments(
+      safe.filteredDocuments
+          .where(
+            (d) =>
+                (!atRoot || (d.folderId ?? '').trim().isEmpty) &&
+                (query.isEmpty ||
+                    d.title.toLowerCase().contains(query) ||
+                    (d.noteContent ?? '').toLowerCase().contains(query) ||
+                    d.labels.any((l) => l.name.toLowerCase().contains(query)) ||
+                    // Favourites stay reachable via search (no chip).
+                    (d.isFavorite &&
+                        ('yêu thích'.contains(query) ||
+                            'favorite'.contains(query) ||
+                            'favourite'.contains(query)))),
+          )
+          .toList(growable: false),
+      sortChoice,
+    );
 
     // Stitch 100: folder cards share the grid on Tất cả / Thư mục;
     // category filters show matching documents only.
     final showFolders =
         safe.selectedFolder == null &&
         query.isEmpty &&
-        (safe.storageFilter == SafeStorageFilter.all ||
-            safe.storageFilter == SafeStorageFilter.folders);
+        safe.selectedLabel == null;
     final shownCount = docs.length + (showFolders ? safe.folders.length : 0);
 
     // Hero usage is the server-measured Vault+ footprint (encrypted
@@ -1864,9 +1886,11 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 shape: const CircleBorder(),
                 child: InkWell(
                   customBorder: const CircleBorder(),
-                  onTap: () => ref
-                      .read(vaultPlusStateProvider.notifier)
-                      .toggleFavoriteDocument(doc.id),
+                  onTap: () => unawaited(
+                    ref
+                        .read(vaultPlusStateProvider.notifier)
+                        .toggleFavoriteDocument(doc.id),
+                  ),
                   child: SizedBox(
                     width: 28,
                     height: 28,
@@ -1902,6 +1926,65 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
             overflow: TextOverflow.ellipsis,
             style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
           ),
+          if (doc.labels.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final label in doc.labels.take(2))
+                  InkWell(
+                    borderRadius: BorderRadius.circular(OvRadius.full),
+                    onTap: () {
+                      final n = ref.read(vaultPlusStateProvider.notifier);
+                      n.setSelectedFolder(null);
+                      n.setSelectedLabel(label.name);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Color(label.colorValue).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(OvRadius.full),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 7,
+                            height: 7,
+                            decoration: BoxDecoration(
+                              color: Color(label.colorValue),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              label.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: Color(label.colorValue),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (doc.labels.length > 2)
+                  Text(
+                    '+${doc.labels.length - 2}',
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       );
       final foot = Row(
@@ -1924,15 +2007,20 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         ],
       );
       return Material(
-        color: ov.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(OvRadius.xl),
+        // List view rows are flat on the app background (no white
+        // card); grid view keeps the white card.
+        color: listTile ? Colors.transparent : ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(listTile ? 0 : OvRadius.xl),
         child: InkWell(
-          onTap: () => openVaultPlusDocumentViewer(context, doc: doc),
+          onTap: () =>
+              openVaultPlusDocumentViewer(context, doc: doc, documents: docs),
           onLongPress: () =>
               showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
-          borderRadius: BorderRadius.circular(OvRadius.xl),
+          borderRadius: BorderRadius.circular(listTile ? 0 : OvRadius.xl),
           child: Padding(
-            padding: const EdgeInsets.all(OvSpacing.gutterSm),
+            padding: listTile
+                ? const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm)
+                : const EdgeInsets.all(OvSpacing.gutterSm),
             child: listTile
                 ? Row(
                     children: [
@@ -2068,14 +2156,18 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         ],
       );
       return Material(
-        color: ov.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(OvRadius.xl),
+        // List view rows are flat on the app background (no white
+        // card); grid view keeps the white card.
+        color: listTile ? Colors.transparent : ov.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(listTile ? 0 : OvRadius.xl),
         child: InkWell(
           onTap: openFolder,
           onLongPress: openOptions,
-          borderRadius: BorderRadius.circular(OvRadius.xl),
+          borderRadius: BorderRadius.circular(listTile ? 0 : OvRadius.xl),
           child: Padding(
-            padding: const EdgeInsets.all(OvSpacing.gutterSm),
+            padding: listTile
+                ? const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm)
+                : const EdgeInsets.all(OvSpacing.gutterSm),
             child: listTile
                 ? Row(
                     children: [
@@ -2137,6 +2229,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
           SafeArea(
             bottom: false,
             child: ListView(
+              key: const PageStorageKey('vault-plus-list'),
               keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(
                 OvSpacing.gutterLg,
@@ -2620,70 +2713,109 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     child: SizedBox(
                       // Keep breathing room above the section toolbar
                       // when the filter row has collapsed in search mode.
-                      height: 64 * (1 - collapse) + 20 * collapse,
+                      height: 72 * (1 - collapse) + 20 * collapse,
                       child: OverflowBox(
                         alignment: Alignment.topCenter,
-                        maxHeight: 64,
+                        maxHeight: 72,
                         child: Opacity(
                           opacity: (1 - collapse * 1.6).clamp(0.0, 1.0),
                           child: Column(
                             children: [
                               const SizedBox(height: OvSpacing.gutterLg),
-                              // Stitch 100 filter pills, exact set and
-                              // order. Collapses in search mode.
+                              // Label row (Bùi 2026-12-20): ONLY
+                              // user-created labels, no built-in
+                              // chips. Tap filters, tap again
+                              // clears; long-press manages labels.
                               IgnorePointer(
                                 ignoring: _searchMode,
-                                child: SingleChildScrollView(
-                                  key: TourTargets.key('vp-filter-view'),
-                                  scrollDirection: Axis.horizontal,
-                                  child: Row(
-                                    children: [
-                                      for (final (filter, label)
-                                          in <(SafeStorageFilter, String)>[
-                                            (
-                                              SafeStorageFilter.all,
-                                              l10n.vaultPlusFilterAll,
-                                            ),
-                                            (
-                                              SafeStorageFilter.favorites,
-                                              l10n.vaultPlusFavorites,
-                                            ),
-                                            (
-                                              SafeStorageFilter.idCard,
-                                              'CCCD / ID',
-                                            ),
-                                            (
-                                              SafeStorageFilter.passport,
-                                              vi ? 'Hộ chiếu' : 'Passport',
-                                            ),
-                                            (
-                                              SafeStorageFilter.finance,
-                                              vi ? 'Tài chính' : 'Finance',
-                                            ),
-                                            (
-                                              SafeStorageFilter.folders,
-                                              vi ? 'Thư mục' : 'Folders',
-                                            ),
-                                          ]) ...[
-                                        if (filter != SafeStorageFilter.all)
+                                child: GestureDetector(
+                                  onLongPress: () =>
+                                      showVaultPlusManageLabelsSheet(
+                                        context,
+                                        ref: ref,
+                                      ),
+                                  child: SingleChildScrollView(
+                                    key: TourTargets.key('vp-filter-view'),
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: [
+                                        for (final label in safe.labels) ...[
+                                          _LabelFilterChip(
+                                            label: label,
+                                            selected:
+                                                safe.selectedLabel
+                                                    ?.trim()
+                                                    .toLowerCase() ==
+                                                label.key,
+                                            onTap: () {
+                                              final n = ref.read(
+                                                vaultPlusStateProvider.notifier,
+                                              );
+                                              final isSelected =
+                                                  safe.selectedLabel
+                                                      ?.trim()
+                                                      .toLowerCase() ==
+                                                  label.key;
+                                              n.setSelectedFolder(null);
+                                              n.setSelectedLabel(
+                                                isSelected ? null : label.name,
+                                              );
+                                            },
+                                            onLongPress: () =>
+                                                showVaultPlusManageLabelsSheet(
+                                                  context,
+                                                  ref: ref,
+                                                ),
+                                          ),
                                           const SizedBox(
                                             width: OvSpacing.gutterXs,
                                           ),
-                                        _FilterChipPill(
-                                          label: label,
-                                          selected:
-                                              safe.storageFilter == filter &&
-                                              safe.selectedFolder == null,
-                                          onTap: () {
-                                            final n = ref.read(
-                                              vaultPlusStateProvider.notifier,
-                                            );
-                                            n.setFilter(filter);
-                                            n.setSelectedFolder(null);
-                                          },
+                                        ],
+                                        _LabelCreateChip(
+                                          label: safe.labels.isEmpty
+                                              ? (vi
+                                                    ? 'Tạo label'
+                                                    : 'Create label')
+                                              : null,
+                                          tooltip: vi
+                                              ? 'Tạo label'
+                                              : 'Create label',
+                                          onTap: () =>
+                                              showVaultPlusCreateLabelDialog(
+                                                context,
+                                                ref: ref,
+                                              ),
                                         ),
+                                        if (safe.labels.isNotEmpty) ...[
+                                          const SizedBox(
+                                            width: OvSpacing.gutterXs,
+                                          ),
+                                          IconButton(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            padding: EdgeInsets.zero,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                  width: 32,
+                                                  height: 32,
+                                                ),
+                                            tooltip: vi
+                                                ? 'Tuỳ biến nhãn'
+                                                : 'Customise labels',
+                                            onPressed: () =>
+                                                showVaultPlusManageLabelsSheet(
+                                                  context,
+                                                  ref: ref,
+                                                ),
+                                            icon: Icon(
+                                              Symbols.tune,
+                                              size: 18,
+                                              color: ov.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2696,20 +2828,102 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   ),
                 ),
 
-                // Section header + count badge + Lưới/Danh sách.
+                // Breadcrumb (Vault+ / folder) + count + view toggle.
                 Row(
                   children: [
                     Expanded(
                       child: Row(
                         children: [
-                          Flexible(
-                            child: Text(
-                              l10n.vaultPlusDocumentsFolders,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: ov.onSurfaceVariant,
+                          if (safe.selectedFolder != null ||
+                              safe.selectedLabel != null)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 32,
+                                height: 32,
                               ),
+                              tooltip: vi ? 'Quay lại' : 'Back',
+                              onPressed: () {
+                                final n = ref.read(
+                                  vaultPlusStateProvider.notifier,
+                                );
+                                // One level: folder first, then label.
+                                if (safe.selectedFolder != null) {
+                                  n.setSelectedFolder(null);
+                                } else {
+                                  n.setSelectedLabel(null);
+                                }
+                              },
+                              icon: Icon(
+                                Symbols.arrow_back,
+                                size: 20,
+                                color: ov.onSurface,
+                              ),
+                            ),
+                          Flexible(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.sm,
+                                    ),
+                                    onTap:
+                                        safe.selectedFolder == null &&
+                                            safe.selectedLabel == null
+                                        ? null
+                                        : () {
+                                            final n = ref.read(
+                                              vaultPlusStateProvider.notifier,
+                                            );
+                                            n.setSelectedFolder(null);
+                                            n.setSelectedLabel(null);
+                                          },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                        vertical: 4,
+                                      ),
+                                      child: Text(
+                                        'Vault+',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.titleSmall?.copyWith(
+                                          color:
+                                              safe.selectedFolder == null &&
+                                                  safe.selectedLabel == null
+                                              ? ov.onSurface
+                                              : ov.primary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (safe.selectedFolder != null ||
+                                    safe.selectedLabel != null) ...[
+                                  Text(
+                                    '/',
+                                    style: textTheme.titleSmall?.copyWith(
+                                      color: ov.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  Flexible(
+                                    child: Text(
+                                      safe.selectedFolder ??
+                                          safe.selectedLabel!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color: ov.onSurface,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
                           const SizedBox(width: OvSpacing.gutterSm),
@@ -2759,6 +2973,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                         ],
                       ),
                     ),
+                    const OvSortButton(contextKey: 'vaultplus', iconOnly: true),
+                    const SizedBox(width: OvSpacing.gutterSm),
                     Container(
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
@@ -2777,49 +2993,45 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   vi ? 'Danh sách' : 'List',
                                 ),
                               ])
-                            Material(
-                              color: safe.isGridView == isGrid
-                                  ? ov.primaryContainer
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(
-                                OvRadius.full,
-                              ),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.full,
-                                ),
-                                onTap: () {
-                                  if (safe.isGridView != isGrid) {
-                                    ref
-                                        .read(vaultPlusStateProvider.notifier)
-                                        .toggleGridView();
-                                  }
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: OvSpacing.gutterSm,
-                                    vertical: OvSpacing.gutterXs,
+                            Tooltip(
+                              message: label,
+                              child: Semantics(
+                                button: true,
+                                selected: safe.isGridView == isGrid,
+                                label: label,
+                                child: Material(
+                                  color: safe.isGridView == isGrid
+                                      ? ov.primaryContainer
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.full,
                                   ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(
+                                      OvRadius.full,
+                                    ),
+                                    onTap: () {
+                                      if (safe.isGridView != isGrid) {
+                                        ref
+                                            .read(
+                                              vaultPlusStateProvider.notifier,
+                                            )
+                                            .toggleGridView();
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      child: Icon(
                                         icon,
-                                        size: 17,
+                                        size: 18,
                                         color: safe.isGridView == isGrid
                                             ? ov.onPrimary
                                             : ov.onSurfaceVariant,
                                       ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        label,
-                                        style: textTheme.labelSmall?.copyWith(
-                                          color: safe.isGridView == isGrid
-                                              ? ov.onPrimary
-                                              : ov.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2883,6 +3095,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               );
                               n.setFilter(SafeStorageFilter.all);
                               n.setSelectedFolder(null);
+                              n.setSelectedLabel(null);
                               setState(() {});
                             } else {
                               showVaultPlusAddDocumentSheet(context, ref: ref);
@@ -2933,21 +3146,26 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     ],
                   )
                 else ...[
+                  // Flat rows on the background, hairline dividers.
                   if (showFolders)
-                    for (final folder in safe.folders)
-                      Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: OvSpacing.gutterSm,
-                        ),
-                        child: buildFolderCard(folder, listTile: true),
+                    for (final folder in safe.folders) ...[
+                      buildFolderCard(folder, listTile: true),
+                      Divider(
+                        height: 1,
+                        thickness: 1,
+                        indent: 72,
+                        color: ov.outlineVariant.withValues(alpha: 0.5),
                       ),
-                  for (final doc in docs)
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        bottom: OvSpacing.gutterSm,
-                      ),
-                      child: buildDocCard(doc, listTile: true),
+                    ],
+                  for (final doc in docs) ...[
+                    buildDocCard(doc, listTile: true),
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 72,
+                      color: ov.outlineVariant.withValues(alpha: 0.5),
                     ),
+                  ],
                 ],
 
                 const SizedBox(height: OvSpacing.gutterLg),
@@ -3362,38 +3580,112 @@ class _VaultPlusThumbState extends ConsumerState<_VaultPlusThumb> {
   }
 }
 
-class _FilterChipPill extends StatelessWidget {
-  const _FilterChipPill({
+class _LabelFilterChip extends StatelessWidget {
+  const _LabelFilterChip({
     required this.label,
     required this.selected,
     required this.onTap,
+    required this.onLongPress,
   });
 
-  final String label;
+  final SafeLabel label;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    final color = Color(label.colorValue);
     return Material(
       color: selected
-          ? ov.primaryContainer
+          ? color
           : ov.surfaceContainerLowest.withValues(alpha: 0.85),
       borderRadius: BorderRadius.circular(OvRadius.full),
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         borderRadius: BorderRadius.circular(OvRadius.full),
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: OvSpacing.gutterMd,
             vertical: 6,
           ),
-          child: Text(
-            label,
-            maxLines: 1,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: selected ? Colors.white : color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 140),
+                child: Text(
+                  label.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: selected ? Colors.white : ov.onSurfaceVariant,
+                    fontWeight: selected ? FontWeight.w600 : null,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LabelCreateChip extends StatelessWidget {
+  const _LabelCreateChip({
+    required this.label,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final String? label;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(OvRadius.full),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterMd,
+              vertical: 6,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Symbols.add, size: 16, color: ov.primary),
+                if (label != null) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    label!,
+                    maxLines: 1,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: ov.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),

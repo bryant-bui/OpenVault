@@ -2249,7 +2249,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeChartTotalScore => 'Total score';
 
   @override
-  String get homeChartNeedsAction => 'Issues to fix';
+  String get homeChartNeedsAction => 'Issues';
 
   @override
   String get homeChartPeriodWeek => 'Week';
@@ -4809,4 +4809,40 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsBuyMeCoffee => 'Buy me a coffee';
+
+  @override
+  String get sortTitle => 'Sort';
+
+  @override
+  String get sortByUpdated => 'Date updated';
+
+  @override
+  String get sortByName => 'Alphabetical';
+
+  @override
+  String get sortBySequence => 'Sequence';
+
+  @override
+  String get sortByRelevance => 'Best match';
+
+  @override
+  String get sortNewestFirst => 'Newest first';
+
+  @override
+  String get sortOldestFirst => 'Oldest first';
+
+  @override
+  String get sortNameAscending => 'A–Z';
+
+  @override
+  String get sortNameDescending => 'Z–A';
+
+  @override
+  String get sortAscending => 'Ascending';
+
+  @override
+  String get sortDescending => 'Descending';
+
+  @override
+  String get sortDirection => 'Order';
 }

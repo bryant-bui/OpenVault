@@ -34,6 +34,7 @@ import io.openvault.app.MainActivity
 import io.openvault.app.autofill.AutofillSnapshot
 import io.openvault.app.autofill.OpenVaultAutofillService
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -57,9 +58,13 @@ import java.util.concurrent.atomic.AtomicInteger
  * automatically. Returning an empty create response is what made
  * Chrome claim no password manager was installed on this phone.
  *
- * Passkeys are web-origin only for now: native-app rpId use needs
- * Digital Asset Links verification (not implemented), so those
- * entries are not offered / are rejected in the activity.
+ * Native-app passkeys: entries are offered only after Digital
+ * Asset Links verification proves the RP authorizes this exact
+ * package + signing certificate for the requested rpId (query
+ * phase here, re-checked in CredentialResultActivity before any
+ * fingerprint or signing). Unverified native callers get no
+ * passkey entry and a SecurityError if they reach the activity.
+ * Web origins keep the privileged-browser allowlist path.
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class OpenVaultCredentialProviderService : CredentialProviderService() {
@@ -69,23 +74,140 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginGetCredentialResponse, GetCredentialException>,
     ) {
-        val response = runCatching { buildGetResponse(request) }
-            .onFailure { Log.w(TAG, "beginGet failed", it) }
-            .getOrNull()
-        runCatching {
-            if (response == null) {
-                // Empty get: say so, so Credential Manager can fall
-                // through to other providers instead of showing an
-                // empty OpenVault sheet.
-                callback.onError(
-                    NoCredentialException(
-                        "No matching credential in OpenVault",
-                    ),
-                )
-            } else {
-                callback.onResult(response)
+        fun deliver(response: BeginGetCredentialResponse?) {
+            runCatching {
+                if (response == null) {
+                    // Empty get: say so, so Credential Manager can
+                    // fall through to other providers instead of
+                    // showing an empty OpenVault sheet.
+                    callback.onError(
+                        NoCredentialException(
+                            "No matching credential in OpenVault",
+                        ),
+                    )
+                } else {
+                    callback.onResult(response)
+                }
             }
         }
+        if (!OpenVaultAutofillService.ramVaultUnlocked) {
+            // Warm the Digital Asset Links cache while the user
+            // unlocks, so the response built right after the
+            // fingerprint can already include native passkeys
+            // (one fingerprint total, no retry). The unlock action
+            // itself is offered immediately, exactly as before.
+            runCatching {
+                nativePasskeyRequests(request, requireMatchingEntry = false)
+                    .forEach { (rpId, caller) ->
+                        DigitalAssetLinksVerifier.prefetch(
+                            rpId, caller.packageName, caller.fingerprints,
+                        )
+                    }
+            }
+            deliver(
+                runCatching { buildGetResponse(request) }
+                    .onFailure { Log.w(TAG, "beginGet failed", it) }
+                    .getOrNull(),
+            )
+            return
+        }
+        val nativeRequests = runCatching {
+            nativePasskeyRequests(request, requireMatchingEntry = true)
+        }.getOrDefault(emptyList())
+        if (nativeRequests.isEmpty()) {
+            deliver(
+                runCatching { buildGetResponse(request) }
+                    .onFailure { Log.w(TAG, "beginGet failed", it) }
+                    .getOrNull(),
+            )
+            return
+        }
+        // Native caller with a matching passkey: verify the RP
+        // association before offering the entry, so an unverified
+        // app never even sees an OpenVault passkey in the selector.
+        val cancelled = AtomicBoolean(false)
+        cancellationSignal.setOnCancelListener { cancelled.set(true) }
+        val verifiedRpIds = mutableSetOf<String>()
+        val remaining = AtomicInteger(nativeRequests.size)
+        for ((rpId, caller) in nativeRequests) {
+            DigitalAssetLinksVerifier.verifyAsync(
+                rpId, caller.packageName, caller.fingerprints,
+            ) { result ->
+                if (result is DigitalAssetLinksVerifier.Result.Verified) {
+                    synchronized(verifiedRpIds) { verifiedRpIds.add(rpId) }
+                } else {
+                    Log.w(TAG, "beginGet native DAL rejected rpId=$rpId")
+                }
+                if (remaining.decrementAndGet() == 0 &&
+                    !cancelled.get()
+                ) {
+                    deliver(
+                        runCatching {
+                            buildUnlockedGetResponse(
+                                this, request,
+                                verifiedNativeRpIds =
+                                    synchronized(verifiedRpIds) {
+                                        verifiedRpIds.toSet()
+                                    },
+                            )
+                        }.onFailure {
+                            Log.w(TAG, "beginGet failed", it)
+                        }.getOrNull(),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Native (non-browser) passkey options in this request with a
+     *  syntactically valid rpId and a resolvable caller identity.
+     *  With [requireMatchingEntry], only rpIds that actually have a
+     *  stored passkey (respecting allowCredentials) are returned,
+     *  so no network fetch happens for requests we cannot serve. */
+    private fun nativePasskeyRequests(
+        request: BeginGetCredentialRequest,
+        requireMatchingEntry: Boolean,
+    ): List<Pair<String, PasskeyOriginResolver.NativeCaller>> {
+        val callingApp = request.callingAppInfo ?: return emptyList()
+        if (PasskeyOriginResolver.resolveWebOrigin(this, callingApp) !=
+            null
+        ) {
+            return emptyList() // privileged browser: web path
+        }
+        val caller = PasskeyOriginResolver
+            .resolveNativeCaller(callingApp) ?: return emptyList()
+        val entries = if (requireMatchingEntry) {
+            AutofillSnapshot.parse(
+                OpenVaultAutofillService.ramAutofillSnapshotJson,
+            )
+        } else {
+            emptyList()
+        }
+        val result = mutableListOf<
+            Pair<String, PasskeyOriginResolver.NativeCaller>>()
+        for (option in request.beginGetCredentialOptions) {
+            if (option !is BeginGetPublicKeyCredentialOption) continue
+            val options = runCatching { JSONObject(option.requestJson) }
+                .getOrNull() ?: continue
+            val rpId = options.optString("rpId").lowercase()
+            if (!DigitalAssetLinksVerifier.isValidRpId(rpId)) continue
+            if (result.any { it.first == rpId }) continue
+            if (requireMatchingEntry) {
+                val allowIds = allowCredentialIds(options)
+                val hasMatch = entries.any { entry ->
+                    entry.passkeys.any { passkey ->
+                        AutofillSnapshot.rpIdsEqual(passkey.rpId, rpId) &&
+                            (allowIds.isEmpty() ||
+                                PasskeyCrypto.normalizeCredentialId(
+                                    passkey.credentialId,
+                                ) in allowIds)
+                    }
+                }
+                if (!hasMatch) continue
+            }
+            result.add(rpId to caller)
+        }
+        return result
     }
 
     /** Null = unlocked but nothing matches (NoCredentialException). */
@@ -115,10 +237,89 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>,
     ) {
+        fun deliver(response: BeginCreateCredentialResponse) {
+            runCatching { callback.onResult(response) }
+        }
+        // Native-app passkey creation: only offer OpenVault after
+        // Digital Asset Links proves the RP authorizes this exact
+        // package + signing certificate. Web/password creation
+        // keeps the synchronous path below.
+        val nativeCreate = runCatching {
+            if (request !is BeginCreatePublicKeyCredentialRequest) {
+                null
+            } else {
+                val callingApp = request.callingAppInfo
+                val rpId = JSONObject(request.requestJson)
+                    .optJSONObject("rp")?.optString("id")
+                    ?.lowercase().orEmpty()
+                if (callingApp == null ||
+                    PasskeyOriginResolver.resolveWebOrigin(
+                        this, callingApp,
+                    ) != null ||
+                    !DigitalAssetLinksVerifier.isValidRpId(rpId)
+                ) {
+                    null
+                } else {
+                    PasskeyOriginResolver.resolveNativeCaller(callingApp)
+                        ?.let { rpId to it }
+                }
+            }
+        }.getOrNull()
+        val isNativePasskeyCreate =
+            request is BeginCreatePublicKeyCredentialRequest &&
+                runCatching {
+                    val callingApp = request.callingAppInfo
+                    callingApp != null &&
+                        PasskeyOriginResolver.resolveWebOrigin(
+                            this, callingApp,
+                        ) == null
+                }.getOrDefault(false)
+        if (isNativePasskeyCreate && nativeCreate == null) {
+            // Native caller we cannot identify/validate: offer
+            // nothing instead of an entry that would fail later.
+            Log.w(TAG, "beginCreate native caller not identifiable")
+            deliver(BeginCreateCredentialResponse.Builder().build())
+            return
+        }
+        if (nativeCreate != null) {
+            val cancelled = AtomicBoolean(false)
+            cancellationSignal.setOnCancelListener {
+                cancelled.set(true)
+            }
+            val (rpId, caller) = nativeCreate
+            DigitalAssetLinksVerifier.verifyAsync(
+                rpId, caller.packageName, caller.fingerprints,
+            ) { result ->
+                if (cancelled.get()) return@verifyAsync
+                if (result is
+                    DigitalAssetLinksVerifier.Result.Verified
+                ) {
+                    deliver(
+                        runCatching { buildCreateResponse(request) }
+                            .onFailure {
+                                Log.w(TAG, "beginCreate failed", it)
+                            }
+                            .getOrElse {
+                                BeginCreateCredentialResponse
+                                    .Builder().build()
+                            },
+                    )
+                } else {
+                    Log.w(
+                        TAG,
+                        "beginCreate native DAL rejected rpId=$rpId",
+                    )
+                    deliver(
+                        BeginCreateCredentialResponse.Builder().build(),
+                    )
+                }
+            }
+            return
+        }
         val response = runCatching { buildCreateResponse(request) }
             .onFailure { Log.w(TAG, "beginCreate failed", it) }
             .getOrElse { BeginCreateCredentialResponse.Builder().build() }
-        runCatching { callback.onResult(response) }
+        deliver(response)
     }
 
     private fun buildCreateResponse(
@@ -242,6 +443,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
             context: Context,
             request: BeginGetCredentialRequest,
             justUnlocked: Boolean = false,
+            verifiedNativeRpIds: Set<String> = emptySet(),
         ): BeginGetCredentialResponse? {
             val builder = BeginGetCredentialResponse.Builder()
             val entries = AutofillSnapshot.parse(
@@ -293,24 +495,23 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                         }
                     }
                     is BeginGetPublicKeyCredentialOption -> {
-                        if (webOrigin == null) continue // native app: no DAL yet
                         val options = runCatching {
                             JSONObject(option.requestJson)
                         }.getOrNull() ?: continue
                         val rpId = options.optString("rpId").lowercase()
-                        if (rpId.isEmpty() || !hostMatchesRpId(host, rpId)) continue
-                        val allowIds = mutableSetOf<String>()
-                        options.optJSONArray("allowCredentials")?.let { arr ->
-                            for (i in 0 until arr.length()) {
-                                arr.optJSONObject(i)?.optString("id")
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let {
-                                        allowIds.add(
-                                            PasskeyCrypto.normalizeCredentialId(it),
-                                        )
-                                    }
-                            }
+                        if (webOrigin != null) {
+                            // Privileged browser: origin host must
+                            // be the rpId or a subdomain of it.
+                            if (rpId.isEmpty() ||
+                                !hostMatchesRpId(host, rpId)
+                            ) continue
+                        } else if (rpId !in verifiedNativeRpIds) {
+                            // Native app without a verified Digital
+                            // Asset Links association for this rpId:
+                            // never offer the passkey.
+                            continue
                         }
+                        val allowIds = allowCredentialIds(options)
                         for (entry in entries) {
                             for (passkey in entry.passkeys) {
                                 if (added >= MAX_ENTRIES) break
@@ -369,6 +570,67 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
             return if (added == 0) null else builder.build()
         }
 
+        /** Normalized allowCredentials ids from get options. */
+        fun allowCredentialIds(options: JSONObject): Set<String> {
+            val allowIds = mutableSetOf<String>()
+            options.optJSONArray("allowCredentials")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.optString("id")
+                        ?.takeIf { it.isNotEmpty() }
+                        ?.let {
+                            allowIds.add(
+                                PasskeyCrypto.normalizeCredentialId(it),
+                            )
+                        }
+                }
+            }
+            return allowIds
+        }
+
+        /** rpIds in this request whose native association is
+         *  already verified in the RAM cache (prefetched during
+         *  the locked query phase). Synchronous, no network: the
+         *  unlock result must be built immediately after the
+         *  fingerprint. A cache miss simply offers no native
+         *  entry this time; retrying re-verifies in the query
+         *  phase. Fail closed either way. */
+        fun cachedVerifiedNativeRpIds(
+            context: Context,
+            request: BeginGetCredentialRequest,
+        ): Set<String> {
+            val callingApp = request.callingAppInfo ?: return emptySet()
+            if (PasskeyOriginResolver.resolveWebOrigin(
+                    context, callingApp,
+                ) != null
+            ) {
+                return emptySet()
+            }
+            val caller = PasskeyOriginResolver
+                .resolveNativeCaller(callingApp) ?: return emptySet()
+            val normalized = caller.fingerprints
+                .mapNotNull {
+                    DigitalAssetLinksVerifier.normalizeFingerprint(it)
+                }.toSet()
+            val result = mutableSetOf<String>()
+            for (option in request.beginGetCredentialOptions) {
+                if (option !is BeginGetPublicKeyCredentialOption) {
+                    continue
+                }
+                val rpId = runCatching {
+                    JSONObject(option.requestJson)
+                        .optString("rpId").lowercase()
+                }.getOrDefault("")
+                if (DigitalAssetLinksVerifier.isValidRpId(rpId) &&
+                    DigitalAssetLinksVerifier.isCachedVerified(
+                        rpId, caller.packageName, normalized,
+                    )
+                ) {
+                    result.add(rpId)
+                }
+            }
+            return result
+        }
+
         /**
          * Result intent for the locked AuthenticationAction, or null
          * when this activity was not launched by Credential Manager
@@ -399,6 +661,8 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                     activity,
                     request,
                     justUnlocked = true,
+                    verifiedNativeRpIds =
+                        cachedVerifiedNativeRpIds(activity, request),
                 )
             }.onFailure { Log.w(TAG, "unlock result failed", it) }
                 .getOrNull()

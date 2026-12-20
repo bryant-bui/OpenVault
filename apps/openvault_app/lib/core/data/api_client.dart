@@ -775,6 +775,91 @@ class OpenVaultApiClient {
     return items.cast<Map<String, dynamic>>();
   }
 
+  /// Vault+ folder entities (`/api/openvault/safe/folders`): empty
+  /// folders persist server-side. Only the safe-key-encrypted metadata
+  /// ({"v":1,"name":...}) is sent; plaintext names never leave the device.
+  Future<List<Map<String, dynamic>>> listSafeFolders() async {
+    final res = await _requestJson('GET', '/api/openvault/safe/folders');
+    final folders = res['folders'] as List<dynamic>? ?? const [];
+    return folders.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createSafeFolder({
+    String? id,
+    required String encryptedMetadata,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/openvault/safe/folders',
+      body: {'id': ?id, 'encryptedMetadata': encryptedMetadata},
+    );
+  }
+
+  Future<Map<String, dynamic>> updateSafeFolder({
+    required String id,
+    required String encryptedMetadata,
+  }) {
+    return _requestJson(
+      'PUT',
+      '/api/openvault/safe/folders/$id',
+      body: {'encryptedMetadata': encryptedMetadata},
+    );
+  }
+
+  Future<void> deleteSafeFolder(String id) async {
+    await _requestJson('DELETE', '/api/openvault/safe/folders/$id');
+  }
+
+  /// Vault+ label entities (`/api/openvault/safe/labels`): same
+  /// encrypted-metadata model as folders; plaintext label names and
+  /// colours never leave the device unencrypted.
+  Future<List<Map<String, dynamic>>> listSafeLabels() async {
+    final res = await _requestJson('GET', '/api/openvault/safe/labels');
+    final labels = res['labels'] as List<dynamic>? ?? const [];
+    return labels.cast<Map<String, dynamic>>();
+  }
+
+  Future<Map<String, dynamic>> createSafeLabel({
+    String? id,
+    required String encryptedMetadata,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/openvault/safe/labels',
+      body: {'id': ?id, 'encryptedMetadata': encryptedMetadata},
+    );
+  }
+
+  Future<Map<String, dynamic>> updateSafeLabel({
+    required String id,
+    required String encryptedMetadata,
+  }) {
+    return _requestJson(
+      'PUT',
+      '/api/openvault/safe/labels/$id',
+      body: {'encryptedMetadata': encryptedMetadata},
+    );
+  }
+
+  Future<void> deleteSafeLabel(String id) async {
+    await _requestJson('DELETE', '/api/openvault/safe/labels/$id');
+  }
+
+  /// Vault+ filter preferences: one encrypted blob per user.
+  Future<Map<String, dynamic>?> fetchSafePreferences() async {
+    final res = await _requestJson('GET', '/api/openvault/safe/preferences');
+    final prefs = res['preferences'];
+    return prefs is Map<String, dynamic> ? prefs : null;
+  }
+
+  Future<void> updateSafePreferences(String encryptedMetadata) async {
+    await _requestJson(
+      'PUT',
+      '/api/openvault/safe/preferences',
+      body: {'encryptedMetadata': encryptedMetadata},
+    );
+  }
+
   Future<Map<String, dynamic>> createSafeItem({
     required String category,
     required String encryptedMetadata,

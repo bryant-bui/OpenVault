@@ -37,4 +37,15 @@
         <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
         <item name="android:windowSplashScreenAnimationDuration">1</item>
     </style>
+    <!-- Explicit on v31+ too: light-only app, transparent bars,
+         dark icons even when Android is in dark mode. Flutter's
+         AnnotatedRegion owns per-route overrides (Vault+ heroes /
+         viewer white, light tabs dark). -->
+    <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">?android:colorBackground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

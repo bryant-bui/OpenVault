@@ -733,7 +733,7 @@
   "homeSecurityVault": "Security Vault",
   "homeTapTheChartForDetails": "Tap the chart for details",
   "homeChartTotalScore": "Total score",
-  "homeChartNeedsAction": "Issues to fix",
+  "homeChartNeedsAction": "Issues",
   "homeChartPeriodWeek": "Week",
   "homeChartPeriodMonth": "Month",
   "homeChartPeriodQuarter": "Quarter",
@@ -1531,5 +1531,17 @@
   "settingsMadeWithLoveByBryantBui": "Made with ❤️ by Bryant Bui",
   "settingsContactSupport": "Contact & Support",
   "settingsSourceCode": "Source Code",
-  "settingsBuyMeCoffee": "Buy me a coffee"
+  "settingsBuyMeCoffee": "Buy me a coffee",
+  "sortTitle": "Sort",
+  "sortByUpdated": "Date updated",
+  "sortByName": "Alphabetical",
+  "sortBySequence": "Sequence",
+  "sortByRelevance": "Best match",
+  "sortNewestFirst": "Newest first",
+  "sortOldestFirst": "Oldest first",
+  "sortNameAscending": "A–Z",
+  "sortNameDescending": "Z–A",
+  "sortAscending": "Ascending",
+  "sortDescending": "Descending",
+  "sortDirection": "Order"
 }

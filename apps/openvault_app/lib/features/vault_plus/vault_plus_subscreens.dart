@@ -20,11 +20,9 @@ import 'vault_plus_sheets.dart';
 /// encrypted import from vault_plus_sheets.dart, then returns. No stub:
 /// every camera entry point (scan tile, add-document sheet, this route)
 /// runs the same flow.
-const _heroStatusBarStyle = SystemUiOverlayStyle(
-  statusBarColor: Colors.transparent,
-  statusBarIconBrightness: Brightness.light,
-  statusBarBrightness: Brightness.dark,
-);
+/// Flush royal heroes run under the status bar: white icons there,
+/// dark icons again as soon as the route pops to a light tab.
+const _heroStatusBarStyle = ovDarkSurfaceOverlayStyle;
 
 class VaultPlusCameraScreen extends ConsumerStatefulWidget {
   const VaultPlusCameraScreen({super.key});

@@ -12,6 +12,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/account_avatar.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
+import '../../core/widgets/list_sort.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
@@ -302,110 +303,113 @@ class _VaultItemRow extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final payload = _itemCopyPayload(item);
 
-    return OvPressable(
-      pressedScale: 0.99,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => context.push('/items/detail/${item.id}'),
-          onLongPress: () => _copyAndNotify(
-            context,
-            ref,
-            payload,
-            context.l10n.vaultNameCopied(item.name),
-          ),
-          borderRadius: BorderRadius.circular(OvRadius.lg),
-          highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
-          splashColor: Colors.transparent,
-          hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterSm,
-              vertical: OvSpacing.gutterMd,
+    return SwipeVaultItemRow(
+      item: item,
+      child: OvPressable(
+        pressedScale: 0.99,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => context.push('/items/detail/${item.id}'),
+            onLongPress: () => _copyAndNotify(
+              context,
+              ref,
+              payload,
+              context.l10n.vaultNameCopied(item.name),
             ),
-            child: Row(
-              children: [
-                BrandAvatar(
-                  title: item.name,
-                  customIconBase64: item.ovIcon,
-                  domain: item.primaryDomain,
-                  fallbackIcon: item.kind.icon,
-                  preferKindIcon: item.kind != VaultItemKind.login,
-                  size: 40,
-                ),
-                const SizedBox(width: OvSpacing.gutterMd),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.titleMedium?.copyWith(
-                                color: ov.onSurface,
-                              ),
-                            ),
-                          ),
-                          if (item.hasPasskey) ...[
-                            const SizedBox(width: OvSpacing.gutterXs),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ov.secondaryContainer.withValues(
-                                  alpha: 0.75,
-                                ),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                'Passkey',
-                                style: textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  color: ov.primary,
-                                ),
-                              ),
-                            ),
-                          ] else if (item.hasTotp) ...[
-                            const SizedBox(width: OvSpacing.gutterXs),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ov.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Text(
-                                '2FA',
-                                style: textTheme.labelSmall?.copyWith(
-                                  fontSize: 10,
-                                  color: ov.success,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.subtitleL10n(context.l10n),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.bodySmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+            borderRadius: BorderRadius.circular(OvRadius.lg),
+            highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
+            splashColor: Colors.transparent,
+            hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterSm,
+                vertical: OvSpacing.gutterMd,
+              ),
+              child: Row(
+                children: [
+                  BrandAvatar(
+                    title: item.name,
+                    customIconBase64: item.ovIcon,
+                    domain: item.primaryDomain,
+                    fallbackIcon: item.kind.icon,
+                    preferKindIcon: item.kind != VaultItemKind.login,
+                    size: 40,
                   ),
-                ),
-              ],
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                item.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleMedium?.copyWith(
+                                  color: ov.onSurface,
+                                ),
+                              ),
+                            ),
+                            if (item.hasPasskey) ...[
+                              const SizedBox(width: OvSpacing.gutterXs),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ov.secondaryContainer.withValues(
+                                    alpha: 0.75,
+                                  ),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  'Passkey',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    color: ov.primary,
+                                  ),
+                                ),
+                              ),
+                            ] else if (item.hasTotp) ...[
+                              const SizedBox(width: OvSpacing.gutterXs),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ov.surfaceContainerLow,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  '2FA',
+                                  style: textTheme.labelSmall?.copyWith(
+                                    fontSize: 10,
+                                    color: ov.success,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          item.subtitleL10n(context.l10n),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -2677,12 +2681,13 @@ class _VaultFolderDetailScreenState
         )
         .toList();
 
-    final filtered = switch (_filter) {
+    final sortChoice = ref.watch(listSortProvider('folder:${widget.folderId}'));
+    final filtered = sortVaultItems(switch (_filter) {
       1 => loginItems,
       2 => keyItems,
       3 => serverItems,
       _ => folderItems,
-    };
+    }, sortChoice);
 
     final quick = filtered.take(3).toList();
     final rest = filtered.skip(3).toList();
@@ -2770,6 +2775,11 @@ class _VaultFolderDetailScreenState
                             ],
                           ),
                         ),
+                        OvSortButton(
+                          contextKey: 'folder:${widget.folderId}',
+                          iconOnly: true,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
                         _VaultAddOrb(onTap: () => context.push('/items/new')),
                       ],
                     ),
@@ -3198,9 +3208,15 @@ class _VaultCategoryListScreenState
     final safeIdx = filters.isEmpty
         ? 0
         : _filterIndex.clamp(0, filters.length - 1);
-    final filtered = filters.isEmpty
-        ? items
-        : items.where(filters[safeIdx].match).toList(growable: false);
+    final sortChoice = ref.watch(
+      listSortProvider('category:${widget.kind.wireId}'),
+    );
+    final filtered = sortVaultItems(
+      filters.isEmpty
+          ? items
+          : items.where(filters[safeIdx].match).toList(growable: false),
+      sortChoice,
+    );
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -3279,6 +3295,11 @@ class _VaultCategoryListScreenState
                             ],
                           ),
                         ),
+                        OvSortButton(
+                          contextKey: 'category:${widget.kind.wireId}',
+                          iconOnly: true,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
                         // No expand/collapse button (Stitch 026 header has
                         // only the + orb): swipe down/up on the stack
                         // expands/collapses via onExpandedChanged below.
@@ -3466,89 +3487,92 @@ class _DocumentCategoryRow extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
     final payload = _itemCopyPayload(item);
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => context.push('/items/detail/${item.id}'),
-        onLongPress: () => _copyAndNotify(
-          context,
-          ref,
-          payload,
-          context.l10n.vaultNameCopied(item.name),
-        ),
-        borderRadius: BorderRadius.circular(OvRadius.lg),
-        highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
-        splashColor: Colors.transparent,
-        hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterSm,
-            vertical: OvSpacing.gutterMd,
+    return SwipeVaultItemRow(
+      item: item,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => context.push('/items/detail/${item.id}'),
+          onLongPress: () => _copyAndNotify(
+            context,
+            ref,
+            payload,
+            context.l10n.vaultNameCopied(item.name),
           ),
-          child: Row(
-            children: [
-              BrandAvatar(
-                title: item.name,
-                customIconBase64: item.ovIcon,
-                domain: item.primaryDomain,
-                fallbackIcon: item.kind.icon,
-                preferKindIcon: item.kind != VaultItemKind.login,
-                size: 40,
-              ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleMedium?.copyWith(
-                              color: ov.onSurface,
-                            ),
-                          ),
-                        ),
-                        if (badge != null) ...[
-                          const SizedBox(width: OvSpacing.gutterXs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: badge!.bg,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
+          borderRadius: BorderRadius.circular(OvRadius.lg),
+          highlightColor: ov.primaryContainer.withValues(alpha: 0.35),
+          splashColor: Colors.transparent,
+          hoverColor: ov.primaryContainer.withValues(alpha: 0.25),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: OvSpacing.gutterSm,
+              vertical: OvSpacing.gutterMd,
+            ),
+            child: Row(
+              children: [
+                BrandAvatar(
+                  title: item.name,
+                  customIconBase64: item.ovIcon,
+                  domain: item.primaryDomain,
+                  fallbackIcon: item.kind.icon,
+                  preferKindIcon: item.kind != VaultItemKind.login,
+                  size: 40,
+                ),
+                const SizedBox(width: OvSpacing.gutterMd),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
                             child: Text(
-                              badge!.label,
-                              style: textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: badge!.fg,
+                              item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: ov.onSurface,
                               ),
                             ),
                           ),
+                          if (badge != null) ...[
+                            const SizedBox(width: OvSpacing.gutterXs),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: badge!.bg,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                badge!.label,
+                                style: textTheme.labelSmall?.copyWith(
+                                  fontSize: 10,
+                                  color: badge!.fg,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.subtitleL10n(context.l10n),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: OpenVaultTheme.monoStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w400,
-                        color: ov.onSurfaceVariant,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Text(
+                        item.subtitleL10n(context.l10n),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: OpenVaultTheme.monoStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w400,
+                          color: ov.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

@@ -2,6 +2,11 @@ import { Hono } from "hono";
 import type { AppEnv } from "../env.js";
 import { requireAuth, type AuthVariables } from "../middleware/auth.js";
 import {
+  safeFolderCreateSchema,
+  safeFolderUpdateSchema,
+  safeLabelCreateSchema,
+  safeLabelUpdateSchema,
+  safePreferencesUpdateSchema,
   safeItemCreateSchema,
   safeItemUpdateSchema,
   safePasscodeUpdateSchema,
@@ -54,6 +59,17 @@ export interface SafeConfigRow {
   created_at: string;
   updated_at: string;
 }
+
+export interface SafeFolderRow {
+  id: string;
+  user_id: string;
+  encrypted_metadata: string;
+  revision_date: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SafeLabelRow = SafeFolderRow;
 
 export interface SafeItemRow {
   id: string;
@@ -337,6 +353,18 @@ function serializeSafeConfig(
   };
 }
 
+export function serializeSafeFolder(row: SafeFolderRow) {
+  return {
+    id: row.id,
+    encryptedMetadata: row.encrypted_metadata,
+    revisionDate: row.revision_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export const serializeSafeLabel = serializeSafeFolder;
+
 export function serializeSafeItem(row: SafeItemRow) {
   return {
     id: row.id,
@@ -556,7 +584,8 @@ safeRoutes.get("/api/openvault/storage", async (c) => {
     return { bytes, count };
   })();
 
-  const [backups, documentsRow, vaultRow, foldersRow] = await Promise.all([
+  const [backups, documentsRow, vaultRow, foldersRow, safeFoldersRow] =
+    await Promise.all([
     backupsUsage,
     c.env.DB.prepare(
       `SELECT
@@ -584,11 +613,25 @@ safeRoutes.get("/api/openvault/storage", async (c) => {
     )
       .bind(user.id)
       .first<{ folder_bytes: number }>(),
-  ]);
+      c.env.DB.prepare(
+        `SELECT
+           (SELECT COALESCE(SUM(LENGTH(CAST(encrypted_metadata AS BLOB))), 0)
+              FROM personal_safe_folders WHERE user_id = ?) +
+           (SELECT COALESCE(SUM(LENGTH(CAST(encrypted_metadata AS BLOB))), 0)
+              FROM personal_safe_labels WHERE user_id = ?) +
+           (SELECT COALESCE(SUM(LENGTH(CAST(encrypted_metadata AS BLOB))), 0)
+              FROM personal_safe_preferences WHERE user_id = ?)
+           AS folder_bytes`,
+      )
+        .bind(user.id, user.id, user.id)
+        .first<{ folder_bytes: number }>(),
+    ]);
 
   const documentsR2Bytes = Number(documentsRow?.r2_bytes ?? 0);
   const documentsBytes =
-    documentsR2Bytes + Number(documentsRow?.metadata_bytes ?? 0);
+    documentsR2Bytes +
+    Number(documentsRow?.metadata_bytes ?? 0) +
+    Number(safeFoldersRow?.folder_bytes ?? 0);
   const vaultBytes =
     Number(vaultRow?.cipher_bytes ?? 0) + Number(foldersRow?.folder_bytes ?? 0);
 
@@ -1463,6 +1506,393 @@ safeRoutes.patch("/api/openvault/safe/settings", async (c) => {
   });
 });
 
+
+// Vault+ folders are first-class entities (personal_safe_folders) so an
+// empty folder persists and syncs; previously a folder existed only as
+// the encrypted folderName inside document metadata and vanished when
+// its last document left. The metadata is a CipherString encrypted by
+// the client with the Vault+ safe key — plaintext names never reach
+// the server. Every query is scoped to the authenticated user.
+const MAX_SAFE_FOLDERS_PER_USER = 500;
+
+safeRoutes.get("/api/openvault/safe/folders", async (c) => {
+  const user = c.get("user");
+  const res = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_folders WHERE user_id = ? ORDER BY created_at ASC, id ASC",
+  )
+    .bind(user.id)
+    .all<SafeFolderRow>();
+
+  return c.json({
+    folders: (res.results ?? []).map(serializeSafeFolder),
+  });
+});
+
+safeRoutes.post("/api/openvault/safe/folders", async (c) => {
+  const user = c.get("user");
+  const parsed = safeFolderCreateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+
+  const config = await c.env.DB.prepare(
+    "SELECT user_id FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (!config) {
+    return c.json(
+      { error: "not_initialized", message: "Vault+ must be set up first" },
+      400,
+    );
+  }
+
+  const id = parsed.data.id ?? crypto.randomUUID();
+  // Idempotent retry: the same client-generated id owned by the same
+  // user returns the existing folder instead of creating a duplicate.
+  // An id owned by someone else is a plain conflict (no details leak).
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_folders WHERE id = ?",
+  )
+    .bind(id)
+    .first<SafeFolderRow>();
+  if (existing) {
+    if (existing.user_id !== user.id) {
+      return c.json({ error: "conflict" }, 409);
+    }
+    return c.json(serializeSafeFolder(existing), 200);
+  }
+
+  const countRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS folder_count FROM personal_safe_folders WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first<{ folder_count: number }>();
+  if (Number(countRow?.folder_count ?? 0) >= MAX_SAFE_FOLDERS_PER_USER) {
+    return c.json(
+      { error: "folder_limit_reached", message: "Too many Vault+ folders" },
+      400,
+    );
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO personal_safe_folders (
+        id, user_id, encrypted_metadata, revision_date, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, user.id, parsed.data.encryptedMetadata, now, now, now)
+      .run();
+  } catch {
+    // Lost a create race on the primary key: re-read and apply the
+    // same idempotency / conflict rules as above.
+    const raced = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_folders WHERE id = ?",
+    )
+      .bind(id)
+      .first<SafeFolderRow>();
+    if (raced && raced.user_id === user.id) {
+      return c.json(serializeSafeFolder(raced), 200);
+    }
+    return c.json({ error: "conflict" }, 409);
+  }
+
+  return c.json(
+    serializeSafeFolder({
+      id,
+      user_id: user.id,
+      encrypted_metadata: parsed.data.encryptedMetadata,
+      revision_date: now,
+      created_at: now,
+      updated_at: now,
+    }),
+    201,
+  );
+});
+
+safeRoutes.put("/api/openvault/safe/folders/:id", async (c) => {
+  const user = c.get("user");
+  const folderId = c.req.param("id");
+  const parsed = safeFolderUpdateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_folders WHERE id = ? AND user_id = ?",
+  )
+    .bind(folderId, user.id)
+    .first<SafeFolderRow>();
+  if (!existing) {
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    "UPDATE personal_safe_folders SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+  )
+    .bind(parsed.data.encryptedMetadata, now, now, folderId, user.id)
+    .run();
+
+  return c.json(
+    serializeSafeFolder({
+      ...existing,
+      encrypted_metadata: parsed.data.encryptedMetadata,
+      revision_date: now,
+      updated_at: now,
+    }),
+  );
+});
+
+safeRoutes.delete("/api/openvault/safe/folders/:id", async (c) => {
+  const user = c.get("user");
+  const folderId = c.req.param("id");
+  // Deleting a folder never touches documents: clients unfile the
+  // contained documents (encrypted metadata update) before this call.
+  const result = await c.env.DB.prepare(
+    "DELETE FROM personal_safe_folders WHERE id = ? AND user_id = ?",
+  )
+    .bind(folderId, user.id)
+    .run();
+  if (!result.meta.changes) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  return c.body(null, 204);
+});
+
+// Vault+ labels are first-class entities (personal_safe_labels) so
+// an unused label persists and syncs; assignments live in each
+// document's encrypted metadata. The metadata is a CipherString encrypted by
+// the client with the Vault+ safe key — plaintext names never reach
+// the server. Every query is scoped to the authenticated user.
+const MAX_SAFE_LABELS_PER_USER = 500;
+
+safeRoutes.get("/api/openvault/safe/labels", async (c) => {
+  const user = c.get("user");
+  const res = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_labels WHERE user_id = ? ORDER BY created_at ASC, id ASC",
+  )
+    .bind(user.id)
+    .all<SafeLabelRow>();
+
+  return c.json({
+    labels: (res.results ?? []).map(serializeSafeLabel),
+  });
+});
+
+safeRoutes.post("/api/openvault/safe/labels", async (c) => {
+  const user = c.get("user");
+  const parsed = safeLabelCreateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+
+  const config = await c.env.DB.prepare(
+    "SELECT user_id FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (!config) {
+    return c.json(
+      { error: "not_initialized", message: "Vault+ must be set up first" },
+      400,
+    );
+  }
+
+  const id = parsed.data.id ?? crypto.randomUUID();
+  // Idempotent retry: the same client-generated id owned by the same
+  // user returns the existing label instead of creating a duplicate.
+  // An id owned by someone else is a plain conflict (no details leak).
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_labels WHERE id = ?",
+  )
+    .bind(id)
+    .first<SafeLabelRow>();
+  if (existing) {
+    if (existing.user_id !== user.id) {
+      return c.json({ error: "conflict" }, 409);
+    }
+    return c.json(serializeSafeLabel(existing), 200);
+  }
+
+  const countRow = await c.env.DB.prepare(
+    "SELECT COUNT(*) AS label_count FROM personal_safe_labels WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first<{ label_count: number }>();
+  if (Number(countRow?.label_count ?? 0) >= MAX_SAFE_LABELS_PER_USER) {
+    return c.json(
+      { error: "label_limit_reached", message: "Too many Vault+ labels" },
+      400,
+    );
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO personal_safe_labels (
+        id, user_id, encrypted_metadata, revision_date, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(id, user.id, parsed.data.encryptedMetadata, now, now, now)
+      .run();
+  } catch {
+    // Lost a create race on the primary key: re-read and apply the
+    // same idempotency / conflict rules as above.
+    const raced = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_labels WHERE id = ?",
+    )
+      .bind(id)
+      .first<SafeLabelRow>();
+    if (raced && raced.user_id === user.id) {
+      return c.json(serializeSafeLabel(raced), 200);
+    }
+    return c.json({ error: "conflict" }, 409);
+  }
+
+  return c.json(
+    serializeSafeLabel({
+      id,
+      user_id: user.id,
+      encrypted_metadata: parsed.data.encryptedMetadata,
+      revision_date: now,
+      created_at: now,
+      updated_at: now,
+    }),
+    201,
+  );
+});
+
+safeRoutes.put("/api/openvault/safe/labels/:id", async (c) => {
+  const user = c.get("user");
+  const labelId = c.req.param("id");
+  const parsed = safeLabelUpdateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_labels WHERE id = ? AND user_id = ?",
+  )
+    .bind(labelId, user.id)
+    .first<SafeLabelRow>();
+  if (!existing) {
+    return c.json({ error: "not_found" }, 404);
+  }
+
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    "UPDATE personal_safe_labels SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+  )
+    .bind(parsed.data.encryptedMetadata, now, now, labelId, user.id)
+    .run();
+
+  return c.json(
+    serializeSafeLabel({
+      ...existing,
+      encrypted_metadata: parsed.data.encryptedMetadata,
+      revision_date: now,
+      updated_at: now,
+    }),
+  );
+});
+
+safeRoutes.delete("/api/openvault/safe/labels/:id", async (c) => {
+  const user = c.get("user");
+  const labelId = c.req.param("id");
+  // Deleting a label never touches documents: clients remove the
+  // assignment from document metadata before this call.
+  const result = await c.env.DB.prepare(
+    "DELETE FROM personal_safe_labels WHERE id = ? AND user_id = ?",
+  )
+    .bind(labelId, user.id)
+    .run();
+  if (!result.meta.changes) {
+    return c.json({ error: "not_found" }, 404);
+  }
+  return c.body(null, 204);
+});
+
+
+// Vault+ filter preferences: one encrypted blob per user (order,
+// visibility, deletions, pinned labels/folders). The server stores
+// only the CipherString; pinned names never reach it in plaintext.
+safeRoutes.get("/api/openvault/safe/preferences", async (c) => {
+  const user = c.get("user");
+  const row = await c.env.DB.prepare(
+    "SELECT encrypted_metadata, revision_date FROM personal_safe_preferences WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first<{ encrypted_metadata: string; revision_date: string }>();
+  if (!row) {
+    return c.json({ preferences: null });
+  }
+  return c.json({
+    preferences: {
+      encryptedMetadata: row.encrypted_metadata,
+      revisionDate: row.revision_date,
+    },
+  });
+});
+
+safeRoutes.put("/api/openvault/safe/preferences", async (c) => {
+  const user = c.get("user");
+  const parsed = safePreferencesUpdateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+  const config = await c.env.DB.prepare(
+    "SELECT user_id FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (!config) {
+    return c.json(
+      { error: "not_initialized", message: "Vault+ must be set up first" },
+      400,
+    );
+  }
+  const now = new Date().toISOString();
+  await c.env.DB.prepare(
+    `INSERT INTO personal_safe_preferences (
+       user_id, encrypted_metadata, revision_date, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET
+       encrypted_metadata = excluded.encrypted_metadata,
+       revision_date = excluded.revision_date,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(user.id, parsed.data.encryptedMetadata, now, now, now)
+    .run();
+  return c.json({ ok: true, revisionDate: now });
+});
+
 safeRoutes.get("/api/openvault/safe/items", async (c) => {
   const user = c.get("user");
   const res = await c.env.DB.prepare(
@@ -1928,6 +2358,15 @@ safeRoutes.delete("/api/openvault/safe/reset", async (c) => {
     c.env.DB.prepare("DELETE FROM personal_safe_items WHERE user_id = ?").bind(
       user.id,
     ),
+    c.env.DB.prepare(
+      "DELETE FROM personal_safe_folders WHERE user_id = ?",
+    ).bind(user.id),
+    c.env.DB.prepare(
+      "DELETE FROM personal_safe_labels WHERE user_id = ?",
+    ).bind(user.id),
+    c.env.DB.prepare(
+      "DELETE FROM personal_safe_preferences WHERE user_id = ?",
+    ).bind(user.id),
     c.env.DB.prepare(
       "DELETE FROM personal_safe_configs WHERE user_id = ?",
     ).bind(user.id),

@@ -494,6 +494,35 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
   /// landing on Home last; only back on Home (empty history)
   /// exits, which PopScope lets through via canPop.
   void _handleTabBack() {
+    // Inside a Vault+ folder, back (swipe or system) returns to the
+    // Vault+ list first, preserving unlocked state/filter/view mode;
+    // only the next back walks the tab history to Home.
+    final safe = ref.read(vaultPlusStateProvider);
+    final notifier = ref.read(vaultPlusStateProvider.notifier);
+    // One level at a time: search closes first, then the open
+    // folder, then the label filter; only then tab history.
+    if (widget.tab == MainTab.vaultPlus &&
+        safe.isUnlocked &&
+        (notifier.onBackPressed?.call() ?? false)) {
+      return;
+    }
+    switch (vaultPlusBackAction(
+      tab: widget.tab,
+      isUnlocked: safe.isUnlocked,
+      searchActive: false,
+      selectedLabel: safe.selectedLabel,
+      selectedFolder: safe.selectedFolder,
+    )) {
+      case VaultPlusBackAction.closeFolder:
+        notifier.setSelectedFolder(null);
+        return;
+      case VaultPlusBackAction.clearLabel:
+        notifier.setSelectedLabel(null);
+        return;
+      case VaultPlusBackAction.closeSearch:
+      case VaultPlusBackAction.none:
+        break;
+    }
     final target = TabBackStack.backTarget(widget.tab);
     if (target == null || target == widget.tab) return;
     context.go(_tabRoute(target));

@@ -1468,6 +1468,37 @@ enum SafeStorageFilter {
   notes,
 }
 
+/// A Vault+ label ("gắn nhãn"): name + colour, stored encrypted in
+/// the label entity and in each assigned document's metadata.
+/// Identity is the case-insensitive name, like Vault+ folders.
+class SafeLabel {
+  const SafeLabel({required this.name, required this.colorValue});
+
+  final String name;
+
+  /// ARGB colour value chosen from the label palette.
+  final int colorValue;
+
+  String get key => name.trim().toLowerCase();
+
+  Map<String, dynamic> toJson() => {'name': name, 'color': colorValue};
+
+  static SafeLabel? fromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final name = raw['name']?.toString().trim() ?? '';
+    if (name.isEmpty) return null;
+    final color = (raw['color'] as num?)?.toInt() ?? 0xFF2563EB;
+    return SafeLabel(name: name, colorValue: color);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SafeLabel && other.key == key && other.colorValue == colorValue;
+
+  @override
+  int get hashCode => Object.hash(key, colorValue);
+}
+
 class SafeDocumentItem {
   const SafeDocumentItem({
     required this.id,
@@ -1489,6 +1520,7 @@ class SafeDocumentItem {
     this.hasThumbnail = false,
     this.notes,
     this.expiresAt,
+    this.labels = const [],
   });
 
   final String id;
@@ -1518,6 +1550,9 @@ class SafeDocumentItem {
   final String? notes;
   final String? expiresAt;
 
+  /// Assigned Vault+ labels, from the encrypted document metadata.
+  final List<SafeLabel> labels;
+
   bool get isImage => mimeType.startsWith('image/');
   bool get isPdf => mimeType == 'application/pdf';
 
@@ -1536,6 +1571,7 @@ class SafeDocumentItem {
     bool? hasThumbnail,
     String? notes,
     String? expiresAt,
+    List<SafeLabel>? labels,
   }) {
     return SafeDocumentItem(
       id: id,
@@ -1557,6 +1593,7 @@ class SafeDocumentItem {
       hasThumbnail: hasThumbnail ?? this.hasThumbnail,
       notes: notes ?? this.notes,
       expiresAt: expiresAt ?? this.expiresAt,
+      labels: labels ?? this.labels,
     );
   }
 }

@@ -136,6 +136,32 @@ export const safeItemUpdateSchema = z.object({
   favorite: z.boolean().optional(),
 });
 
+/**
+ * Vault+ folder entity: the client encrypts {"v":1,"name":...} with the
+ * Vault+ safe key, so the server only ever stores a CipherString and
+ * never a plaintext folder name. The optional client-generated id makes
+ * creates idempotent across retries (same id + same owner = same folder).
+ */
+const safeFolderMetadataSchema = cipherStringSchema.max(4096);
+
+export const safeFolderCreateSchema = z.object({
+  id: z.string().uuid().optional(),
+  encryptedMetadata: safeFolderMetadataSchema,
+});
+
+export const safeFolderUpdateSchema = z.object({
+  encryptedMetadata: safeFolderMetadataSchema,
+});
+
+/** Vault+ label entity: same encrypted-metadata model as folders. */
+export const safeLabelCreateSchema = safeFolderCreateSchema;
+export const safeLabelUpdateSchema = safeFolderUpdateSchema;
+
+/** Vault+ filter preferences: one encrypted blob per user. */
+export const safePreferencesUpdateSchema = z.object({
+  encryptedMetadata: cipherStringSchema.max(16384),
+});
+
 /** Replace only the Vault+ recovery-key wrapping (master-password re-auth). */
 export const safeRecoveryKeyUpdateSchema = z.object({
   masterPasswordHash: z.string().min(16).max(512),

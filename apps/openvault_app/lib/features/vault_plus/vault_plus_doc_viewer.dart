@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,24 +11,27 @@ import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../l10n/l10n_ext.dart';
+import '../items/item_shared_widgets.dart';
+import 'vault_plus_sheets.dart';
 
-/// Secure in-RAM viewer for a Vault+ document.
+/// Immersive RAM-only viewer for Vault+ documents (gallery style).
 ///
-/// The decrypted bytes live only in this page's state: they are never
-/// written to disk or the gallery, and they are zeroed (together with
-/// any rendered PDF pages and the image cache) when the page closes.
-/// PDF pages are rendered natively from an anonymous memfd, so no
-/// plaintext temp file exists either. Encryption (OVSF v1 /
-/// AES-256-GCM) is untouched — this only displays what
-/// `downloadEncryptedDocumentRemote` already decrypts.
+/// Decrypted bytes live only in the page states: never written to
+/// disk/gallery/cache files, zeroed on close. Thumbnails come from
+/// the existing RAM-only thumbnail cache. Swipe moves between the
+/// documents of the current folder/filter/search context; PDF pages
+/// swipe vertically so they never fight the document pager. Saving a
+/// copy is the only way plaintext leaves, and only after an explicit
+/// unencrypted-copy warning + the system save picker.
 Future<void> openVaultPlusDocumentViewer(
   BuildContext context, {
   required SafeDocumentItem doc,
+  List<SafeDocumentItem>? documents,
 }) {
   return Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => VaultPlusDocViewerPage(doc: doc),
+      builder: (_) => VaultPlusDocViewerPage(doc: doc, documents: documents),
     ),
   );
 }
@@ -37,9 +42,13 @@ String _t(BuildContext context, String vi, String en) =>
 enum _DocKind { image, pdf, text, unsupported }
 
 class VaultPlusDocViewerPage extends ConsumerStatefulWidget {
-  const VaultPlusDocViewerPage({super.key, required this.doc});
+  const VaultPlusDocViewerPage({super.key, required this.doc, this.documents});
 
   final SafeDocumentItem doc;
+
+  /// Current folder/filter/search context, in list order. Null =
+  /// derive from provider state on open.
+  final List<SafeDocumentItem>? documents;
 
   @override
   ConsumerState<VaultPlusDocViewerPage> createState() =>
@@ -48,6 +57,921 @@ class VaultPlusDocViewerPage extends ConsumerStatefulWidget {
 
 class _VaultPlusDocViewerPageState
     extends ConsumerState<VaultPlusDocViewerPage> {
+  late List<SafeDocumentItem> _docs;
+  late int _index;
+  late final PageController _pageController;
+  final ScrollController _filmstripController = ScrollController();
+  final Map<int, GlobalKey<_ViewerPageState>> _pageKeys = {};
+
+  bool _barsVisible = true;
+  bool _zoomed = false;
+  bool _currentReady = false;
+  int _quarterTurns = 0;
+  int _pdfIndex = 0;
+  int? _pdfPageCount;
+  _DocKind _currentKind = _DocKind.unsupported;
+
+  @override
+  void initState() {
+    super.initState();
+    final provided = widget.documents;
+    if (provided != null &&
+        provided.isNotEmpty &&
+        provided.any((d) => d.id == widget.doc.id)) {
+      _docs = List.of(provided);
+    } else {
+      final safe = ref.read(vaultPlusStateProvider);
+      final filtered = safe.filteredDocuments;
+      if (filtered.any((d) => d.id == widget.doc.id)) {
+        _docs = List.of(filtered);
+      } else if (safe.documents.any((d) => d.id == widget.doc.id)) {
+        _docs = List.of(safe.documents);
+      } else {
+        _docs = [widget.doc];
+      }
+    }
+    _index = _docs.indexWhere((d) => d.id == widget.doc.id);
+    if (_index < 0) _index = 0;
+    _pageController = PageController(initialPage: _index);
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollFilmstrip());
+  }
+
+  @override
+  void dispose() {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    // Restore dark icons immediately on the way back to the light
+    // Vault+/Kho surface; the app-level AnnotatedRegion agrees.
+    SystemChrome.setSystemUIOverlayStyle(ovLightSurfaceOverlayStyle);
+    _pageController.dispose();
+    _filmstripController.dispose();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    super.dispose();
+  }
+
+  GlobalKey<_ViewerPageState> _keyFor(int i) =>
+      _pageKeys.putIfAbsent(i, () => GlobalKey<_ViewerPageState>());
+
+  _ViewerPageState? get _currentPage => _keyFor(_index).currentState;
+
+  SafeDocumentItem _currentDoc(VaultPlusState safe) {
+    final id = _docs[_index].id;
+    for (final d in safe.documents) {
+      if (d.id == id) return d;
+    }
+    return _docs[_index];
+  }
+
+  void _scrollFilmstrip() {
+    if (!_filmstripController.hasClients) return;
+    final width = MediaQuery.sizeOf(context).width;
+    final target = (_index * 62.0 + 31 - width / 2).clamp(
+      0.0,
+      _filmstripController.position.maxScrollExtent,
+    );
+    _filmstripController.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _goTo(int i) {
+    if (i < 0 || i >= _docs.length || i == _index) return;
+    _pageController.animateToPage(
+      i,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _snack(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _toggleFavorite(SafeDocumentItem doc) async {
+    final ok = await ref
+        .read(vaultPlusStateProvider.notifier)
+        .toggleFavoriteDocument(doc.id);
+    if (!ok && mounted) {
+      _snack(
+        _t(
+          context,
+          'Không đồng bộ được yêu thích. Kiểm tra kết nối rồi thử lại.',
+          'Could not sync favourite. Check your connection and try again.',
+        ),
+      );
+    }
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String body,
+    required String confirmLabel,
+    bool destructive = false,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(_t(context, 'Huỷ', 'Cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: destructive
+                ? FilledButton.styleFrom(backgroundColor: Colors.red.shade700)
+                : null,
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  String _saveName(SafeDocumentItem doc) {
+    final raw = (doc.fileName ?? '').trim().isNotEmpty
+        ? doc.fileName!.trim()
+        : doc.title.trim();
+    final safe = raw.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    if (safe.contains('.')) return safe;
+    final ext = switch (doc.mimeType) {
+      'application/pdf' => 'pdf',
+      'image/jpeg' => 'jpg',
+      'image/png' => 'png',
+      'text/plain' => 'txt',
+      _ => 'bin',
+    };
+    return '$safe.$ext';
+  }
+
+  Future<void> _saveCopy(SafeDocumentItem doc) async {
+    final bytes = _currentPage?.plainBytes;
+    if (bytes == null || bytes.isEmpty) {
+      _snack(
+        _t(
+          context,
+          'Tài liệu chưa sẵn sàng để lưu bản sao.',
+          'Document is not ready to save a copy yet.',
+        ),
+      );
+      return;
+    }
+    final confirmed = await _confirm(
+      title: _t(context, 'Lưu bản sao không mã hoá?', 'Save unencrypted copy?'),
+      body: _t(
+        context,
+        'Bản sao sẽ rời Vault+ ở dạng không mã hoá và nằm ngoài sự bảo vệ của Vault+. Chỉ lưu ở nơi bạn tin cậy.',
+        'The copy will leave Vault+ unencrypted, outside Vault+ protection. Only save it somewhere you trust.',
+      ),
+      confirmLabel: _t(context, 'Tiếp tục', 'Continue'),
+    );
+    if (!confirmed || !mounted) return;
+    try {
+      final location = await getSaveLocation(suggestedName: _saveName(doc));
+      if (location == null) return;
+      await XFile.fromData(
+        Uint8List.fromList(bytes),
+        mimeType: doc.mimeType,
+      ).saveTo(location.path);
+      if (!mounted) return;
+      _snack(_t(context, 'Đã lưu bản sao.', 'Copy saved.'));
+    } catch (_) {
+      if (!mounted) return;
+      _snack(
+        _t(context, 'Không lưu được bản sao.', 'Could not save the copy.'),
+      );
+    }
+  }
+
+  Future<void> _delete(SafeDocumentItem doc) async {
+    final confirmed = await _confirm(
+      title: _t(context, 'Xoá tài liệu này?', 'Delete this document?'),
+      body: _t(
+        context,
+        '“${doc.title}” sẽ bị xoá khỏi Vault+ trên máy chủ. Không khôi phục được.',
+        '“${doc.title}” will be deleted from Vault+ on the server. This cannot be undone.',
+      ),
+      confirmLabel: _t(context, 'Xoá', 'Delete'),
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final ok = await ref
+        .read(vaultPlusStateProvider.notifier)
+        .syncDeleteDocument(doc.id);
+    if (!mounted) return;
+    if (!ok) {
+      _snack(
+        _t(
+          context,
+          'Không xoá được tài liệu. Kiểm tra kết nối rồi thử lại.',
+          'Could not delete the document. Check your connection and try again.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _docs.removeAt(_index);
+      _pageKeys.clear();
+      if (_index >= _docs.length) _index = _docs.length - 1;
+      _zoomed = false;
+      _quarterTurns = 0;
+      _currentReady = false;
+    });
+    if (_docs.isEmpty) {
+      Navigator.of(context).pop();
+    } else {
+      _pageController.jumpToPage(_index);
+      _scrollFilmstrip();
+    }
+  }
+
+  void _showInfo(SafeDocumentItem doc) {
+    final sizeLabel = doc.byteLength >= 1024 * 1024
+        ? '${(doc.byteLength / (1024 * 1024)).toStringAsFixed(2)} MB'
+        : '${(doc.byteLength / 1024).clamp(0.1, 9999).toStringAsFixed(1)} KB';
+    showItemGlassSheet<void>(
+      context: context,
+      builder: (ctx) {
+        final ov = ctx.ov;
+        final textTheme = Theme.of(ctx).textTheme;
+        Widget row(String label, String value) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 112,
+                child: Text(
+                  label,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  value,
+                  textAlign: TextAlign.end,
+                  style: textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
+        );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Symbols.info, color: ov.primary),
+                const SizedBox(width: OvSpacing.gutterSm),
+                Expanded(
+                  child: Text(
+                    _t(ctx, 'Thông tin tài liệu', 'Document info'),
+                    style: textTheme.titleLarge,
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  icon: const Icon(Symbols.close),
+                ),
+              ],
+            ),
+            row(_t(ctx, 'Tên', 'Name'), doc.title),
+            itemHairlineDivider(ov),
+            row(_t(ctx, 'Loại', 'Type'), doc.mimeType),
+            itemHairlineDivider(ov),
+            row(_t(ctx, 'Dung lượng', 'Size'), sizeLabel),
+            itemHairlineDivider(ov),
+            row(_t(ctx, 'Ngày tạo', 'Created'), doc.createdAt),
+            itemHairlineDivider(ov),
+            row(
+              _t(ctx, 'Thư mục', 'Folder'),
+              doc.folderId ?? _t(ctx, 'Gốc Vault+', 'Vault+ root'),
+            ),
+            itemHairlineDivider(ov),
+            row(
+              _t(ctx, 'Yêu thích', 'Favourite'),
+              doc.isFavorite ? _t(ctx, 'Có', 'Yes') : _t(ctx, 'Không', 'No'),
+            ),
+            itemHairlineDivider(ov),
+            row(
+              _t(ctx, 'Nhãn', 'Labels'),
+              doc.labels.isEmpty
+                  ? _t(ctx, 'Chưa gắn', 'None')
+                  : doc.labels.map((l) => l.name).join(', '),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = ref.watch(vaultPlusStateProvider);
+    final doc = _currentDoc(safe);
+    final textTheme = Theme.of(context).textTheme;
+    final subtitle = _currentKind == _DocKind.pdf && _pdfPageCount != null
+        ? '${_t(context, 'Trang', 'Page')} ${_pdfIndex + 1}/${_pdfPageCount!} · '
+              '${_t(context, 'Chỉ trong RAM', 'RAM only')}'
+        : '${_index + 1}/${_docs.length} · '
+              '${_t(context, 'Chỉ trong RAM', 'RAM only')}';
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      // Black viewer: white icons while open; dispose/pop restores
+      // the light-surface dark icons.
+      value: ovDarkSurfaceOverlayStyle,
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              controller: _pageController,
+              physics: _zoomed
+                  ? const NeverScrollableScrollPhysics()
+                  : const PageScrollPhysics(),
+              itemCount: _docs.length,
+              onPageChanged: (i) {
+                setState(() {
+                  _index = i;
+                  _zoomed = false;
+                  _quarterTurns = 0;
+                  _currentReady = false;
+                  _pdfIndex = 0;
+                  _pdfPageCount = null;
+                });
+                _scrollFilmstrip();
+              },
+              itemBuilder: (context, i) => _ViewerPage(
+                key: _keyFor(i),
+                doc: _docs[i],
+                quarterTurns: i == _index ? _quarterTurns : 0,
+                onTap: () => setState(() => _barsVisible = !_barsVisible),
+                onZoomChanged: (zoomed) {
+                  if (i == _index && _zoomed != zoomed) {
+                    setState(() => _zoomed = zoomed);
+                  }
+                },
+                onReady: (kind) {
+                  if (i == _index && mounted) {
+                    setState(() {
+                      _currentReady = true;
+                      _currentKind = kind;
+                    });
+                  }
+                },
+                onPdfChanged: (index, count) {
+                  if (i == _index && mounted) {
+                    setState(() {
+                      _pdfIndex = index;
+                      _pdfPageCount = count;
+                    });
+                  }
+                },
+              ),
+            ),
+            // Top bar
+            AnimatedOpacity(
+              opacity: _barsVisible ? 1 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: IgnorePointer(
+                ignoring: !_barsVisible,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.black87, Colors.transparent],
+                      ),
+                    ),
+                    child: SafeArea(
+                      bottom: false,
+                      child: Row(
+                        children: [
+                          IconButton(
+                            tooltip: _t(context, 'Quay lại', 'Back'),
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: const Icon(
+                              Symbols.arrow_back,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  doc.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      Symbols.lock,
+                                      size: 13,
+                                      color: Colors.white70,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: textTheme.bodySmall?.copyWith(
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: _t(context, 'Yêu thích', 'Favourite'),
+                            onPressed: () => unawaited(_toggleFavorite(doc)),
+                            icon: Icon(
+                              Symbols.star,
+                              fill: doc.isFavorite ? 1.0 : 0.0,
+                              color: doc.isFavorite
+                                  ? const Color(0xFFF59E0B)
+                                  : Colors.white,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: _t(context, 'Thông tin', 'Info'),
+                            onPressed: () => _showInfo(doc),
+                            icon: const Icon(Symbols.info, color: Colors.white),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: _t(context, 'Thêm', 'More'),
+                            icon: const Icon(
+                              Symbols.more_vert,
+                              color: Colors.white,
+                            ),
+                            onSelected: (value) {
+                              switch (value) {
+                                case 'rename':
+                                  showVaultPlusRenameDocSheet(
+                                    context,
+                                    ref: ref,
+                                    doc: doc,
+                                  );
+                                case 'labels':
+                                  showVaultPlusLabelSheet(
+                                    context,
+                                    ref: ref,
+                                    doc: doc,
+                                  );
+                                case 'move':
+                                  showVaultPlusMoveFolderSheet(
+                                    context,
+                                    ref: ref,
+                                    doc: doc,
+                                  );
+                                case 'save':
+                                  unawaited(_saveCopy(doc));
+                                case 'delete':
+                                  unawaited(_delete(doc));
+                              }
+                            },
+                            itemBuilder: (context) => [
+                              PopupMenuItem(
+                                value: 'rename',
+                                child: Text(_t(context, 'Đổi tên', 'Rename')),
+                              ),
+                              PopupMenuItem(
+                                value: 'labels',
+                                child: Text(_t(context, 'Gắn nhãn', 'Labels')),
+                              ),
+                              PopupMenuItem(
+                                value: 'move',
+                                child: Text(
+                                  _t(
+                                    context,
+                                    'Chuyển thư mục',
+                                    'Move to folder',
+                                  ),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'save',
+                                enabled: _currentReady,
+                                child: Text(
+                                  _t(context, 'Lưu bản sao…', 'Save a copy…'),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'delete',
+                                child: Text(
+                                  _t(context, 'Xoá', 'Delete'),
+                                  style: const TextStyle(color: Colors.red),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Bottom bar: PDF nav + filmstrip + actions
+            AnimatedOpacity(
+              opacity: _barsVisible ? 1 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: IgnorePointer(
+                ignoring: !_barsVisible,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Container(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [Colors.black87, Colors.transparent],
+                      ),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_currentKind == _DocKind.pdf &&
+                              (_pdfPageCount ?? 0) > 1)
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                IconButton(
+                                  tooltip: _t(
+                                    context,
+                                    'Trang trước',
+                                    'Previous page',
+                                  ),
+                                  onPressed: _pdfIndex > 0
+                                      ? () => _currentPage?.goToPdfPage(
+                                          _pdfIndex - 1,
+                                        )
+                                      : null,
+                                  icon: const Icon(
+                                    Symbols.chevron_left,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Text(
+                                  '${_pdfIndex + 1} / ${_pdfPageCount!}',
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: _t(
+                                    context,
+                                    'Trang sau',
+                                    'Next page',
+                                  ),
+                                  onPressed:
+                                      _pdfIndex + 1 < (_pdfPageCount ?? 0)
+                                      ? () => _currentPage?.goToPdfPage(
+                                          _pdfIndex + 1,
+                                        )
+                                      : null,
+                                  icon: const Icon(
+                                    Symbols.chevron_right,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          if (_docs.length > 1)
+                            SizedBox(
+                              height: 62,
+                              child: ListView.builder(
+                                controller: _filmstripController,
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 6,
+                                ),
+                                itemCount: _docs.length,
+                                itemBuilder: (context, i) {
+                                  final selected = i == _index;
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: GestureDetector(
+                                      onTap: () => _goTo(i),
+                                      child: Container(
+                                        width: 50,
+                                        height: 50,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                          border: Border.all(
+                                            color: selected
+                                                ? Colors.white
+                                                : Colors.white24,
+                                            width: selected ? 2 : 1,
+                                          ),
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            7,
+                                          ),
+                                          child: _FilmstripThumb(doc: _docs[i]),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          if (doc.labels.isNotEmpty)
+                            SizedBox(
+                              height: 34,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                children: [
+                                  for (final label in doc.labels)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        onTap: () {
+                                          final n = ref.read(
+                                            vaultPlusStateProvider.notifier,
+                                          );
+                                          n.setSelectedFolder(null);
+                                          n.setSelectedLabel(label.name);
+                                          Navigator.of(context).pop();
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: Color(label.colorValue)
+                                                .withValues(alpha: 0.85),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                width: 7,
+                                                height: 7,
+                                                decoration: const BoxDecoration(
+                                                  color: Colors.white,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 5),
+                                              ConstrainedBox(
+                                                constraints:
+                                                    const BoxConstraints(
+                                                      maxWidth: 120,
+                                                    ),
+                                                child: Text(
+                                                  label.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          Row(
+                            children: [
+                              _BottomAction(
+                                icon: Symbols.star,
+                                iconFill: doc.isFavorite ? 1.0 : 0.0,
+                                iconColor: doc.isFavorite
+                                    ? const Color(0xFFF59E0B)
+                                    : Colors.white,
+                                label: _t(context, 'Yêu thích', 'Favourite'),
+                                onTap: () => unawaited(_toggleFavorite(doc)),
+                              ),
+                              _BottomAction(
+                                icon: Symbols.label,
+                                label: _t(context, 'Gắn nhãn', 'Labels'),
+                                onTap: () => showVaultPlusLabelSheet(
+                                  context,
+                                  ref: ref,
+                                  doc: doc,
+                                ),
+                              ),
+                              if (_currentKind == _DocKind.image)
+                                _BottomAction(
+                                  icon: Symbols.rotate_right,
+                                  label: _t(context, 'Xoay', 'Rotate'),
+                                  onTap: () => setState(
+                                    () =>
+                                        _quarterTurns = (_quarterTurns + 1) % 4,
+                                  ),
+                                ),
+                              _BottomAction(
+                                icon: Symbols.download,
+                                label: _t(context, 'Lưu bản sao', 'Save copy'),
+                                onTap: _currentReady
+                                    ? () => unawaited(_saveCopy(doc))
+                                    : null,
+                              ),
+                              _BottomAction(
+                                icon: Symbols.delete,
+                                label: _t(context, 'Xoá', 'Delete'),
+                                onTap: () => unawaited(_delete(doc)),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomAction extends StatelessWidget {
+  const _BottomAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.iconFill = 0.0,
+    this.iconColor = Colors.white,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final double iconFill;
+  final Color iconColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 22,
+                fill: iconFill,
+                color: enabled ? iconColor : Colors.white38,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10,
+                  color: enabled ? Colors.white : Colors.white38,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Filmstrip thumbnail from the RAM-only thumbnail cache; falls back
+/// to a type icon. Never writes plaintext to disk.
+class _FilmstripThumb extends ConsumerStatefulWidget {
+  const _FilmstripThumb({required this.doc});
+
+  final SafeDocumentItem doc;
+
+  @override
+  ConsumerState<_FilmstripThumb> createState() => _FilmstripThumbState();
+}
+
+class _FilmstripThumbState extends ConsumerState<_FilmstripThumb> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(_FilmstripThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.doc.id != widget.doc.id) {
+      _bytes = null;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final bytes = await ref
+        .read(vaultPlusStateProvider.notifier)
+        .downloadSafeThumbnail(widget.doc);
+    if (!mounted || bytes == null) return;
+    setState(() => _bytes = bytes);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bytes = _bytes;
+    if (bytes != null) {
+      return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+    }
+    final doc = widget.doc;
+    final icon = doc.isPdf
+        ? Symbols.picture_as_pdf
+        : doc.isImage
+        ? Symbols.image
+        : doc.isQuickNote
+        ? Symbols.sticky_note_2
+        : Symbols.description;
+    return ColoredBox(
+      color: Colors.white12,
+      child: Icon(icon, size: 22, color: Colors.white70),
+    );
+  }
+}
+
+/// One document page in the viewer pager. Owns its decrypted bytes
+/// and zeroes them on dispose; neighbouring pages built by the
+/// pager are the only extra plaintext held, all RAM-only.
+class _ViewerPage extends ConsumerStatefulWidget {
+  const _ViewerPage({
+    super.key,
+    required this.doc,
+    required this.quarterTurns,
+    required this.onTap,
+    required this.onZoomChanged,
+    required this.onReady,
+    required this.onPdfChanged,
+  });
+
+  final SafeDocumentItem doc;
+  final int quarterTurns;
+  final VoidCallback onTap;
+  final ValueChanged<bool> onZoomChanged;
+  final ValueChanged<_DocKind> onReady;
+  final void Function(int index, int? count) onPdfChanged;
+
+  @override
+  ConsumerState<_ViewerPage> createState() => _ViewerPageState();
+}
+
+class _ViewerPageState extends ConsumerState<_ViewerPage> {
   static const MethodChannel _nativeChannel = MethodChannel(
     'io.openvault.app/native',
   );
@@ -59,27 +983,49 @@ class _VaultPlusDocViewerPageState
   _DocKind _kind = _DocKind.unsupported;
   String? _textContent;
 
-  // PDF state: pages are rendered lazily, one bitmap at a time.
   int? _pdfPageCount;
   int _pdfIndex = 0;
   final Map<int, Uint8List> _pdfPages = <int, Uint8List>{};
   final Set<int> _pdfRendering = <int>{};
   final Map<int, String> _pdfPageErrors = <int, String>{};
   final PageController _pdfPageController = PageController();
+  final TransformationController _transformController =
+      TransformationController();
+  TapDownDetails? _doubleTapDetails;
 
   SafeDocumentItem get doc => widget.doc;
+
+  /// Plaintext for an explicit save-copy action only.
+  Uint8List? get plainBytes {
+    if (_bytes != null) return _bytes;
+    final note = doc.noteContent;
+    if (doc.isQuickNote && note != null && note.isNotEmpty) {
+      return Uint8List.fromList(utf8.encode(note));
+    }
+    return null;
+  }
+
+  void goToPdfPage(int page) {
+    if (_pdfPageCount == null || page < 0 || page >= _pdfPageCount!) return;
+    _pdfPageController.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
+    _transformController.addListener(_onTransformChanged);
     _load();
   }
 
   @override
   void dispose() {
+    _transformController.removeListener(_onTransformChanged);
+    _transformController.dispose();
     _pdfPageController.dispose();
-    // Wipe every plaintext buffer we hold and drop decoded images so
-    // nothing readable survives closing the viewer.
     final bytes = _bytes;
     if (bytes != null) bytes.fillRange(0, bytes.length, 0);
     _bytes = null;
@@ -88,19 +1034,38 @@ class _VaultPlusDocViewerPageState
     }
     _pdfPages.clear();
     _textContent = null;
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
     super.dispose();
   }
 
+  void _onTransformChanged() {
+    final scale = _transformController.value.getMaxScaleOnAxis();
+    widget.onZoomChanged(scale > 1.05);
+  }
+
+  void _handleDoubleTap() {
+    final scale = _transformController.value.getMaxScaleOnAxis();
+    if (scale > 1.05) {
+      _transformController.value = Matrix4.identity();
+      return;
+    }
+    final position = _doubleTapDetails?.localPosition ?? Offset.zero;
+    const targetScale = 2.5;
+    _transformController.value = Matrix4.identity()
+      ..translateByDouble(
+        -position.dx * (targetScale - 1),
+        -position.dy * (targetScale - 1),
+        0,
+        1,
+      )
+      ..scaleByDouble(targetScale, targetScale, targetScale, 1);
+  }
+
   _DocKind _detectKind(Uint8List bytes) {
-    // Magic bytes first: server metadata may carry a generic MIME type.
     if (bytes.length >= 4 &&
-        bytes[0] == 0x25 && // %
-        bytes[1] == 0x50 && // P
-        bytes[2] == 0x44 && // D
+        bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
         bytes[3] == 0x46) {
-      // F
       return _DocKind.pdf;
     }
     final isJpeg =
@@ -142,14 +1107,13 @@ class _VaultPlusDocViewerPageState
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-      _canRetry = false;
-    });
-
-    // Quick notes keep their body in the (encrypted) metadata, so the
-    // text is already available without a blob download.
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _canRetry = false;
+      });
+    }
     final note = doc.noteContent;
     if (doc.isQuickNote && note != null && note.isNotEmpty) {
       if (!mounted) return;
@@ -158,13 +1122,9 @@ class _VaultPlusDocViewerPageState
         _kind = _DocKind.text;
         _textContent = note;
       });
+      widget.onReady(_kind);
       return;
     }
-
-    // Local-only documents (id `safe-<timestamp>`, created while no
-    // remote session existed) never retained their bytes: the import
-    // path encrypted them and discarded both plaintext and envelope.
-    // Say so honestly instead of pretending to decrypt.
     if (doc.id.startsWith('safe-')) {
       if (!mounted) return;
       setState(() {
@@ -177,7 +1137,6 @@ class _VaultPlusDocViewerPageState
       });
       return;
     }
-
     final bytes = await ref
         .read(vaultPlusStateProvider.notifier)
         .downloadEncryptedDocumentRemote(doc.id);
@@ -204,7 +1163,6 @@ class _VaultPlusDocViewerPageState
       });
       return;
     }
-
     final kind = _detectKind(bytes);
     setState(() {
       _bytes = bytes;
@@ -213,10 +1171,7 @@ class _VaultPlusDocViewerPageState
         _textContent = utf8.decode(bytes, allowMalformed: true);
       }
     });
-
     if (kind == _DocKind.pdf) {
-      // Render page 1 up front: it also yields the page count and
-      // proves the PDF is readable before we drop the spinner.
       final ok = await _renderPdfPage(0);
       if (!mounted) return;
       if (!ok) {
@@ -236,6 +1191,7 @@ class _VaultPlusDocViewerPageState
     }
     if (!mounted) return;
     setState(() => _loading = false);
+    widget.onReady(_kind);
   }
 
   Future<bool> _renderPdfPage(int page) async {
@@ -262,6 +1218,7 @@ class _VaultPlusDocViewerPageState
         _pdfPages[page] = png;
         _pdfPageErrors.remove(page);
       });
+      widget.onPdfChanged(_pdfIndex, _pdfPageCount);
       return true;
     } on PlatformException catch (e) {
       if (!mounted) return false;
@@ -305,60 +1262,30 @@ class _VaultPlusDocViewerPageState
     }
   }
 
-  String get _subtitle {
-    final ram = _t(context, 'Chỉ trong RAM', 'RAM only');
-    if (_kind == _DocKind.pdf && _pdfPageCount != null) {
-      return '${_t(context, 'Trang', 'Page')} ${_pdfIndex + 1}/${_pdfPageCount!} · $ram';
-    }
-    return ram;
+  Widget _zoomable(Widget child) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      onDoubleTapDown: (details) => _doubleTapDetails = details,
+      onDoubleTap: _handleDoubleTap,
+      child: InteractiveViewer(
+        transformationController: _transformController,
+        minScale: 1,
+        maxScale: 6,
+        child: Center(child: child),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: ov.surface,
-      appBar: AppBar(
-        backgroundColor: ov.surface,
-        foregroundColor: ov.onSurface,
-        elevation: 0,
-        leading: IconButton(
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Symbols.close),
-        ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              doc.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.titleMedium,
-            ),
-            Text(
-              _subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
-            ),
-          ],
-        ),
-      ),
-      body: SafeArea(child: _buildBody(context)),
-    );
-  }
-
-  Widget _buildBody(BuildContext context) {
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-
     if (_loading) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(),
+            const CircularProgressIndicator(color: Colors.white),
             const SizedBox(height: OvSpacing.gutterMd),
             Text(
               _t(
@@ -366,13 +1293,12 @@ class _VaultPlusDocViewerPageState
                 'Đang tải và giải mã trong RAM…',
                 'Downloading and decrypting in RAM…',
               ),
-              style: textTheme.bodyMedium?.copyWith(color: ov.onSurfaceVariant),
+              style: textTheme.bodyMedium?.copyWith(color: Colors.white70),
             ),
           ],
         ),
       );
     }
-
     if (_error != null) {
       return Center(
         child: Padding(
@@ -380,54 +1306,34 @@ class _VaultPlusDocViewerPageState
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Symbols.lock, size: 40, color: ov.onSurfaceVariant),
+              const Icon(Symbols.lock, size: 40, color: Colors.white70),
               const SizedBox(height: OvSpacing.gutterMd),
               Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: textTheme.bodyMedium,
+                style: textTheme.bodyMedium?.copyWith(color: Colors.white),
               ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (_canRetry) ...[
-                    FilledButton(
-                      onPressed: _load,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: ov.primaryContainer,
-                        foregroundColor: ov.onPrimary,
-                        shape: const StadiumBorder(),
-                      ),
-                      child: Text(_t(context, 'Thử lại', 'Retry')),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                  ],
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(
-                      side: BorderSide.none,
-                      shape: const StadiumBorder(),
-                    ),
-                    child: Text(_t(context, 'Đóng', 'Close')),
-                  ),
-                ],
-              ),
+              if (_canRetry) ...[
+                const SizedBox(height: OvSpacing.gutterLg),
+                FilledButton(
+                  onPressed: _load,
+                  child: Text(_t(context, 'Thử lại', 'Retry')),
+                ),
+              ],
             ],
           ),
         ),
       );
     }
-
     switch (_kind) {
       case _DocKind.image:
-        return InteractiveViewer(
-          minScale: 1,
-          maxScale: 6,
-          child: Center(
+        return _zoomable(
+          RotatedBox(
+            quarterTurns: widget.quarterTurns,
             child: Image.memory(
               _bytes!,
               fit: BoxFit.contain,
+              gaplessPlayback: true,
               errorBuilder: (context, error, stackTrace) => Padding(
                 padding: const EdgeInsets.all(OvSpacing.pageMargin),
                 child: Text(
@@ -437,7 +1343,7 @@ class _VaultPlusDocViewerPageState
                     'Could not display this image (unsupported format or damaged file).',
                   ),
                   textAlign: TextAlign.center,
-                  style: textTheme.bodyMedium,
+                  style: textTheme.bodyMedium?.copyWith(color: Colors.white),
                 ),
               ),
             ),
@@ -446,11 +1352,14 @@ class _VaultPlusDocViewerPageState
       case _DocKind.pdf:
         final count = _pdfPageCount ?? 0;
         if (count == 0) return const SizedBox.shrink();
+        // Vertical paging: horizontal swipe stays document-to-document.
         return PageView.builder(
           controller: _pdfPageController,
+          scrollDirection: Axis.vertical,
           itemCount: count,
           onPageChanged: (index) {
             setState(() => _pdfIndex = index);
+            widget.onPdfChanged(index, _pdfPageCount);
             _renderPdfPage(index);
           },
           itemBuilder: (context, index) {
@@ -464,54 +1373,64 @@ class _VaultPlusDocViewerPageState
               }
               return Center(
                 child: pageError == null
-                    ? const CircularProgressIndicator()
+                    ? const CircularProgressIndicator(color: Colors.white)
                     : Padding(
                         padding: const EdgeInsets.all(OvSpacing.pageMargin),
                         child: Text(
                           pageError,
                           textAlign: TextAlign.center,
-                          style: textTheme.bodyMedium,
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: Colors.white,
+                          ),
                         ),
                       ),
               );
             }
-            return InteractiveViewer(
-              minScale: 1,
-              maxScale: 6,
-              child: Center(child: Image.memory(png, fit: BoxFit.contain)),
-            );
+            return _zoomable(Image.memory(png, fit: BoxFit.contain));
           },
         );
       case _DocKind.text:
-        return SingleChildScrollView(
-          padding: const EdgeInsets.all(OvSpacing.pageMargin),
-          child: SelectableText(
-            _textContent ?? '',
-            style: textTheme.bodyMedium,
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 96, 20, 140),
+            child: SelectableText(
+              _textContent ?? '',
+              style: textTheme.bodyMedium?.copyWith(color: Colors.white),
+            ),
           ),
         );
       case _DocKind.unsupported:
         final sizeLabel = doc.byteLength >= 1024 * 1024
             ? '${(doc.byteLength / (1024 * 1024)).toStringAsFixed(2)} MB'
             : '${(doc.byteLength / 1024).clamp(0.1, 9999).toStringAsFixed(1)} KB';
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(OvSpacing.pageMargin),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Symbols.description, size: 40, color: ov.onSurfaceVariant),
-                const SizedBox(height: OvSpacing.gutterMd),
-                Text(
-                  _t(
-                    context,
-                    'Đã giải mã trong RAM ($sizeLabel · ${doc.mimeType}) nhưng app chưa hỗ trợ xem trực tiếp định dạng này. Không có bản rõ nào được ghi ra đĩa hay thư viện ảnh.',
-                    'Decrypted in RAM ($sizeLabel · ${doc.mimeType}), but the app cannot display this format yet. No plaintext was written to disk or the gallery.',
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(OvSpacing.pageMargin),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Symbols.description,
+                    size: 40,
+                    color: Colors.white70,
                   ),
-                  textAlign: TextAlign.center,
-                  style: textTheme.bodyMedium,
-                ),
-              ],
+                  const SizedBox(height: OvSpacing.gutterMd),
+                  Text(
+                    _t(
+                      context,
+                      'Đã giải mã trong RAM ($sizeLabel · ${doc.mimeType}) nhưng app chưa hỗ trợ xem trực tiếp định dạng này. Không có bản rõ nào được ghi ra đĩa hay thư viện ảnh.',
+                      'Decrypted in RAM ($sizeLabel · ${doc.mimeType}), but the app cannot display this format yet. No plaintext was written to disk or the gallery.',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: textTheme.bodyMedium?.copyWith(color: Colors.white),
+                  ),
+                ],
+              ),
             ),
           ),
         );

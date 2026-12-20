@@ -4225,7 +4225,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeChartNeedsAction.
   ///
   /// In vi, this message translates to:
-  /// **'Vấn đề cần xử lý'**
+  /// **'Vấn đề'**
   String get homeChartNeedsAction;
 
   /// No description provided for @homeChartPeriodWeek.
@@ -8793,6 +8793,78 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Mời mình một ly cà phê'**
   String get settingsBuyMeCoffee;
+
+  /// No description provided for @sortTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Sắp xếp'**
+  String get sortTitle;
+
+  /// No description provided for @sortByUpdated.
+  ///
+  /// In vi, this message translates to:
+  /// **'Ngày cập nhật'**
+  String get sortByUpdated;
+
+  /// No description provided for @sortByName.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chữ cái'**
+  String get sortByName;
+
+  /// No description provided for @sortBySequence.
+  ///
+  /// In vi, this message translates to:
+  /// **'Số thứ tự'**
+  String get sortBySequence;
+
+  /// No description provided for @sortByRelevance.
+  ///
+  /// In vi, this message translates to:
+  /// **'Liên quan nhất'**
+  String get sortByRelevance;
+
+  /// No description provided for @sortNewestFirst.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mới nhất trước'**
+  String get sortNewestFirst;
+
+  /// No description provided for @sortOldestFirst.
+  ///
+  /// In vi, this message translates to:
+  /// **'Cũ nhất trước'**
+  String get sortOldestFirst;
+
+  /// No description provided for @sortNameAscending.
+  ///
+  /// In vi, this message translates to:
+  /// **'A–Z'**
+  String get sortNameAscending;
+
+  /// No description provided for @sortNameDescending.
+  ///
+  /// In vi, this message translates to:
+  /// **'Z–A'**
+  String get sortNameDescending;
+
+  /// No description provided for @sortAscending.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tăng dần'**
+  String get sortAscending;
+
+  /// No description provided for @sortDescending.
+  ///
+  /// In vi, this message translates to:
+  /// **'Giảm dần'**
+  String get sortDescending;
+
+  /// No description provided for @sortDirection.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thứ tự'**
+  String get sortDirection;
 }
 
 class _AppLocalizationsDelegate

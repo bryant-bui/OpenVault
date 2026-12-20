@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -6,6 +7,37 @@ import 'ov_tokens.g.dart';
 import '../widgets/ov_animations.dart';
 
 export 'ov_tokens.g.dart';
+
+/// Status/navigation icons for light surfaces (Home, Kho,
+/// Settings, lists, Vault+ main tab whose hero sits below the
+/// status bar): dark icons on a transparent bar so the screen's
+/// own background/dot pattern shows through, never a white block.
+const ovLightSurfaceOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.dark,
+  statusBarBrightness: Brightness.light,
+  systemNavigationBarColor: Colors.transparent,
+  systemNavigationBarDividerColor: Colors.transparent,
+  systemNavigationBarIconBrightness: Brightness.dark,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarContrastEnforced: false,
+);
+
+/// White icons only where a dark/coloured surface actually runs
+/// under the status bar: flush Vault+ heroes, the black document
+/// viewer and the black camera capture screen. Nested inside the
+/// app-level light style, so popping back to Kho/Home restores
+/// dark icons immediately with no stale white.
+const ovDarkSurfaceOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Colors.transparent,
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemNavigationBarColor: Colors.transparent,
+  systemNavigationBarDividerColor: Colors.transparent,
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemStatusBarContrastEnforced: false,
+  systemNavigationBarContrastEnforced: false,
+);
 
 enum DynamicBackgroundMode { wave, grid }
 
