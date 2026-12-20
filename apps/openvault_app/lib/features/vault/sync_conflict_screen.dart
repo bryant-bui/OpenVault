@@ -563,7 +563,7 @@ class _FlatCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(OvRadius.xl),
         boxShadow: [
           BoxShadow(
-            color: ov.onSurface.withValues(alpha: 0.04),
+            color: ov.shadow(0.04),
             blurRadius: 16,
             offset: const Offset(0, 4),
           ),

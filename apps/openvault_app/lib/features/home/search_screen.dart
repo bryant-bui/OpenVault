@@ -202,7 +202,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                     borderRadius: BorderRadius.circular(OvRadius.full),
                     boxShadow: [
                       BoxShadow(
-                        color: ov.secondary.withValues(alpha: 0.14),
+                        color: ov.shadow(0.14),
                         blurRadius: 32,
                         offset: const Offset(0, 14),
                       ),
@@ -232,7 +232,10 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                       Expanded(
                         child: TextField(
                           controller: _ctrl,
-                          autofocus: false,
+                          // Tapping search anywhere (Home/Vault pill)
+                          // lands here with the keyboard already up
+                          // (Bùi 2026-12-20).
+                          autofocus: true,
                           autofillHints: const [],
                           enableSuggestions: false,
                           autocorrect: false,
@@ -436,7 +439,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
             borderRadius: BorderRadius.circular(OvRadius.xl),
             boxShadow: [
               BoxShadow(
-                color: ov.secondary.withValues(alpha: 0.14),
+                color: ov.shadow(0.14),
                 blurRadius: 32,
                 offset: const Offset(0, 14),
               ),
@@ -660,7 +663,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               borderRadius: BorderRadius.circular(OvRadius.xl),
               boxShadow: [
                 BoxShadow(
-                  color: ov.secondary.withValues(alpha: 0.14),
+                  color: ov.shadow(0.14),
                   blurRadius: 32,
                   offset: const Offset(0, 14),
                 ),
@@ -997,9 +1000,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               ),
                               boxShadow: [
                                 BoxShadow(
-                                  color: ov.primaryContainer.withValues(
-                                    alpha: 0.40,
-                                  ),
+                                  color: ov.shadow(0.2),
                                   blurRadius: 20,
                                   offset: const Offset(0, 8),
                                 ),
@@ -1057,7 +1058,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               borderRadius: BorderRadius.circular(OvRadius.xl),
               boxShadow: [
                 BoxShadow(
-                  color: ov.secondary.withValues(alpha: 0.14),
+                  color: ov.shadow(0.14),
                   blurRadius: 32,
                   offset: const Offset(0, 14),
                 ),
@@ -1097,7 +1098,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
               borderRadius: BorderRadius.circular(OvRadius.xl),
               boxShadow: [
                 BoxShadow(
-                  color: ov.secondary.withValues(alpha: 0.14),
+                  color: ov.shadow(0.14),
                   blurRadius: 32,
                   offset: const Offset(0, 14),
                 ),

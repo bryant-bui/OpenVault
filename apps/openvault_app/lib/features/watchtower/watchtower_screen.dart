@@ -44,7 +44,7 @@ class _WtCard extends StatelessWidget {
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: ov.secondary.withValues(alpha: 0.14),
+            color: ov.shadow(0.14),
             blurRadius: 32,
             spreadRadius: -12,
             offset: const Offset(0, 14),
@@ -303,7 +303,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                         borderRadius: BorderRadius.circular(OvRadius.full),
                         boxShadow: [
                           BoxShadow(
-                            color: ov.secondary.withValues(alpha: 0.14),
+                            color: ov.shadow(0.14),
                             blurRadius: 32,
                             spreadRadius: -12,
                             offset: const Offset(0, 14),

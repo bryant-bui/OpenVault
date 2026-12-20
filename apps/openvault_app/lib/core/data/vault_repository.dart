@@ -18,6 +18,17 @@ import 'api_client.dart';
 import 'cipher_codec.dart';
 import 'vault_item_models.dart';
 
+/// flutter_secure_storage reuses its unlocked Keystore key for the
+/// rest of the process: only the first biometric storage operation
+/// after launch prompts, and that unlocked key is shared between
+/// the main-vault and Vault+ storage instances. Without tracking
+/// this, unlocking the main vault with a fingerprint made the
+/// Vault+ blob read succeed with no fresh scan at all (Bùi
+/// 2026-12-20: tapping the orb opened Vault+ by itself). When this
+/// is true, unlock must show the explicit fingerprint prompt;
+/// when false, the blob read itself is the single prompt.
+bool _biometricStorageKeyUnlockedThisProcess = false;
+
 /// Supported launcher icons matching 3 `activity-alias` entries on Android.
 enum OpenVaultAppIcon {
   classicRoyal('classic_royal', 'OpenVault Royal', 'OpenVault Royal'),
@@ -165,6 +176,7 @@ class AuthNotifier extends Notifier<AuthState> {
           'serverUrl': state.serverUrl,
         }),
       );
+      _biometricStorageKeyUnlockedThisProcess = true;
     } catch (_) {
       // Device without strong biometric: fail closed, password still works.
     }
@@ -213,6 +225,17 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> _loadPrefs() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Stable per-install device identifier: generated once and
+      // persisted, so repeated sign-ins from this phone share one
+      // device id on the server (previously random per process,
+      // which duplicated the device in the signed-in list and hid
+      // which session was the current one).
+      var deviceId = prefs.getString('ov_device_identifier');
+      if (deviceId == null || deviceId.isEmpty) {
+        deviceId = api.deviceIdentifier;
+        await prefs.setString('ov_device_identifier', deviceId);
+      }
+      api.setDeviceIdentifier(deviceId);
       final iconId = prefs.getString('ov_app_icon');
       final appIcon = OpenVaultAppIcon.values.firstWhere(
         (v) => v.id == iconId,
@@ -729,15 +752,16 @@ class AuthNotifier extends Notifier<AuthState> {
     if (!state.biometricEnabled) return false;
     await (_loadPrefsFuture ?? Future<void>.value());
     var cached = _biometricCachedUserKeyB64;
-    if (!skipPromptForTest) {
-      // Always prompt explicitly, warm or cold (Bùi 2026-12-19:
-      // tapping fingerprint entered with no verification). The
-      // Keystore blob read alone is NOT a prompt guarantee: its
-      // auth-validity window reuses a recent fingerprint (e.g.
-      // the main-vault unlock seconds earlier), so the read can
-      // succeed silently. This explicit BIOMETRIC_STRONG prompt
-      // (face excluded) also satisfies that validity window, so
-      // the blob read below does not prompt a second time.
+    final hasWarmKey = cached != null && cached.isNotEmpty;
+    if (!skipPromptForTest &&
+        (hasWarmKey || _biometricStorageKeyUnlockedThisProcess)) {
+      // Warm process: the key is already in RAM, so this explicit
+      // fingerprint-only prompt is the one and only prompt.
+      // Cold process (no RAM key) must NOT prompt here: reading the
+      // Keystore biometric-bound blob below prompts by itself, and
+      // prompting first made Android ask twice (Bùi 2026-12-20).
+      // That blob read is per-use authenticated, so the cold path
+      // still demands a fresh fingerprint on every tap.
       try {
         final passed = await NativeAndroidBridge.authenticateFingerprint(
           'Quét vân tay để mở kho',
@@ -748,10 +772,12 @@ class AuthNotifier extends Notifier<AuthState> {
       }
     }
     if (cached == null || cached.isEmpty) {
-      // Cold start: read the Keystore biometric-bound blob. This read is
-      // what shows the Android system fingerprint prompt.
+      // Cold start: read the Keystore biometric-bound blob. This read
+      // itself shows the single Android fingerprint prompt.
       try {
         final raw = await _biometricStorage.read(key: _biometricBlobKey);
+        _biometricStorageKeyUnlockedThisProcess = true;
+        _biometricStorageKeyUnlockedThisProcess = true;
         if (raw != null && raw.isNotEmpty) {
           final blob = jsonDecode(raw) as Map<String, dynamic>;
           if ((blob['email']?.toString() ?? '') == state.email &&
@@ -1617,6 +1643,8 @@ class VaultNotifier extends Notifier<VaultState> {
     _totpSupportedDomains.clear();
     _securityIndexEtag = null;
     _watchtowerRemoteScanned = false;
+    _watchtowerMonthlyHistory = const [];
+    _watchtowerMonthlyHistoryLoaded = false;
     // Force the next Watchtower visit to restore the persisted
     // previous-scan snapshot (counts/domains/hashed breached ids).
     _watchtowerScanStateLoaded = false;
@@ -2838,6 +2866,9 @@ class VaultNotifier extends Notifier<VaultState> {
         syncStatus: 'Synced $hh:$mm',
       );
       syncAutofillSnapshot();
+      // Keep the signed-in device count current without waiting for
+      // the user to open Account > Devices.
+      unawaited(refreshDevices(reportStatus: false));
       if (!isDelta) {
         final ensured = await _ensureDefaultFolders(nextFolders);
         if (!identical(ensured, nextFolders)) {
@@ -3058,7 +3089,7 @@ class VaultNotifier extends Notifier<VaultState> {
     return saved != null;
   }
 
-  Future<bool> refreshDevices() async {
+  Future<bool> refreshDevices({bool reportStatus = true}) async {
     if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated) return true;
@@ -3066,37 +3097,150 @@ class VaultNotifier extends Notifier<VaultState> {
       final rows = await auth.api.listDevices();
       final currentDevId = auth.api.deviceIdentifier;
       final realDeviceName = await NativeAndroidBridge.getDeviceName();
-      final mapped = rows
-          .map((r) {
-            final isCurrent =
-                r['isCurrent'] == true ||
-                (r['deviceId'] != null &&
-                    r['deviceId'].toString() == currentDevId);
-            var label = (r['deviceLabel'] ?? r['deviceName'] ?? 'Device')
-                .toString();
-            // Sessions created before real device names were sent
-            // carry the generic label; show this phone's real name
-            // for the current session instead.
-            if (isCurrent &&
-                realDeviceName != null &&
-                realDeviceName.isNotEmpty &&
-                (label == 'OpenVault Android' || label == 'Device')) {
-              label = realDeviceName;
-            }
-            return DeviceSession(
-              id: (r['sessionId'] ?? r['id'] ?? '').toString(),
-              deviceLabel: label,
-              createdAt: (r['createdAt'] ?? '').toString(),
-              lastUsedAt: (r['lastUsedAt'] ?? r['createdAt'] ?? '').toString(),
-              isCurrent: isCurrent,
-            );
-          })
-          .where((d) => d.id.isNotEmpty)
-          .toList(growable: false);
-      state = state.copyWith(devices: mapped, syncStatus: 'Synced');
+
+      DateTime? parseDate(String value) => DateTime.tryParse(value);
+      String earliest(Iterable<String> values) {
+        String? best;
+        DateTime? bestDate;
+        for (final value in values) {
+          final date = parseDate(value);
+          if (date == null) continue;
+          if (bestDate == null || date.isBefore(bestDate)) {
+            best = value;
+            bestDate = date;
+          }
+        }
+        return best ?? '';
+      }
+
+      String latest(Iterable<String> values) {
+        String? best;
+        DateTime? bestDate;
+        for (final value in values) {
+          final date = parseDate(value);
+          if (date == null) continue;
+          if (bestDate == null || date.isAfter(bestDate)) {
+            best = value;
+            bestDate = date;
+          }
+        }
+        return best ?? '';
+      }
+
+      final sessions = <DeviceSession>[];
+      for (final r in rows) {
+        final sessionId = (r['sessionId'] ?? r['id'] ?? '').toString();
+        if (sessionId.isEmpty) continue;
+        final deviceId = (r['deviceId'] ?? '').toString().trim();
+        final isCurrent =
+            r['isCurrent'] == true ||
+            (deviceId.isNotEmpty && deviceId == currentDevId);
+        var label = (r['deviceLabel'] ?? r['deviceName'] ?? 'Device')
+            .toString()
+            .trim();
+        if (label.isEmpty) label = 'Device';
+        // Sessions created before real device names were sent carry
+        // the generic label; show this phone's real name for the
+        // current device instead.
+        if (isCurrent &&
+            realDeviceName != null &&
+            realDeviceName.isNotEmpty &&
+            (label == 'OpenVault Android' || label == 'Device')) {
+          label = realDeviceName;
+        }
+        final createdAt = (r['createdAt'] ?? '').toString();
+        sessions.add(
+          DeviceSession(
+            id: sessionId,
+            deviceLabel: label,
+            createdAt: createdAt,
+            lastUsedAt: (r['lastUsedAt'] ?? r['createdAt'] ?? '').toString(),
+            isCurrent: isCurrent,
+            deviceId: deviceId,
+            firstLoginAt: (r['firstLoginAt'] ?? createdAt).toString(),
+            sessionIds: [sessionId],
+            currentSessionId: isCurrent ? sessionId : '',
+          ),
+        );
+      }
+
+      // One row per physical device: repeated sign-ins create one
+      // refresh-token family each, which used to show as duplicate
+      // devices. Group by the stable device identifier. Sessions
+      // from before the identifier was persisted each carry a
+      // different random id, so this phone's own sessions (matched
+      // by its real device name) group by label instead; other
+      // devices keep grouping by id so two identical models owned
+      // by the user stay separate rows.
+      final ownLabel = realDeviceName?.trim().toLowerCase();
+      final groups = <String, List<DeviceSession>>{};
+      for (final session in sessions) {
+        final normalizedLabel = session.deviceLabel.trim().toLowerCase();
+        final generic =
+            normalizedLabel == 'device' ||
+            normalizedLabel == 'openvault android';
+        final isOwnPhone =
+            !generic && ownLabel != null && normalizedLabel == ownLabel;
+        final key = isOwnPhone
+            ? 'label:$normalizedLabel'
+            : session.deviceId.isNotEmpty
+            ? 'id:${session.deviceId}'
+            : generic
+            ? 'session:${session.id}'
+            : 'label:$normalizedLabel';
+        groups.putIfAbsent(key, () => []).add(session);
+      }
+
+      final mapped = <DeviceSession>[];
+      for (final group in groups.values) {
+        final sorted = [...group]
+          ..sort((a, b) {
+            final aDate = parseDate(a.lastUsedAt);
+            final bDate = parseDate(b.lastUsedAt);
+            if (aDate == null && bDate == null) return 0;
+            if (aDate == null) return 1;
+            if (bDate == null) return -1;
+            return bDate.compareTo(aDate);
+          });
+        final current = sorted.where((d) => d.isCurrent).firstOrNull;
+        final representative = current ?? sorted.first;
+        final firstLoginAt = earliest([
+          for (final d in sorted)
+            d.firstLoginAt.isNotEmpty ? d.firstLoginAt : d.createdAt,
+        ]);
+        mapped.add(
+          DeviceSession(
+            id: representative.id,
+            deviceLabel: representative.deviceLabel,
+            createdAt: firstLoginAt,
+            lastUsedAt: latest([for (final d in sorted) d.lastUsedAt]),
+            isCurrent: current != null,
+            deviceId: representative.deviceId,
+            firstLoginAt: firstLoginAt,
+            sessionIds: [for (final d in sorted) d.id],
+            currentSessionId: current?.id ?? '',
+          ),
+        );
+      }
+      mapped.sort((a, b) {
+        if (a.isCurrent != b.isCurrent) return a.isCurrent ? -1 : 1;
+        final aDate = parseDate(a.lastUsedAt);
+        final bDate = parseDate(b.lastUsedAt);
+        if (aDate == null && bDate == null) return 0;
+        if (aDate == null) return 1;
+        if (bDate == null) return -1;
+        return bDate.compareTo(aDate);
+      });
+
+      state = state.copyWith(
+        devices: mapped,
+        syncStatus: reportStatus ? 'Synced' : state.syncStatus,
+      );
       return true;
     } catch (e) {
-      state = state.copyWith(syncStatus: 'Device sync error: $e');
+      if (reportStatus) {
+        state = state.copyWith(syncStatus: 'Device sync error: $e');
+      }
       return false;
     }
   }
@@ -3108,14 +3252,29 @@ class VaultNotifier extends Notifier<VaultState> {
       revokeDevice(deviceId);
       return true;
     }
-    try {
-      await auth.api.revokeDevice(deviceId);
-      revokeDevice(deviceId);
-      return true;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Device revoke error: $e');
+    final device = state.devices.where((d) => d.id == deviceId).firstOrNull;
+    final sessionIds = device == null || device.sessionIds.isEmpty
+        ? [deviceId]
+        : device.sessionIds;
+    Object? firstError;
+    var revokedAny = false;
+    for (final sessionId in sessionIds) {
+      try {
+        await auth.api.revokeDevice(sessionId);
+        revokedAny = true;
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (revokedAny) {
+      await refreshDevices(reportStatus: false);
+    }
+    if (firstError != null) {
+      state = state.copyWith(syncStatus: 'Device revoke error: $firstError');
       return false;
     }
+    state = state.copyWith(syncStatus: 'Synced');
+    return true;
   }
 
   Future<bool> syncRevokeAllOtherDevices() async {
@@ -3125,23 +3284,38 @@ class VaultNotifier extends Notifier<VaultState> {
       revokeAllOtherDevices();
       return true;
     }
-    final others = state.devices.where((d) => !d.isCurrent).toList();
-    final revokedIds = <String>{};
+    // Include duplicate sessions belonging to the current device:
+    // keep only the one session this app is actually using.
+    final currentSessionId = state.devices
+        .map((d) => d.currentSessionId)
+        .where((id) => id.isNotEmpty)
+        .firstOrNull;
+    if (currentSessionId == null) {
+      // Fail closed: without knowing which session is this phone's,
+      // "revoke all others" would revoke the current session too
+      // and force a re-login that creates yet another duplicate.
+      // A master-password sign-in re-identifies the session.
+      state = state.copyWith(
+        syncStatus: 'Chưa nhận diện được phiên hiện tại — mở khóa bằng mật khẩu chính rồi thử lại',
+      );
+      return false;
+    }
+    final sessionIds = <String>{
+      for (final device in state.devices)
+        ...(device.sessionIds.isEmpty ? [device.id] : device.sessionIds),
+    }..remove(currentSessionId);
     Object? firstError;
-    for (final dev in others) {
+    var revokedAny = false;
+    for (final sessionId in sessionIds) {
       try {
-        await auth.api.revokeDevice(dev.id);
-        revokedIds.add(dev.id);
+        await auth.api.revokeDevice(sessionId);
+        revokedAny = true;
       } catch (e) {
         firstError ??= e;
       }
     }
-    if (revokedIds.isNotEmpty) {
-      state = state.copyWith(
-        devices: state.devices
-            .where((d) => d.isCurrent || !revokedIds.contains(d.id))
-            .toList(growable: false),
-      );
+    if (revokedAny) {
+      await refreshDevices(reportStatus: false);
     }
     if (firstError != null) {
       state = state.copyWith(syncStatus: 'Device revoke error: $firstError');
@@ -3183,6 +3357,12 @@ class VaultNotifier extends Notifier<VaultState> {
   bool _watchtowerRemoteScanned = false;
   DateTime? _watchtowerLastScanAt;
   bool _watchtowerScanStateLoaded = false;
+  List<WatchtowerMonthlySnapshot> _watchtowerMonthlyHistory = const [];
+  bool _watchtowerMonthlyHistoryLoaded = false;
+  String? _watchtowerBackfillCacheKey;
+  List<WatchtowerMonthlySnapshot> _watchtowerBackfillCache = const [];
+  String? _watchtowerPeriodBackfillCacheKey;
+  List<WatchtowerSummary> _watchtowerPeriodBackfillCache = const [];
 
   /// True when Watchtower has remote results to show: either a scan
   /// ran this session or a previous scan's snapshot was restored, so
@@ -3199,6 +3379,262 @@ class VaultNotifier extends Notifier<VaultState> {
   /// so the comprehensive section defaults to the previous scan's
   /// results instead of "not scanned / no data".
   DateTime? get watchtowerLastScanAt => _watchtowerLastScanAt;
+
+  /// Persisted monthly Watchtower aggregates for the Home timeline,
+  /// oldest first. Empty until [loadWatchtowerMonthlyHistory] runs.
+  List<WatchtowerMonthlySnapshot> get watchtowerMonthlyHistory =>
+      List<WatchtowerMonthlySnapshot>.unmodifiable(_watchtowerMonthlyHistory);
+
+  static const _watchtowerMonthlyHistoryKey =
+      'ov_watchtower_monthly_history_v1';
+
+  /// Loads the local monthly history. This is aggregate-only data
+  /// (score / issue count / login count per month); it never leaves
+  /// the device and is removed on sign-out with the scan snapshot.
+  Future<List<WatchtowerMonthlySnapshot>> loadWatchtowerMonthlyHistory() async {
+    if (_watchtowerMonthlyHistoryLoaded) return watchtowerMonthlyHistory;
+    _watchtowerMonthlyHistoryLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_watchtowerMonthlyHistoryKey);
+      if (raw == null || raw.isEmpty) return watchtowerMonthlyHistory;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return watchtowerMonthlyHistory;
+      final byMonth = <String, WatchtowerMonthlySnapshot>{};
+      for (final entry in decoded) {
+        final snapshot = WatchtowerMonthlySnapshot.fromJson(entry);
+        if (snapshot == null || snapshot.totalLogins <= 0) continue;
+        final key = '${snapshot.year}-${snapshot.month}';
+        final previous = byMonth[key];
+        if (previous == null ||
+            snapshot.recordedAt.isAfter(previous.recordedAt)) {
+          byMonth[key] = snapshot;
+        }
+      }
+      final sorted = byMonth.values.toList()
+        ..sort((a, b) {
+          final byYear = a.year.compareTo(b.year);
+          return byYear != 0 ? byYear : a.month.compareTo(b.month);
+        });
+      // Three years is plenty for a month timeline and keeps the
+      // local aggregate store tiny.
+      _watchtowerMonthlyHistory = sorted.length <= 36
+          ? sorted
+          : sorted.sublist(sorted.length - 36);
+    } catch (_) {
+      // Corrupt/unavailable local history must never block Home; the
+      // current month is still drawn from the live summary.
+      _watchtowerMonthlyHistory = const [];
+    }
+    return watchtowerMonthlyHistory;
+  }
+
+  /// Years the Home chart can show: every year present in item
+  /// creation/revision dates or recorded snapshots, plus this year.
+  List<int> get watchtowerChartYears {
+    final years = <int>{DateTime.now().year};
+    for (final snapshot in _watchtowerMonthlyHistory) {
+      years.add(snapshot.year);
+    }
+    for (final item in state.activeItems) {
+      if (item.kind != VaultItemKind.login) continue;
+      for (final raw in [item.creationDate, item.revisionDate]) {
+        final parsed = raw == null ? null : DateTime.tryParse(raw);
+        if (parsed != null) years.add(parsed.toLocal().year);
+      }
+    }
+    return years.toList()..sort();
+  }
+
+  /// Reconstructs Watchtower totals at arbitrary period cutoffs
+  /// (week / month / quarter / year ends) from item creation dates,
+  /// falling back to revision dates. A login counts at a cutoff when
+  /// it existed before that instant; current security attributes are
+  /// the proxy for past periods because no historical password/TOTP
+  /// state is stored. Aggregate-only and cached until vault or scan
+  /// state changes.
+  List<WatchtowerSummary> watchtowerBackfillSummaries(List<DateTime> cutoffs) {
+    final logins = <VaultItem>[];
+    final seenIds = <String>{};
+    for (final item in state.activeItems) {
+      if (item.kind != VaultItemKind.login) continue;
+      if (item.id.isNotEmpty && !seenIds.add(item.id)) continue;
+      logins.add(item);
+    }
+    final settings = ref.read(appSettingsProvider);
+    final cacheKey = [
+      for (final cutoff in cutoffs) cutoff.millisecondsSinceEpoch,
+      logins.length,
+      for (final item in logins)
+        '${item.id}:${item.creationDate}:${item.revisionDate}:'
+            '${item.password?.length}:${item.hasTotp}:${item.hasPasskey}',
+      _breachedItemIds.length,
+      _breachedItemIdHashes.length,
+      _phishingItemIds.length,
+      _phishingItemIdHashes.length,
+      _watchtowerPhishingScanned,
+      _passkeySupportedDomains.length,
+      _totpSupportedDomains.length,
+      settings.watchtowerWeakAlerts,
+      settings.watchtowerReuseAlerts,
+      settings.watchtower2faAlerts,
+    ].join('|');
+    if (_watchtowerPeriodBackfillCacheKey == cacheKey) {
+      return _watchtowerPeriodBackfillCache;
+    }
+
+    DateTime? startOf(VaultItem item) {
+      for (final raw in [item.creationDate, item.revisionDate]) {
+        final parsed = raw == null ? null : DateTime.tryParse(raw);
+        if (parsed != null) return parsed.toLocal();
+      }
+      return null;
+    }
+
+    final starts = {for (final item in logins) item.id: startOf(item)};
+    final summaries = <WatchtowerSummary>[
+      for (final cutoff in cutoffs)
+        computeWatchtower(
+          onlyItemIds: {
+            for (final item in logins)
+              if (starts[item.id] == null || starts[item.id]!.isBefore(cutoff))
+                item.id,
+          },
+        ),
+    ];
+    _watchtowerPeriodBackfillCacheKey = cacheKey;
+    _watchtowerPeriodBackfillCache = summaries;
+    return summaries;
+  }
+
+  /// Reconstructs one year's monthly points from item dates
+  /// (Bùi 2026-12-20): a login counts from the month it was created
+  /// (revision date when creation is missing), so January through
+  /// the current month fill in instead of a single December point.
+  /// Current security attributes are the proxy for past months —
+  /// the app has no historical password/TOTP state — while recorded
+  /// snapshots (real observed months) override these estimates in
+  /// the UI. Aggregate-only, computed on-device, cached until the
+  /// vault or scan state changes.
+  List<WatchtowerMonthlySnapshot> watchtowerMonthlyBackfill(int year) {
+    final now = DateTime.now();
+    final lastMonth = year == now.year ? now.month : 12;
+    final logins = <VaultItem>[];
+    final seenIds = <String>{};
+    for (final item in state.activeItems) {
+      if (item.kind != VaultItemKind.login) continue;
+      if (item.id.isNotEmpty && !seenIds.add(item.id)) continue;
+      logins.add(item);
+    }
+    final settings = ref.read(appSettingsProvider);
+    final cacheKey = [
+      year,
+      logins.length,
+      for (final item in logins)
+        '${item.id}:${item.creationDate}:${item.revisionDate}:'
+            '${item.password?.length}:${item.hasTotp}:${item.hasPasskey}',
+      _breachedItemIds.length,
+      _breachedItemIdHashes.length,
+      _phishingItemIds.length,
+      _phishingItemIdHashes.length,
+      _watchtowerPhishingScanned,
+      _passkeySupportedDomains.length,
+      _totpSupportedDomains.length,
+      settings.watchtowerWeakAlerts,
+      settings.watchtowerReuseAlerts,
+      settings.watchtower2faAlerts,
+    ].join('|');
+    if (_watchtowerBackfillCacheKey == cacheKey) {
+      return _watchtowerBackfillCache;
+    }
+
+    DateTime? startOf(VaultItem item) {
+      for (final raw in [item.creationDate, item.revisionDate]) {
+        final parsed = raw == null ? null : DateTime.tryParse(raw);
+        if (parsed != null) return parsed.toLocal();
+      }
+      return null;
+    }
+
+    final starts = {for (final item in logins) item.id: startOf(item)};
+    final snapshots = <WatchtowerMonthlySnapshot>[];
+    for (var month = 1; month <= lastMonth; month++) {
+      final monthEnd = DateTime(year, month + 1, 1);
+      final ids = <String>{
+        for (final item in logins)
+          if (starts[item.id] == null || starts[item.id]!.isBefore(monthEnd))
+            item.id,
+      };
+      final summary = computeWatchtower(onlyItemIds: ids);
+      snapshots.add(
+        WatchtowerMonthlySnapshot(
+          year: year,
+          month: month,
+          score: summary.score,
+          totalIssues: summary.totalIssues,
+          totalLogins: summary.totalLogins,
+          recordedAt: monthEnd.subtract(const Duration(days: 1)),
+        ),
+      );
+    }
+    _watchtowerBackfillCacheKey = cacheKey;
+    _watchtowerBackfillCache = snapshots;
+    return snapshots;
+  }
+
+  /// Records (or refreshes) the current month's aggregate. Called
+  /// with the whole-vault summary only — never a Home filter subset —
+  /// so the blue line is always the total Watchtower score and the
+  /// red line is always the total findings needing action.
+  Future<void> recordWatchtowerMonthlySnapshot(
+    WatchtowerSummary summary, {
+    DateTime? now,
+  }) async {
+    if (summary.totalLogins <= 0) return;
+    await loadWatchtowerMonthlyHistory();
+    final recordedAt = now ?? DateTime.now();
+    final snapshot = WatchtowerMonthlySnapshot(
+      year: recordedAt.year,
+      month: recordedAt.month,
+      score: summary.score,
+      totalIssues: summary.totalIssues,
+      totalLogins: summary.totalLogins,
+      recordedAt: recordedAt,
+    );
+    final existingIndex = _watchtowerMonthlyHistory.indexWhere(
+      (entry) => entry.year == snapshot.year && entry.month == snapshot.month,
+    );
+    if (existingIndex >= 0) {
+      final existing = _watchtowerMonthlyHistory[existingIndex];
+      if (existing.score == snapshot.score &&
+          existing.totalIssues == snapshot.totalIssues &&
+          existing.totalLogins == snapshot.totalLogins) {
+        return;
+      }
+    }
+    final next = [..._watchtowerMonthlyHistory];
+    if (existingIndex >= 0) {
+      next[existingIndex] = snapshot;
+    } else {
+      next.add(snapshot);
+    }
+    next.sort((a, b) {
+      final byYear = a.year.compareTo(b.year);
+      return byYear != 0 ? byYear : a.month.compareTo(b.month);
+    });
+    _watchtowerMonthlyHistory = next.length <= 36
+        ? next
+        : next.sublist(next.length - 36);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _watchtowerMonthlyHistoryKey,
+        jsonEncode([
+          for (final entry in _watchtowerMonthlyHistory) entry.toJson(),
+        ]),
+      );
+    } catch (_) {}
+  }
 
   /// Weekly Sunday schedule is due: the background worker left a due
   /// flag, or the last scan predates the most recent Sunday 09:00.
@@ -3307,8 +3743,11 @@ class VaultNotifier extends Notifier<VaultState> {
     _watchtowerLastScanAt = null;
     _watchtowerScanDueFlag = false;
     _watchtowerScanStateLoaded = false;
+    _watchtowerMonthlyHistory = const [];
+    _watchtowerMonthlyHistoryLoaded = false;
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_watchtowerMonthlyHistoryKey);
       await prefs.remove('ov_watchtower_last_scan_at');
       await prefs.remove('ov_watchtower_scan_due');
       await prefs.remove('ov_watchtower_breached_hashes');
@@ -4447,6 +4886,7 @@ class VaultPlusState {
     this.folders = const [],
     this.selectedFolder,
     this.safeRecoveryCode,
+    this.hasRecoveryKey = false,
     this.lastError,
     this.isBusy = false,
   });
@@ -4474,7 +4914,14 @@ class VaultPlusState {
   final List<SafeDocumentItem> documents;
   final List<String> folders;
   final String? selectedFolder;
+
+  /// Plaintext recovery code, RAM only and only right after it is
+  /// created/regenerated (or recovered with a fresh one). The server
+  /// stores only the wrapped Safe key, so an existing code can never
+  /// be shown again — [hasRecoveryKey] is what tells the UI one
+  /// already exists instead of offering to create a new one.
   final String? safeRecoveryCode;
+  final bool hasRecoveryKey;
   final String? lastError;
   final bool isBusy;
 
@@ -4525,6 +4972,8 @@ class VaultPlusState {
     String? selectedFolder,
     bool clearFolder = false,
     String? safeRecoveryCode,
+    bool clearSafeRecoveryCode = false,
+    bool? hasRecoveryKey,
     String? lastError,
     bool clearError = false,
     bool? isBusy,
@@ -4552,7 +5001,10 @@ class VaultPlusState {
       selectedFolder: clearFolder
           ? null
           : (selectedFolder ?? this.selectedFolder),
-      safeRecoveryCode: safeRecoveryCode ?? this.safeRecoveryCode,
+      safeRecoveryCode: clearSafeRecoveryCode
+          ? null
+          : (safeRecoveryCode ?? this.safeRecoveryCode),
+      hasRecoveryKey: hasRecoveryKey ?? this.hasRecoveryKey,
       lastError: clearError ? null : (lastError ?? this.lastError),
       isBusy: isBusy ?? this.isBusy,
     );
@@ -4607,6 +5059,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           'serverUrl': auth.serverUrl,
         }),
       );
+      _biometricStorageKeyUnlockedThisProcess = true;
     } catch (_) {
       // No strong biometric enrolled: fail closed to passphrase.
     }
@@ -4623,6 +5076,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _biometricCachedSafeKeyB64 = safeKey;
     unawaited(_persistBiometricBlob());
   }
+
   String? _recoveryEncryptedSafeKey;
   String? _recoverySaltB64;
   String? _passphraseVerifier;
@@ -4698,6 +5152,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _recoveryKdfIterations =
         cfgInt('recoveryKdfIterations') ?? _recoveryKdfIterations;
     _safeConfigCapturedAt = DateTime.now();
+    // The wrapped recovery material on the server is proof a
+    // recovery key already exists, even though its plaintext is
+    // (by design) nowhere to be shown again.
+    if (_recoveryEncryptedSafeKey != null &&
+        _recoverySaltB64 != null &&
+        !state.hasRecoveryKey) {
+      state = state.copyWith(hasRecoveryKey: true);
+    }
   }
 
   @override
@@ -4878,6 +5340,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         clearCooldown: true,
         clearError: true,
         safeRecoveryCode: formattedKey,
+        hasRecoveryKey: true,
         documents: const [],
         isBusy: false,
       );
@@ -5044,6 +5507,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         clearCooldown: true,
         clearError: true,
         safeRecoveryCode: nextKey,
+        hasRecoveryKey: true,
         isBusy: false,
       );
       return true;
@@ -5057,6 +5521,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   Future<void> regenerateRecoveryKey() async {
     if (state.isBusy) return;
+    // Fail closed: without the unlocked Safe key a generated code
+    // would wrap nothing and could never recover the safe.
+    if (_safeKeyB64 == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return;
+    }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
@@ -5077,6 +5547,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
       state = state.copyWith(
         safeRecoveryCode: formatted,
+        hasRecoveryKey: true,
         isBusy: false,
         clearError: true,
       );
@@ -5381,9 +5852,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  /// Biometric unlock (fail-closed), one explicit fingerprint
-  /// prompt always, warm or cold; the Keystore blob read after it
-  /// reuses that authentication instead of prompting again.
+  /// Biometric unlock (fail-closed) with exactly one fingerprint
+  /// prompt: explicit when the key is warm in RAM, otherwise the
+  /// Keystore blob read prompts itself.
   /// [authenticated] is for tests / injected authenticators.
   Future<bool> unlockWithBiometrics({bool authenticated = false}) async {
     if (!state.isConfigured || !state.biometricFetchEnabled) return false;
@@ -5395,18 +5866,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _biometricUnlockInFlight = true;
     try {
       var safeKey = _biometricCachedSafeKeyB64;
-      if (!authenticated) {
-        // Always prompt explicitly, warm or cold (Bùi 2026-12-19:
-        // after logging into OpenVault, tapping the Vault+
-        // fingerprint entered with no verification). The Keystore
-        // blob read alone is NOT a prompt guarantee: its
-        // auth-validity window reuses the fingerprint from the
-        // main-vault unlock seconds earlier, so the cold read
-        // succeeded silently. Fingerprint only: BIOMETRIC_STRONG,
-        // face excluded, native fails closed with no strong
-        // biometric enrolled. This prompt also satisfies the
-        // blob's validity window, so the read below does not
-        // prompt a second time.
+      final hasWarmKey = safeKey != null && safeKey.isNotEmpty;
+      if (!authenticated &&
+          (hasWarmKey || _biometricStorageKeyUnlockedThisProcess)) {
+        // Warm process: explicit fingerprint-only prompt gates the
+        // RAM key — the one and only prompt. Cold process must not
+        // prompt here: the Keystore blob read below prompts itself,
+        // and prompting first made Android ask twice. The blob is
+        // per-use authenticated, so cold unlock still demands a
+        // fresh fingerprint every tap, even right after the main
+        // vault unlock.
         final passed = await NativeAndroidBridge.authenticateFingerprint(
           'Quét vân tay để mở Vault+',
         );
@@ -5459,7 +5928,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       thumb.fillRange(0, thumb.length, 0);
     }
     _thumbCache.clear();
-    state = state.copyWith(isUnlocked: false);
+    // Plaintext recovery code must not outlive the unlocked session;
+    // hasRecoveryKey stays so the UI still knows one exists.
+    state = state.copyWith(isUnlocked: false, clearSafeRecoveryCode: true);
   }
 
   void clearAll() {

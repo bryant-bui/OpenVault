@@ -75,11 +75,13 @@ class NewItemPickerSheet extends ConsumerStatefulWidget {
 
 class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
   final _searchCtrl = TextEditingController();
+  final _searchFocusNode = FocusNode();
   String _query = '';
 
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -160,7 +162,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: ov.secondary.withValues(alpha: 0.14),
+                  color: ov.shadow(0.14),
                   blurRadius: 32,
                   offset: const Offset(0, -8),
                 ),
@@ -247,39 +249,48 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                           MediaQuery.viewPaddingOf(context).bottom,
                     ),
                     children: [
-                      Container(
-                        constraints: const BoxConstraints(minHeight: 44),
-                        decoration: BoxDecoration(
-                          color: ov.surfaceContainerLow.withValues(alpha: 0.80),
-                          borderRadius: BorderRadius.circular(OvRadius.md),
-                        ),
-                        child: TextField(
-                          controller: _searchCtrl,
-                          onChanged: (v) => setState(() => _query = v),
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: ov.onSurface,
+                      // Tap anywhere on the search box focuses it
+                      // and raises the keyboard (Bùi 2026-12-20).
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _searchFocusNode.requestFocus(),
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          decoration: BoxDecoration(
+                            color: ov.surfaceContainerLow.withValues(
+                              alpha: 0.80,
+                            ),
+                            borderRadius: BorderRadius.circular(OvRadius.md),
                           ),
-                          decoration: InputDecoration(
-                            filled: false,
-                            isDense: true,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: OvSpacing.gutterMd,
+                          child: TextField(
+                            controller: _searchCtrl,
+                            focusNode: _searchFocusNode,
+                            onChanged: (v) => setState(() => _query = v),
+                            style: textTheme.bodyMedium?.copyWith(
+                              color: ov.onSurface,
                             ),
-                            prefixIconConstraints: const BoxConstraints(
-                              minWidth: 44,
-                              minHeight: 44,
-                            ),
-                            prefixIcon: Icon(
-                              Symbols.search,
-                              size: 16,
-                              color: ov.onSurfaceVariant,
-                            ),
-                            hintText: l10n.itemPickerSearchHint,
-                            hintStyle: textTheme.bodyMedium?.copyWith(
-                              color: ov.onSurfaceVariant,
+                            decoration: InputDecoration(
+                              filled: false,
+                              isDense: true,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                vertical: OvSpacing.gutterMd,
+                              ),
+                              prefixIconConstraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              prefixIcon: Icon(
+                                Symbols.search,
+                                size: 16,
+                                color: ov.onSurfaceVariant,
+                              ),
+                              hintText: l10n.itemPickerSearchHint,
+                              hintStyle: textTheme.bodyMedium?.copyWith(
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),

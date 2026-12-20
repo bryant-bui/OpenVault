@@ -23,7 +23,7 @@ import 'financial_wallet_stack.dart';
 
 List<BoxShadow> _vaultOrbShadow(OpenVaultThemeTokens ov) => [
   BoxShadow(
-    color: ov.primaryContainer.withValues(alpha: 0.44),
+    color: ov.shadow(0.22),
     blurRadius: 32,
     spreadRadius: -8,
     offset: const Offset(0, 14),
@@ -1890,7 +1890,7 @@ class _CustomizePinnedKindsScreenState
                         proxyDecorator: (child, index, animation) => Material(
                           color: ov.surfaceContainerLowest,
                           elevation: 6,
-                          shadowColor: ov.primary.withValues(alpha: 0.18),
+                          shadowColor: ov.shadow(0.16),
                           borderRadius: BorderRadius.circular(OvRadius.xl),
                           child: child,
                         ),

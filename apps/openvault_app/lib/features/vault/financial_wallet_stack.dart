@@ -752,16 +752,13 @@ Color? _customCardColor(
         .withSaturation(saturation)
         .withLightness((baseLightness - 0.12).clamp(0.08, 1.0))
         .toColor();
-    return (colors: [lighter, darker], shadow: darker);
+    return (colors: [lighter, darker], shadow: Colors.black);
   }
   return switch (index % 4) {
-    0 => (
-      colors: [ov.primary, ov.primaryContainer],
-      shadow: ov.primaryContainer,
-    ),
+    0 => (colors: [ov.primary, ov.primaryContainer], shadow: Colors.black),
     1 => (
       colors: [ov.onSecondaryContainer, ov.secondary],
-      shadow: ov.secondary,
+      shadow: Colors.black,
     ),
     2 => (colors: [ov.tertiary, ov.tertiaryContainer], shadow: ov.tertiary),
     _ => (colors: [ov.inverseSurface, ov.primary], shadow: ov.inverseSurface),
@@ -937,7 +934,7 @@ class _WalletCardFront extends StatelessWidget {
           ),
           boxShadow: [
             BoxShadow(
-              color: palette.shadow.withValues(alpha: 0.36),
+              color: ov.shadow(0.20),
               blurRadius: 28,
               spreadRadius: -8,
               offset: const Offset(0, 14),
@@ -1181,7 +1178,7 @@ class _WalletCardBack extends StatelessWidget {
         borderRadius: BorderRadius.circular(OvRadius.xl),
         boxShadow: [
           BoxShadow(
-            color: ov.secondary.withValues(alpha: 0.14),
+            color: ov.shadow(0.14),
             blurRadius: 28,
             offset: const Offset(0, 12),
           ),

@@ -51,8 +51,8 @@ class OvLiquidGlassSurface extends StatelessWidget {
         : (borderRadius ?? BorderRadius.circular(OvRadius.md));
 
     final dropColor = style == OvGlassStyle.sheet
-        ? ov.inverseSurface.withValues(alpha: 0.20)
-        : ov.secondary.withValues(alpha: 0.20);
+        ? ov.shadow(0.2)
+        : ov.shadow(0.18);
     final dropBlur = style == OvGlassStyle.sheet
         ? 30.0
         : (style == OvGlassStyle.pill ? 22.0 : 18.0);
@@ -87,7 +87,7 @@ class OvLiquidGlassSurface extends StatelessWidget {
               accentColor: ov.primaryContainer,
               secondaryTint: ov.secondaryContainer,
               specularColor: ov.surfaceContainerLowest,
-              innerShadowColor: ov.onSecondaryContainer.withValues(alpha: 0.14),
+              innerShadowColor: ov.shadow(0.14),
               isCircle: isCircle,
               borderRadius: shapeRadius,
               isDark: ov.isDark,

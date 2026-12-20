@@ -2251,6 +2251,62 @@ class AppLocalizationsVi extends AppLocalizations {
   String get homeTapTheChartForDetails => 'Chạm biểu đồ để xem chi tiết';
 
   @override
+  String get homeChartTotalScore => 'Tổng điểm';
+
+  @override
+  String get homeChartNeedsAction => 'Vấn đề cần xử lý';
+
+  @override
+  String get homeChartPeriodWeek => 'Tuần';
+
+  @override
+  String get homeChartPeriodMonth => 'Tháng';
+
+  @override
+  String get homeChartPeriodQuarter => 'Quý';
+
+  @override
+  String get homeChartPeriodYear => 'Năm';
+
+  @override
+  String homeChartWeekLabel(int week, int year) {
+    return 'Tuần $week/$year';
+  }
+
+  @override
+  String homeChartQuarterLabel(int quarter, int year) {
+    return 'Quý $quarter/$year';
+  }
+
+  @override
+  String homeChartYearLabel(int year) {
+    return 'Năm $year';
+  }
+
+  @override
+  String homeChartMonthYear(int month, int year) {
+    return 'Tháng $month/$year';
+  }
+
+  @override
+  String homeChartScoreIssues(String score, int issues) {
+    return 'Tổng điểm $score · $issues vấn đề cần xử lý';
+  }
+
+  @override
+  String get homeChartHistoryStartsThisMonth => 'Lịch sử bắt đầu từ tháng này';
+
+  @override
+  String homeChartMonthLabel(int month, int year) {
+    return 'Tháng $month/$year';
+  }
+
+  @override
+  String homeChartYearTimeline(int year) {
+    return 'Điểm an toàn theo tháng · $year';
+  }
+
+  @override
   String get homeBack => 'Quay lại';
 
   @override
@@ -3612,6 +3668,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusRecentPDFs => 'Tệp PDF gần đây';
 
   @override
+  String get vaultPlusOfflineRecovery => 'Khôi phục ngoại tuyến';
+
+  @override
   String get vaultPlusRecoverVault => 'Khôi phục Vault+';
 
   @override
@@ -3628,6 +3687,21 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusRegenerateKey => 'Tạo lại khóa';
 
   @override
+  String get vaultPlusRecoveryKeyAlreadyExists =>
+      'Tài khoản đã có Khóa Khôi Phục';
+
+  @override
+  String get vaultPlusRecoveryKeyAlreadyExistsBody =>
+      'Vì bảo mật, app không lưu nguyên văn khóa nên không hiển thị lại được. Hãy dùng bản bạn đã sao lưu.';
+
+  @override
+  String get vaultPlusRegenerateKeyConfirmTitle => 'Tạo lại Khóa Khôi Phục?';
+
+  @override
+  String get vaultPlusRegenerateKeyConfirmBody =>
+      'Khóa cũ sẽ không còn dùng được. Chỉ tạo lại khi bạn đã mất khóa cũ và sẵn sàng sao lưu khóa mới.';
+
+  @override
   String get vaultPlusRemoveFavorite => 'Bỏ yêu thích';
 
   @override
@@ -3641,6 +3715,10 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusResetVault => 'Đặt lại Vault+';
+
+  @override
+  String get vaultPlusResetVaultSubtitle =>
+      'Xóa toàn bộ dữ liệu để tạo két mới';
 
   @override
   String get vaultPlusRoot => 'Thư mục gốc';
@@ -4601,6 +4679,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get homeSwipeToLock => 'Vuốt để khóa';
 
   @override
+  String get homeAvatarSettingsTip => 'Chạm avatar để mở Cài đặt';
+
+  @override
   String get homeServerStorage => 'Dung lượng máy chủ';
 
   @override
@@ -4696,4 +4777,27 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusEnterMasterPasswordDots => 'Nhập mật khẩu chính...';
+
+  @override
+  String settingsDeviceCount(int count) {
+    return '$count thiết bị';
+  }
+
+  @override
+  String settingsDeviceSessions(int count) {
+    return '$count phiên';
+  }
+
+  @override
+  String settingsDeviceSince(String date) {
+    return 'Từ $date';
+  }
+
+  @override
+  String settingsDeviceLastActive(String date) {
+    return 'Hoạt động $date';
+  }
+
+  @override
+  String get settingsDeviceActiveNow => 'Đang hoạt động';
 }

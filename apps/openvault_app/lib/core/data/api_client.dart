@@ -133,7 +133,16 @@ class OpenVaultApiClient {
   String _baseUrl;
   final http.Client _http;
   final Duration timeout;
-  final String deviceIdentifier;
+  String deviceIdentifier;
+
+  /// Adopts the persisted per-install identifier (see
+  /// AuthNotifier._loadPrefs) so every sign-in from this phone
+  /// carries the same device id instead of a fresh random one per
+  /// process, which made each session look like a new device.
+  void setDeviceIdentifier(String value) {
+    if (value.trim().isNotEmpty) deviceIdentifier = value.trim();
+  }
+
   String? _accessToken;
   String? _refreshToken;
   Future<bool>? _refreshInFlight;

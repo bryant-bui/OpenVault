@@ -10,10 +10,27 @@ export 'ov_tokens.g.dart';
 enum DynamicBackgroundMode { wave, grid }
 
 class AccentPresetNotifier extends Notifier<OpenVaultAccentPreset> {
-  @override
-  OpenVaultAccentPreset build() => OpenVaultAccentPreset.royalBlue;
+  static const _key = 'ov_accent_preset';
 
-  void select(OpenVaultAccentPreset preset) => state = preset;
+  @override
+  OpenVaultAccentPreset build() {
+    _load();
+    return OpenVaultAccentPreset.royalBlue;
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      state = OpenVaultAccentPreset.fromId(prefs.getString(_key));
+    } catch (_) {}
+  }
+
+  void select(OpenVaultAccentPreset preset) {
+    state = preset;
+    SharedPreferences.getInstance()
+        .then((p) => p.setString(_key, preset.id))
+        .catchError((_) => false);
+  }
 }
 
 final accentPresetProvider =
@@ -133,6 +150,13 @@ extension OvThemeContext on BuildContext {
       OpenVaultThemeTokens.light();
 }
 
+/// Drop shadows stay neutral grey in every accent preset. Accent colour
+/// belongs to the surface/icon/text, never to the shadow it casts.
+extension OvShadowTokens on OpenVaultThemeTokens {
+  Color shadow([double alpha = 0.14]) =>
+      Color(isDark ? 0xFF000000 : 0xFF202124).withValues(alpha: alpha);
+}
+
 abstract final class OpenVaultTheme {
   static const String displayFontFamily = 'Wix Madefor Display';
   static const String sansFontFamily = 'Instrument Sans';
@@ -190,8 +214,8 @@ abstract final class OpenVaultTheme {
       inverseSurface: tokens.inverseSurface,
       onInverseSurface: tokens.inverseOnSurface,
       inversePrimary: tokens.inversePrimary,
-      shadow: tokens.inverseSurface.withValues(alpha: 0.14),
-      scrim: tokens.inverseSurface.withValues(alpha: 0.55),
+      shadow: tokens.shadow(0.14),
+      scrim: tokens.shadow(0.55),
     );
 
     final textTheme = TextTheme(
@@ -384,13 +408,22 @@ abstract final class OpenVaultTheme {
       // Dropdown / popup menus ONLY get a drop shadow so they stand
       // out from the content underneath (explicit design call);
       // cards, buttons and sheets above stay flat with no shadow.
+      // One dropdown style app-wide (Bùi 2026-12-20): white card,
+      // radius 16, rows split by hairline dividers, no grey hover
+      // (call sites wrap in a transparent-splash Theme).
+      // Stronger elevation plus a hairline edge on every side so
+      // the top edge separates too — Material shadow falls mostly
+      // downward (Bùi 2026-12-20).
       popupMenuTheme: PopupMenuThemeData(
         color: tokens.surfaceContainerLowest,
         surfaceTintColor: Colors.transparent,
-        elevation: 8,
-        shadowColor: tokens.onSurface.withValues(alpha: 0.22),
+        elevation: 24,
+        shadowColor: tokens.shadow(0.42),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(OvRadius.standard),
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: tokens.outlineVariant.withValues(alpha: 0.65),
+          ),
         ),
       ),
       menuTheme: MenuThemeData(
@@ -399,13 +432,14 @@ abstract final class OpenVaultTheme {
             tokens.surfaceContainerLowest,
           ),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-          elevation: const WidgetStatePropertyAll(8),
-          shadowColor: WidgetStatePropertyAll(
-            tokens.onSurface.withValues(alpha: 0.22),
-          ),
+          elevation: const WidgetStatePropertyAll(24),
+          shadowColor: WidgetStatePropertyAll(tokens.shadow(0.42)),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(OvRadius.standard),
+              side: BorderSide(
+                color: tokens.outlineVariant.withValues(alpha: 0.65),
+              ),
             ),
           ),
         ),

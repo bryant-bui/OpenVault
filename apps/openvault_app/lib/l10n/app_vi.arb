@@ -109,15 +109,23 @@
   "vaultDeleteFolderBody": "Thư mục '{name}' sẽ bị xóa. {count} mục bên trong không bị xóa mà chuyển thành không thuộc thư mục.",
   "@vaultDeleteFolderBody": {
     "placeholders": {
-      "name": {"type": "String"},
-      "count": {"type": "int"}
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "homeCountFolderItems": "{count} mục trong {folder}",
   "@homeCountFolderItems": {
     "placeholders": {
-      "count": {"type": "int"},
-      "folder": {"type": "String"}
+      "count": {
+        "type": "int"
+      },
+      "folder": {
+        "type": "String"
+      }
     }
   },
   "vaultEditItem": "Chỉnh sửa mục",
@@ -990,6 +998,84 @@
   "homeDisabled": "Chưa bật",
   "homeSecurityVault": "Kho bảo mật",
   "homeTapTheChartForDetails": "Chạm biểu đồ để xem chi tiết",
+  "homeChartTotalScore": "Tổng điểm",
+  "homeChartNeedsAction": "Vấn đề cần xử lý",
+  "homeChartPeriodWeek": "Tuần",
+  "homeChartPeriodMonth": "Tháng",
+  "homeChartPeriodQuarter": "Quý",
+  "homeChartPeriodYear": "Năm",
+  "homeChartWeekLabel": "Tuần {week}/{year}",
+  "@homeChartWeekLabel": {
+    "placeholders": {
+      "week": {
+        "type": "int"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "homeChartQuarterLabel": "Quý {quarter}/{year}",
+  "@homeChartQuarterLabel": {
+    "placeholders": {
+      "quarter": {
+        "type": "int"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "homeChartYearLabel": "Năm {year}",
+  "@homeChartYearLabel": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "homeChartMonthYear": "Tháng {month}/{year}",
+  "@homeChartMonthYear": {
+    "placeholders": {
+      "month": {
+        "type": "int"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "homeChartScoreIssues": "Tổng điểm {score} · {issues} vấn đề cần xử lý",
+  "@homeChartScoreIssues": {
+    "placeholders": {
+      "score": {
+        "type": "String"
+      },
+      "issues": {
+        "type": "int"
+      }
+    }
+  },
+  "homeChartHistoryStartsThisMonth": "Lịch sử bắt đầu từ tháng này",
+  "homeChartMonthLabel": "Tháng {month}/{year}",
+  "@homeChartMonthLabel": {
+    "placeholders": {
+      "month": {
+        "type": "int"
+      },
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "homeChartYearTimeline": "Điểm an toàn theo tháng · {year}",
+  "@homeChartYearTimeline": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      }
+    }
+  },
   "homeBack": "Quay lại",
   "homeSwipe": "Vuốt thêm",
   "homeViewAll": "Xem tất cả",
@@ -1716,16 +1802,22 @@
   "vaultPlusReEnterMasterPassphrase": "Nhập lại mật khẩu chính",
   "vaultPlusReWrapSafeKeyWithANew": "Bọc lại SafeKey bằng mật khẩu mới",
   "vaultPlusRecentPDFs": "Tệp PDF gần đây",
+  "vaultPlusOfflineRecovery": "Khôi phục ngoại tuyến",
   "vaultPlusRecoverVault": "Khôi phục Vault+",
   "vaultPlusRecoverWithKey": "Khôi phục bằng Khóa",
   "vaultPlusRecoverWithRecoveryKey": "Khôi phục bằng Khóa Khôi Phục",
   "vaultPlusRecoveryKeyIsNotAvailableIn": "Khóa khôi phục chưa sẵn sàng trên phiên này. Không thể tiếp tục cho tới khi khóa thật được tạo.",
   "vaultPlusRegenerateKey": "Tạo lại khóa",
+  "vaultPlusRecoveryKeyAlreadyExists": "Tài khoản đã có Khóa Khôi Phục",
+  "vaultPlusRecoveryKeyAlreadyExistsBody": "Vì bảo mật, app không lưu nguyên văn khóa nên không hiển thị lại được. Hãy dùng bản bạn đã sao lưu.",
+  "vaultPlusRegenerateKeyConfirmTitle": "Tạo lại Khóa Khôi Phục?",
+  "vaultPlusRegenerateKeyConfirmBody": "Khóa cũ sẽ không còn dùng được. Chỉ tạo lại khi bạn đã mất khóa cũ và sẵn sàng sao lưu khóa mới.",
   "vaultPlusRemoveFavorite": "Bỏ yêu thích",
   "vaultPlusRename": "Đổi tên",
   "vaultPlusRenameDocument": "Đổi tên tài liệu",
   "vaultPlusRenameFolder": "Đổi tên thư mục",
   "vaultPlusResetVault": "Đặt lại Vault+",
+  "vaultPlusResetVaultSubtitle": "Xóa toàn bộ dữ liệu để tạo két mới",
   "vaultPlusRoot": "Thư mục gốc",
   "vaultPlusRootFolderVault": "Thư mục gốc (Vault+)",
   "vaultPlusSafeKey": "Khóa SafeKey",
@@ -2568,48 +2660,102 @@
     "description": "core/data/vault_item_models.dart VaultFieldSpec.labelL10n (cluster E)"
   },
   "settingsAutofillTitle": "Tự động điền",
-  "@settingsAutofillTitle": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsAutofillTitle": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsBackupList": "Danh sách bản sao lưu",
-  "@settingsBackupList": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsBackupList": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsBuildZeroKnowledge": "Build {build} · Zero-Knowledge E2EE",
-  "@settingsBuildZeroKnowledge": {"description": "settings cluster C (Stitch 008-011)", "placeholders": {"build": {"type": "String"}}},
+  "@settingsBuildZeroKnowledge": {
+    "description": "settings cluster C (Stitch 008-011)",
+    "placeholders": {
+      "build": {
+        "type": "String"
+      }
+    }
+  },
   "settingsCache": "Bộ nhớ đệm",
-  "@settingsCache": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsCache": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsConfirmSystemAutofillPermission": "Xác nhận quyền Tự động điền của hệ thống",
-  "@settingsConfirmSystemAutofillPermission": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsConfirmSystemAutofillPermission": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsCopyrightMit": "© 2026 OpenVault · Mã nguồn mở MIT",
-  "@settingsCopyrightMit": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsCopyrightMit": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsLatestBackup": "Mới nhất",
-  "@settingsLatestBackup": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsLatestBackup": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsPrivacyPolicy": "Chính sách bảo mật",
-  "@settingsPrivacyPolicy": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsPrivacyPolicy": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsReleaseNotes": "Ghi chú phát hành",
-  "@settingsReleaseNotes": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsReleaseNotes": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsSelectOpenVaultAsAutofillService": "Chọn OpenVault làm dịch vụ Tự động điền",
-  "@settingsSelectOpenVaultAsAutofillService": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsSelectOpenVaultAsAutofillService": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsSwipeToDelete": "Vuốt sang phải để khôi phục · vuốt sang trái để xóa",
-  "@settingsSwipeToDelete": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsSwipeToDelete": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsTermsBody": "OpenVault là phần mềm mã nguồn mở theo giấy phép MIT, được cung cấp nguyên trạng. Bạn tự chịu trách nhiệm sao lưu Mật khẩu chính và dữ liệu kho của mình.",
-  "@settingsTermsBody": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsTermsBody": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsTermsOfService": "Điều khoản dịch vụ",
-  "@settingsTermsOfService": {"description": "settings cluster C (Stitch 008-011)"},
+  "@settingsTermsOfService": {
+    "description": "settings cluster C (Stitch 008-011)"
+  },
   "settingsVersionLabel": "Phiên bản {version}",
-  "@settingsVersionLabel": {"description": "settings cluster C (Stitch 008-011)", "placeholders": {"version": {"type": "String"}}},
+  "@settingsVersionLabel": {
+    "description": "settings cluster C (Stitch 008-011)",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
   "autofillPasskeyNotYetAvailableTitle": "Passkey chưa sẵn sàng",
-  "@autofillPasskeyNotYetAvailableTitle": {"description": "autofill cluster A (Stitch 010, 125-129) honest passkey state"},
+  "@autofillPasskeyNotYetAvailableTitle": {
+    "description": "autofill cluster A (Stitch 010, 125-129) honest passkey state"
+  },
   "autofillPasskeyNotYetAvailableBody": "OpenVault chưa hỗ trợ tạo hoặc dùng Passkey FIDO2 thật. Màn này chỉ liệt kê các mục đã được đánh dấu Passkey trong kho và mở Cài đặt hệ thống; hộp thoại Passkey thật sẽ do Android Credential Manager vẽ khi tính năng sẵn sàng.",
-  "@autofillPasskeyNotYetAvailableBody": {"description": "autofill cluster A (Stitch 010, 125-129) honest passkey state"},
+  "@autofillPasskeyNotYetAvailableBody": {
+    "description": "autofill cluster A (Stitch 010, 125-129) honest passkey state"
+  },
   "autofillSetupStep1": "Chạm Mở Cài đặt ở bên dưới",
-  "@autofillSetupStep1": {"description": "autofill cluster A (Stitch 010 setup steps)"},
+  "@autofillSetupStep1": {
+    "description": "autofill cluster A (Stitch 010 setup steps)"
+  },
   "autofillSetupStep2": "Chọn OpenVault làm dịch vụ Tự động điền",
-  "@autofillSetupStep2": {"description": "autofill cluster A (Stitch 010 setup steps)"},
+  "@autofillSetupStep2": {
+    "description": "autofill cluster A (Stitch 010 setup steps)"
+  },
   "autofillSetupStep3": "Xác nhận quyền Tự động điền của hệ thống",
-  "@autofillSetupStep3": {"description": "autofill cluster A (Stitch 010 setup steps)"},
+  "@autofillSetupStep3": {
+    "description": "autofill cluster A (Stitch 010 setup steps)"
+  },
   "settingsWatchtowerWeeklySundayScan": "Quét Watchtower mỗi Chủ nhật",
   "settingsWatchtowerWeeklySundayScanSubtitle": "9 giờ sáng Chủ nhật hằng tuần, quét khi mở Watchtower lúc kho đang mở",
   "watchtowerPoints": "điểm",
   "watchtowerNextMilestone": "Mốc tiếp theo {milestone}",
-  "@watchtowerNextMilestone": {"placeholders": {"milestone": {"type": "String"}}},
+  "@watchtowerNextMilestone": {
+    "placeholders": {
+      "milestone": {
+        "type": "String"
+      }
+    }
+  },
   "watchtowerHowScanWorksTitle": "Cơ chế quét dữ liệu",
   "watchtowerHowScanPasswordTitle": "Mật khẩu không rời hệ thống",
   "watchtowerHowScanPasswordBody": "Mật khẩu thật không bao giờ được gửi ra ngoài để đối chiếu. Mọi kiểm tra bên dưới đều được thiết kế để không ai — kể cả máy chủ của bạn — thấy mật khẩu của bạn.",
@@ -2626,11 +2772,21 @@
   "homeCardsAndWallet": "Thẻ & Ví",
   "homeNoExpiringItems": "Không có mục sắp hết hạn",
   "homeSwipeToLock": "Vuốt để khóa",
+  "homeAvatarSettingsTip": "Chạm avatar để mở Cài đặt",
   "homeServerStorage": "Dung lượng máy chủ",
   "homeStorageDocuments": "Tài liệu Vault+",
   "homeStorageVaultItems": "Mục kho",
   "homeStorageUsedOfQuota": "Tài liệu đã dùng {used} / {quota}",
-  "@homeStorageUsedOfQuota": {"placeholders": {"used": {"type": "String"}, "quota": {"type": "String"}}},
+  "@homeStorageUsedOfQuota": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "quota": {
+        "type": "String"
+      }
+    }
+  },
   "homeStorageLoading": "Đang tải dung lượng…",
   "homeStorageLocalMode": "Chế độ cục bộ — chưa kết nối máy chủ",
   "homeStorageError": "Không tải được dung lượng máy chủ",
@@ -2639,22 +2795,48 @@
   "homeStorageVaultData": "Dữ liệu kho mã hóa",
   "homeStorageBackups": "Bản sao lưu",
   "homeStorageDocumentCount": "{count} tài liệu",
-  "@homeStorageDocumentCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeStorageDocumentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStorageItemCount": "{count} mục",
-  "@homeStorageItemCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeStorageItemCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStorageBackupCount": "{count} bản sao lưu",
-  "@homeStorageBackupCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeStorageBackupCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStorageOpenVaultPlus": "Mở Vault+",
   "homeStorageOpenBackups": "Sao lưu & khôi phục",
   "customizeServerStorage": "Dung lượng lưu trữ trên máy chủ",
   "settingsUsername": "Tên đăng nhập",
-  "@settingsUsername": {"description": "account username row"},
+  "@settingsUsername": {
+    "description": "account username row"
+  },
   "settingsEditUsername": "Sửa tên đăng nhập",
-  "@settingsEditUsername": {"description": "edit username dialog"},
+  "@settingsEditUsername": {
+    "description": "edit username dialog"
+  },
   "settingsBackupDeleted": "Đã xóa bản sao lưu",
-  "@settingsBackupDeleted": {"description": "backup deleted confirmation"},
+  "@settingsBackupDeleted": {
+    "description": "backup deleted confirmation"
+  },
   "settingsBackupDeleteFailed": "Không xóa được bản sao lưu. Kiểm tra kết nối rồi thử lại.",
-  "@settingsBackupDeleteFailed": {"description": "backup delete failed"},
+  "@settingsBackupDeleteFailed": {
+    "description": "backup delete failed"
+  },
   "vaultPlusSearchDocumentsPhotos": "Tài liệu, ảnh,...",
   "vaultPlusLockVaultPlus": "Khóa Vault+",
   "vaultPlusBiometricReady": "Sinh trắc học · Sẵn sàng",
@@ -2662,5 +2844,38 @@
   "vaultPlusTapSensorToConfirm": "Chạm vào cảm biến phía trên để xác nhận",
   "vaultPlusScanningFingerprint": "Đang quét vân tay...",
   "vaultPlusUnlockWithPassword": "Mở khóa bằng mật khẩu",
-  "vaultPlusEnterMasterPasswordDots": "Nhập mật khẩu chính..."
+  "vaultPlusEnterMasterPasswordDots": "Nhập mật khẩu chính...",
+  "settingsDeviceCount": "{count} thiết bị",
+  "settingsDeviceSessions": "{count} phiên",
+  "settingsDeviceSince": "Từ {date}",
+  "settingsDeviceLastActive": "Hoạt động {date}",
+  "settingsDeviceActiveNow": "Đang hoạt động",
+  "@settingsDeviceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@settingsDeviceSessions": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@settingsDeviceSince": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "@settingsDeviceLastActive": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  }
 }

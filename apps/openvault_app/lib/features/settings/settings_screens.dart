@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/api_client.dart';
+import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/account_avatar.dart';
@@ -1238,11 +1239,29 @@ class _AccountInfoRow extends ConsumerWidget {
 // Stitch 004 — Account, recovery key & devices (Cluster A)
 // ---------------------------------------------------------------------------
 
-class SettingsAccountScreen extends ConsumerWidget {
+class SettingsAccountScreen extends ConsumerStatefulWidget {
   const SettingsAccountScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsAccountScreen> createState() =>
+      _SettingsAccountScreenState();
+}
+
+class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Load the device count as soon as Account opens; the user
+    // should not have to open the Devices sheet first.
+    Future.microtask(
+      () => ref
+          .read(vaultStateProvider.notifier)
+          .refreshDevices(reportStatus: false),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = context.l10n;
     final auth = ref.watch(authStateProvider);
@@ -1478,7 +1497,7 @@ class SettingsAccountScreen extends ConsumerWidget {
               chipSize: 20,
               iconColor: OvStitchIcon.skyFg,
               title: l10n.settingsSignedInDevices2,
-              badge: '${vault.devices.length} · ${l10n.settingsOn}',
+              badge: l10n.settingsDeviceCount(vault.devices.length),
               badgeColor: ov.success,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
@@ -2179,7 +2198,7 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
     final l10n = context.l10n;
     final ov = context.ov;
     final devices = ref.watch(vaultStateProvider.select((s) => s.devices));
-    final hasOthers = devices.any((d) => !d.isCurrent);
+    final hasOthers = devices.any((d) => !d.isCurrent || d.sessionCount > 1);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -2199,6 +2218,14 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
               icon: Symbols.devices,
               title: l10n.settingsSignedInDevices,
             ),
+            if (!_loading && devices.isNotEmpty) ...[
+              const SizedBox(height: OvSpacing.gutterXs),
+              Text(
+                l10n.settingsDeviceCount(devices.length),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: ov.onSurfaceVariant),
+              ),
+            ],
             const SizedBox(height: OvSpacing.gutterMd),
             if (_loading)
               const Padding(
@@ -2262,14 +2289,48 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                dev.deviceLabel,
-                                style: Theme.of(context).textTheme.titleSmall,
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      dev.deviceLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                  ),
+                                  if (dev.sessionCount > 1) ...[
+                                    const SizedBox(width: OvSpacing.gutterSm),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: OvSpacing.gutterSm,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: ov.accentSoft,
+                                        borderRadius: BorderRadius.circular(
+                                          OvRadius.full,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        l10n.settingsDeviceSessions(
+                                          dev.sessionCount,
+                                        ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(color: ov.primary),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               Text(
-                                dev.isCurrent
-                                    ? (l10n.settingsThisDeviceActive)
-                                    : '${dev.lastUsedAt} · ${dev.createdAt}',
+                                _deviceSubtitle(dev, l10n),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
                               ),
@@ -2339,6 +2400,33 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
         ),
       ),
     );
+  }
+
+  String _formatDeviceDate(String value) {
+    final date = DateTime.tryParse(value)?.toLocal();
+    if (date == null) return '';
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    return '$day/$month/${date.year}';
+  }
+
+  String _deviceSubtitle(DeviceSession dev, AppLocalizations l10n) {
+    final firstLogin = _formatDeviceDate(
+      dev.firstLoginAt.isNotEmpty ? dev.firstLoginAt : dev.createdAt,
+    );
+    final since = firstLogin.isEmpty
+        ? ''
+        : l10n.settingsDeviceSince(firstLogin);
+    if (dev.isCurrent) {
+      return since.isEmpty
+          ? l10n.settingsThisDeviceActive
+          : '${l10n.settingsDeviceActiveNow} · $since';
+    }
+    final lastActive = _formatDeviceDate(dev.lastUsedAt);
+    final active = lastActive.isEmpty
+        ? ''
+        : l10n.settingsDeviceLastActive(lastActive);
+    return [active, since].where((part) => part.isNotEmpty).join(' · ');
   }
 }
 

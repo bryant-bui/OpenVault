@@ -42,7 +42,7 @@ class DotWaveBackground extends ConsumerWidget {
               center: const Alignment(-0.64, -0.84),
               radius: 1.05,
               colors: [
-                ov.primaryContainer.withValues(alpha: 0.029575),
+                const Color(0xFF8A9199).withValues(alpha: 0.029575),
                 ov.background.withValues(alpha: 0.0),
               ],
               stops: const [0.0, 1.0],
@@ -55,7 +55,7 @@ class DotWaveBackground extends ConsumerWidget {
               center: const Alignment(0.72, -0.28),
               radius: 1.0,
               colors: [
-                ov.secondaryContainer.withValues(alpha: 0.05915),
+                const Color(0xFFB8BDC4).withValues(alpha: 0.05915),
                 ov.background.withValues(alpha: 0.0),
               ],
               stops: const [0.0, 1.0],
@@ -68,7 +68,7 @@ class DotWaveBackground extends ConsumerWidget {
               center: const Alignment(0.0, 0.82),
               radius: 1.10,
               colors: [
-                ov.primaryContainer.withValues(alpha: 0.021125),
+                const Color(0xFF8A9199).withValues(alpha: 0.021125),
                 ov.background.withValues(alpha: 0.0),
               ],
               stops: const [0.0, 1.0],
@@ -88,9 +88,11 @@ class DotWaveBackground extends ConsumerWidget {
               child: CustomPaint(
                 painter: _DotFieldPainter(
                   mode: effectiveMode,
-                  primaryColor: ov.primaryContainer,
-                  deepColor: ov.primary,
-                  secondaryColor: ov.secondaryContainer,
+                  // Dot wave/grid stay neutral grey by default,
+                  // independent of the selected accent colour.
+                  primaryColor: const Color(0xFF8A9199),
+                  deepColor: const Color(0xFF5F666E),
+                  secondaryColor: const Color(0xFFB8BDC4),
                 ),
               ),
             ),
@@ -216,8 +218,9 @@ class _DotFieldPainter extends CustomPainter {
           0.0,
           1.0,
         );
+        // +20% opacity (Bùi 2026-12-20).
         final alpha =
-            (0.012675 + crestCurve * 0.0845) *
+            (0.01521 + crestCurve * 0.1014) *
             topFade *
             bottomFade *
             (0.25 + 0.75 * edgeFade);
@@ -249,22 +252,27 @@ class _DotFieldPainter extends CustomPainter {
   }
 
   void _paintGrid(Canvas canvas, Size size) {
-    const step = 11.3;
+    // Match the dot-wave presence: denser spacing and opacity close to
+    // the wave crest alpha (~0.097) instead of the old faint grid.
+    const step = 7.6;
+    const radius = 0.75;
+    const alpha = 0.108; // +20% (Bùi 2026-12-20)
 
     final offsetX = (size.width % step) * 0.5;
     final offsetY = (size.height % step) * 0.5;
-    final paint = Paint()..style = PaintingStyle.fill;
+    final points = <Offset>[];
 
     for (var y = offsetY; y <= size.height; y += step) {
       for (var x = offsetX; x <= size.width; x += step) {
-        const r = 0.7;
-        const a = 0.052;
-        final col = primaryColor;
-
-        paint.color = col.withValues(alpha: a);
-        canvas.drawCircle(Offset(x, y), r, paint);
+        points.add(Offset(x, y));
       }
     }
+
+    final paint = Paint()
+      ..color = primaryColor.withValues(alpha: alpha)
+      ..strokeWidth = radius * 2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPoints(ui.PointMode.points, points, paint);
   }
 
   @override

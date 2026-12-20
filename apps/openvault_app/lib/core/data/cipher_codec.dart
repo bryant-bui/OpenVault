@@ -295,18 +295,13 @@ VaultItem decryptVaultItem(Map<String, dynamic> cipherJson, String userKeyB64) {
             rawCred['creationDate']?.toString(),
             cipherJson['revisionDate']?.toString(),
           ),
-          counter: _parsePasskeyCounter(
-            rawCred['counter'],
-            userKeyB64,
-            bridge,
-          ),
+          counter: _parsePasskeyCounter(rawCred['counter'], userKeyB64, bridge),
           keyValue: _decOptSafe(rawCred['keyValue'], userKeyB64, bridge) ?? '',
           userHandle:
               _decOptSafe(rawCred['userHandle'], userKeyB64, bridge) ?? '',
           rpName: _decOptSafe(rawCred['rpName'], userKeyB64, bridge) ?? '',
           userDisplayName:
-              _decOptSafe(rawCred['userDisplayName'], userKeyB64, bridge) ??
-              '',
+              _decOptSafe(rawCred['userDisplayName'], userKeyB64, bridge) ?? '',
           discoverable: _parsePasskeyDiscoverable(
             rawCred['discoverable'],
             userKeyB64,
@@ -342,6 +337,7 @@ VaultItem decryptVaultItem(Map<String, dynamic> cipherJson, String userKeyB64) {
     identityAddress: _decOpt(identity?['address1'], userKeyB64, bridge),
     identityCountry: _decOpt(identity?['country'], userKeyB64, bridge),
     customFields: customFields,
+    creationDate: cipherJson['creationDate']?.toString(),
     revisionDate: cipherJson['revisionDate']?.toString(),
     deletedDate: cipherJson['deletedDate']?.toString(),
     ovIcon: ovIcon,

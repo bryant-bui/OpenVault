@@ -253,10 +253,17 @@ vaultRoutes.get("/api/accounts/devices", async (c) => {
   const user = c.get("user");
   const nowIso = new Date().toISOString();
   const res = await c.env.DB.prepare(
-    `SELECT family_id, device_id, device_name, device_label, device_type, created_at, last_used_at, expires_at
-     FROM refresh_tokens
-     WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
-     ORDER BY COALESCE(last_used_at, created_at) DESC`,
+    `SELECT rt.family_id, rt.device_id, rt.device_name, rt.device_label,
+            rt.device_type, rt.created_at, rt.last_used_at, rt.expires_at,
+            (SELECT MIN(rt2.created_at)
+               FROM refresh_tokens rt2
+              WHERE rt2.user_id = rt.user_id
+                AND ((rt.device_id IS NOT NULL AND rt2.device_id = rt.device_id)
+                     OR (rt.device_id IS NULL AND rt2.family_id = rt.family_id))
+            ) AS first_login_at
+     FROM refresh_tokens rt
+     WHERE rt.user_id = ? AND rt.revoked_at IS NULL AND rt.expires_at > ?
+     ORDER BY COALESCE(rt.last_used_at, rt.created_at) DESC`,
   )
     .bind(user.id, nowIso)
     .all<{
@@ -268,6 +275,7 @@ vaultRoutes.get("/api/accounts/devices", async (c) => {
       created_at: string;
       last_used_at: string | null;
       expires_at: string;
+      first_login_at: string | null;
     }>();
 
   return c.json({
@@ -281,6 +289,7 @@ vaultRoutes.get("/api/accounts/devices", async (c) => {
       createdAt: r.created_at,
       lastUsedAt: r.last_used_at ?? r.created_at,
       expiresAt: r.expires_at,
+      firstLoginAt: r.first_login_at ?? r.created_at,
     })),
   });
 });

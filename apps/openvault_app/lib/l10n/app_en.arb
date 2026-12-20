@@ -109,15 +109,23 @@
   "vaultDeleteFolderBody": "Folder '{name}' will be deleted. Its {count} items are not deleted; they become unfiled.",
   "@vaultDeleteFolderBody": {
     "placeholders": {
-      "name": {"type": "String"},
-      "count": {"type": "int"}
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
     }
   },
   "homeCountFolderItems": "{count} items in {folder}",
   "@homeCountFolderItems": {
     "placeholders": {
-      "count": {"type": "int"},
-      "folder": {"type": "String"}
+      "count": {
+        "type": "int"
+      },
+      "folder": {
+        "type": "String"
+      }
     }
   },
   "vaultEditItem": "Edit Item",
@@ -724,6 +732,20 @@
   "homeDisabled": "Disabled",
   "homeSecurityVault": "Security Vault",
   "homeTapTheChartForDetails": "Tap the chart for details",
+  "homeChartTotalScore": "Total score",
+  "homeChartNeedsAction": "Issues to fix",
+  "homeChartPeriodWeek": "Week",
+  "homeChartPeriodMonth": "Month",
+  "homeChartPeriodQuarter": "Quarter",
+  "homeChartPeriodYear": "Year",
+  "homeChartWeekLabel": "Week {week}/{year}",
+  "homeChartQuarterLabel": "Quarter {quarter}/{year}",
+  "homeChartYearLabel": "Year {year}",
+  "homeChartMonthYear": "Month {month}/{year}",
+  "homeChartScoreIssues": "Total score {score} · {issues} issues to fix",
+  "homeChartHistoryStartsThisMonth": "History starts this month",
+  "homeChartMonthLabel": "Month {month}/{year}",
+  "homeChartYearTimeline": "Monthly security score · {year}",
   "homeBack": "Back",
   "homeSwipe": "Swipe",
   "homeViewAll": "View all",
@@ -1122,16 +1144,22 @@
   "vaultPlusReEnterMasterPassphrase": "Re-enter master passphrase",
   "vaultPlusReWrapSafeKeyWithANew": "Re-wrap SafeKey with a new passphrase",
   "vaultPlusRecentPDFs": "Recent PDFs",
+  "vaultPlusOfflineRecovery": "Offline recovery",
   "vaultPlusRecoverVault": "Recover Vault+",
   "vaultPlusRecoverWithKey": "Recover with Key",
   "vaultPlusRecoverWithRecoveryKey": "Recover with Recovery Key",
   "vaultPlusRecoveryKeyIsNotAvailableIn": "Recovery key is not available in this session. You cannot continue until a real key is generated.",
   "vaultPlusRegenerateKey": "Regenerate key",
+  "vaultPlusRecoveryKeyAlreadyExists": "This account already has a Recovery Key",
+  "vaultPlusRecoveryKeyAlreadyExistsBody": "For security the app does not store the key in plain text, so it cannot be shown again. Use the copy you saved.",
+  "vaultPlusRegenerateKeyConfirmTitle": "Regenerate Recovery Key?",
+  "vaultPlusRegenerateKeyConfirmBody": "The old key will stop working. Only regenerate if you lost the old key and are ready to save the new one.",
   "vaultPlusRemoveFavorite": "Remove favorite",
   "vaultPlusRename": "Rename",
   "vaultPlusRenameDocument": "Rename document",
   "vaultPlusRenameFolder": "Rename folder",
   "vaultPlusResetVault": "Reset Vault+",
+  "vaultPlusResetVaultSubtitle": "Delete all data to create a new safe",
   "vaultPlusRoot": "Root",
   "vaultPlusRootFolderVault": "Root folder (Vault+)",
   "vaultPlusSafeKey": "SafeKey",
@@ -1411,7 +1439,13 @@
   "settingsWatchtowerWeeklySundayScanSubtitle": "Sundays at 9 AM; scans when Watchtower opens while unlocked",
   "watchtowerPoints": "points",
   "watchtowerNextMilestone": "Next milestone {milestone}",
-  "@watchtowerNextMilestone": {"placeholders": {"milestone": {"type": "String"}}},
+  "@watchtowerNextMilestone": {
+    "placeholders": {
+      "milestone": {
+        "type": "String"
+      }
+    }
+  },
   "watchtowerHowScanWorksTitle": "Data scanning mechanism",
   "watchtowerHowScanPasswordTitle": "Passwords never leave your system",
   "watchtowerHowScanPasswordBody": "Your real passwords are never sent out for checking. Every check below is designed so nobody — not even your server — sees your passwords.",
@@ -1428,11 +1462,21 @@
   "homeCardsAndWallet": "Cards & Wallet",
   "homeNoExpiringItems": "No expiring items",
   "homeSwipeToLock": "Swipe to lock",
+  "homeAvatarSettingsTip": "Tap your avatar to open Settings",
   "homeServerStorage": "Server storage",
   "homeStorageDocuments": "Vault+ documents",
   "homeStorageVaultItems": "Vault items",
   "homeStorageUsedOfQuota": "Documents using {used} of {quota}",
-  "@homeStorageUsedOfQuota": {"placeholders": {"used": {"type": "String"}, "quota": {"type": "String"}}},
+  "@homeStorageUsedOfQuota": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "quota": {
+        "type": "String"
+      }
+    }
+  },
   "homeStorageLoading": "Loading storage…",
   "homeStorageLocalMode": "Local mode — no server connected",
   "homeStorageError": "Could not load server storage",
@@ -1441,11 +1485,29 @@
   "homeStorageVaultData": "Encrypted vault data",
   "homeStorageBackups": "Backups",
   "homeStorageDocumentCount": "{count} documents",
-  "@homeStorageDocumentCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeStorageDocumentCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStorageItemCount": "{count} items",
-  "@homeStorageItemCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeStorageItemCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStorageBackupCount": "{count} backups",
-  "@homeStorageBackupCount": {"placeholders": {"count": {"type": "int"}}},
+  "@homeStorageBackupCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeStorageOpenVaultPlus": "Open Vault+",
   "homeStorageOpenBackups": "Backup & restore",
   "customizeServerStorage": "Storage used on your server",
@@ -1460,5 +1522,10 @@
   "vaultPlusTapSensorToConfirm": "Tap the sensor above to confirm",
   "vaultPlusScanningFingerprint": "Scanning fingerprint...",
   "vaultPlusUnlockWithPassword": "Unlock with password",
-  "vaultPlusEnterMasterPasswordDots": "Enter master password..."
+  "vaultPlusEnterMasterPasswordDots": "Enter master password...",
+  "settingsDeviceCount": "{count} devices",
+  "settingsDeviceSessions": "{count} sessions",
+  "settingsDeviceSince": "Since {date}",
+  "settingsDeviceLastActive": "Active {date}",
+  "settingsDeviceActiveNow": "Active now"
 }

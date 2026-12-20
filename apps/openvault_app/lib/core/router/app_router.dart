@@ -141,9 +141,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/auth/login',
-        pageBuilder: (context, state) => _ovFadePage(
-          state,
-          const LoginRegisterScreen(initialRegister: false),
+        // Longer fade gives the Splash logo Hero time to fly into
+        // the login header (112 -> 80) instead of snapping.
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 620),
+          reverseTransitionDuration: OvPageTransition.fadeDuration,
+          transitionsBuilder: OvPageTransition.buildFade,
+          child: const LoginRegisterScreen(initialRegister: false),
         ),
       ),
       GoRoute(
@@ -155,8 +160,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/auth/unlock',
-        pageBuilder: (context, state) =>
-            _ovFadePage(state, const UnlockScreen()),
+        // Longer fade gives the Splash logo Hero time to fly into
+        // the unlock emblem instead of snapping (cold start lands
+        // here, not on Login).
+        pageBuilder: (context, state) => CustomTransitionPage<void>(
+          key: state.pageKey,
+          transitionDuration: const Duration(milliseconds: 620),
+          reverseTransitionDuration: OvPageTransition.fadeDuration,
+          transitionsBuilder: OvPageTransition.buildFade,
+          child: const UnlockScreen(),
+        ),
       ),
       GoRoute(
         path: '/auth/recovery',
@@ -177,8 +190,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/vault-plus',
-        // Tab switch: short fade + barely-there scale (dock included,
-        // no slide). Reduce-motion is honoured in buildTab.
+        // Vault+ entry wave (no logo) rises over the fingerprint
+        // view inside VaultPlusScreen; the config check runs in
+        // the background. Plain tab fade.
         pageBuilder: (context, state) => CustomTransitionPage<void>(
           key: const ValueKey('tab-vaultPlus'),
           transitionDuration: OvPageTransition.tabFadeDuration,

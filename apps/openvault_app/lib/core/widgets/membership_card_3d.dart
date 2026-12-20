@@ -124,7 +124,7 @@ class _MembershipCard3DState extends State<MembershipCard3D>
         color: baseColor,
         boxShadow: [
           BoxShadow(
-            color: baseColor.withValues(alpha: 0.34),
+            color: ov.shadow(0.2),
             blurRadius: 28,
             offset: const Offset(0, 14),
           ),
@@ -240,7 +240,7 @@ class _MembershipCard3DState extends State<MembershipCard3D>
         ),
         boxShadow: [
           BoxShadow(
-            color: baseColor.withValues(alpha: 0.24),
+            color: ov.shadow(0.14),
             blurRadius: 24,
             offset: const Offset(0, 12),
           ),

@@ -1203,6 +1203,7 @@ class VaultItem {
     this.identityAddress,
     this.identityCountry,
     this.customFields = const [],
+    this.creationDate,
     this.revisionDate,
     this.deletedDate,
     this.ovIcon,
@@ -1242,6 +1243,7 @@ class VaultItem {
 
   // Schema v2 custom fields
   final List<VaultCustomField> customFields;
+  final String? creationDate;
   final String? revisionDate;
   final String? deletedDate;
   final String? ovIcon;
@@ -1362,6 +1364,7 @@ class VaultItem {
     String? identityAddress,
     String? identityCountry,
     List<VaultCustomField>? customFields,
+    String? creationDate,
     String? revisionDate,
     String? deletedDate,
     bool clearDeletedDate = false,
@@ -1393,6 +1396,7 @@ class VaultItem {
       identityAddress: identityAddress ?? this.identityAddress,
       identityCountry: identityCountry ?? this.identityCountry,
       customFields: customFields ?? this.customFields,
+      creationDate: creationDate ?? this.creationDate,
       revisionDate: revisionDate ?? this.revisionDate,
       deletedDate: clearDeletedDate ? null : (deletedDate ?? this.deletedDate),
       ovIcon: ovIcon ?? this.ovIcon,
@@ -1423,13 +1427,33 @@ class DeviceSession {
     required this.createdAt,
     required this.lastUsedAt,
     this.isCurrent = false,
+    this.deviceId = '',
+    this.firstLoginAt = '',
+    this.sessionIds = const [],
+    this.currentSessionId = '',
   });
 
+  /// Representative session id (the current one when this is the
+  /// signed-in device, otherwise the most recently used session).
   final String id;
   final String deviceLabel;
   final String createdAt;
   final String lastUsedAt;
   final bool isCurrent;
+
+  /// Stable client device identifier when the server has one.
+  final String deviceId;
+
+  /// Earliest known sign-in for this device. Falls back to
+  /// [createdAt] for older servers that do not report it.
+  final String firstLoginAt;
+
+  /// Every active session grouped under this device. Revoking the
+  /// device revokes all of these, not just the representative row.
+  final List<String> sessionIds;
+  final String currentSessionId;
+
+  int get sessionCount => sessionIds.isEmpty ? 1 : sessionIds.length;
 }
 
 enum SafeStorageFilter {
@@ -1623,6 +1647,69 @@ class WatchtowerSummary {
       if (score < milestone) return milestone;
     }
     return null;
+  }
+}
+
+/// One persisted month of Watchtower history for the Home timeline.
+///
+/// Only aggregate counts are stored locally: the total score, how many
+/// findings needed action, and the login count needed to place the
+/// uncapped score on a stable 0–1 chart band. No item names, domains,
+/// passwords, or other vault contents are included.
+class WatchtowerMonthlySnapshot {
+  const WatchtowerMonthlySnapshot({
+    required this.year,
+    required this.month,
+    required this.score,
+    required this.totalIssues,
+    required this.totalLogins,
+    required this.recordedAt,
+  });
+
+  final int year;
+  final int month;
+  final int score;
+  final int totalIssues;
+  final int totalLogins;
+  final DateTime recordedAt;
+
+  int get maxScore => totalLogins * 100;
+
+  double get healthRatio =>
+      maxScore <= 0 ? 0 : (score / maxScore).clamp(0.0, 1.0).toDouble();
+
+  /// Findings per login, capped for chart placement only. The tooltip
+  /// always shows the exact [totalIssues] count.
+  double get issueRatio => totalLogins <= 0
+      ? 0
+      : (totalIssues / totalLogins).clamp(0.0, 1.0).toDouble();
+
+  Map<String, Object> toJson() => {
+    'year': year,
+    'month': month,
+    'score': score,
+    'issues': totalIssues,
+    'logins': totalLogins,
+    'recordedAt': recordedAt.millisecondsSinceEpoch,
+  };
+
+  static WatchtowerMonthlySnapshot? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    int readInt(String key) => (raw[key] as num?)?.toInt() ?? 0;
+    final year = readInt('year');
+    final month = readInt('month');
+    final recordedAt = readInt('recordedAt');
+    if (year <= 0 || month < 1 || month > 12 || recordedAt <= 0) {
+      return null;
+    }
+    return WatchtowerMonthlySnapshot(
+      year: year,
+      month: month,
+      score: readInt('score').clamp(0, 1 << 62),
+      totalIssues: readInt('issues').clamp(0, 1 << 62),
+      totalLogins: readInt('logins').clamp(0, 1 << 62),
+      recordedAt: DateTime.fromMillisecondsSinceEpoch(recordedAt),
+    );
   }
 }
 

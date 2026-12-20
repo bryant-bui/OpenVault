@@ -100,7 +100,21 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     }
   }
 
+  /// Waits for the background config check when the user acts
+  /// before it finishes. Returns true only when a safe is known to
+  /// exist; never lets an unknown/error state into setup or unlock.
+  Future<bool> _ensureConfigKnown() async {
+    var safe = ref.read(vaultPlusStateProvider);
+    if (!safe.configStatusKnown) {
+      await ref.read(vaultPlusStateProvider.notifier).syncSafeFromServer();
+      if (!mounted) return false;
+      safe = ref.read(vaultPlusStateProvider);
+    }
+    return safe.configStatusKnown && safe.isConfigured;
+  }
+
   Future<void> _unlockBiometricOnce() async {
+    if (!await _ensureConfigKnown() || !mounted) return;
     final l10n = context.l10n;
     final reason = l10n.fingerprintUnlock;
     // The notifier owns the single system prompt: warm process it
@@ -149,13 +163,24 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final safe = ref.watch(vaultPlusStateProvider);
+    return _buildContent(ov, l10n, safe);
+  }
 
+  Widget _buildContent(
+    OpenVaultThemeTokens ov,
+    AppLocalizations l10n,
+    VaultPlusState safe,
+  ) {
     if (!safe.isConfigured) {
-      // Until the server confirms whether a safe exists, never offer
-      // setup: an expired session or network error must not make an
-      // existing Vault+ look like it needs initializing again.
+      // Config check runs in the background.
+      // While unknown, show the fingerprint view (actions wait for
+      // the check) — never setup, and no checking screen. Only a
+      // finished-but-failed check surfaces the retry view.
       if (!safe.configStatusKnown) {
-        return _buildConfigCheckView(ov, l10n, safe);
+        if (!safe.isCheckingConfig && safe.lastError != null) {
+          return _buildConfigCheckView(ov, l10n, safe);
+        }
+        return _buildUnlockView(ov, l10n, safe);
       }
       if (!_showSetupForm) {
         return _buildOnboardingView(ov, l10n);
@@ -185,16 +210,34 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   // other tabs (Bùi 2026-12-19: Vault+ background was missing it).
   static const _vpBg = Colors.transparent;
 
-  Widget _vpHero(OpenVaultThemeTokens ov, List<Widget> children) {
+  Widget _vpHero(
+    OpenVaultThemeTokens ov,
+    List<Widget> children, {
+    List<Color>? gradientColors,
+    Color? glowColor,
+  }) {
     return Container(
       width: double.infinity,
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: ov.primaryContainer,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors:
+              gradientColors ??
+              [
+                ov.primary,
+                ov.primaryContainer,
+                Color.lerp(ov.primaryContainer, Colors.white, 0.16)!,
+              ],
+        ),
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
       ),
       child: Stack(
         children: [
+          const Positioned.fill(
+            child: CustomPaint(painter: _VaultPlusHeroPatternPainter()),
+          ),
           Positioned(
             top: -70,
             right: -50,
@@ -227,7 +270,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               height: 200,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: ov.onPrimary.withValues(alpha: 0.05),
+                color: (glowColor ?? ov.secondaryContainer).withValues(
+                  alpha: 0.20,
+                ),
               ),
             ),
           ),
@@ -236,7 +281,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               OvSpacing.pageMargin,
               OvSpacing.gutterXl,
               OvSpacing.pageMargin,
-              36,
+              40,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -252,11 +297,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     OpenVaultThemeTokens ov,
     String label, {
     bool dot = false,
+    Color? dotColor,
   }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.32),
+        color: const Color(0xFF0F172A).withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(OvRadius.full),
       ),
       child: Row(
@@ -268,7 +314,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               height: 8,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: ov.successSoft,
+                color: dotColor ?? ov.successSoft,
               ),
             ),
             const SizedBox(width: 6),
@@ -1050,9 +1096,13 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     );
   }
 
-  /// Stitch 037 | Vault+ · Chờ khóa 15 phút
+  /// Vault+ · Chờ khóa 15 phút (Stitch HTML 2026-12-20):
+  /// amber/orange/rose hero, centered timer title, countdown with
+  /// progress bar, recovery CTA, rose reset card. Real cooldown
+  /// state/countdown/routes unchanged.
   Widget _buildCooldownView(OpenVaultThemeTokens ov, VaultPlusState safe) {
     final textTheme = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     return ColoredBox(
       color: _vpBg,
       child: SafeArea(
@@ -1060,41 +1110,83 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         child: ListView(
           padding: const EdgeInsets.only(bottom: OvSpacing.dockClearance),
           children: [
-            _vpHero(ov, [
-              Row(
-                children: [
-                  Flexible(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _vpHeroPill(
-                        ov,
-                        context.l10n.vaultPlus15MinuteCooldown,
+            _vpHero(
+              ov,
+              [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: _vpHeroPill(
+                          ov,
+                          l10n.vaultPlus15MinuteCooldown,
+                          dot: true,
+                          dotColor: const Color(0xFFFCD34D),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: OvSpacing.gutterSm),
-                  Text(
-                    '${context.l10n.vaultPlusFailed} ${safe.failedAttempts} / 5',
-                    style: OpenVaultTheme.monoStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: ov.onPrimary,
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    _vpHeroPill(
+                      ov,
+                      '${l10n.vaultPlusFailed} ${safe.failedAttempts} / 5',
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: OvSpacing.gutterXl),
-              _vpHeroTitle(
-                ov,
-                Symbols.timer,
-                context.l10n.vaultPlusTooManyAttempts,
-                context
-                    .l10n
-                    .vaultPlusMultipleIncorrectPassphrasesDetectedWaitFor,
-              ),
-              const SizedBox(height: OvSpacing.gutterLg),
-              _CooldownCountdownCard(cooldownUntil: safe.cooldownUntil),
-            ]),
+                  ],
+                ),
+                const SizedBox(height: OvSpacing.gutterXl),
+                Column(
+                  children: [
+                    Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(OvRadius.md),
+                      ),
+                      child: const Icon(
+                        Symbols.timer,
+                        size: 28,
+                        fill: 1,
+                        color: Color(0xFFFDE68A),
+                      ),
+                    ),
+                    const SizedBox(height: OvSpacing.gutterSm),
+                    Text(
+                      l10n.vaultPlusTooManyAttempts,
+                      textAlign: TextAlign.center,
+                      style: textTheme.headlineMedium?.copyWith(
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: OvSpacing.gutterSm),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: Text(
+                        l10n.vaultPlusMultipleIncorrectPassphrasesDetectedWaitFor,
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: Colors.white.withValues(alpha: 0.90),
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: OvSpacing.gutterXl),
+                Container(
+                  height: 1,
+                  color: Colors.white.withValues(alpha: 0.2),
+                ),
+                const SizedBox(height: OvSpacing.gutterXl),
+                _CooldownCountdownCard(cooldownUntil: safe.cooldownUntil),
+              ],
+              gradientColors: const [
+                Color(0xFF92400E),
+                Color(0xFF9A3412),
+                Color(0xFF9F1239),
+              ],
+              glowColor: const Color(0xFFFBBF24),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 OvSpacing.pageMargin,
@@ -1105,43 +1197,80 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _vpCta(
-                    ov,
-                    context.l10n.vaultPlusRecoverWithRecoveryKey,
-                    icon: Symbols.key,
+                  FilledButton(
                     onPressed: () => context.push('/vault-plus/recover'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ov.primaryContainer,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(48),
+                      elevation: 0,
+                      shape: const StadiumBorder(),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Symbols.key, size: 20),
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          Text(
+                            l10n.vaultPlusRecoverWithRecoveryKey,
+                            maxLines: 1,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
                   Material(
-                    color: ov.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(OvRadius.lg),
+                    color: const Color(0xFFFFE4E6).withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(OvRadius.md),
                     child: InkWell(
                       onTap: () => context.push('/vault-plus/delete'),
-                      borderRadius: BorderRadius.circular(OvRadius.lg),
+                      borderRadius: BorderRadius.circular(OvRadius.md),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterLg,
-                          vertical: OvSpacing.gutterMd,
-                        ),
+                        padding: const EdgeInsets.all(OvSpacing.gutterLg),
                         child: Row(
                           children: [
-                            Icon(
-                              Symbols.delete_forever,
-                              color: ov.error,
-                              size: 22,
-                            ),
-                            const SizedBox(width: OvSpacing.gutterMd),
-                            Expanded(
-                              child: Text(
-                                context.l10n.vaultPlusResetVault,
-                                style: textTheme.titleSmall?.copyWith(
-                                  color: ov.error,
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF43F5E)
+                                    .withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.md,
                                 ),
                               ),
+                              child: const Icon(
+                                Symbols.delete_forever,
+                                color: Color(0xFFBE123C),
+                                size: 20,
+                              ),
                             ),
-                            Icon(
+                            const SizedBox(width: OvSpacing.gutterLg),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    l10n.vaultPlusResetVault,
+                                    style: textTheme.titleMedium?.copyWith(
+                                      color: const Color(0xFF9F1239),
+                                    ),
+                                  ),
+                                  Text(
+                                    l10n.vaultPlusResetVaultSubtitle,
+                                    style: textTheme.bodySmall?.copyWith(
+                                      color: const Color(0xFF9F1239),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(
                               Symbols.chevron_right,
-                              color: ov.error,
+                              color: Color(0xFFBE123C),
                               size: 20,
                             ),
                           ],
@@ -1160,6 +1289,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
 
   Future<void> _submitUnlock() async {
     if (ref.read(vaultPlusStateProvider).isBusy) return;
+    if (!await _ensureConfigKnown()) return;
     final ok = await ref
         .read(vaultPlusStateProvider.notifier)
         .unlockWithPassphrase(_passCtrl.text);
@@ -1194,7 +1324,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final textTheme = Theme.of(context).textTheme;
     final biometricReady = safe.biometricFetchEnabled;
     final showPassword = _showPasswordDrawer || !biometricReady;
-    final scanning = _biometricBusy || safe.isBusy;
+    final scanning = _biometricBusy || safe.isBusy || safe.isCheckingConfig;
 
     return ColoredBox(
       color: _vpBg,
@@ -1302,9 +1432,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: ov.primaryContainer.withValues(
-                                      alpha: 0.14,
-                                    ),
+                                    color: ov.shadow(0.1),
                                     blurRadius: 24,
                                     offset: const Offset(0, 10),
                                   ),
@@ -2038,16 +2166,20 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                         child: Container(
                           width: double.infinity,
                           height: 212 - 140 * collapse,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
                               colors: [
-                                Color(0xFF0E44D9),
-                                Color(0xFF2454E8),
-                                Color(0xFF3562EE),
+                                ov.primary,
+                                ov.primaryContainer,
+                                Color.lerp(
+                                  ov.primaryContainer,
+                                  Colors.white,
+                                  0.16,
+                                )!,
                               ],
-                              stops: [0.0, 0.55, 1.0],
+                              stops: const [0.0, 0.55, 1.0],
                             ),
                           ),
                           child: CustomPaint(
@@ -2062,91 +2194,104 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   child: Row(
                                     children: [
                                       Expanded(
-                                        child: Container(
-                                          height: 40,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: OvSpacing.gutterMd,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: const Color(0xFF092891)
-                                                .withValues(alpha: 0.60),
-                                            borderRadius: BorderRadius.circular(
-                                              OvRadius.full,
+                                        // Tap anywhere on the pill
+                                        // focuses search and raises the
+                                        // keyboard (Bùi 2026-12-20).
+                                        child: GestureDetector(
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () =>
+                                              _searchFocusNode.requestFocus(),
+                                          child: Container(
+                                            height: 40,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: OvSpacing.gutterMd,
                                             ),
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                Symbols.search,
-                                                size: 20,
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.65,
+                                            decoration: BoxDecoration(
+                                              color: Color.lerp(
+                                                ov.primary,
+                                                Colors.black,
+                                                0.35,
+                                              )!.withValues(alpha: 0.60),
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    OvRadius.full,
+                                                  ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Symbols.search,
+                                                  size: 20,
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.65),
                                                 ),
-                                              ),
-                                              const SizedBox(
-                                                width: OvSpacing.gutterSm,
-                                              ),
-                                              Expanded(
-                                                child: TextField(
-                                                  controller: _searchCtrl,
-                                                  focusNode: _searchFocusNode,
-                                                  onTapOutside: (_) =>
-                                                      FocusManager
-                                                          .instance
-                                                          .primaryFocus
-                                                          ?.unfocus(),
-                                                  onChanged: (_) =>
-                                                      setState(() {}),
-                                                  style: textTheme.bodyMedium
-                                                      ?.copyWith(
-                                                        color: Colors.white,
-                                                      ),
-                                                  cursorColor: Colors.white,
-                                                  decoration: InputDecoration(
-                                                    hintText: l10n
-                                                        .vaultPlusSearchDocumentsPhotos,
-                                                    hintStyle: textTheme
-                                                        .bodyMedium
+                                                const SizedBox(
+                                                  width: OvSpacing.gutterSm,
+                                                ),
+                                                Expanded(
+                                                  child: TextField(
+                                                    controller: _searchCtrl,
+                                                    focusNode: _searchFocusNode,
+                                                    onTapOutside: (_) =>
+                                                        FocusManager
+                                                            .instance
+                                                            .primaryFocus
+                                                            ?.unfocus(),
+                                                    onChanged: (_) =>
+                                                        setState(() {}),
+                                                    style: textTheme.bodyMedium
                                                         ?.copyWith(
-                                                          color: Colors.white
-                                                              .withValues(
-                                                                alpha: 0.55,
-                                                              ),
+                                                          color: Colors.white,
                                                         ),
-                                                    border: InputBorder.none,
-                                                    enabledBorder:
-                                                        InputBorder.none,
-                                                    focusedBorder:
-                                                        InputBorder.none,
-                                                    filled: false,
-                                                    isDense: true,
-                                                    contentPadding:
-                                                        EdgeInsets.zero,
+                                                    cursorColor: Colors.white,
+                                                    decoration: InputDecoration(
+                                                      hintText: l10n
+                                                          .vaultPlusSearchDocumentsPhotos,
+                                                      hintStyle: textTheme
+                                                          .bodyMedium
+                                                          ?.copyWith(
+                                                            color: Colors.white
+                                                                .withValues(
+                                                                  alpha: 0.55,
+                                                                ),
+                                                          ),
+                                                      border: InputBorder.none,
+                                                      enabledBorder:
+                                                          InputBorder.none,
+                                                      focusedBorder:
+                                                          InputBorder.none,
+                                                      filled: false,
+                                                      isDense: true,
+                                                      contentPadding:
+                                                          EdgeInsets.zero,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              if (query.isNotEmpty ||
-                                                  _searchMode)
-                                                InkWell(
-                                                  customBorder:
-                                                      const CircleBorder(),
-                                                  onTap: () {
-                                                    _searchCtrl.clear();
-                                                    _searchFocusNode.unfocus();
-                                                    setState(
-                                                      () => _searchMode = false,
-                                                    );
-                                                  },
-                                                  child: Icon(
-                                                    Symbols.close,
-                                                    size: 18,
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: 0.75,
-                                                        ),
+                                                if (query.isNotEmpty ||
+                                                    _searchMode)
+                                                  InkWell(
+                                                    customBorder:
+                                                        const CircleBorder(),
+                                                    onTap: () {
+                                                      _searchCtrl.clear();
+                                                      _searchFocusNode
+                                                          .unfocus();
+                                                      setState(
+                                                        () =>
+                                                            _searchMode = false,
+                                                      );
+                                                    },
+                                                    child: Icon(
+                                                      Symbols.close,
+                                                      size: 18,
+                                                      color: Colors.white
+                                                          .withValues(
+                                                            alpha: 0.75,
+                                                          ),
+                                                    ),
                                                   ),
-                                                ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -2220,8 +2365,11 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                     vertical: 3,
                                                   ),
                                               decoration: BoxDecoration(
-                                                color: const Color(0xFF092891)
-                                                    .withValues(alpha: 0.70),
+                                                color: Color.lerp(
+                                                  ov.primary,
+                                                  Colors.black,
+                                                  0.35,
+                                                )!.withValues(alpha: 0.70),
                                                 borderRadius:
                                                     BorderRadius.circular(
                                                       OvRadius.full,
@@ -2318,9 +2466,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                               children: [
                                                                 ColoredBox(
                                                                   color:
-                                                                      const Color(
-                                                                        0xFF092891,
-                                                                      ).withValues(
+                                                                      Color.lerp(
+                                                                        ov.primary,
+                                                                        Colors
+                                                                            .black,
+                                                                        0.35,
+                                                                      )!.withValues(
                                                                         alpha:
                                                                             0.45,
                                                                       ),
@@ -2331,10 +2482,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                                           .centerLeft,
                                                                   widthFactor:
                                                                       animatedRatio,
-                                                                  child: const ColoredBox(
-                                                                    color: Color(
-                                                                      0xFF6B89FF,
-                                                                    ),
+                                                                  child: ColoredBox(
+                                                                    color: ov
+                                                                        .onPrimaryContainer,
                                                                   ),
                                                                 ),
                                                               ],
@@ -2355,11 +2505,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                                   color: Colors
                                                                       .white,
                                                                 ).copyWith(
-                                                                  shadows: const [
+                                                                  shadows: [
                                                                     Shadow(
-                                                                      color: Color(
-                                                                        0x66092891,
-                                                                      ),
+                                                                      color: Colors
+                                                                          .black
+                                                                          .withValues(
+                                                                            alpha:
+                                                                                0.40,
+                                                                          ),
                                                                       blurRadius:
                                                                           4,
                                                                     ),
@@ -2706,8 +2859,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: const Color(0xFF0EA5E9)
-                                .withValues(alpha: 0.15),
+                            color: ov.primaryContainer.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
@@ -2715,7 +2867,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 ? Symbols.search_off
                                 : Symbols.shield_lock,
                             size: 26,
-                            color: const Color(0xFF0284C7),
+                            color: ov.primaryContainer,
                           ),
                         ),
                         const SizedBox(height: OvSpacing.gutterSm),
@@ -3037,6 +3189,36 @@ class _AutoLockCountdownPillState extends State<_AutoLockCountdownPill> {
   }
 }
 
+/// Static dot + grid pattern inside Vault+ heroes (Stitch HTML:
+/// 16px dots, 48px grid). Painted once, no animation.
+class _VaultPlusHeroPatternPainter extends CustomPainter {
+  const _VaultPlusHeroPatternPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dotPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.125)
+      ..style = PaintingStyle.fill;
+    for (double y = 8; y < size.height; y += 16) {
+      for (double x = 8; x < size.width; x += 16) {
+        canvas.drawCircle(Offset(x, y), 1, dotPaint);
+      }
+    }
+    final gridPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.033)
+      ..strokeWidth = 1;
+    for (double x = 0; x <= size.width; x += 48) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+    }
+    for (double y = 0; y <= size.height; y += 48) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 class _CooldownCountdownCard extends StatefulWidget {
   const _CooldownCountdownCard({required this.cooldownUntil});
 
@@ -3065,7 +3247,6 @@ class _CooldownCountdownCardState extends State<_CooldownCountdownCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final rem = widget.cooldownUntil == null
         ? 0
@@ -3073,14 +3254,14 @@ class _CooldownCountdownCardState extends State<_CooldownCountdownCard> {
               .difference(DateTime.now())
               .inSeconds
               .clamp(0, 900);
-    final m = (rem ~/ 60).toString();
+    final m = (rem ~/ 60).toString().padLeft(2, '0');
     final s = (rem % 60).toString().padLeft(2, '0');
 
     return Container(
-      padding: const EdgeInsets.all(OvSpacing.gutterMd),
+      padding: const EdgeInsets.all(OvSpacing.gutterLg),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.30),
-        borderRadius: BorderRadius.circular(OvRadius.lg),
+        color: const Color(0xFF0F172A).withValues(alpha: 0.30),
+        borderRadius: BorderRadius.circular(OvRadius.md),
       ),
       child: Column(
         children: [
@@ -3088,16 +3269,35 @@ class _CooldownCountdownCardState extends State<_CooldownCountdownCard> {
             context.l10n.vaultPlusTimeRemainingUntilAutoUnlock.toUpperCase(),
             textAlign: TextAlign.center,
             style: textTheme.labelSmall?.copyWith(
-              color: ov.warningSoft,
+              color: const Color(0xFFFDE68A),
               letterSpacing: 1.2,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: OvSpacing.gutterSm),
           Text(
             '$m:$s',
-            style: textTheme.displaySmall?.copyWith(
-              color: ov.onPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            style:
+                OpenVaultTheme.monoStyle(
+                  fontSize: 48,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ).copyWith(
+                  height: 52 / 48,
+                  letterSpacing: -1,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(OvRadius.full),
+              child: LinearProgressIndicator(
+                value: (rem / 900).clamp(0.02, 1.0),
+                minHeight: 6,
+                backgroundColor: Colors.white.withValues(alpha: 0.25),
+                valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+              ),
             ),
           ),
         ],

@@ -24,6 +24,8 @@ import 'home_customize_sheet.dart';
 
 enum _HomeContextTab { overview, work, personal, finance, folder }
 
+enum _ChartPeriod { week, month, quarter, year }
+
 class _HomeContextConfig {
   const _HomeContextConfig({
     required this.subtitle,
@@ -69,8 +71,11 @@ class _WavePoint {
     required this.badge,
     required this.tooltipLabel,
     required this.label,
-    required this.healthy,
+    required this.axisLabel,
+    required this.issues,
     required this.total,
+    required this.month,
+    required this.year,
   });
 
   final double xFrac;
@@ -82,11 +87,15 @@ class _WavePoint {
   final String badge;
   final String tooltipLabel;
 
-  /// Category name + healthy/total counts, shown as the headline
-  /// number while this point is selected on the chart.
+  /// Period label shown while this point is selected on the chart.
   final String label;
-  final int healthy;
+  final String axisLabel;
+
+  /// Exact findings needing action in this month (red line).
+  final int issues;
   final int total;
+  final int month;
+  final int year;
 }
 
 class HomeBentoScreen extends ConsumerStatefulWidget {
@@ -104,16 +113,24 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   bool _widgetExpandTouched = false;
   int _totpIndex = 0;
   int _favPage = 0;
-  int _scrubIndex = 4;
+  int _scrubIndex = 999;
   bool _hasScrubbed = false;
+  int _chartYear = DateTime.now().year;
+  // Watchtower chart opens on the current week by default
+  // (Bùi 2026-12-20).
+  _ChartPeriod _chartPeriod = _ChartPeriod.week;
   bool _isRescanningHero = false;
   double _avatarDragX = 0;
   bool _avatarDragging = false;
   bool _avatarThresholdHit = false;
   bool _justCheckedHero = false;
+  List<WatchtowerMonthlySnapshot> _monthlyHistory = const [];
+  String? _monthlyHistoryRecordSignature;
 
   String? _copiedFavItemId;
   bool _totpCopied = false;
+  bool _avatarSettingsTipDismissed = false;
+  bool _homePrefsLoaded = false;
 
   Timer? _totpTicker;
   Timer? _favCopyTimer;
@@ -126,6 +143,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   void initState() {
     super.initState();
     _loadWidgetExpandState();
+    _loadMonthlyHistory();
     _remainingSeconds = _computeRemaining();
     _totpTicker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -154,12 +172,49 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   Future<void> _loadWidgetExpandState() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!mounted || _widgetExpandTouched) return;
+      if (!mounted) return;
       setState(() {
-        _recentExpanded = prefs.getBool('ov_home_recent_expanded') ?? true;
-        _frequentExpanded = prefs.getBool('ov_home_frequent_expanded') ?? true;
+        if (!_widgetExpandTouched) {
+          _recentExpanded = prefs.getBool('ov_home_recent_expanded') ?? true;
+          _frequentExpanded =
+              prefs.getBool('ov_home_frequent_expanded') ?? true;
+        }
+        _avatarSettingsTipDismissed =
+            prefs.getBool('ov_home_avatar_settings_tip_seen') ?? false;
+        _homePrefsLoaded = true;
       });
     } catch (_) {}
+  }
+
+  Future<void> _loadMonthlyHistory() async {
+    final history = await ref
+        .read(vaultStateProvider.notifier)
+        .loadWatchtowerMonthlyHistory();
+    if (!mounted) return;
+    setState(() => _monthlyHistory = history);
+  }
+
+  void _recordMonthlyHistory(WatchtowerSummary summary) {
+    if (summary.totalLogins <= 0) return;
+    final now = DateTime.now();
+    final signature =
+        '${now.year}-${now.month}:${summary.score}:'
+        '${summary.totalIssues}:${summary.totalLogins}';
+    if (_monthlyHistoryRecordSignature == signature) return;
+    _monthlyHistoryRecordSignature = signature;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final repo = ref.read(vaultStateProvider.notifier);
+      await repo.recordWatchtowerMonthlySnapshot(summary);
+      if (!mounted) return;
+      final history = repo.watchtowerMonthlyHistory;
+      if (history.length != _monthlyHistory.length ||
+          history.lastOrNull?.score != _monthlyHistory.lastOrNull?.score ||
+          history.lastOrNull?.totalIssues !=
+              _monthlyHistory.lastOrNull?.totalIssues) {
+        setState(() => _monthlyHistory = history);
+      }
+    });
   }
 
   void _toggleRecentExpanded() {
@@ -179,6 +234,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         .then(
           (prefs) =>
               prefs.setBool('ov_home_frequent_expanded', _frequentExpanded),
+        )
+        .catchError((_) => false);
+  }
+
+  void _dismissAvatarSettingsTip() {
+    if (_avatarSettingsTipDismissed) return;
+    setState(() => _avatarSettingsTipDismissed = true);
+    SharedPreferences.getInstance()
+        .then(
+          (prefs) => prefs.setBool('ov_home_avatar_settings_tip_seen', true),
         )
         .catchError((_) => false);
   }
@@ -222,7 +287,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       _selectedFolderId = folderId;
       _favPage = 0;
       _hasScrubbed = false;
-      _scrubIndex = 4;
+      _scrubIndex = 999;
     });
   }
 
@@ -503,97 +568,251 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     ];
   }
 
-  /// Real per-category security coverage for the hero wave.
+  static String _monthShortLabel(int month, String localeName) {
+    if (localeName.toLowerCase().startsWith('vi')) return 'T$month';
+    const labels = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return labels[(month - 1).clamp(0, 11)];
+  }
+
+  String _chartPeriodLabel(_ChartPeriod period, AppLocalizations l10n) {
+    return switch (period) {
+      _ChartPeriod.week => l10n.homeChartPeriodWeek,
+      _ChartPeriod.month => l10n.homeChartPeriodMonth,
+      _ChartPeriod.quarter => l10n.homeChartPeriodQuarter,
+      _ChartPeriod.year => l10n.homeChartPeriodYear,
+    };
+  }
+
+  IconData _chartPeriodIcon(_ChartPeriod period) {
+    // Distinct silhouettes per scale: seven day columns, a month
+    // grid, a quarter slice, and the yearly cycle.
+    return switch (period) {
+      _ChartPeriod.week => Symbols.view_week,
+      _ChartPeriod.month => Symbols.calendar_month,
+      _ChartPeriod.quarter => Symbols.pie_chart,
+      _ChartPeriod.year => Symbols.event_repeat,
+    };
+  }
+
+  /// Watchtower timeline for the selected period filter.
   ///
-  /// The app keeps no score history, so the wave must not invent a trend
-  /// over time. Each point is one current, measurable category: the share
-  /// of logins that are strong / unique / not breached / 2FA-covered /
-  /// passkey-covered. The red risk line plots the complementary issue
-  /// share of the same category. The painter builds both paths from these
-  /// exact points, so every dot sits on its line.
+  /// Blue is the total Watchtower score; red is the exact number of
+  /// findings needing action. Week shows Monday through today, month
+  /// January through the current month of the selected year, quarter
+  /// the quarters of that year, and year every year with data. Past
+  /// points are backfilled from item creation/revision dates, real
+  /// recorded snapshots override the estimate, and the current point
+  /// always uses the live whole-vault summary.
   List<_WavePoint> _wavePointsFor(
-    WatchtowerSummary watchtower,
-    VaultState vault,
-    AppLocalizations l10n, {
-    Set<String>? onlyItemIds,
-  }) {
-    final total = watchtower.totalLogins;
-    if (total <= 0) {
-      // No logins yet: one honest flat point, no fabricated series.
-      return [
-        _WavePoint(
-          xFrac: 0.5,
-          yFrac: 48 / 96,
-          riskYFrac: 48 / 96,
-          score: 0,
-          delta: '',
-          deltaPositive: true,
-          badge: l10n.homeNoDataYet,
-          tooltipLabel: l10n.homeNoLoginAccountsYet,
-          label: l10n.homeNoLoginAccountsYet,
-          healthy: 0,
-          total: 0,
-        ),
-      ];
+    WatchtowerSummary current,
+    AppLocalizations l10n,
+  ) {
+    final now = DateTime.now();
+    final repo = ref.read(vaultStateProvider.notifier);
+    final vi = l10n.localeName.toLowerCase().startsWith('vi');
+
+    WatchtowerMonthlySnapshot? recordedWhere(
+      bool Function(WatchtowerMonthlySnapshot) test,
+    ) {
+      WatchtowerMonthlySnapshot? best;
+      for (final snapshot in _monthlyHistory) {
+        if (!test(snapshot)) continue;
+        if (best == null || snapshot.recordedAt.isAfter(best.recordedAt)) {
+          best = snapshot;
+        }
+      }
+      return best;
     }
 
-    final logins = vault.activeItems
-        .where(
-          (item) =>
-              item.kind == VaultItemKind.login &&
-              (onlyItemIds == null || onlyItemIds.contains(item.id)),
-        )
-        .toList(growable: false);
-    final totpCovered = logins.where((item) => item.hasTotp).length;
-    final passkeyCovered = logins.where((item) => item.hasPasskey).length;
+    final specs =
+        <
+          ({
+            DateTime cutoff,
+            String label,
+            String badge,
+            String axisLabel,
+            WatchtowerMonthlySnapshot? recorded,
+            bool live,
+          })
+        >[];
 
-    // (short label, tooltip label, healthy count) per category.
-    final categories = <(String, String, int)>[
-      (l10n.homeStrong, l10n.homeStrongPasswords, total - watchtower.weakCount),
-      (
-        l10n.homeUnique,
-        l10n.homeUniquePasswords,
-        total - watchtower.reusedCount,
-      ),
-      (
-        l10n.homeNotBreached,
-        l10n.homeNotBreached,
-        total - watchtower.breachedCount,
-      ),
-      ('2FA', l10n.homeTwoFaEnabled, totpCovered),
-      ('Passkey', l10n.homePasskeyEnabled, passkeyCovered),
-    ];
-    const xFracs = [42 / 360, 110 / 360, 186 / 360, 260 / 360, 332 / 360];
+    switch (_chartPeriod) {
+      case _ChartPeriod.week:
+        // Current calendar week, one point per weekday from Monday
+        // through today. Future days are not invented.
+        final today = DateTime(now.year, now.month, now.day);
+        final monday = today.subtract(Duration(days: now.weekday - 1));
+        const viShort = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+        const enShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        const viLong = [
+          'Thứ 2',
+          'Thứ 3',
+          'Thứ 4',
+          'Thứ 5',
+          'Thứ 6',
+          'Thứ 7',
+          'Chủ nhật',
+        ];
+        const enLong = [
+          'Monday',
+          'Tuesday',
+          'Wednesday',
+          'Thursday',
+          'Friday',
+          'Saturday',
+          'Sunday',
+        ];
+        for (var i = 0; i < now.weekday; i++) {
+          final start = monday.add(Duration(days: i));
+          final cutoff = start.add(const Duration(days: 1));
+          final badge = vi ? viShort[i] : enShort[i];
+          final day = start.day.toString().padLeft(2, '0');
+          final month = start.month.toString().padLeft(2, '0');
+          specs.add((
+            cutoff: cutoff,
+            label: '${vi ? viLong[i] : enLong[i]} · $day/$month/${start.year}',
+            badge: badge,
+            axisLabel: badge,
+            recorded: recordedWhere(
+              (s) =>
+                  !s.recordedAt.isBefore(start) &&
+                  s.recordedAt.isBefore(cutoff),
+            ),
+            live: i == now.weekday - 1,
+          ));
+        }
+      case _ChartPeriod.month:
+        final year = _chartYear;
+        final lastMonth = year == now.year ? now.month : 12;
+        for (var month = 1; month <= lastMonth; month++) {
+          specs.add((
+            cutoff: DateTime(year, month + 1, 1),
+            label: l10n.homeChartMonthYear(month, year),
+            badge: _monthShortLabel(month, l10n.localeName),
+            axisLabel: _monthShortLabel(month, l10n.localeName),
+            recorded: recordedWhere((s) => s.year == year && s.month == month),
+            live: year == now.year && month == now.month,
+          ));
+        }
+      case _ChartPeriod.quarter:
+        final year = _chartYear;
+        final lastQuarter = year == now.year ? ((now.month - 1) ~/ 3) + 1 : 4;
+        for (var quarter = 1; quarter <= lastQuarter; quarter++) {
+          final firstMonth = (quarter - 1) * 3 + 1;
+          specs.add((
+            cutoff: DateTime(year, firstMonth + 3, 1),
+            label: l10n.homeChartQuarterLabel(quarter, year),
+            badge: 'Q$quarter',
+            axisLabel: 'Q$quarter',
+            recorded: recordedWhere(
+              (s) =>
+                  s.year == year &&
+                  s.month >= firstMonth &&
+                  s.month < firstMonth + 3,
+            ),
+            live: year == now.year && quarter == lastQuarter,
+          ));
+        }
+      case _ChartPeriod.year:
+        final years = repo.watchtowerChartYears;
+        for (final year in years.isEmpty ? [now.year] : years) {
+          specs.add((
+            cutoff: DateTime(year + 1, 1, 1),
+            label: l10n.homeChartYearLabel(year),
+            badge: '$year',
+            axisLabel: '$year',
+            recorded: recordedWhere((s) => s.year == year),
+            live: year == now.year,
+          ));
+        }
+    }
 
-    // Chart band: 100% coverage sits at y=16/96, 0% at y=80/96.
+    final summaries = repo.watchtowerBackfillSummaries([
+      for (final spec in specs) spec.cutoff,
+    ]);
+
+    // Chart band: 100% sits at y=16/96, 0% at y=80/96. Blue uses
+    // score/maxScore so the uncapped total stays comparable when the
+    // vault grows. Red is scaled to the busiest point shown (dual
+    // axis): findings-per-login put 3 issues among ~150 logins at 2%
+    // of the band, i.e. glued to the axis and invisible. Any point
+    // with issues lifts at least 18% of the band so the red wave
+    // always reads; the tooltip and legend keep the exact count.
     double yFor(double share) => (80 - share.clamp(0.0, 1.0) * 64) / 96;
 
+    final values = <({int score, int issues, int total, double health})>[
+      for (var i = 0; i < specs.length; i++)
+        if (specs[i].live && current.totalLogins > 0)
+          (
+            score: current.score,
+            issues: current.totalIssues,
+            total: current.totalLogins,
+            health: current.healthRatio,
+          )
+        else if (specs[i].recorded != null)
+          (
+            score: specs[i].recorded!.score,
+            issues: specs[i].recorded!.totalIssues,
+            total: specs[i].recorded!.totalLogins,
+            health: specs[i].recorded!.healthRatio,
+          )
+        else
+          (
+            score: summaries[i].score,
+            issues: summaries[i].totalIssues,
+            total: summaries[i].totalLogins,
+            health: summaries[i].healthRatio,
+          ),
+    ];
+    final maxIssues = values.fold<int>(
+      0,
+      (peak, v) => v.issues > peak ? v.issues : peak,
+    );
+    double riskShare(int issues) => issues <= 0
+        ? 0
+        : 0.18 + 0.62 * (maxIssues <= 0 ? 0 : issues / maxIssues);
+    double xFor(int index) =>
+        specs.length <= 1 ? 0.5 : 0.04 + index * (0.92 / (specs.length - 1));
+
     return [
-      for (var i = 0; i < categories.length; i++)
+      for (var i = 0; i < specs.length; i++)
         () {
-          final (shortLabel, label, healthyRaw) = categories[i];
-          final healthy = healthyRaw.clamp(0, total);
-          final issues = total - healthy;
-          final share = healthy / total;
-          final pct = (share * 100).round();
+          final value = values[i];
+          final scoreText = formatWatchtowerScore(value.score, l10n.localeName);
           return _WavePoint(
-            xFrac: xFracs[i],
-            yFrac: yFor(share),
-            riskYFrac: yFor(issues / total),
-            score: (share * 1000).round(),
-            delta: issues == 0
-                ? (l10n.homeAllClearWave)
-                : (l10n.homeIssuesToFix(issues)),
-            deltaPositive: issues == 0,
-            badge: '$pct% $shortLabel',
-            tooltipLabel: l10n.homeLabelHealthyTotalAccounts(
-              label,
-              healthy,
-              total,
-            ),
-            label: label,
-            healthy: healthy,
-            total: total,
+            xFrac: xFor(i),
+            yFrac: yFor(value.health),
+            riskYFrac: yFor(riskShare(value.issues)),
+            score: value.score,
+            delta: value.issues == 0
+                ? l10n.homeAllClearWave
+                : l10n.homeIssuesToFix(value.issues),
+            deltaPositive: value.issues == 0,
+            badge: specs[i].badge,
+            tooltipLabel: value.total <= 0
+                ? l10n.homeNoLoginAccountsYet
+                : l10n.homeChartScoreIssues(scoreText, value.issues),
+            label: specs[i].label,
+            axisLabel: specs[i].axisLabel,
+            issues: value.issues,
+            total: value.total,
+            // Point index + 1: the painter treats consecutive values
+            // as one connected segment for every period filter.
+            month: i + 1,
+            year: specs[i].cutoff.year,
           );
         }(),
     ];
@@ -753,7 +972,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       setState(() {
         _isRescanningHero = false;
         _justCheckedHero = true;
-        _scrubIndex = 4;
+        _scrubIndex = 999;
         _hasScrubbed = false;
       });
       _rescanTimer2 = Timer(const Duration(milliseconds: 1400), () {
@@ -782,7 +1001,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     }
     setState(() {
       // Tapping the already-selected point again returns to the total.
-      if (toggle && _hasScrubbed && _scrubIndex == bestIdx) {
+      // 999 is the "latest point" sentinel used after filter changes.
+      final currentIdx = _scrubIndex.clamp(0, points.length - 1);
+      if (toggle && _hasScrubbed && currentIdx == bestIdx) {
         _hasScrubbed = false;
       } else {
         _scrubIndex = bestIdx;
@@ -1281,12 +1502,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ? auth.email.split('@').first
               : (l10n.homeAccount));
     final cfg = _buildContextConfig(vault, watchtower, ov, l10n);
-    final wavePoints = _wavePointsFor(
-      watchtower,
-      vault,
-      l10n,
-      onlyItemIds: categoryIds,
-    );
+    // Timeline is always the whole-vault total, even when the
+    // headline score above follows a Home filter tab.
+    _recordMonthlyHistory(globalWatchtower);
+    final wavePoints = _wavePointsFor(globalWatchtower, l10n);
     final activePoint = wavePoints[_scrubIndex.clamp(0, wavePoints.length - 1)];
 
     // Hero footer smart alerts (both tiles): comprehensive-check
@@ -1305,15 +1524,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     final urgentSlides = _urgentSlidesFor(watchtower, l10n, ov);
     final urgentAllClear = urgentSlides.isEmpty;
 
-    // Headline number: total score normally; while a chart point is
-    // selected it shows that category's healthy count (labelled by
-    // the eyebrow + '/ total' unit). Tapping the point again, or
-    // switching tab, returns to the total.
+    // Headline number: current total score normally; while a month
+    // is selected it shows that month's total Watchtower score.
+    // Tapping the point again, or switching tab, returns to current.
     final displayedScoreValue = _hasScrubbed
-        ? activePoint.healthy
+        ? activePoint.score
         : watchtower.score;
     final displayedEyebrow = _hasScrubbed ? activePoint.label : cfg.eyebrow;
-    final displayedUnit = _hasScrubbed ? '/ ${activePoint.total}' : cfg.unit;
+    final displayedUnit = cfg.unit;
     final displayedDelta = cfg.delta;
     final displayedDeltaPos = cfg.deltaIsPositive;
     final String displayedBadge;
@@ -1417,7 +1635,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       elevation: 0,
                       child: InkWell(
                         borderRadius: BorderRadius.circular(OvRadius.full),
-                        onTap: () => context.push('/settings'),
+                        onTap: () {
+                          _dismissAvatarSettingsTip();
+                          context.push('/settings');
+                        },
                         child: Container(
                           padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
                           decoration: BoxDecoration(
@@ -1572,6 +1793,83 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     ),
                   ],
                 ),
+                // First-login hint for a new account: the avatar is
+                // the Settings entry point. Shown once until tapped
+                // or dismissed; existing accounts that already saw
+                // the mobile tour never see it (Bùi 2026-12-20).
+                if (_homePrefsLoaded &&
+                    !auth.mobileTourSeen &&
+                    !_avatarSettingsTipDismissed) ...[
+                  const SizedBox(height: OvSpacing.gutterSm),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 28),
+                          child: Transform.rotate(
+                            angle: 0.7853981633974483,
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              color: ov.primary,
+                            ),
+                          ),
+                        ),
+                        Material(
+                          color: ov.primary,
+                          borderRadius: BorderRadius.circular(14),
+                          elevation: 12,
+                          shadowColor: ov.shadow(0.28),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () {
+                              _dismissAvatarSettingsTip();
+                              context.push('/settings');
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Symbols.settings,
+                                    size: 17,
+                                    color: ov.onPrimary,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      l10n.homeAvatarSettingsTip,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelMedium
+                                          ?.copyWith(
+                                            color: ov.onPrimary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: l10n.settingsClose,
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: _dismissAvatarSettingsTip,
+                                    icon: Icon(
+                                      Symbols.close,
+                                      size: 17,
+                                      color: ov.onPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 const SizedBox(height: OvSpacing.gutterMd),
 
@@ -1772,7 +2070,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         boxShadow: [
                           BoxShadow(
-                            color: ov.secondary.withValues(alpha: 0.14),
+                            color: ov.shadow(0.14),
                             blurRadius: 32,
                             offset: const Offset(0, 14),
                           ),
@@ -1827,14 +2125,15 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                               // value changes animate
                                               // between total/category.
                                               value: displayedScoreValue,
-                                              formatter: (v) => _hasScrubbed
-                                                  ? '$v'
-                                                  : (watchtower.totalLogins == 0
-                                                        ? '—'
-                                                        : formatWatchtowerScore(
-                                                            v,
-                                                            l10n.localeName,
-                                                          )),
+                                              formatter: (v) =>
+                                                  (!_hasScrubbed &&
+                                                      watchtower.totalLogins ==
+                                                          0)
+                                                  ? '—'
+                                                  : formatWatchtowerScore(
+                                                      v,
+                                                      l10n.localeName,
+                                                    ),
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .displayLarge
@@ -1955,34 +2254,283 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     width: 8,
                                     height: 8,
                                     decoration: BoxDecoration(
-                                      color: _hasScrubbed
-                                          ? ov.primaryContainer
-                                          : ov.outlineVariant,
+                                      color: ov.primaryContainer,
                                       shape: BoxShape.circle,
                                     ),
                                   ),
                                   const SizedBox(width: OvSpacing.gutterSm),
                                   Expanded(
-                                    child: Text(
-                                      _hasScrubbed
-                                          ? activePoint.tooltipLabel
-                                          : (l10n.homeTapTheChartForDetails),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelMedium
-                                          ?.copyWith(
-                                            color: _hasScrubbed
-                                                ? ov.onSurface
-                                                : ov.onSurfaceVariant,
-                                            fontFeatures: const [
-                                              FontFeature.tabularFigures(),
+                                    child: _hasScrubbed
+                                        ? Text(
+                                            activePoint.tooltipLabel,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelMedium
+                                                ?.copyWith(
+                                                  color: ov.onSurface,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                          )
+                                        : Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  l10n.homeChartTotalScore,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelMedium
+                                                      ?.copyWith(
+                                                        color:
+                                                            ov.onSurfaceVariant,
+                                                      ),
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: OvSpacing.gutterMd,
+                                              ),
+                                              Container(
+                                                width: 8,
+                                                height: 8,
+                                                decoration: BoxDecoration(
+                                                  color: ov.error,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                              const SizedBox(
+                                                width: OvSpacing.gutterSm,
+                                              ),
+                                              Flexible(
+                                                child: Text(
+                                                  l10n.homeChartNeedsAction,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelMedium
+                                                      ?.copyWith(
+                                                        color:
+                                                            ov.onSurfaceVariant,
+                                                      ),
+                                                ),
+                                              ),
                                             ],
                                           ),
+                                  ),
+                                  // Period filter (week / month /
+                                  // quarter / year) only — no separate
+                                  // year row: the year already shows on
+                                  // the button/chart and the Year period
+                                  // covers past years (Bùi 2026-12-20).
+                                  // Leading icon per row, hairline
+                                  // dividers, no tick, strong drop
+                                  // shadow so the menu stands out.
+                                  const SizedBox(width: OvSpacing.gutterSm),
+                                  Theme(
+                                    data: Theme.of(context).copyWith(
+                                      splashColor: Colors.transparent,
+                                      highlightColor: Colors.transparent,
+                                      hoverColor: Colors.transparent,
+                                      dividerColor: ov.outlineVariant
+                                          .withValues(alpha: 0.35),
+                                    ),
+                                    child: PopupMenuButton<String>(
+                                      initialValue:
+                                          'period:${_chartPeriod.name}',
+                                      tooltip: _chartPeriodLabel(
+                                        _chartPeriod,
+                                        l10n,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      // Same system rule as every
+                                      // dropdown: at most 5 rows
+                                      // visible (5 x 44 + 4 dividers +
+                                      // top menu padding), scroll for
+                                      // the rest (Bùi 2026-12-20).
+                                      constraints: const BoxConstraints(
+                                        minWidth: 168,
+                                        maxWidth: 196,
+                                        maxHeight: 232,
+                                      ),
+                                      offset: const Offset(0, 34),
+                                      // Stronger elevation plus a hairline
+                                      // edge on every side: Material shadow
+                                      // falls mostly downward, so the top
+                                      // edge needs the border to separate
+                                      // from content behind (Bùi 2026-12-20).
+                                      elevation: 24,
+                                      shadowColor: ov.shadow(0.42),
+                                      color: ov.surfaceContainerLowest,
+                                      surfaceTintColor: Colors.transparent,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                        side: BorderSide(
+                                          color: ov.outlineVariant.withValues(
+                                            alpha: 0.65,
+                                          ),
+                                        ),
+                                      ),
+                                      onSelected: (value) => setState(() {
+                                        _chartPeriod = _ChartPeriod.values
+                                            .byName(value.substring(7));
+                                        // Month/quarter always show the
+                                        // current year, already printed
+                                        // on the button.
+                                        _chartYear = DateTime.now().year;
+                                        _hasScrubbed = false;
+                                        _scrubIndex = 999;
+                                      }),
+                                      itemBuilder: (context) {
+                                        PopupMenuItem<String> menuRow({
+                                          required String value,
+                                          required IconData icon,
+                                          required String label,
+                                          required bool selected,
+                                        }) {
+                                          return PopupMenuItem<String>(
+                                            value: value,
+                                            height: 44,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 14,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  icon,
+                                                  size: 19,
+                                                  color: selected
+                                                      ? ov.primary
+                                                      : ov.onSurfaceVariant,
+                                                ),
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: Text(
+                                                    label,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .labelMedium
+                                                        ?.copyWith(
+                                                          color: selected
+                                                              ? ov.primary
+                                                              : ov.onSurface,
+                                                          fontWeight: selected
+                                                              ? FontWeight.w700
+                                                              : FontWeight.w500,
+                                                          fontFeatures: const [
+                                                            FontFeature.tabularFigures(),
+                                                          ],
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        }
+
+                                        PopupMenuItem<String> divider() {
+                                          return PopupMenuItem<String>(
+                                            enabled: false,
+                                            height: 1,
+                                            padding: EdgeInsets.zero,
+                                            child: Divider(
+                                              height: 1,
+                                              indent: 14,
+                                              endIndent: 14,
+                                              color: ov.outlineVariant
+                                                  .withValues(alpha: 0.4),
+                                            ),
+                                          );
+                                        }
+
+                                        return [
+                                          for (final (index, period)
+                                              in _ChartPeriod
+                                                  .values
+                                                  .indexed) ...[
+                                            if (index > 0) divider(),
+                                            menuRow(
+                                              value: 'period:${period.name}',
+                                              icon: _chartPeriodIcon(period),
+                                              label: _chartPeriodLabel(
+                                                period,
+                                                l10n,
+                                              ),
+                                              selected: period == _chartPeriod,
+                                            ),
+                                          ],
+                                        ];
+                                      },
+                                      child: Container(
+                                        height: 24,
+                                        padding: const EdgeInsets.only(
+                                          left: 8,
+                                          right: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: ov.primaryContainer.withValues(
+                                            alpha: 0.08,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            OvRadius.full,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              _chartPeriodIcon(_chartPeriod),
+                                              size: 14,
+                                              color: ov.primary,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              switch (_chartPeriod) {
+                                                _ChartPeriod.week =>
+                                                  l10n.homeChartPeriodWeek,
+                                                _ChartPeriod.month =>
+                                                  '${l10n.homeChartPeriodMonth} $_chartYear',
+                                                _ChartPeriod.quarter =>
+                                                  '${l10n.homeChartPeriodQuarter} $_chartYear',
+                                                _ChartPeriod.year =>
+                                                  l10n.homeChartPeriodYear,
+                                              },
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    color: ov.primary,
+                                                    fontSize: 11.5,
+                                                    height: 1,
+                                                    letterSpacing: 0.2,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontFeatures: const [
+                                                      FontFeature.tabularFigures(),
+                                                    ],
+                                                  ),
+                                            ),
+                                            const SizedBox(width: 1),
+                                            Icon(
+                                              Symbols.arrow_drop_down,
+                                              size: 15,
+                                              color: ov.primary,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                  if (_hasScrubbed)
+                                  if (_hasScrubbed) ...[
+                                    const SizedBox(width: OvSpacing.gutterSm),
                                     Text(
                                       activePoint.badge,
                                       maxLines: 1,
@@ -1997,6 +2545,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                             ],
                                           ),
                                     ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -2023,26 +2572,208 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   wavePoints,
                                 ),
                                 child: SizedBox(
-                                  height: 96,
-                                  child: Stack(
-                                    children: [
-                                      Positioned.fill(
-                                        child: CustomPaint(
-                                          painter: _HeroDualWavePainter(
-                                            primaryColor: ov.primaryContainer,
-                                            secondaryColor:
-                                                ov.secondaryContainer,
-                                            riskColor: ov.error,
-                                            gridColor: ov.outlineVariant
-                                                .withValues(alpha: 0.45),
-                                            haloStrokeColor:
-                                                ov.surfaceContainerLowest,
-                                            points: wavePoints,
-                                            activePoint: activePoint,
+                                  height: 112,
+                                  child: TweenAnimationBuilder<double>(
+                                    // Replay the draw-in when the underlying
+                                    // category data changes (tab/filter),
+                                    // not while scrubbing between points.
+                                    key: ValueKey(
+                                      '${_chartPeriod.name}:$_chartYear:'
+                                      '${wavePoints.map((p) => '${p.label}:${p.score}/${p.issues}').join(',')}',
+                                    ),
+                                    tween: Tween(begin: 0, end: 1),
+                                    duration:
+                                        MediaQuery.disableAnimationsOf(context)
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 900),
+                                    curve: Curves.easeOutCubic,
+                                    builder: (context, progress, _) {
+                                      final chartWidth = constraints.maxWidth;
+                                      const tooltipWidth = 184.0;
+                                      final tooltipLeft =
+                                          (activePoint.xFrac * chartWidth -
+                                                  tooltipWidth / 2)
+                                              .clamp(
+                                                8.0,
+                                                (chartWidth - tooltipWidth - 8)
+                                                    .clamp(8.0, chartWidth),
+                                              );
+                                      final pointY = activePoint.yFrac * 112;
+                                      final tooltipTop = pointY < 52
+                                          ? (pointY + 14).clamp(4.0, 30.0)
+                                          : (pointY - 70).clamp(4.0, 30.0);
+                                      return Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Positioned.fill(
+                                            child: CustomPaint(
+                                              painter: _HeroDualWavePainter(
+                                                primaryColor:
+                                                    ov.primaryContainer,
+                                                secondaryColor:
+                                                    ov.secondaryContainer,
+                                                riskColor: ov.error,
+                                                gridColor: ov.outlineVariant
+                                                    .withValues(alpha: 0.45),
+                                                haloStrokeColor:
+                                                    ov.surfaceContainerLowest,
+                                                points: wavePoints,
+                                                activePoint: activePoint,
+                                                monthLabels: [
+                                                  for (final point
+                                                      in wavePoints)
+                                                    point.axisLabel,
+                                                ],
+                                                labelColor: ov.onSurfaceVariant,
+                                                progress: progress,
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                      ),
-                                    ],
+                                          // Clear touch tooltip: what the
+                                          // category is, how many accounts
+                                          // pass (blue) and what still needs
+                                          // fixing (red).
+                                          AnimatedPositioned(
+                                            duration: const Duration(
+                                              milliseconds: 220,
+                                            ),
+                                            curve: Curves.easeOutCubic,
+                                            left: tooltipLeft,
+                                            top: tooltipTop,
+                                            width: tooltipWidth,
+                                            child: AnimatedOpacity(
+                                              duration: const Duration(
+                                                milliseconds: 180,
+                                              ),
+                                              opacity: _hasScrubbed ? 1 : 0,
+                                              child: IgnorePointer(
+                                                child: Semantics(
+                                                  label:
+                                                      activePoint.tooltipLabel,
+                                                  child: Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 10,
+                                                          vertical: 8,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: ov.inverseSurface,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            12,
+                                                          ),
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: ov.shadow(
+                                                            0.18,
+                                                          ),
+                                                          blurRadius: 12,
+                                                          offset: const Offset(
+                                                            0,
+                                                            4,
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                    child: Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      crossAxisAlignment:
+                                                          CrossAxisAlignment
+                                                              .start,
+                                                      children: [
+                                                        Row(
+                                                          children: [
+                                                            Container(
+                                                              width: 8,
+                                                              height: 8,
+                                                              decoration:
+                                                                  BoxDecoration(
+                                                                    color: ov
+                                                                        .primaryContainer,
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                  ),
+                                                            ),
+                                                            const SizedBox(
+                                                              width: 6,
+                                                            ),
+                                                            Expanded(
+                                                              child: Text(
+                                                                activePoint
+                                                                    .label,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style:
+                                                                    Theme.of(
+                                                                      context,
+                                                                    ).textTheme.labelMedium?.copyWith(
+                                                                      color: ov
+                                                                          .inverseOnSurface,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w700,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                            Text(
+                                                              activePoint.badge
+                                                                  .split(' ')
+                                                                  .first,
+                                                              style: Theme.of(context)
+                                                                  .textTheme
+                                                                  .labelMedium
+                                                                  ?.copyWith(
+                                                                    color: ov
+                                                                        .inverseOnSurface,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w700,
+                                                                    fontFeatures:
+                                                                        const [
+                                                                          FontFeature.tabularFigures(),
+                                                                        ],
+                                                                  ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 3,
+                                                        ),
+                                                        Text(
+                                                          activePoint
+                                                              .tooltipLabel,
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: Theme.of(context)
+                                                              .textTheme
+                                                              .labelSmall
+                                                              ?.copyWith(
+                                                                color: ov
+                                                                    .inverseOnSurface
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.85,
+                                                                    ),
+                                                                fontFeatures:
+                                                                    const [
+                                                                      FontFeature.tabularFigures(),
+                                                                    ],
+                                                              ),
+                                                        ),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    },
                                   ),
                                 ),
                               );
@@ -2158,9 +2889,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: ov.secondary.withValues(
-                                        alpha: 0.14,
-                                      ),
+                                      color: ov.shadow(0.14),
                                       blurRadius: 32,
                                       offset: const Offset(0, 14),
                                     ),
@@ -2220,7 +2949,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 borderRadius: BorderRadius.circular(OvRadius.xl),
                 boxShadow: [
                   BoxShadow(
-                    color: ov.secondary.withValues(alpha: 0.14),
+                    color: ov.shadow(0.14),
                     blurRadius: 32,
                     offset: const Offset(0, 14),
                   ),
@@ -2541,7 +3270,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 borderRadius: BorderRadius.circular(OvRadius.xl),
                 boxShadow: [
                   BoxShadow(
-                    color: ov.secondary.withValues(alpha: 0.14),
+                    color: ov.shadow(0.14),
                     blurRadius: 32,
                     offset: const Offset(0, 14),
                   ),
@@ -3006,8 +3735,21 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 : OvEntrance(
                     key: const ValueKey('home-entrance-frequent'),
                     index: 6,
-                    child: Container(
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                    child: AnimatedContainer(
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : const Duration(milliseconds: 320),
+                      curve: Curves.easeInOutCubic,
+                      padding: EdgeInsets.fromLTRB(
+                        OvSpacing.gutterLg,
+                        _frequentExpanded
+                            ? OvSpacing.gutterLg
+                            : OvSpacing.gutterMd,
+                        OvSpacing.gutterLg,
+                        _frequentExpanded
+                            ? OvSpacing.gutterLg
+                            : OvSpacing.gutterMd,
+                      ),
                       decoration: BoxDecoration(
                         color: ov.surfaceContainerLowest.withValues(
                           alpha: 0.78,
@@ -3015,7 +3757,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         boxShadow: [
                           BoxShadow(
-                            color: ov.secondary.withValues(alpha: 0.14),
+                            color: ov.shadow(0.14),
                             blurRadius: 32,
                             offset: const Offset(0, 14),
                           ),
@@ -3024,67 +3766,67 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Symbols.trending_up,
-                                      size: 18,
-                                      color: ov.primary,
-                                    ),
-                                    const SizedBox(width: OvSpacing.gutterSm),
-                                    Flexible(
-                                      child: Text(
-                                        l10n.homeFrequentlyUsed,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: OvSpacing.gutterSm),
-                              _buildCollapseToggle(
-                                ov: ov,
-                                l10n: l10n,
-                                expanded: _frequentExpanded,
-                                onTap: _toggleFrequentExpanded,
-                              ),
-                            ],
-                          ),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 280),
-                            curve: Curves.easeOutCubic,
-                            alignment: Alignment.topCenter,
-                            child: _frequentExpanded
-                                ? Column(
+                          // Whole header row toggles (Bùi 2026-12-20),
+                          // not just the chevron button.
+                          GestureDetector(
+                            onTap: _toggleFrequentExpanded,
+                            behavior: HitTestBehavior.opaque,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: Row(
                                     crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
+                                        CrossAxisAlignment.center,
                                     children: [
-                                      const SizedBox(
-                                        height: OvSpacing.gutterMd,
+                                      Icon(
+                                        Symbols.trending_up,
+                                        size: 18,
+                                        color: ov.primary,
                                       ),
-                                      if (frequentItems.isEmpty)
-                                        Text(
-                                          l10n.homeNoFrequentItemsYet,
+                                      const SizedBox(width: OvSpacing.gutterSm),
+                                      Flexible(
+                                        child: Text(
+                                          l10n.homeFrequentlyUsed,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: Theme.of(context)
                                               .textTheme
-                                              .bodyMedium
-                                              ?.copyWith(
-                                                color: ov.onSurfaceVariant,
-                                              ),
-                                        )
-                                      else
-                                        _buildFrequentGrid(frequentItems, ov),
+                                              .titleMedium,
+                                        ),
+                                      ),
                                     ],
+                                  ),
+                                ),
+                                const SizedBox(width: OvSpacing.gutterSm),
+                                _buildCollapseToggle(
+                                  ov: ov,
+                                  l10n: l10n,
+                                  expanded: _frequentExpanded,
+                                  onTap: _toggleFrequentExpanded,
+                                ),
+                              ],
+                            ),
+                          ),
+                          _buildExpandableBody(
+                            expanded: _frequentExpanded,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const SizedBox(height: OvSpacing.gutterMd),
+                                if (frequentItems.isEmpty)
+                                  Text(
+                                    l10n.homeNoFrequentItemsYet,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(color: ov.onSurfaceVariant),
                                   )
-                                : const SizedBox.shrink(),
+                                else
+                                  _buildFrequentGrid(frequentItems, ov),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -3106,7 +3848,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         borderRadius: BorderRadius.circular(OvRadius.xl),
                         boxShadow: [
                           BoxShadow(
-                            color: ov.secondary.withValues(alpha: 0.14),
+                            color: ov.shadow(0.14),
                             blurRadius: 32,
                             offset: const Offset(0, 14),
                           ),
@@ -3115,96 +3857,103 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(
+                          AnimatedPadding(
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 320),
+                            curve: Curves.easeInOutCubic,
+                            padding: EdgeInsets.fromLTRB(
                               OvSpacing.gutterLg,
+                              _recentExpanded
+                                  ? OvSpacing.gutterLg
+                                  : OvSpacing.gutterMd,
                               OvSpacing.gutterLg,
-                              OvSpacing.gutterLg,
-                              OvSpacing.gutterSm,
+                              _recentExpanded
+                                  ? OvSpacing.gutterSm
+                                  : OvSpacing.gutterMd,
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Expanded(
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Symbols.schedule,
-                                        size: 18,
-                                        color: ov.primary,
-                                      ),
-                                      const SizedBox(width: OvSpacing.gutterSm),
-                                      Flexible(
-                                        child: Text(
-                                          l10n.homeRecentActivity,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .titleMedium,
+                            // Whole header row toggles (Bùi 2026-12-20).
+                            child: GestureDetector(
+                              onTap: _toggleRecentExpanded,
+                              behavior: HitTestBehavior.opaque,
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Icon(
+                                          Symbols.schedule,
+                                          size: 18,
+                                          color: ov.primary,
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: OvSpacing.gutterSm),
-                                _buildCollapseToggle(
-                                  ov: ov,
-                                  l10n: l10n,
-                                  expanded: _recentExpanded,
-                                  onTap: _toggleRecentExpanded,
-                                ),
-                              ],
-                            ),
-                          ),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 280),
-                            curve: Curves.easeOutCubic,
-                            alignment: Alignment.topCenter,
-                            child: _recentExpanded
-                                ? Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (topRecent.isEmpty)
-                                        Padding(
-                                          padding: const EdgeInsets.fromLTRB(
-                                            OvSpacing.gutterLg,
-                                            0,
-                                            OvSpacing.gutterLg,
-                                            OvSpacing.gutterLg,
-                                          ),
+                                        const SizedBox(
+                                          width: OvSpacing.gutterSm,
+                                        ),
+                                        Flexible(
                                           child: Text(
-                                            l10n.vaultEmptyTitle,
+                                            l10n.homeRecentActivity,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
                                             style: Theme.of(context)
                                                 .textTheme
-                                                .bodyMedium
-                                                ?.copyWith(
-                                                  color: ov.onSurfaceVariant,
-                                                ),
+                                                .titleMedium
+                                                ?.copyWith(height: 1.1),
                                           ),
-                                        ),
-                                      for (
-                                        var i = 0;
-                                        i < topRecent.length;
-                                        i++
-                                      ) ...[
-                                        if (i > 0)
-                                          Divider(
-                                            height: 1,
-                                            color: ov.outlineVariant.withValues(
-                                              alpha: 0.40,
-                                            ),
-                                          ),
-                                        _buildRecentRow(
-                                          topRecent[i],
-                                          vault,
-                                          ov,
                                         ),
                                       ],
-                                    ],
-                                  )
-                                : const SizedBox.shrink(),
+                                    ),
+                                  ),
+                                  const SizedBox(width: OvSpacing.gutterSm),
+                                  _buildCollapseToggle(
+                                    ov: ov,
+                                    l10n: l10n,
+                                    expanded: _recentExpanded,
+                                    onTap: _toggleRecentExpanded,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          _buildExpandableBody(
+                            expanded: _recentExpanded,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (topRecent.isEmpty)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      OvSpacing.gutterLg,
+                                      0,
+                                      OvSpacing.gutterLg,
+                                      OvSpacing.gutterLg,
+                                    ),
+                                    child: Text(
+                                      l10n.vaultEmptyTitle,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: ov.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
+                                for (var i = 0; i < topRecent.length; i++) ...[
+                                  if (i > 0)
+                                    Divider(
+                                      height: 1,
+                                      color: ov.outlineVariant.withValues(
+                                        alpha: 0.40,
+                                      ),
+                                    ),
+                                  _buildRecentRow(topRecent[i], vault, ov),
+                                ],
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -3413,6 +4162,40 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   /// Collapse/expand toggle for a Home widget header: flat circular
   /// button, no outline border; chevron points down when expanded and
   /// rotates to point right when collapsed.
+
+  Widget _buildExpandableBody({required bool expanded, required Widget child}) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: expanded ? 1 : 0),
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 320),
+      curve: Curves.easeInOutCubic,
+      builder: (context, value, animatedChild) {
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: value,
+            child: IgnorePointer(
+              ignoring: value < 0.99,
+              child: ExcludeSemantics(
+                excluding: value < 0.01,
+                child: Opacity(
+                  opacity: (0.25 + 0.75 * value).clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset(0, -8 * (1 - value)),
+                    child: animatedChild,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+      child: child,
+    );
+  }
+
   Widget _buildCollapseToggle({
     required OpenVaultThemeTokens ov,
     required AppLocalizations l10n,
@@ -3429,14 +4212,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           customBorder: const CircleBorder(),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(4),
             child: AnimatedRotation(
               turns: expanded ? 0 : -0.25,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 320),
+              curve: Curves.easeInOutCubic,
               child: Icon(
                 Symbols.keyboard_arrow_down,
-                size: 20,
+                size: 18,
                 color: ov.onSurfaceVariant,
               ),
             ),
@@ -3755,9 +4540,11 @@ class _MiniTotpRingPainter extends CustomPainter {
       oldDelegate.progress != progress || oldDelegate.arcColor != arcColor;
 }
 
-/// Hero wave painter. Both lines are built from [points] (real
-/// per-category coverage from `_wavePointsFor`) and the dots are drawn at
-/// those same coordinates, so markers always sit exactly on the lines.
+/// Monthly Watchtower timeline painter.
+///
+/// Blue is the total score, red is findings needing action.
+/// Months run January through the current month (full year for
+/// past years), backfilled from item dates.
 class _HeroDualWavePainter extends CustomPainter {
   const _HeroDualWavePainter({
     required this.primaryColor,
@@ -3767,8 +4554,14 @@ class _HeroDualWavePainter extends CustomPainter {
     required this.haloStrokeColor,
     required this.points,
     required this.activePoint,
+    required this.monthLabels,
+    required this.labelColor,
+    this.progress = 1,
   });
 
+  /// Entrance draw-in 0..1: lines grow out of the flat midline and
+  /// month dots pop in as the wave reaches them.
+  final double progress;
   final Color primaryColor;
   final Color secondaryColor;
   final Color riskColor;
@@ -3776,23 +4569,21 @@ class _HeroDualWavePainter extends CustomPainter {
   final Color haloStrokeColor;
   final List<_WavePoint> points;
   final _WavePoint activePoint;
+  final List<String> monthLabels;
+  final Color labelColor;
 
-  /// Smooth (Catmull-Rom) path through [pts], extended flat to both edges
-  /// so the fill reaches the card sides. The curve passes through every
-  /// point in [pts] — exactly where the dots are drawn.
+  /// Smooth (Catmull-Rom) path through one consecutive-month segment.
+  /// It deliberately does not extend to the card edges: before the
+  /// first recorded month and after the current month there is no
+  /// data to draw.
   Path _smoothPath(List<Offset> pts, Size size) {
-    final all = <Offset>[
-      Offset(0, pts.first.dy),
-      ...pts,
-      Offset(size.width, pts.last.dy),
-    ];
-    double clampY(double y) => y.clamp(2.0, size.height - 2.0);
-    final path = Path()..moveTo(all.first.dx, all.first.dy);
-    for (var i = 0; i < all.length - 1; i++) {
-      final p0 = i == 0 ? all[i] : all[i - 1];
-      final p1 = all[i];
-      final p2 = all[i + 1];
-      final p3 = i + 2 < all.length ? all[i + 2] : all[i + 1];
+    double clampY(double y) => y.clamp(2.0, size.height - 18.0);
+    final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (var i = 0; i < pts.length - 1; i++) {
+      final p0 = i == 0 ? pts[i] : pts[i - 1];
+      final p1 = pts[i];
+      final p2 = pts[i + 1];
+      final p3 = i + 2 < pts.length ? pts[i + 2] : pts[i + 1];
       path.cubicTo(
         p1.dx + (p2.dx - p0.dx) / 6,
         clampY(p1.dy + (p2.dy - p0.dy) / 6),
@@ -3805,23 +4596,38 @@ class _HeroDualWavePainter extends CustomPainter {
     return path;
   }
 
+  List<List<int>> _segments() {
+    final segments = <List<int>>[];
+    for (var i = 0; i < points.length; i++) {
+      if (segments.isEmpty || points[i].month != points[i - 1].month + 1) {
+        segments.add([i]);
+      } else {
+        segments.last.add(i);
+      }
+    }
+    return segments;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0 || points.isEmpty) return;
 
     final w = size.width;
     final h = size.height;
-    double sy(double y) => (y / 96.0) * h;
+    final chartBottom = h - 16;
+    double sy(double y) => (y / 96.0) * chartBottom;
 
-    // The exact data coordinates both lines and dots are drawn from.
+    final t = progress.clamp(0.0, 1.0);
+    final midY = chartBottom * 48 / 96;
+    double growY(double yFrac) => midY + (yFrac * chartBottom - midY) * t;
     final primaryPts = [
-      for (final p in points) Offset(p.xFrac * w, p.yFrac * h),
+      for (final p in points) Offset(p.xFrac * w, growY(p.yFrac)),
     ];
     final riskPts = [
-      for (final p in points) Offset(p.xFrac * w, p.riskYFrac * h),
+      for (final p in points) Offset(p.xFrac * w, growY(p.riskYFrac)),
     ];
 
-    // 1. Subtle Dashed Reference Lines (y = 22, 50, 78)
+    // Dashed reference lines + faint month ticks.
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1.0;
@@ -3831,110 +4637,123 @@ class _HeroDualWavePainter extends CustomPainter {
         canvas.drawLine(Offset(x, y), Offset(math.min(w, x + 4), y), gridPaint);
       }
     }
-
-    // 2. Back secondary wave: the same real series shifted down, so the
-    // layered look never implies a second, invented trend.
-    final backPts = [
-      for (final pt in primaryPts)
-        Offset(pt.dx, math.min(h - 4, pt.dy + h * 0.14)),
-    ];
-    final backPath = _smoothPath(backPts, size)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(
-      backPath,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            secondaryColor.withValues(alpha: 0.45),
-            secondaryColor.withValues(alpha: 0.04),
-          ],
-        ).createShader(Offset.zero & size),
-    );
-
-    // 3. Red needs-attention / risk wave: per-category issue share.
-    final riskStrokePath = _smoothPath(riskPts, size);
-    final riskFillPath = Path.from(riskStrokePath)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(
-      riskFillPath,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            riskColor.withValues(alpha: 0.16),
-            riskColor.withValues(alpha: 0.01),
-          ],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawPath(
-      riskStrokePath,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..strokeCap = StrokeCap.round
-        ..color = riskColor.withValues(alpha: 0.82),
-    );
-
-    // 4. Front primary wave + crest stroke, through the data points.
-    final primaryStrokePath = _smoothPath(primaryPts, size);
-    final primaryFillPath = Path.from(primaryStrokePath)
-      ..lineTo(w, h)
-      ..lineTo(0, h)
-      ..close();
-    canvas.drawPath(
-      primaryFillPath,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: const [0.0, 0.65, 1.0],
-          colors: [
-            primaryColor.withValues(alpha: 0.34),
-            secondaryColor.withValues(alpha: 0.14),
-            primaryColor.withValues(alpha: 0.02),
-          ],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawPath(
-      primaryStrokePath,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3.0
-        ..strokeCap = StrokeCap.round
-        ..color = primaryColor,
-    );
-
-    // 5. Milestone dots at the exact data points both paths were built
-    // from, so each dot sits on its line.
-    final dotPaint = Paint()..color = primaryColor.withValues(alpha: 0.35);
-    for (final pt in primaryPts) {
-      canvas.drawCircle(pt, 3.0, dotPaint);
-    }
-    final riskDotPaint = Paint()..color = riskColor.withValues(alpha: 0.45);
-    for (final pt in riskPts) {
-      canvas.drawCircle(pt, 2.5, riskDotPaint);
+    final tickPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.35)
+      ..strokeWidth = 1.0;
+    final monthCount = monthLabels.length;
+    double monthX(int month) => monthCount <= 1
+        ? w / 2
+        : (0.04 + (month - 1) * (0.92 / (monthCount - 1))) * w;
+    for (var month = 1; month <= monthCount; month++) {
+      final x = monthX(month);
+      canvas.drawLine(
+        Offset(x, chartBottom - 4),
+        Offset(x, chartBottom),
+        tickPaint,
+      );
     }
 
-    // 6. Active Vertical Highlight Line + Risk & Security Glowing Points
+    // Red issues first, then blue total score on top. Each series is
+    // drawn only across consecutive recorded months.
+    for (final segment in _segments()) {
+      if (segment.length < 2) continue;
+      final riskSegment = [for (final i in segment) riskPts[i]];
+      final riskPath = _smoothPath(riskSegment, size);
+      final riskFill = Path.from(riskPath)
+        ..lineTo(riskSegment.last.dx, chartBottom)
+        ..lineTo(riskSegment.first.dx, chartBottom)
+        ..close();
+      canvas.drawPath(
+        riskFill,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              riskColor.withValues(alpha: 0.14),
+              riskColor.withValues(alpha: 0.01),
+            ],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.drawPath(
+        riskPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round
+          ..color = riskColor.withValues(alpha: 0.85),
+      );
+
+      final primarySegment = [for (final i in segment) primaryPts[i]];
+      final primaryPath = _smoothPath(primarySegment, size);
+      final primaryFill = Path.from(primaryPath)
+        ..lineTo(primarySegment.last.dx, chartBottom)
+        ..lineTo(primarySegment.first.dx, chartBottom)
+        ..close();
+      canvas.drawPath(
+        primaryFill,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0.0, 0.65, 1.0],
+            colors: [
+              primaryColor.withValues(alpha: 0.30),
+              secondaryColor.withValues(alpha: 0.12),
+              primaryColor.withValues(alpha: 0.02),
+            ],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.drawPath(
+        primaryPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0
+          ..strokeCap = StrokeCap.round
+          ..color = primaryColor,
+      );
+      // Red stroke again on top: the blue area fill above is drawn
+      // after the first red pass and washed it out (Bùi 2026-12-20).
+      canvas.drawPath(
+        riskPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round
+          ..color = riskColor,
+      );
+    }
+
+    // Month dots at the exact data points.
+    for (var i = 0; i < primaryPts.length; i++) {
+      final local = ((t - points[i].xFrac * 0.55) / 0.45).clamp(0.0, 1.0);
+      if (local <= 0) continue;
+      canvas.drawCircle(
+        primaryPts[i],
+        3.2 * local,
+        Paint()..color = primaryColor.withValues(alpha: 0.55 * local),
+      );
+      canvas.drawCircle(
+        riskPts[i],
+        2.8 * local,
+        Paint()..color = riskColor.withValues(alpha: 0.65 * local),
+      );
+    }
+
+    // Active month highlight.
     final ax = activePoint.xFrac * w;
-    final ay = activePoint.yFrac * h;
-    final ary = activePoint.riskYFrac * h;
-
+    final ay = growY(activePoint.yFrac);
+    final ary = growY(activePoint.riskYFrac);
     final vertPaint = Paint()
       ..color = primaryColor.withValues(alpha: 0.22)
       ..strokeWidth = 1.5;
-    for (double y = ay; y < h; y += 6) {
-      canvas.drawLine(Offset(ax, y), Offset(ax, math.min(h, y + 3)), vertPaint);
+    for (double y = ay; y < chartBottom; y += 6) {
+      canvas.drawLine(
+        Offset(ax, y),
+        Offset(ax, math.min(chartBottom, y + 3)),
+        vertPaint,
+      );
     }
-
-    // Glowing Risk Point
     canvas.drawCircle(
       Offset(ax, ary),
       7.0,
@@ -3949,8 +4768,6 @@ class _HeroDualWavePainter extends CustomPainter {
         ..strokeWidth = 1.5
         ..color = haloStrokeColor,
     );
-
-    // Glowing Primary Security Point
     canvas.drawCircle(
       Offset(ax, ay),
       10.0,
@@ -3965,6 +4782,32 @@ class _HeroDualWavePainter extends CustomPainter {
         ..strokeWidth = 2.0
         ..color = haloStrokeColor,
     );
+
+    // Month axis labels. The selected month is blue and bold; future
+    // months stay visible as the year's timeline but carry no point.
+    for (var month = 1; month <= monthLabels.length; month++) {
+      final isActive = month == activePoint.month;
+      final painter = TextPainter(
+        text: TextSpan(
+          text: monthLabels[month - 1],
+          style: TextStyle(
+            color: isActive ? primaryColor : labelColor,
+            fontSize: 9,
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      final x = monthX(month);
+      painter.paint(
+        canvas,
+        Offset(
+          (x - painter.width / 2).clamp(0.0, w - painter.width),
+          h - painter.height - 1,
+        ),
+      );
+    }
   }
 
   @override
@@ -3974,16 +4817,20 @@ class _HeroDualWavePainter extends CustomPainter {
         oldDelegate.riskColor != riskColor ||
         oldDelegate.gridColor != gridColor ||
         oldDelegate.haloStrokeColor != haloStrokeColor ||
-        oldDelegate.activePoint.xFrac != activePoint.xFrac ||
+        oldDelegate.labelColor != labelColor ||
+        oldDelegate.activePoint.month != activePoint.month ||
         oldDelegate.activePoint.yFrac != activePoint.yFrac ||
         oldDelegate.activePoint.riskYFrac != activePoint.riskYFrac ||
-        oldDelegate.points.length != points.length) {
+        oldDelegate.progress != progress ||
+        oldDelegate.points.length != points.length ||
+        oldDelegate.monthLabels.join() != monthLabels.join()) {
       return true;
     }
     for (var i = 0; i < points.length; i++) {
       final a = oldDelegate.points[i];
       final b = points[i];
-      if (a.xFrac != b.xFrac ||
+      if (a.month != b.month ||
+          a.xFrac != b.xFrac ||
           a.yFrac != b.yFrac ||
           a.riskYFrac != b.riskYFrac) {
         return true;

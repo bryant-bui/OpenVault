@@ -20,7 +20,7 @@ import '../../core/widgets/ov_popup_dialog.dart';
 
 List<BoxShadow> _royalOrbShadow(OpenVaultThemeTokens ov) => [
   BoxShadow(
-    color: ov.primaryContainer.withValues(alpha: 0.44),
+    color: ov.shadow(0.22),
     blurRadius: 32,
     spreadRadius: -8,
     offset: const Offset(0, 16),
@@ -223,12 +223,33 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Brand Identity
-                      Image.asset(
-                        'assets/images/openvault_logo.png',
-                        width: 80,
-                        height: 80,
-                        fit: BoxFit.contain,
+                      // Brand Identity. The Hero tag matches Splash,
+                      // so the logo flies from the centre of Splash
+                      // into this login header and shrinks 112 -> 80.
+                      Hero(
+                        tag: 'openvault-splash-logo',
+                        flightShuttleBuilder:
+                            (
+                              flightContext,
+                              animation,
+                              flightDirection,
+                              fromHeroContext,
+                              toHeroContext,
+                            ) => const Material(
+                              type: MaterialType.transparency,
+                              child: Image(
+                                image: AssetImage(
+                                  'assets/images/openvault_logo.png',
+                                ),
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                        child: Image.asset(
+                          'assets/images/openvault_logo.png',
+                          width: 80,
+                          height: 80,
+                          fit: BoxFit.contain,
+                        ),
                       ),
                       const SizedBox(height: OvSpacing.gutterMd),
                       Text(
@@ -587,9 +608,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                       ),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: ov.secondary.withValues(
-                                            alpha: 0.10,
-                                          ),
+                                          color: ov.shadow(0.1),
                                           blurRadius: 6,
                                           offset: const Offset(0, 2),
                                         ),
@@ -945,33 +964,93 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                       ),
                       Positioned(
                         bottom: -44,
-                        child: Container(
-                          width: 88,
-                          height: 88,
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: ov.surfaceContainerLowest,
-                            shape: BoxShape.circle,
-                            boxShadow: [
-                              BoxShadow(
-                                color: ov.secondary.withValues(alpha: 0.16),
-                                blurRadius: 40,
-                                spreadRadius: -14,
-                                offset: const Offset(0, 18),
+                        // Same Hero tag as Splash: the logo flies
+                        // up into exactly this emblem (the cold-start
+                        // destination is Unlock, not Login).
+                        child: Hero(
+                          tag: 'openvault-splash-logo',
+                          flightShuttleBuilder:
+                              (
+                                flightContext,
+                                animation,
+                                flightDirection,
+                                fromHeroContext,
+                                toHeroContext,
+                              ) => AnimatedBuilder(
+                                animation: animation,
+                                builder: (context, _) {
+                                  final t = Curves.easeOutCubic.transform(
+                                    animation.value.clamp(0.0, 1.0),
+                                  );
+                                  return Material(
+                                    type: MaterialType.transparency,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        Opacity(
+                                          opacity: 1 - t,
+                                          child: const Image(
+                                            image: AssetImage(
+                                              'assets/images/openvault_logo.png',
+                                            ),
+                                            fit: BoxFit.contain,
+                                          ),
+                                        ),
+                                        Opacity(
+                                          opacity: t,
+                                          child: Container(
+                                            padding: const EdgeInsets.all(6),
+                                            decoration: BoxDecoration(
+                                              color: ov.surfaceContainerLowest,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                color: ov.primaryContainer,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: OpenVaultVaultEmblem(
+                                                size: 48,
+                                                outerRingRadius: 22,
+                                                keyholeColor: ov.onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
                               ),
-                            ],
-                          ),
                           child: Container(
+                            width: 88,
+                            height: 88,
+                            padding: const EdgeInsets.all(6),
                             decoration: BoxDecoration(
-                              color: ov.primaryContainer,
+                              color: ov.surfaceContainerLowest,
                               shape: BoxShape.circle,
-                              boxShadow: _royalOrbShadow(ov),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: ov.shadow(0.16),
+                                  blurRadius: 40,
+                                  spreadRadius: -14,
+                                  offset: const Offset(0, 18),
+                                ),
+                              ],
                             ),
-                            alignment: Alignment.center,
-                            child: OpenVaultVaultEmblem(
-                              size: 48,
-                              outerRingRadius: 22,
-                              keyholeColor: ov.onSurface,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: ov.primaryContainer,
+                                shape: BoxShape.circle,
+                                boxShadow: _royalOrbShadow(ov),
+                              ),
+                              alignment: Alignment.center,
+                              child: OpenVaultVaultEmblem(
+                                size: 48,
+                                outerRingRadius: 22,
+                                keyholeColor: ov.onSurface,
+                              ),
                             ),
                           ),
                         ),

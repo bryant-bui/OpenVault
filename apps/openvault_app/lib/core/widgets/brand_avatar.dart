@@ -210,7 +210,7 @@ class OpenVaultBrandCrest extends StatelessWidget {
         color: ov.primary,
         boxShadow: [
           BoxShadow(
-            color: ov.primaryContainer.withValues(alpha: 0.32),
+            color: ov.shadow(0.16),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),
@@ -251,7 +251,7 @@ class OpenVaultKeyholeDial extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: ov.primaryContainer.withValues(alpha: 0.22),
+            color: ov.shadow(0.11),
             blurRadius: 22,
             offset: const Offset(0, 10),
           ),

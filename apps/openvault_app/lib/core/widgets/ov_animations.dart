@@ -112,6 +112,7 @@ abstract final class OvPageTransition {
   static const Duration reverseDuration = Duration(milliseconds: 280);
   static const Duration fadeDuration = Duration(milliseconds: 280);
   static const Duration tabFadeDuration = Duration(milliseconds: 180);
+  static const Duration waveDuration = Duration(milliseconds: 540);
   static const Curve curve = Curves.easeOutCubic;
   static const Offset slideBegin = Offset(0, 0.015);
   static const double scaleBegin = 0.992;
@@ -174,6 +175,64 @@ abstract final class OvPageTransition {
       ),
     );
   }
+
+  /// Vault+ wave reveal (option 4): a sine-wave front sweeps
+  /// left-to-right, clipping the incoming page in behind it. The
+  /// wave amplitude settles to zero as the sweep completes so the
+  /// final frame is the untouched page. Reverse plays backwards.
+  static Widget buildWave(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final t = curve.transform(animation.value.clamp(0.0, 1.0));
+        if (t >= 1) return child!;
+        return ClipPath(
+          clipper: _OvWaveRevealClipper(progress: t),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+/// Sine-wave leading edge for [OvPageTransition.buildWave].
+class _OvWaveRevealClipper extends CustomClipper<Path> {
+  const _OvWaveRevealClipper({required this.progress});
+
+  final double progress;
+
+  @override
+  Path getClip(Size size) {
+    final t = progress.clamp(0.0, 1.0);
+    // Overshoot the front by the wave amplitude so the crest fully
+    // clears the right edge before the transition ends.
+    final amplitude = 26.0 * math.sin(t * math.pi);
+    final front = (size.width + amplitude * 2) * t - amplitude;
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(front + amplitude * math.sin(0), 0);
+    const steps = 28;
+    for (var i = 1; i <= steps; i++) {
+      final y = size.height * i / steps;
+      final phase = (y / size.height) * math.pi * 3.2;
+      path.lineTo(front + amplitude * math.sin(phase), y);
+    }
+    path
+      ..lineTo(0, size.height)
+      ..close();
+    return path;
+  }
+
+  @override
+  bool shouldReclip(covariant _OvWaveRevealClipper oldClipper) =>
+      oldClipper.progress != progress;
 }
 
 /// [PageTransitionsBuilder] for imperative `MaterialPageRoute` pushes,

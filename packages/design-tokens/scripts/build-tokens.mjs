@@ -133,20 +133,45 @@ function generateFlutterDart() {
     .map((k) => `    required this.${k},`)
     .join("\n");
 
+  // Every brand/accent-derived token follows the selected preset.
+  // Semantic colours (success/warning/error/tertiary categories) and
+  // neutral surfaces stay fixed by design.
+  const lightAccent = {
+    primary: "accent.container",
+    primaryContainer: "accent.primary",
+    onPrimaryContainer: "accent.onContainer",
+    secondary: "accent.primary",
+    secondaryContainer: "accent.onContainer",
+    onSecondaryContainer: "accent.container",
+    inversePrimary: "accent.onContainer",
+    passwordDigit: "accent.container",
+    navActiveFg: "accent.primary",
+  };
+  const darkAccent = {
+    primary: "accent.onContainer",
+    onPrimary: "accent.container",
+    primaryContainer: "accent.primary",
+    onPrimaryContainer: "accent.onContainer",
+    secondary: "accent.onContainer",
+    onSecondary: "accent.container",
+    secondaryContainer: "accent.container",
+    onSecondaryContainer: "accent.onContainer",
+    inversePrimary: "accent.primary",
+    passwordDigit: "accent.onContainer",
+    navActiveFg: "accent.onContainer",
+  };
+
   const lightArgs = colorFields
-    .map((k) => {
-      if (k === "primaryContainer") {
-        return `      primaryContainer: accent.primary,`;
-      }
-      if (k === "primary") {
-        return `      primary: accent == OpenVaultAccentPreset.royalBlue ? ${hexToDartColor(l.primary)} : accent.container,`;
-      }
-      return `      ${k}: ${hexToDartColor(l[k])},`;
-    })
+    .map((k) =>
+      lightAccent[k]
+        ? `      ${k}: ${lightAccent[k]},`
+        : `      ${k}: ${hexToDartColor(l[k])},`,
+    )
     .join("\n");
 
   const darkArgs = colorFields
     .map((k) => {
+      if (darkAccent[k]) return `      ${k}: ${darkAccent[k]},`;
       const hex = d[k] ?? l[k];
       return `      ${k}: ${hexToDartColor(hex)},`;
     })
@@ -217,7 +242,7 @@ ${fieldDecl}
   }) {
     return OpenVaultThemeTokens(
       isDark: false,
-      royalBlue: ${hexToDartColor(tokens.colors.brand.royalBlue)},
+      royalBlue: accent.primary,
       accentSoft: accent.soft,
 ${lightArgs}
     );

@@ -26,6 +26,7 @@ class FavoritesListScreen extends ConsumerStatefulWidget {
 
 class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
   final _searchCtrl = TextEditingController();
+  final _searchFocusNode = FocusNode();
   _FavFilter _filter = _FavFilter.all;
   String _query = '';
   String? _copiedId;
@@ -34,6 +35,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     _copyTimer?.cancel();
     super.dispose();
   }
@@ -146,7 +148,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: ov.secondary.withValues(alpha: 0.14),
+                                    color: ov.shadow(0.14),
                                     blurRadius: 32,
                                     offset: const Offset(0, 14),
                                   ),
@@ -230,9 +232,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: ov.primaryContainer.withValues(
-                                      alpha: 0.45,
-                                    ),
+                                    color: ov.shadow(0.22),
                                     blurRadius: 28,
                                     offset: const Offset(0, 12),
                                   ),
@@ -251,68 +251,76 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
 
                     const SizedBox(height: OvSpacing.gutterMd),
 
-                    // Inline Search
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterMd,
-                        vertical: OvSpacing.gutterXs,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ov.surfaceContainerLowest.withValues(
-                          alpha: 0.85,
+                    // Inline Search — tap anywhere on the pill
+                    // focuses the field and raises the keyboard
+                    // (Bùi 2026-12-20).
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _searchFocusNode.requestFocus(),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: OvSpacing.gutterMd,
+                          vertical: OvSpacing.gutterXs,
                         ),
-                        borderRadius: BorderRadius.circular(OvRadius.full),
-                        boxShadow: [
-                          BoxShadow(
-                            color: ov.secondary.withValues(alpha: 0.14),
-                            blurRadius: 32,
-                            offset: const Offset(0, 14),
+                        decoration: BoxDecoration(
+                          color: ov.surfaceContainerLowest.withValues(
+                            alpha: 0.85,
                           ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Symbols.search,
-                            size: 18,
-                            color: ov.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(
-                            child: TextField(
-                              controller: _searchCtrl,
-                              onChanged: (val) => setState(() => _query = val),
-                              style: Theme.of(context).textTheme.bodyMedium,
-                              decoration: InputDecoration(
-                                filled: false,
-                                isDense: true,
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  vertical: OvSpacing.gutterXs,
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                          boxShadow: [
+                            BoxShadow(
+                              color: ov.shadow(0.14),
+                              blurRadius: 32,
+                              offset: const Offset(0, 14),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Symbols.search,
+                              size: 18,
+                              color: ov.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: OvSpacing.gutterSm),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchCtrl,
+                                focusNode: _searchFocusNode,
+                                onChanged: (val) =>
+                                    setState(() => _query = val),
+                                style: Theme.of(context).textTheme.bodyMedium,
+                                decoration: InputDecoration(
+                                  filled: false,
+                                  isDense: true,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    vertical: OvSpacing.gutterXs,
+                                  ),
+                                  hintText: l10n.favoritesSearchFavorites,
+                                  hintStyle: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(color: ov.onSurfaceVariant),
                                 ),
-                                hintText: l10n.favoritesSearchFavorites,
-                                hintStyle: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: ov.onSurfaceVariant),
                               ),
                             ),
-                          ),
-                          if (_query.isNotEmpty)
-                            InkWell(
-                              onTap: () {
-                                _searchCtrl.clear();
-                                setState(() => _query = '');
-                              },
-                              child: Icon(
-                                Symbols.close,
-                                size: 16,
-                                color: ov.onSurfaceVariant,
+                            if (_query.isNotEmpty)
+                              InkWell(
+                                onTap: () {
+                                  _searchCtrl.clear();
+                                  setState(() => _query = '');
+                                },
+                                child: Icon(
+                                  Symbols.close,
+                                  size: 16,
+                                  color: ov.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
 
@@ -501,7 +509,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
         borderRadius: BorderRadius.circular(OvRadius.xl),
         boxShadow: [
           BoxShadow(
-            color: ov.secondary.withValues(alpha: 0.14),
+            color: ov.shadow(0.14),
             blurRadius: 32,
             offset: const Offset(0, 14),
           ),

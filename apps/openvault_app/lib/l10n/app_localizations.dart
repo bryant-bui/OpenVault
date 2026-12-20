@@ -4216,6 +4216,90 @@ abstract class AppLocalizations {
   /// **'Chạm biểu đồ để xem chi tiết'**
   String get homeTapTheChartForDetails;
 
+  /// No description provided for @homeChartTotalScore.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tổng điểm'**
+  String get homeChartTotalScore;
+
+  /// No description provided for @homeChartNeedsAction.
+  ///
+  /// In vi, this message translates to:
+  /// **'Vấn đề cần xử lý'**
+  String get homeChartNeedsAction;
+
+  /// No description provided for @homeChartPeriodWeek.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tuần'**
+  String get homeChartPeriodWeek;
+
+  /// No description provided for @homeChartPeriodMonth.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tháng'**
+  String get homeChartPeriodMonth;
+
+  /// No description provided for @homeChartPeriodQuarter.
+  ///
+  /// In vi, this message translates to:
+  /// **'Quý'**
+  String get homeChartPeriodQuarter;
+
+  /// No description provided for @homeChartPeriodYear.
+  ///
+  /// In vi, this message translates to:
+  /// **'Năm'**
+  String get homeChartPeriodYear;
+
+  /// No description provided for @homeChartWeekLabel.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tuần {week}/{year}'**
+  String homeChartWeekLabel(int week, int year);
+
+  /// No description provided for @homeChartQuarterLabel.
+  ///
+  /// In vi, this message translates to:
+  /// **'Quý {quarter}/{year}'**
+  String homeChartQuarterLabel(int quarter, int year);
+
+  /// No description provided for @homeChartYearLabel.
+  ///
+  /// In vi, this message translates to:
+  /// **'Năm {year}'**
+  String homeChartYearLabel(int year);
+
+  /// No description provided for @homeChartMonthYear.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tháng {month}/{year}'**
+  String homeChartMonthYear(int month, int year);
+
+  /// No description provided for @homeChartScoreIssues.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tổng điểm {score} · {issues} vấn đề cần xử lý'**
+  String homeChartScoreIssues(String score, int issues);
+
+  /// No description provided for @homeChartHistoryStartsThisMonth.
+  ///
+  /// In vi, this message translates to:
+  /// **'Lịch sử bắt đầu từ tháng này'**
+  String get homeChartHistoryStartsThisMonth;
+
+  /// No description provided for @homeChartMonthLabel.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tháng {month}/{year}'**
+  String homeChartMonthLabel(int month, int year);
+
+  /// No description provided for @homeChartYearTimeline.
+  ///
+  /// In vi, this message translates to:
+  /// **'Điểm an toàn theo tháng · {year}'**
+  String homeChartYearTimeline(int year);
+
   /// No description provided for @homeBack.
   ///
   /// In vi, this message translates to:
@@ -6610,6 +6694,12 @@ abstract class AppLocalizations {
   /// **'Tệp PDF gần đây'**
   String get vaultPlusRecentPDFs;
 
+  /// No description provided for @vaultPlusOfflineRecovery.
+  ///
+  /// In vi, this message translates to:
+  /// **'Khôi phục ngoại tuyến'**
+  String get vaultPlusOfflineRecovery;
+
   /// No description provided for @vaultPlusRecoverVault.
   ///
   /// In vi, this message translates to:
@@ -6640,6 +6730,30 @@ abstract class AppLocalizations {
   /// **'Tạo lại khóa'**
   String get vaultPlusRegenerateKey;
 
+  /// No description provided for @vaultPlusRecoveryKeyAlreadyExists.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tài khoản đã có Khóa Khôi Phục'**
+  String get vaultPlusRecoveryKeyAlreadyExists;
+
+  /// No description provided for @vaultPlusRecoveryKeyAlreadyExistsBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Vì bảo mật, app không lưu nguyên văn khóa nên không hiển thị lại được. Hãy dùng bản bạn đã sao lưu.'**
+  String get vaultPlusRecoveryKeyAlreadyExistsBody;
+
+  /// No description provided for @vaultPlusRegenerateKeyConfirmTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tạo lại Khóa Khôi Phục?'**
+  String get vaultPlusRegenerateKeyConfirmTitle;
+
+  /// No description provided for @vaultPlusRegenerateKeyConfirmBody.
+  ///
+  /// In vi, this message translates to:
+  /// **'Khóa cũ sẽ không còn dùng được. Chỉ tạo lại khi bạn đã mất khóa cũ và sẵn sàng sao lưu khóa mới.'**
+  String get vaultPlusRegenerateKeyConfirmBody;
+
   /// No description provided for @vaultPlusRemoveFavorite.
   ///
   /// In vi, this message translates to:
@@ -6669,6 +6783,12 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Đặt lại Vault+'**
   String get vaultPlusResetVault;
+
+  /// No description provided for @vaultPlusResetVaultSubtitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Xóa toàn bộ dữ liệu để tạo két mới'**
+  String get vaultPlusResetVaultSubtitle;
 
   /// No description provided for @vaultPlusRoot.
   ///
@@ -8440,6 +8560,12 @@ abstract class AppLocalizations {
   /// **'Vuốt để khóa'**
   String get homeSwipeToLock;
 
+  /// No description provided for @homeAvatarSettingsTip.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chạm avatar để mở Cài đặt'**
+  String get homeAvatarSettingsTip;
+
   /// No description provided for @homeServerStorage.
   ///
   /// In vi, this message translates to:
@@ -8613,6 +8739,36 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Nhập mật khẩu chính...'**
   String get vaultPlusEnterMasterPasswordDots;
+
+  /// No description provided for @settingsDeviceCount.
+  ///
+  /// In vi, this message translates to:
+  /// **'{count} thiết bị'**
+  String settingsDeviceCount(int count);
+
+  /// No description provided for @settingsDeviceSessions.
+  ///
+  /// In vi, this message translates to:
+  /// **'{count} phiên'**
+  String settingsDeviceSessions(int count);
+
+  /// No description provided for @settingsDeviceSince.
+  ///
+  /// In vi, this message translates to:
+  /// **'Từ {date}'**
+  String settingsDeviceSince(String date);
+
+  /// No description provided for @settingsDeviceLastActive.
+  ///
+  /// In vi, this message translates to:
+  /// **'Hoạt động {date}'**
+  String settingsDeviceLastActive(String date);
+
+  /// No description provided for @settingsDeviceActiveNow.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đang hoạt động'**
+  String get settingsDeviceActiveNow;
 }
 
 class _AppLocalizationsDelegate

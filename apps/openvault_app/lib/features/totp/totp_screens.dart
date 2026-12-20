@@ -103,7 +103,7 @@ BoxDecoration _flatCardDecoration(
     borderRadius: BorderRadius.circular(radius),
     boxShadow: [
       BoxShadow(
-        color: ov.secondary.withValues(alpha: 0.14),
+        color: ov.shadow(0.14),
         blurRadius: 32,
         spreadRadius: -12,
         offset: const Offset(0, 14),
@@ -458,7 +458,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
         borderRadius: BorderRadius.circular(OvRadius.xl),
         boxShadow: [
           BoxShadow(
-            color: ov.primaryContainer.withValues(alpha: 0.45),
+            color: ov.shadow(0.22),
             blurRadius: 40,
             spreadRadius: -14,
             offset: const Offset(0, 20),
@@ -983,7 +983,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                 ),
                                 boxShadow: [
                                   BoxShadow(
-                                    color: ov.secondary.withValues(alpha: 0.14),
+                                    color: ov.shadow(0.14),
                                     blurRadius: 32,
                                     spreadRadius: -12,
                                     offset: const Offset(0, 14),
@@ -1886,7 +1886,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: ov.inverseSurface.withValues(alpha: 0.2),
+                        color: ov.shadow(0.2),
                         blurRadius: 32,
                         spreadRadius: -12,
                         offset: const Offset(0, -6),

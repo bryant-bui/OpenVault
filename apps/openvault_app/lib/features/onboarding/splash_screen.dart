@@ -30,7 +30,11 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final started = DateTime.now();
     await ref.read(authStateProvider.notifier).prefsReady;
     final elapsed = DateTime.now().difference(started);
-    const minShow = Duration(milliseconds: 750);
+    // The Flutter logo below sits exactly where the native Android
+    // splash logo was (112dp, centred), so it reads as the same
+    // logo continuing — not a third logo — then Hero flies it into
+    // the unlock emblem / login header. Keep the hold brief.
+    const minShow = Duration(milliseconds: 550);
     if (elapsed < minShow) await Future<void>.delayed(minShow - elapsed);
     if (!mounted) return;
     // A system-launched autofill/credential route may already be on
@@ -55,62 +59,70 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       body: DotWaveBackground(
         mode: ref.watch(dynamicBackgroundProvider),
         enabled: ref.watch(dynamicBgEnabledProvider),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.pageMargin,
-              vertical: OvSpacing.section,
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const SizedBox(height: 24),
-                Center(
-                  child: Image.asset(
-                    'assets/images/openvault_logo.png',
-                    width: 112,
-                    height: 112,
-                  ),
+        child: Stack(
+          children: [
+            // Same size/position as the native launch logo
+            // (launch_background.xml: 112dp centred), so the
+            // handover is seamless and Hero can fly it onwards.
+            const Center(
+              child: Hero(
+                tag: 'openvault-splash-logo',
+                child: Image(
+                  image: AssetImage('assets/images/openvault_logo.png'),
+                  width: 112,
+                  height: 112,
+                  fit: BoxFit.contain,
                 ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      l10n.appName,
-                      style: textTheme.titleMedium?.copyWith(
-                        fontFamily: OpenVaultTheme.displayFontFamily,
-                        color: ov.onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: OvSpacing.gutterXs),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Symbols.verified_user,
-                          size: 14,
-                          fill: 1.0,
-                          color: ov.primary,
+              ),
+            ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: OvSpacing.pageMargin,
+                  vertical: OvSpacing.section,
+                ),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        l10n.appName,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontFamily: OpenVaultTheme.displayFontFamily,
+                          color: ov.onSurface,
                         ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        Flexible(
-                          child: Text(
-                            'Zero-Knowledge · AES-256',
-                            overflow: TextOverflow.ellipsis,
-                            style: OpenVaultTheme.monoStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w400,
-                              color: ov.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: OvSpacing.gutterXs),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Symbols.verified_user,
+                            size: 14,
+                            fill: 1.0,
+                            color: ov.primary,
+                          ),
+                          const SizedBox(width: OvSpacing.gutterXs),
+                          Flexible(
+                            child: Text(
+                              'Zero-Knowledge · AES-256',
+                              overflow: TextOverflow.ellipsis,
+                              style: OpenVaultTheme.monoStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w400,
+                                color: ov.onSurfaceVariant,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

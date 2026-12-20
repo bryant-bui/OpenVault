@@ -94,7 +94,8 @@ class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
       return ui.ImageFilter.blur(sigmaX: 2.88, sigmaY: 2.88);
     }
     final tint = widget.color;
-    const accent = Color(0xFF2454E8);
+    // Neutral grey rim — no blue/accent border on the nav.
+    const accent = Color(0xFF8A9199);
     final pr = MediaQuery.devicePixelRatioOf(context);
     final shader = program.fragmentShader()
       // Indices 0-1 are u_size, set by the engine to the bound
@@ -122,12 +123,36 @@ class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
     final ov = context.ov;
     final radius = BorderRadius.circular(OvRadius.full);
     if (!widget.refract) {
-      return CustomPaint(
-        foregroundPainter: _LiquidGlassRimPainter(isDark: ov.isDark),
-        child: Container(
-          padding: widget.padding,
-          decoration: BoxDecoration(color: widget.color, borderRadius: radius),
-          child: widget.child,
+      // Active pill: clear liquid glass — translucent white over a
+      // backdrop blur with a specular sheen and rim, never a solid
+      // blue/accent fill (Bùi 2026-12-20). Icon/label carry accent.
+      return ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+          child: CustomPaint(
+            foregroundPainter: _LiquidGlassRimPainter(
+              isDark: ov.isDark,
+              accent: const Color(0xFF8A9199),
+            ),
+            child: Container(
+              padding: widget.padding,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  stops: const [0.0, 0.45, 1.0],
+                  colors: [
+                    Colors.white.withValues(alpha: ov.isDark ? 0.22 : 0.55),
+                    widget.color,
+                    Colors.white.withValues(alpha: ov.isDark ? 0.06 : 0.18),
+                  ],
+                ),
+              ),
+              child: widget.child,
+            ),
+          ),
         ),
       );
     }
@@ -156,9 +181,7 @@ class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
                     stops: const [0.0, 0.45, 1.0],
                     colors: [
                       Color.alphaBlend(
-                        Colors.white.withValues(
-                          alpha: ov.isDark ? 0.10 : 0.35,
-                        ),
+                        Colors.white.withValues(alpha: ov.isDark ? 0.10 : 0.35),
                         widget.color,
                       ),
                       widget.color,
@@ -211,6 +234,7 @@ class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
                 child: CustomPaint(
                   foregroundPainter: _LiquidGlassRimPainter(
                     isDark: ov.isDark,
+                    accent: const Color(0xFF8A9199),
                   ),
                   child: content,
                 ),
@@ -221,8 +245,9 @@ class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
 }
 
 class _LiquidGlassRimPainter extends CustomPainter {
-  const _LiquidGlassRimPainter({required this.isDark});
+  const _LiquidGlassRimPainter({required this.isDark, required this.accent});
   final bool isDark;
+  final Color accent;
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
@@ -237,9 +262,11 @@ class _LiquidGlassRimPainter extends CustomPainter {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         stops: const [0.0, 0.5, 1.0],
-        colors: isDark
-            ? const [Color(0x80FFFFFF), Color(0x1CFFFFFF), Color(0x5293A9F7)]
-            : const [Color(0xEBFFFFFF), Color(0x45FFFFFF), Color(0x594169E1)],
+        colors: [
+          Colors.white.withValues(alpha: isDark ? 0.50 : 0.92),
+          Colors.white.withValues(alpha: isDark ? 0.11 : 0.27),
+          accent.withValues(alpha: isDark ? 0.32 : 0.35),
+        ],
       ).createShader(rect);
     canvas.drawRRect(rrect, rimPaint);
     final innerPaint = Paint()
@@ -256,7 +283,8 @@ class _LiquidGlassRimPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LiquidGlassRimPainter old) => old.isDark != isDark;
+  bool shouldRepaint(_LiquidGlassRimPainter old) =>
+      old.isDark != isDark || old.accent != accent;
 }
 
 /// Compose `spring(dampingRatio, stiffness)` equivalent (legacy nav
@@ -324,15 +352,16 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
 }
 
 class _LegacyNavColors {
+  /// Neutral grey nav background, independent of accent colour.
   static Color pillBg(bool dark) =>
-      dark ? const Color(0x4020242F) : const Color(0x73FFFFFF);
+      dark ? const Color(0x40272A2E) : const Color(0x8CE8EAED);
+
+  /// Grey glass tint for the active pill — no blue/accent fill
+  /// or border; icon/label still carry the accent.
   static Color active(bool dark) =>
-      dark ? const Color(0xA62F3543) : const Color(0xE6DCE4FD);
-  static Color activeFg(bool dark) =>
-      dark ? Colors.white : const Color(0xFF3559C6);
+      dark ? const Color(0x33B8BDC4) : const Color(0x73D9DDE2);
   static Color inactive(bool dark) =>
       dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
-  static const addFg = Color(0xFF4169E1);
 }
 
 class OpenVaultFloatingPillNavBar extends StatefulWidget {
@@ -625,7 +654,7 @@ class _OpenVaultFloatingPillNavBarState
                   child: Icon(
                     Symbols.add,
                     size: isNarrow ? 26.0 : 30.0,
-                    color: _LegacyNavColors.addFg,
+                    color: ov.primaryContainer,
                   ),
                 ),
               ),
@@ -762,7 +791,7 @@ class _OpenVaultFloatingPillNavBarState
                     fill: active ? 1.0 : 0.0,
                     color: Color.lerp(
                       _LegacyNavColors.inactive(ov.isDark),
-                      _LegacyNavColors.activeFg(ov.isDark),
+                      ov.primaryContainer,
                       iconT.clamp(0.0, 1.0),
                     ),
                   ),
@@ -792,7 +821,7 @@ class _OpenVaultFloatingPillNavBarState
                               fontFamily: OpenVaultTheme.sansFontFamily,
                               fontSize: isNarrow ? 14.0 : 17.0,
                               fontWeight: FontWeight.w600,
-                              color: _LegacyNavColors.activeFg(ov.isDark),
+                              color: ov.primaryContainer,
                             ),
                           ),
                         ],

@@ -2247,6 +2247,62 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeTapTheChartForDetails => 'Tap the chart for details';
 
   @override
+  String get homeChartTotalScore => 'Total score';
+
+  @override
+  String get homeChartNeedsAction => 'Issues to fix';
+
+  @override
+  String get homeChartPeriodWeek => 'Week';
+
+  @override
+  String get homeChartPeriodMonth => 'Month';
+
+  @override
+  String get homeChartPeriodQuarter => 'Quarter';
+
+  @override
+  String get homeChartPeriodYear => 'Year';
+
+  @override
+  String homeChartWeekLabel(int week, int year) {
+    return 'Week $week/$year';
+  }
+
+  @override
+  String homeChartQuarterLabel(int quarter, int year) {
+    return 'Quarter $quarter/$year';
+  }
+
+  @override
+  String homeChartYearLabel(int year) {
+    return 'Year $year';
+  }
+
+  @override
+  String homeChartMonthYear(int month, int year) {
+    return 'Month $month/$year';
+  }
+
+  @override
+  String homeChartScoreIssues(String score, int issues) {
+    return 'Total score $score · $issues issues to fix';
+  }
+
+  @override
+  String get homeChartHistoryStartsThisMonth => 'History starts this month';
+
+  @override
+  String homeChartMonthLabel(int month, int year) {
+    return 'Month $month/$year';
+  }
+
+  @override
+  String homeChartYearTimeline(int year) {
+    return 'Monthly security score · $year';
+  }
+
+  @override
   String get homeBack => 'Back';
 
   @override
@@ -3606,6 +3662,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusRecentPDFs => 'Recent PDFs';
 
   @override
+  String get vaultPlusOfflineRecovery => 'Offline recovery';
+
+  @override
   String get vaultPlusRecoverVault => 'Recover Vault+';
 
   @override
@@ -3622,6 +3681,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusRegenerateKey => 'Regenerate key';
 
   @override
+  String get vaultPlusRecoveryKeyAlreadyExists =>
+      'This account already has a Recovery Key';
+
+  @override
+  String get vaultPlusRecoveryKeyAlreadyExistsBody =>
+      'For security the app does not store the key in plain text, so it cannot be shown again. Use the copy you saved.';
+
+  @override
+  String get vaultPlusRegenerateKeyConfirmTitle => 'Regenerate Recovery Key?';
+
+  @override
+  String get vaultPlusRegenerateKeyConfirmBody =>
+      'The old key will stop working. Only regenerate if you lost the old key and are ready to save the new one.';
+
+  @override
   String get vaultPlusRemoveFavorite => 'Remove favorite';
 
   @override
@@ -3635,6 +3709,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusResetVault => 'Reset Vault+';
+
+  @override
+  String get vaultPlusResetVaultSubtitle =>
+      'Delete all data to create a new safe';
 
   @override
   String get vaultPlusRoot => 'Root';
@@ -4600,6 +4678,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSwipeToLock => 'Swipe to lock';
 
   @override
+  String get homeAvatarSettingsTip => 'Tap your avatar to open Settings';
+
+  @override
   String get homeServerStorage => 'Server storage';
 
   @override
@@ -4694,4 +4775,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusEnterMasterPasswordDots => 'Enter master password...';
+
+  @override
+  String settingsDeviceCount(int count) {
+    return '$count devices';
+  }
+
+  @override
+  String settingsDeviceSessions(int count) {
+    return '$count sessions';
+  }
+
+  @override
+  String settingsDeviceSince(String date) {
+    return 'Since $date';
+  }
+
+  @override
+  String settingsDeviceLastActive(String date) {
+    return 'Active $date';
+  }
+
+  @override
+  String get settingsDeviceActiveNow => 'Active now';
 }

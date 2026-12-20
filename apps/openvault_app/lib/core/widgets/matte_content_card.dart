@@ -31,7 +31,7 @@ class MatteContentCard extends StatelessWidget {
         borderRadius: radius,
         boxShadow: [
           BoxShadow(
-            color: ov.secondary.withValues(alpha: 0.12),
+            color: ov.shadow(0.12),
             blurRadius: 34,
             offset: const Offset(0, 16),
           ),
@@ -86,7 +86,7 @@ class PatternedRoyalHeroBanner extends StatelessWidget {
           color: ov.primary,
           boxShadow: [
             BoxShadow(
-              color: ov.primaryContainer.withValues(alpha: 0.36),
+              color: ov.shadow(0.18),
               blurRadius: 36,
               offset: const Offset(0, 16),
             ),

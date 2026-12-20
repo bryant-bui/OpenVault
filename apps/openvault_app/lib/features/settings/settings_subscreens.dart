@@ -151,7 +151,10 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
   final GlobalKey _pillKey = GlobalKey();
   bool _menuOpen = false;
 
-  Future<void> _openMenu() async {
+  // [menuContext] sits under the transparent-splash Theme in build,
+  // so menu rows get no grey hover/splash (Bùi 2026-12-20).
+  Future<void> _openMenu(BuildContext menuContext) async {
+    final context = menuContext;
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
     final pillBox = _pillKey.currentContext?.findRenderObject() as RenderBox?;
@@ -170,31 +173,55 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
       context: context,
       color: ov.surfaceContainerLowest,
       surfaceTintColor: Colors.transparent,
-      elevation: 8,
-      shadowColor: ov.onSurface.withValues(alpha: 0.22),
+      // Stronger elevation plus a hairline edge on every side:
+      // Material shadow falls mostly downward, so the top edge
+      // needs the border to separate from content behind
+      // (Bùi 2026-12-20).
+      elevation: 24,
+      shadowColor: ov.shadow(0.42),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(OvRadius.standard),
+        side: BorderSide(color: ov.outlineVariant.withValues(alpha: 0.65)),
       ),
-      constraints: const BoxConstraints(minWidth: 220, maxWidth: 300),
+      // At most 5 rows visible (5 x 48 + 4 dividers + top menu
+      // padding); longer lists scroll inside the menu instead of
+      // covering the whole screen (Bùi 2026-12-20).
+      constraints: const BoxConstraints(
+        minWidth: 220,
+        maxWidth: 300,
+        maxHeight: 252,
+      ),
       position: RelativeRect.fromRect(
         Rect.fromLTRB(
           pillRect.right - 220,
-          pillRect.bottom + OvSpacing.gutterXs,
+          pillRect.bottom + OvSpacing.gutterSm,
           pillRect.right,
-          pillRect.bottom + OvSpacing.gutterXs,
+          pillRect.bottom + OvSpacing.gutterSm,
         ),
         Offset.zero & overlayBox.size,
       ),
       items: [
         for (final (index, opt) in widget.options.indexed) ...[
           if (index > 0)
-            PopupMenuDivider(
+            PopupMenuItem<T>(
+              enabled: false,
               height: 1,
-              color: ov.outlineVariant.withValues(alpha: 0.45),
+              padding: EdgeInsets.zero,
+              child: Divider(
+                height: 1,
+                indent: 16,
+                endIndent: 16,
+                color: ov.outlineVariant.withValues(alpha: 0.4),
+              ),
             ),
           PopupMenuItem<T>(
             value: opt.value,
+            height: 48,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             enabled: !widget.disabledValues.contains(opt.value),
+            // No leading icon in dropdown rows outside the
+            // Watchtower chart filter (Bùi 2026-12-20); the row
+            // icon badge stays on the settings row itself.
             child: Row(
               children: [
                 Expanded(
@@ -218,14 +245,6 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                     style: textTheme.labelSmall?.copyWith(
                       color: ov.onSurfaceVariant,
                     ),
-                  )
-                else
-                  Icon(
-                    Symbols.check,
-                    size: 18,
-                    color: opt.value == widget.selectedValue
-                        ? ov.primary
-                        : Colors.transparent,
                   ),
               ],
             ),
@@ -251,65 +270,78 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
         )
         .label;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: _openMenu,
-        hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
-          ),
-          child: Row(
-            children: [
-              _BIconBadge(icon: widget.icon, color: widget.iconColor),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Text(
-                  widget.title,
-                  style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
-                ),
+    return Theme(
+      data: Theme.of(context).copyWith(
+        splashColor: Colors.transparent,
+        highlightColor: Colors.transparent,
+        hoverColor: Colors.transparent,
+      ),
+      child: Builder(
+        builder: (menuContext) => Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _openMenu(menuContext),
+            hoverColor: Colors.transparent,
+            splashColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterLg,
+                vertical: OvSpacing.gutterMd,
               ),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Container(
-                key: _pillKey,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: OvSpacing.gutterMd,
-                  vertical: OvSpacing.gutterXs,
-                ),
-                decoration: BoxDecoration(
-                  color: ov.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(OvRadius.full),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        currentLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.primary,
+              child: Row(
+                children: [
+                  _BIconBadge(icon: widget.icon, color: widget.iconColor),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: OvSpacing.gutterMd),
+                  Container(
+                    key: _pillKey,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterMd,
+                      vertical: OvSpacing.gutterXs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            currentLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: ov.primary,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: OvSpacing.gutterXs),
+                        AnimatedRotation(
+                          turns: _menuOpen ? 0.5 : 0,
+                          duration: OvMotion.stateChange,
+                          curve: OvMotion.stateChangeCurve,
+                          child: Icon(
+                            Symbols.expand_more,
+                            size: 18,
+                            color: ov.primary,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: OvSpacing.gutterXs),
-                    AnimatedRotation(
-                      turns: _menuOpen ? 0.5 : 0,
-                      duration: OvMotion.stateChange,
-                      curve: OvMotion.stateChangeCurve,
-                      child: Icon(
-                        Symbols.expand_more,
-                        size: 18,
-                        color: ov.primary,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

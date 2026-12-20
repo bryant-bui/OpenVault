@@ -275,7 +275,7 @@ class _CustomizeHomeSheetBodyState
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         boxShadow: [
           BoxShadow(
-            color: ov.secondary.withValues(alpha: 0.28),
+            color: ov.shadow(0.18),
             blurRadius: 48,
             offset: const Offset(0, -18),
           ),
@@ -330,7 +330,7 @@ class _CustomizeHomeSheetBodyState
                           shape: BoxShape.circle,
                           boxShadow: [
                             BoxShadow(
-                              color: ov.secondary.withValues(alpha: 0.14),
+                              color: ov.shadow(0.14),
                               blurRadius: 32,
                               offset: const Offset(0, 14),
                             ),
@@ -386,9 +386,7 @@ class _CustomizeHomeSheetBodyState
                           borderRadius: BorderRadius.circular(OvRadius.full),
                           boxShadow: [
                             BoxShadow(
-                              color: ov.primaryContainer.withValues(
-                                alpha: 0.45,
-                              ),
+                              color: ov.shadow(0.22),
                               blurRadius: 28,
                               offset: const Offset(0, 12),
                             ),
@@ -461,7 +459,7 @@ class _CustomizeHomeSheetBodyState
                   borderRadius: BorderRadius.circular(OvRadius.xl),
                   boxShadow: [
                     BoxShadow(
-                      color: ov.secondary.withValues(alpha: 0.14),
+                      color: ov.shadow(0.14),
                       blurRadius: 32,
                       offset: const Offset(0, 14),
                     ),
