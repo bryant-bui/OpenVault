@@ -177,7 +177,9 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                     shrinkWrap: true,
                     padding: const EdgeInsets.only(bottom: OvSpacing.gutterMd),
                     itemCount: widget.options.length,
-                    separatorBuilder: (_, _) => const OvSheetDivider(),
+                    separatorBuilder: (_, _) => OvSheetDivider(
+                      indent: widget.optionIcons.isEmpty ? 16 : 52,
+                    ),
                     itemBuilder: (context, index) {
                       final opt = widget.options[index];
                       final disabled = widget.disabledValues.contains(
@@ -189,6 +191,7 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                         title: opt.label,
                         selected: selected,
                         enabled: !disabled,
+                        showCheck: !disabled,
                         trailing: disabled && widget.disabledSuffix != null
                             ? Text(
                                 widget.disabledSuffix!,

@@ -18,7 +18,7 @@ void main() {
 
     ovSheetPresentationProgress.value = 1;
     await tester.pump();
-    expect(OvSheetUnderlayEffect.targetScale, inInclusiveRange(0.93, 0.95));
+    expect(OvSheetUnderlayEffect.targetScale, closeTo(0.928, 0.0001));
     expect(OvSheetUnderlayEffect.blurSigma, lessThanOrEqualTo(2));
     expect(OvSheetUnderlayEffect.dimAlpha, lessThanOrEqualTo(0.08));
     final filtered = tester.widget<ImageFiltered>(find.byType(ImageFiltered));
@@ -211,5 +211,61 @@ void main() {
       tester.getRect(find.text('Light')).left,
       closeTo(tester.getRect(find.text('Dark')).left, 0.01),
     );
+  });
+
+  testWidgets('icon-less selector rows align text, divider and check', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OpenVaultTheme.light(),
+        home: const Scaffold(
+          body: OvSheetInnerCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                OvSheetOptionRow(title: 'Tiếng Việt', selected: true),
+                OvSheetDivider(indent: 16),
+                OvSheetOptionRow(
+                  title: 'Français',
+                  enabled: false,
+                  showCheck: false,
+                  trailing: Text('Sắp có'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final cardRect = tester.getRect(find.byType(OvSheetInnerCard));
+    expect(
+      tester.getRect(find.text('Tiếng Việt')).left,
+      closeTo(cardRect.left + 28, 0.01),
+    );
+    expect(
+      tester.getRect(find.text('Français')).left,
+      closeTo(cardRect.left + 28, 0.01),
+    );
+    final divider = tester.widget<Divider>(find.byType(Divider));
+    expect(divider.indent, 16);
+    expect(divider.color!.a, greaterThan(0.6));
+    final check = find.byIcon(Symbols.check);
+    expect(check, findsOneWidget);
+    expect(tester.getRect(check).right, greaterThan(cardRect.right - 32));
+    final circle = tester.widget<Container>(
+      find.ancestor(of: check, matching: find.byType(Container)).first,
+    );
+    expect((circle.decoration! as BoxDecoration).shape, BoxShape.circle);
+    final selectedMaterial = tester.widget<Material>(
+      find
+          .ancestor(
+            of: find.text('Tiếng Việt'),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(selectedMaterial.color, Colors.transparent);
   });
 }

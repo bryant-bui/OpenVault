@@ -113,16 +113,19 @@ Future<bool> confirmSettingsAction(
   return confirmed == true;
 }
 
-/// Flat Stitch input for settings dialogs/sheets: matte fill, no boxy outline.
+/// White rounded input for settings dialogs/sheets. Inside the grey
+/// inner sheet card this stays clearly separated in Light Mode and
+/// uses the raised dark surface in Dark Mode; no boxy outline.
 InputDecoration ovSettingsInputDecoration(
   BuildContext context, {
   String? labelText,
   String? hintText,
   String? errorText,
+  bool whiteFill = false,
 }) {
   final ov = context.ov;
   final border = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(OvRadius.md),
+    borderRadius: BorderRadius.circular(OvRadius.lg),
     borderSide: BorderSide.none,
   );
   return InputDecoration(
@@ -130,14 +133,16 @@ InputDecoration ovSettingsInputDecoration(
     hintText: hintText,
     errorText: errorText,
     filled: true,
-    fillColor: ov.surfaceContainerLow.withValues(alpha: 0.65),
+    fillColor: whiteFill ? ov.surfaceContainerLowest : ov.surfaceContainerLow,
     border: border,
     enabledBorder: border,
     focusedBorder: border,
+    isDense: false,
     contentPadding: const EdgeInsets.symmetric(
-      horizontal: OvSpacing.gutterMd,
-      vertical: OvSpacing.gutterSm,
+      horizontal: OvSpacing.gutterLg,
+      vertical: OvSpacing.gutterLg,
     ),
+    suffixIconConstraints: const BoxConstraints(minWidth: 48, minHeight: 48),
   );
 }
 
@@ -245,53 +250,6 @@ class _OvEntranceState extends State<_OvEntrance>
         ),
         child: widget.child,
       ),
-    );
-  }
-}
-
-/// Flush-sheet header (Stitch 004 sheets): icon tile, title, close button.
-/// The sheet itself is flush to the screen edges/bottom with top-only
-/// radius via the app bottom-sheet theme.
-class _SettingsSheetHeader extends StatelessWidget {
-  const _SettingsSheetHeader({required this.icon, required this.title});
-
-  final IconData icon;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    // Stitch 004 sheet chips: key amber, verified_user emerald, devices sky.
-    final (chipBg, chipFg) = switch (icon) {
-      Symbols.key => (OvStitchIcon.amberBg, OvStitchIcon.amberFg),
-      Symbols.verified_user => (OvStitchIcon.emeraldBg, OvStitchIcon.emeraldFg),
-      Symbols.devices => (OvStitchIcon.skyBg, OvStitchIcon.skyFg),
-      _ => (ov.accentSoft, ov.primary),
-    };
-    return Row(
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(color: chipBg, shape: BoxShape.circle),
-          alignment: Alignment.center,
-          child: Icon(icon, size: 19, color: chipFg),
-        ),
-        const SizedBox(width: OvSpacing.gutterMd),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 2,
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-        ),
-        const SizedBox(width: OvSpacing.gutterSm),
-        ItemGlassCircleButton(
-          icon: Symbols.close,
-          iconSize: 19,
-          onTap: () => Navigator.of(context).pop(),
-        ),
-      ],
     );
   }
 }
@@ -915,7 +873,7 @@ class SettingsHubScreen extends ConsumerWidget {
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
-                          color: ov.primaryContainer,
+                          color: ov.onSurface,
                           shape: BoxShape.circle,
                         ),
                         alignment: Alignment.center,
@@ -1466,6 +1424,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
               badgeColor: ov.success,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
+                title: l10n.settingsChangeMasterPassword,
                 isScrollControlled: true,
                 // Flush to the edges (theme sheet shape/width);
                 // useSafeArea would lift it off the bottom edge.
@@ -1483,6 +1442,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
               badgeColor: hasKey ? ov.success : ov.error,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
+                title: l10n.settingsRecoveryKey,
                 isScrollControlled: true,
                 useSafeArea: false,
                 builder: (_) => const _RecoveryKeySheet(),
@@ -1498,6 +1458,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
               badgeColor: ov.success,
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
+                title: l10n.settingsSignedInDevices,
                 isScrollControlled: true,
                 useSafeArea: false,
                 builder: (_) => const _DevicesSheet(),
@@ -1854,19 +1815,24 @@ class _ChangeMasterPasswordSheetState
       textInputAction: textInputAction,
       autocorrect: false,
       enableSuggestions: false,
-      decoration: ovSettingsInputDecoration(context, hintText: label).copyWith(
-        hintStyle: Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: ov.onSurfaceVariant),
-        suffixIcon: IconButton(
-          tooltip: visible ? l10n.settingsHide : l10n.settingsReveal,
-          icon: Icon(
-            visible ? Symbols.visibility_off : Symbols.visibility,
-            size: 20,
-            color: ov.onSurfaceVariant,
+      decoration:
+          ovSettingsInputDecoration(
+            context,
+            hintText: label,
+            whiteFill: true,
+          ).copyWith(
+            hintStyle: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(color: ov.onSurfaceVariant),
+            suffixIcon: IconButton(
+              tooltip: visible ? l10n.settingsHide : l10n.settingsReveal,
+              icon: Icon(
+                visible ? Symbols.visibility_off : Symbols.visibility,
+                size: 20,
+                color: ov.onSurfaceVariant,
+              ),
+              onPressed: onToggleVisible,
+            ),
           ),
-          onPressed: onToggleVisible,
-        ),
-      ),
     );
   }
 
@@ -1889,11 +1855,6 @@ class _ChangeMasterPasswordSheetState
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SettingsSheetHeader(
-              icon: Symbols.key,
-              title: l10n.settingsChangeMasterPassword,
-            ),
-            const SizedBox(height: OvSpacing.gutterMd),
             _passwordField(
               label: l10n.settingsCurrentPassword,
               controller: _curCtrl,
@@ -1984,9 +1945,9 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
         OvSpacing.gutterLg,
-        OvSpacing.pageMargin,
+        OvSpacing.gutterLg,
+        OvSpacing.gutterLg,
         OvSpacing.gutterXl +
             MediaQuery.viewInsetsOf(context).bottom +
             MediaQuery.viewPaddingOf(context).bottom,
@@ -1996,11 +1957,6 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SettingsSheetHeader(
-              icon: Symbols.verified_user,
-              title: l10n.settingsRecoveryKey,
-            ),
-            const SizedBox(height: OvSpacing.gutterSm),
             Text(
               l10n.settingsUseThisKeyToRecoverYourVaultIf,
               style: Theme.of(context).textTheme.bodySmall
@@ -2029,7 +1985,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
               Container(
                 padding: const EdgeInsets.all(OvSpacing.gutterLg),
                 decoration: BoxDecoration(
-                  color: ov.surfaceContainerLow,
+                  color: ov.surfaceContainerLowest,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
                 child: Text(
@@ -2042,7 +1998,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
               Container(
                 padding: const EdgeInsets.all(OvSpacing.gutterMd),
                 decoration: BoxDecoration(
-                  color: ov.accentSoft,
+                  color: ov.surfaceContainerLowest,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
                 child: SelectableText(
@@ -2062,7 +2018,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                   final revealBtn = OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       side: BorderSide.none,
-                      backgroundColor: ov.surfaceContainerLow,
+                      backgroundColor: ov.surfaceContainerLowest,
                     ),
                     onPressed: () => setState(() => _revealed = !_revealed),
                     icon: Icon(
@@ -2119,7 +2075,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 side: BorderSide.none,
-                backgroundColor: ov.surfaceContainerLow,
+                backgroundColor: ov.surfaceContainerLowest,
               ),
               onPressed: () async {
                 if (hasKey) {
@@ -2240,9 +2196,9 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
         OvSpacing.gutterLg,
-        OvSpacing.pageMargin,
+        OvSpacing.gutterLg,
+        OvSpacing.gutterLg,
         OvSpacing.gutterXl +
             MediaQuery.viewInsetsOf(context).bottom +
             MediaQuery.viewPaddingOf(context).bottom,
@@ -2252,10 +2208,6 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SettingsSheetHeader(
-              icon: Symbols.devices,
-              title: l10n.settingsSignedInDevices,
-            ),
             if (!_loading && devices.isNotEmpty) ...[
               const SizedBox(height: OvSpacing.gutterXs),
               Text(
@@ -2299,7 +2251,7 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                   child: Container(
                     padding: const EdgeInsets.all(OvSpacing.gutterMd),
                     decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
+                      color: ov.surfaceContainerLowest,
                       borderRadius: BorderRadius.circular(OvRadius.md),
                     ),
                     child: Row(
@@ -2332,7 +2284,7 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                                   Flexible(
                                     child: Text(
                                       dev.deviceLabel,
-                                      maxLines: 1,
+                                      maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: Theme.of(context)
                                           .textTheme
@@ -2367,7 +2319,7 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                               ),
                               Text(
                                 _deviceSubtitle(dev, l10n),
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(color: ov.onSurfaceVariant),
@@ -2377,6 +2329,13 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                         ),
                         if (!dev.isCurrent)
                           TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterSm,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
                             onPressed: () async {
                               final ok = await confirmSettingsAction(
                                 context,
@@ -2409,7 +2368,7 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
               OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   side: BorderSide.none,
-                  backgroundColor: ov.surfaceContainerLow,
+                  backgroundColor: ov.surfaceContainerLowest,
                 ),
                 onPressed: () async {
                   final ok = await confirmSettingsAction(

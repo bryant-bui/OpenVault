@@ -508,8 +508,8 @@ class OvSheetUnderlayEffect extends StatelessWidget {
   const OvSheetUnderlayEffect({super.key, required this.child});
 
   /// Clearly visible iOS-like page shrink, with only a light blur/dim.
-  static const double targetScale = 0.94;
-  static const double translateY = 14;
+  static const double targetScale = 0.928;
+  static const double translateY = 17;
   static const double cornerRadius = 32;
   static const double blurSigma = 2;
   static const double dimAlpha = 0.08;
@@ -628,8 +628,8 @@ class OvSheetTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return SizedBox(
-      height: 56,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -639,7 +639,7 @@ class OvSheetTitle extends StatelessWidget {
               header: true,
               child: Text(
                 title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -659,7 +659,11 @@ class OvSheetTitle extends StatelessWidget {
 
 /// Divider between selector rows, aligned to the row text column.
 class OvSheetDivider extends StatelessWidget {
-  const OvSheetDivider({super.key});
+  const OvSheetDivider({super.key, this.indent = 52});
+
+  /// Aligns with the row text column: 52 with a leading icon,
+  /// 16 for icon-less rows such as the language picker.
+  final double indent;
 
   @override
   Widget build(BuildContext context) {
@@ -667,9 +671,9 @@ class OvSheetDivider extends StatelessWidget {
     return Divider(
       height: 1,
       thickness: 1,
-      indent: 52,
+      indent: indent,
       endIndent: 16,
-      color: ov.outlineVariant.withValues(alpha: 0.45),
+      color: ov.outlineVariant.withValues(alpha: 0.65),
     );
   }
 }
@@ -712,13 +716,9 @@ class OvSheetOptionRow extends StatelessWidget {
         ? ov.onSurfaceVariant
         : destructive
         ? ov.error
-        : selected
-        ? ov.primary
         : ov.onSurface;
     return Material(
-      color: selected
-          ? ov.primaryContainer.withValues(alpha: 0.16)
-          : Colors.transparent,
+      color: Colors.transparent,
       child: InkWell(
         onTap: enabled ? onTap : null,
         child: ConstrainedBox(
@@ -727,17 +727,15 @@ class OvSheetOptionRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Row(
               children: [
-                SizedBox(
-                  width: 24,
-                  child: Center(
-                    child:
-                        leading ??
-                        (icon == null
-                            ? const SizedBox.shrink()
-                            : Icon(icon, size: 22, color: foreground)),
+                if (leading != null || icon != null) ...[
+                  SizedBox(
+                    width: 24,
+                    child: Center(
+                      child: leading ?? Icon(icon, size: 22, color: foreground),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
+                  const SizedBox(width: 12),
+                ],
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -773,10 +771,18 @@ class OvSheetOptionRow extends StatelessWidget {
                     child: selected
                         ? Align(
                             alignment: Alignment.centerRight,
-                            child: Icon(
-                              Symbols.check,
-                              size: 22,
-                              color: ov.primary,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: ov.primary,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Symbols.check,
+                                size: 16,
+                                color: ov.onPrimary,
+                              ),
                             ),
                           )
                         : const SizedBox.shrink(),

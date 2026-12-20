@@ -286,6 +286,111 @@ class AuthNotifier extends Notifier<AuthState> {
   OpenVaultApiClient? _api;
   Future<void>? _loadPrefsFuture;
 
+  // A display-name/username edit is optimistic locally, but the
+  // authoritative copy lives in the encrypted hidden profile cipher.
+  // This marker survives an app kill/offline period and stops a later
+  // full sync from applying the older server profile over the edit
+  // before the encrypted outbox entry has landed.
+  static const _pendingProfileKey = 'ov_profile_pending_v1';
+  String? _pendingProfileIdentity;
+  String? _pendingProfileQueuedAt;
+  final Set<String> _pendingProfileFields = {};
+
+  String get _profileIdentity =>
+      '${state.serverUrl.trim()}|${state.email.trim().toLowerCase()}';
+  bool get hasPendingProfileSync =>
+      _pendingProfileIdentity == _profileIdentity &&
+      _pendingProfileFields.isNotEmpty;
+  Set<String> get pendingProfileFields =>
+      Set.unmodifiable(_pendingProfileFields);
+  String? get pendingProfileQueuedAt => _pendingProfileQueuedAt;
+
+  Future<void> _markProfilePending(String field) async {
+    if (!isRemoteServerUrl(state.serverUrl) ||
+        !state.isAuthenticated ||
+        state.email.trim().isEmpty) {
+      return;
+    }
+    _pendingProfileIdentity = _profileIdentity;
+    _pendingProfileFields.add(field);
+    _pendingProfileQueuedAt = DateTime.now().toUtc().toIso8601String();
+    final identity = _pendingProfileIdentity;
+    final queuedAt = _pendingProfileQueuedAt;
+    final fields = _pendingProfileFields.toList(growable: false);
+    await _savePref(
+      (p) => p.setString(
+        _pendingProfileKey,
+        jsonEncode({
+          'identity': identity,
+          'queuedAt': queuedAt,
+          'fields': fields,
+        }),
+      ),
+    );
+  }
+
+  Future<void> markProfileSynced(String? queuedAt) async {
+    // A newer edit made while this entry was in flight must stay
+    // pending; only the exact/older queued edit is cleared.
+    if (queuedAt != null &&
+        _pendingProfileQueuedAt != null &&
+        _pendingProfileQueuedAt!.compareTo(queuedAt) > 0) {
+      return;
+    }
+    _pendingProfileIdentity = null;
+    _pendingProfileQueuedAt = null;
+    _pendingProfileFields.clear();
+    await _savePref((p) => p.remove(_pendingProfileKey));
+  }
+
+  /// Restores profile values from a still-queued encrypted outbox
+  /// entry after restart, before that entry flushes.
+  Future<void> restorePendingProfile({
+    String? avatarBase64,
+    String? displayName,
+    String? username,
+    required Set<String> fields,
+    String? queuedAt,
+  }) async {
+    _pendingProfileIdentity = _profileIdentity;
+    _pendingProfileFields
+      ..clear()
+      ..addAll(fields.isEmpty ? const {'displayName'} : fields);
+    _pendingProfileQueuedAt =
+        queuedAt ?? DateTime.now().toUtc().toIso8601String();
+    state = state.copyWith(
+      avatarBase64: avatarBase64?.trim(),
+      clearAvatar: avatarBase64 != null && avatarBase64.trim().isEmpty,
+      displayName: displayName?.trim() ?? state.displayName,
+      username: username?.trim() ?? state.username,
+    );
+    await _savePref((p) async {
+      if (avatarBase64 != null && avatarBase64.trim().isNotEmpty) {
+        await p.setString('ov_account_avatar', avatarBase64.trim());
+      } else if (avatarBase64 != null) {
+        await p.remove('ov_account_avatar');
+      }
+      if (displayName != null) {
+        await p.setString('ov_display_name', displayName.trim());
+      }
+      if (username != null) {
+        if (username.trim().isEmpty) {
+          await p.remove('ov_username');
+        } else {
+          await p.setString('ov_username', username.trim());
+        }
+      }
+      await p.setString(
+        _pendingProfileKey,
+        jsonEncode({
+          'identity': _pendingProfileIdentity,
+          'queuedAt': _pendingProfileQueuedAt,
+          'fields': _pendingProfileFields.toList(growable: false),
+        }),
+      );
+    });
+  }
+
   @override
   AuthState build() {
     _loadPrefsFuture = _loadPrefs();
@@ -346,6 +451,26 @@ class AuthNotifier extends Notifier<AuthState> {
         autoLockMinutes: prefs.getInt('ov_autolock_minutes') ?? 5,
         appIcon: appIcon,
       );
+      try {
+        final rawPending = prefs.getString(_pendingProfileKey);
+        if (rawPending != null && rawPending.isNotEmpty) {
+          final decoded = jsonDecode(rawPending);
+          if (decoded is Map &&
+              decoded['identity']?.toString() == _profileIdentity) {
+            _pendingProfileIdentity = _profileIdentity;
+            _pendingProfileQueuedAt = decoded['queuedAt']?.toString();
+            final fields = decoded['fields'];
+            if (fields is List) {
+              _pendingProfileFields.addAll(
+                fields.map((e) => e.toString()).where((e) => e.isNotEmpty),
+              );
+            }
+            if (_pendingProfileFields.isEmpty) {
+              _pendingProfileFields.add('displayName');
+            }
+          }
+        }
+      } catch (_) {}
       _api?.setServerUrl(loadedUrl);
       // Heal launcher-alias drift (e.g. reinstall resets the enabled
       // alias to classic while the stored choice says otherwise).
@@ -366,34 +491,39 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   /// Applies avatar/display name synced E2EE via the legacy internal
-  /// profile cipher (`__openvault_profile__`).
+  /// profile cipher (`__openvault_profile__`). A null field means the
+  /// profile cipher does not carry it and the local value is kept;
+  /// an empty string is an explicit synced clear. While a local edit
+  /// is still pending sync, the older server profile must not revert
+  /// it (the original display-name bug).
   Future<void> applySyncedProfile({
     String? avatarBase64,
     String? displayName,
     String? username,
   }) async {
+    if (hasPendingProfileSync) return;
     final avatar = avatarBase64?.trim();
     state = state.copyWith(
       avatarBase64: (avatar != null && avatar.isNotEmpty) ? avatar : null,
-      clearAvatar: avatar == null || avatar.isEmpty,
-      displayName: (displayName != null && displayName.trim().isNotEmpty)
-          ? displayName.trim()
-          : state.displayName,
-      username: (username != null && username.trim().isNotEmpty)
-          ? username.trim()
-          : state.username,
+      clearAvatar: avatar != null && avatar.isEmpty,
+      displayName: displayName?.trim() ?? state.displayName,
+      username: username?.trim() ?? state.username,
     );
     await _savePref((p) async {
       if (avatar != null && avatar.isNotEmpty) {
         await p.setString('ov_account_avatar', avatar);
-      } else {
+      } else if (avatar != null) {
         await p.remove('ov_account_avatar');
       }
-      if (displayName != null && displayName.trim().isNotEmpty) {
+      if (displayName != null) {
         await p.setString('ov_display_name', displayName.trim());
       }
-      if (username != null && username.trim().isNotEmpty) {
-        await p.setString('ov_username', username.trim());
+      if (username != null) {
+        if (username.trim().isEmpty) {
+          await p.remove('ov_username');
+        } else {
+          await p.setString('ov_username', username.trim());
+        }
       }
     });
   }
@@ -1119,6 +1249,10 @@ class AuthNotifier extends Notifier<AuthState> {
     final trimmed = name.trim();
     state = state.copyWith(displayName: trimmed);
     await _savePref((p) => p.setString('ov_display_name', trimmed));
+    await _markProfilePending('displayName');
+    // Optimistic: queue the encrypted profile update and let it
+    // flush/retry in the background; Save never waits on network.
+    unawaited(ref.read(vaultStateProvider.notifier).queueProfileSync());
   }
 
   /// Stores the account username (chosen at registration; editable on
@@ -1133,6 +1267,8 @@ class AuthNotifier extends Notifier<AuthState> {
         await p.setString('ov_username', trimmed);
       }
     });
+    await _markProfilePending('username');
+    unawaited(ref.read(vaultStateProvider.notifier).queueProfileSync());
   }
 
   /// Verifies the user's master password off the UI thread.
@@ -1515,10 +1651,14 @@ class AuthNotifier extends Notifier<AuthState> {
     ref.read(vaultStateProvider.notifier).clearRecentSearches();
     await ref.read(vaultStateProvider.notifier).clearWatchtowerScanState();
     ref.read(appSettingsProvider.notifier).clearLocalBackups();
+    _pendingProfileIdentity = null;
+    _pendingProfileQueuedAt = null;
+    _pendingProfileFields.clear();
     state = state.copyWith(
       email: '',
       username: '',
       displayName: '',
+      clearAvatar: true,
       clearRecoveryKit: true,
       isAuthenticated: false,
       isUnlocked: false,
@@ -1529,6 +1669,8 @@ class AuthNotifier extends Notifier<AuthState> {
       await p.remove('ov_email');
       await p.remove('ov_username');
       await p.remove('ov_display_name');
+      await p.remove('ov_account_avatar');
+      await p.remove(_pendingProfileKey);
       await p.remove('ov_password_hint');
     });
   }
@@ -1619,6 +1761,106 @@ List<Map<String, dynamic>> coalesceItemOutboxEntry(
     ];
   }
   return [...entries, merged];
+}
+
+/// Hidden E2EE account-profile cipher. It is never shown as a vault
+/// item; it carries avatar + display name + username between devices.
+bool isOpenVaultProfileItem(VaultItem item) =>
+    item.name == '__openvault_profile__' ||
+    item.customFields.any(
+      (f) => f.name == '_ov_account_avatar' || f.name == '_ov_account_profile',
+    );
+
+({String? avatarBase64, String? displayName, String? username})
+openVaultProfileValues(VaultItem item) {
+  String? field(String name) {
+    for (final f in item.customFields) {
+      if (f.name == name) return f.value;
+    }
+    return null;
+  }
+
+  String? displayName;
+  String? username;
+  final profileJson = field('_ov_account_profile');
+  if (profileJson != null && profileJson.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(profileJson);
+      if (decoded is Map) {
+        displayName = decoded['displayName']?.toString();
+        username = decoded['username']?.toString();
+      }
+    } catch (_) {}
+  }
+  return (
+    avatarBase64: field('_ov_account_avatar'),
+    displayName: displayName,
+    username: username,
+  );
+}
+
+/// Builds the next profile cipher. When [onlyFields] is given and an
+/// existing cipher is present, only those fields are replaced, so a
+/// display-name edit cannot overwrite a newer avatar/username from
+/// another device. Unknown profile-JSON keys and custom fields are
+/// preserved.
+VaultItem buildOpenVaultProfileItem({
+  VaultItem? existing,
+  required String id,
+  String? avatarBase64,
+  String? displayName,
+  String? username,
+  Set<String>? onlyFields,
+}) {
+  final current = existing == null
+      ? (avatarBase64: null, displayName: null, username: null)
+      : openVaultProfileValues(existing);
+  bool take(String field) =>
+      existing == null || onlyFields == null || onlyFields.contains(field);
+  final nextAvatar = take('avatar') ? avatarBase64 : current.avatarBase64;
+  final nextDisplay = take('displayName')
+      ? (displayName ?? '')
+      : (current.displayName ?? displayName ?? '');
+  final nextUsername = take('username')
+      ? (username ?? '')
+      : (current.username ?? username ?? '');
+
+  final profile = <String, dynamic>{};
+  final oldJson = existing?.fieldValue('_ov_account_profile');
+  if (oldJson != null && oldJson.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(oldJson);
+      if (decoded is Map) {
+        profile.addAll(decoded.map((k, v) => MapEntry(k.toString(), v)));
+      }
+    } catch (_) {}
+  }
+  profile['displayName'] = nextDisplay;
+  profile['username'] = nextUsername;
+
+  final fields = <VaultCustomField>[
+    for (final f in existing?.customFields ?? const <VaultCustomField>[])
+      if (f.name != '_ov_account_avatar' && f.name != '_ov_account_profile') f,
+    if (nextAvatar != null)
+      VaultCustomField(name: '_ov_account_avatar', value: nextAvatar),
+    VaultCustomField(name: '_ov_account_profile', value: jsonEncode(profile)),
+  ];
+  final base =
+      existing ??
+      VaultItem(
+        id: id,
+        kind: VaultItemKind.secureNote,
+        name: '__openvault_profile__',
+      );
+  return base.copyWith(
+    id: id,
+    kind: VaultItemKind.secureNote,
+    name: '__openvault_profile__',
+    clearFolder: true,
+    favorite: false,
+    customFields: fields,
+    clearDeletedDate: true,
+  );
 }
 
 class VaultState {
@@ -1714,6 +1956,13 @@ class VaultNotifier extends Notifier<VaultState> {
   final _rng = Random.secure();
   bool _isDemoSeeded = false;
   bool _defaultFoldersEnsured = false;
+
+  // Hidden profile cipher retained outside state.items so a name edit
+  // updates the same server cipher instead of creating duplicates or
+  // being reverted by the next full sync. [_profileSyncKnown] is
+  // false until a full sync/cache load proves whether it exists.
+  VaultItem? _profileItem;
+  bool _profileSyncKnown = false;
 
   /// Canonical default folders, synced with Home quick-filter tabs.
   /// Aliases are matched (case-insensitive) so existing server folders
@@ -1916,6 +2165,8 @@ class VaultNotifier extends Notifier<VaultState> {
   void clearVault() {
     _isDemoSeeded = false;
     _defaultFoldersEnsured = false;
+    _profileItem = null;
+    _profileSyncKnown = false;
     _breachedItemIds.clear();
     _breachedItemIdHashes.clear();
     _phishingItemIds.clear();
@@ -3052,6 +3303,13 @@ class VaultNotifier extends Notifier<VaultState> {
               'deletedDate': item.deletedDate,
             },
         ],
+        if (_profileItem != null)
+          'profileCipher': {
+            ...encryptVaultItem(_profileItem!, userKey),
+            'id': _profileItem!.id,
+            'revisionDate': _profileItem!.revisionDate,
+            'deletedDate': _profileItem!.deletedDate,
+          },
       };
       final file = await _vaultCacheFile();
       await file.writeAsString(jsonEncode(payload), flush: true);
@@ -3082,6 +3340,22 @@ class VaultNotifier extends Notifier<VaultState> {
         try {
           items.add(
             decryptVaultItem(Map<String, dynamic>.from(raw as Map), userKey),
+          );
+        } catch (_) {}
+      }
+      final rawProfile = payload['profileCipher'];
+      if (rawProfile is Map) {
+        try {
+          _profileItem = decryptVaultItem(
+            Map<String, dynamic>.from(rawProfile),
+            userKey,
+          );
+          _profileSyncKnown = true;
+          final values = openVaultProfileValues(_profileItem!);
+          await auth.applySyncedProfile(
+            avatarBase64: values.avatarBase64,
+            displayName: values.displayName,
+            username: values.username,
           );
         } catch (_) {}
       }
@@ -3194,48 +3468,46 @@ class VaultNotifier extends Notifier<VaultState> {
         nextItems = itemMap.values.toList(growable: false);
       }
 
-      // Legacy E2EE profile sync: avatar + display name live in a hidden
-      // secure-note cipher, not Gravatar/server profile.
-      bool isProfileItem(VaultItem i) =>
-          i.name == '__openvault_profile__' ||
-          i.customFields.any(
-            (f) =>
-                f.name == '_ov_account_avatar' ||
-                f.name == '_ov_account_profile',
+      // Legacy E2EE profile sync: avatar + display name live in a
+      // hidden secure-note cipher, not Gravatar/server profile. A
+      // pending local edit (marker and/or encrypted outbox entry)
+      // wins over the older server copy until it lands; otherwise a
+      // full sync after restart reverted the edited display name.
+      if (isDelta &&
+          _profileItem != null &&
+          (payload['hardDeletedCipherIds'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .contains(_profileItem!.id)) {
+        _profileItem = null;
+        _profileSyncKnown = true;
+      }
+      final profileCandidates = <VaultItem>[
+        ...nextItems.where(isOpenVaultProfileItem),
+        if (isDelta &&
+            _profileItem != null &&
+            !nextItems.any((i) => i.id == _profileItem!.id))
+          _profileItem!,
+      ]..sort((a, b) => (b.revisionDate ?? '').compareTo(a.revisionDate ?? ''));
+      final queuedEntries = await _loadItemOutbox();
+      final hasQueuedProfile = queuedEntries.any((e) => e['profile'] == true);
+      if (profileCandidates.isNotEmpty) {
+        _profileItem = profileCandidates.first;
+        _profileSyncKnown = true;
+        _itemServerRevisionDates[_profileItem!.id] = _profileItem!.revisionDate;
+        if (!auth.hasPendingProfileSync && !hasQueuedProfile) {
+          final values = openVaultProfileValues(_profileItem!);
+          await auth.applySyncedProfile(
+            avatarBase64: values.avatarBase64,
+            displayName: values.displayName,
+            username: values.username,
           );
-      final profileItems = nextItems.where(isProfileItem).toList()
-        ..sort(
-          (a, b) => (b.revisionDate ?? '').compareTo(a.revisionDate ?? ''),
-        );
-      if (profileItems.isNotEmpty) {
-        final p = profileItems.first;
-        String? field(String n) {
-          for (final f in p.customFields) {
-            if (f.name == n) return f.value;
-          }
-          return null;
         }
-
-        String? syncedName;
-        String? syncedUsername;
-        final profileJson = field('_ov_account_profile');
-        if (profileJson != null && profileJson.trim().isNotEmpty) {
-          try {
-            final decoded = jsonDecode(profileJson);
-            if (decoded is Map) {
-              syncedName = decoded['displayName']?.toString();
-              syncedUsername = decoded['username']?.toString();
-            }
-          } catch (_) {}
-        }
-        await auth.applySyncedProfile(
-          avatarBase64: field('_ov_account_avatar'),
-          displayName: syncedName,
-          username: syncedUsername,
-        );
+      } else if (!isDelta) {
+        _profileItem = null;
+        _profileSyncKnown = true;
       }
       nextItems = nextItems
-          .where((i) => !isProfileItem(i))
+          .where((i) => !isOpenVaultProfileItem(i))
           .toList(growable: false);
 
       final now = DateTime.now();
@@ -3256,6 +3528,9 @@ class VaultNotifier extends Notifier<VaultState> {
       // Queued optimistic edits (offline/app-kill) overlay the synced
       // state and flush in the background.
       unawaited(_restorePendingItemOutbox(userKey));
+      if (auth.hasPendingProfileSync && !hasQueuedProfile) {
+        unawaited(queueProfileSync());
+      }
       // Keep the signed-in device count current without waiting for
       // the user to open Account > Devices.
       unawaited(refreshDevices(reportStatus: false));
@@ -3326,6 +3601,52 @@ class VaultNotifier extends Notifier<VaultState> {
       } catch (_) {}
     });
     return _itemOutboxWriteChain;
+  }
+
+  /// Queues the current account profile (display name/username, with
+  /// avatar preserved) as an encrypted hidden-cipher update. Returns
+  /// after the durable outbox write; network flush/retry is
+  /// background. If sync has not yet proved whether a profile cipher
+  /// exists, the pending marker makes the next sync queue it then.
+  Future<void> queueProfileSync() async {
+    final auth = ref.read(authStateProvider.notifier);
+    final authState = ref.read(authStateProvider);
+    if (!isRemoteServerUrl(authState.serverUrl) ||
+        !authState.isAuthenticated ||
+        auth.userKeyB64 == null ||
+        !auth.hasPendingProfileSync) {
+      return;
+    }
+    if (!_profileSyncKnown && _profileItem == null) return;
+    final existing = _profileItem;
+    final local = buildOpenVaultProfileItem(
+      existing: existing,
+      id: existing?.id ?? _newUuid(),
+      avatarBase64: authState.avatarBase64,
+      displayName: authState.displayName,
+      username: authState.username,
+      onlyFields: auth.pendingProfileFields,
+    );
+    _profileItem = local;
+    _profileSyncKnown = true;
+    final encrypted = encryptVaultItem(local, auth.userKeyB64!);
+    if (existing == null) encrypted['id'] = local.id;
+    state = state.copyWith(
+      pendingSyncItemIds: {...state.pendingSyncItemIds, local.id},
+      syncStatus: 'Pending sync',
+    );
+    await _enqueueItemOutbox({
+      'localId': local.id,
+      'isCreate': existing == null,
+      'expectedRevisionDate':
+          _itemServerRevisionDates[local.id] ?? existing?.revisionDate,
+      'encrypted': encrypted,
+      'queuedAt': DateTime.now().toUtc().toIso8601String(),
+      'profile': true,
+      'profileFields': auth.pendingProfileFields.toList(growable: false),
+      'profileQueuedAt': auth.pendingProfileQueuedAt,
+    });
+    unawaited(flushItemOutbox());
   }
 
   /// Saves [draft] locally right away and queues the encrypted change
@@ -3517,7 +3838,16 @@ class VaultNotifier extends Notifier<VaultState> {
                     : e,
           ];
           await _persistItemOutbox(entries);
-          if (!newerQueued) {
+          if (entry['profile'] == true) {
+            _profileSyncKnown = true;
+            if (!newerQueued) {
+              _profileItem = saved;
+              await auth.markProfileSynced(
+                entry['profileQueuedAt']?.toString(),
+              );
+              unawaited(_persistEncryptedVaultCache());
+            }
+          } else if (!newerQueued) {
             final list = List<VaultItem>.from(state.items);
             final idx = list.indexWhere(
               (i) => i.id == localId || i.id == saved.id,
@@ -3531,10 +3861,48 @@ class VaultNotifier extends Notifier<VaultState> {
             syncAutofillSnapshot();
           }
         } on SyncConflictException catch (e) {
+          final serverItem = decryptVaultItem(e.serverCipher, auth.userKeyB64!);
+          if (entry['profile'] == true) {
+            // Profile conflict: rebase only the fields edited here
+            // onto the newest server profile (avatar/other fields
+            // from another device survive), then retry in background.
+            final authState = ref.read(authStateProvider);
+            final fields = auth.pendingProfileFields.isEmpty
+                ? const {'displayName'}
+                : auth.pendingProfileFields;
+            final merged = buildOpenVaultProfileItem(
+              existing: serverItem,
+              id: serverItem.id,
+              avatarBase64: authState.avatarBase64,
+              displayName: authState.displayName,
+              username: authState.username,
+              onlyFields: fields,
+            );
+            _profileItem = merged;
+            _profileSyncKnown = true;
+            _itemServerRevisionDates[merged.id] = e.serverRevisionDate;
+            entries = [
+              for (final x in await _loadItemOutbox())
+                if (x['localId'].toString() != localId) x,
+              {
+                'localId': merged.id,
+                'isCreate': false,
+                'expectedRevisionDate': e.serverRevisionDate,
+                'encrypted': encryptVaultItem(merged, auth.userKeyB64!),
+                'queuedAt': DateTime.now().toUtc().toIso8601String(),
+                'profile': true,
+                'profileFields': fields.toList(growable: false),
+                'profileQueuedAt': auth.pendingProfileQueuedAt,
+              },
+            ];
+            await _persistItemOutbox(entries);
+            _flushItemOutboxAgain = true;
+            state = state.copyWith(syncStatus: 'Pending sync');
+            continue;
+          }
           // Never overwrite newer server data: drop the queued entry
           // (retrying would loop) and surface the existing conflict
           // resolution UI, keeping the local edit visible/pending.
-          final serverItem = decryptVaultItem(e.serverCipher, auth.userKeyB64!);
           final localItem = findById(localId);
           entries = [
             for (final x in await _loadItemOutbox())
@@ -3594,6 +3962,7 @@ class VaultNotifier extends Notifier<VaultState> {
   Future<void> _restorePendingItemOutbox(String userKey) async {
     final entries = await _loadItemOutbox();
     if (entries.isEmpty) return;
+    final auth = ref.read(authStateProvider.notifier);
     var list = List<VaultItem>.from(state.items);
     var folders = List<VaultFolder>.from(state.folders);
     for (final entry in entries) {
@@ -3659,6 +4028,22 @@ class VaultNotifier extends Notifier<VaultState> {
         payload['id'] = entry['localId'];
         payload['revisionDate'] = entry['queuedAt'];
         final item = decryptVaultItem(payload, userKey);
+        if (entry['profile'] == true || isOpenVaultProfileItem(item)) {
+          _profileItem = item;
+          _profileSyncKnown = true;
+          final values = openVaultProfileValues(item);
+          final rawFields = entry['profileFields'];
+          await auth.restorePendingProfile(
+            avatarBase64: values.avatarBase64,
+            displayName: values.displayName,
+            username: values.username,
+            fields: rawFields is List
+                ? rawFields.map((e) => e.toString()).toSet()
+                : const {'displayName'},
+            queuedAt: entry['profileQueuedAt']?.toString(),
+          );
+          continue;
+        }
         final idx = list.indexWhere((i) => i.id == item.id);
         if (idx >= 0) {
           list[idx] = item;
