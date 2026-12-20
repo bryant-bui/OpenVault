@@ -136,6 +136,14 @@ export const safeItemUpdateSchema = z.object({
   favorite: z.boolean().optional(),
 });
 
+/** Replace only the Vault+ recovery-key wrapping (master-password re-auth). */
+export const safeRecoveryKeyUpdateSchema = z.object({
+  masterPasswordHash: z.string().min(16).max(512),
+  recoverySalt: saltB64Schema,
+  recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000),
+  recoveryEncryptedSafeKey: cipherStringSchema,
+});
+
 export const safeResetSchema = z.object({
   masterPasswordHash: z.string().min(16).max(512),
 });

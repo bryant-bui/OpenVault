@@ -600,15 +600,6 @@ class _PasswordGeneratorScreenState
                             ? ov.primaryContainer
                             : Colors.transparent,
                         borderRadius: BorderRadius.circular(OvRadius.full),
-                        boxShadow: _mode == entry.$1
-                            ? [
-                                BoxShadow(
-                                  color: ov.shadow(0.17),
-                                  blurRadius: 12,
-                                  offset: const Offset(0, 4),
-                                ),
-                              ]
-                            : const [],
                       ),
                       child: Material(
                         color: Colors.transparent,
@@ -1242,15 +1233,6 @@ class _PresetChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? ov.primaryContainer : ov.surfaceContainerLow,
           borderRadius: BorderRadius.circular(OvRadius.full),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: ov.shadow(0.17),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : const [],
         ),
         child: Material(
           color: Colors.transparent,
@@ -1412,13 +1394,6 @@ class _OvMiniSwitch extends StatelessWidget {
           decoration: BoxDecoration(
             color: ov.onPrimary,
             shape: BoxShape.circle,
-            boxShadow: [
-              BoxShadow(
-                color: ov.shadow(0.18),
-                blurRadius: 4,
-                offset: const Offset(0, 1),
-              ),
-            ],
           ),
         ),
       ),

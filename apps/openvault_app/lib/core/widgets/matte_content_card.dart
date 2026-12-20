@@ -27,16 +27,7 @@ class MatteContentCard extends StatelessWidget {
         backgroundColor ?? ov.surfaceContainerLowest.withValues(alpha: 0.92);
 
     final box = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.12),
-            blurRadius: 34,
-            offset: const Offset(0, 16),
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(borderRadius: radius),
       child: Material(
         color: fill,
         borderRadius: radius,
@@ -82,16 +73,7 @@ class PatternedRoyalHeroBanner extends StatelessWidget {
     return ClipRRect(
       borderRadius: shape,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: ov.primary,
-          boxShadow: [
-            BoxShadow(
-              color: ov.shadow(0.18),
-              blurRadius: 36,
-              offset: const Offset(0, 16),
-            ),
-          ],
-        ),
+        decoration: BoxDecoration(color: ov.primary),
         child: CustomPaint(
           painter: _HeroPatternPainter(
             dotColor: ov.onPrimary.withValues(alpha: 0.14),

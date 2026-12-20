@@ -18,15 +18,6 @@ import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
 
-List<BoxShadow> _royalOrbShadow(OpenVaultThemeTokens ov) => [
-  BoxShadow(
-    color: ov.shadow(0.22),
-    blurRadius: 32,
-    spreadRadius: -8,
-    offset: const Offset(0, 16),
-  ),
-];
-
 /// 1:1 Stitch Login (`LOGIN.html`) & Register (`REGISTER.html` Opt A).
 class LoginRegisterScreen extends ConsumerStatefulWidget {
   const LoginRegisterScreen({super.key, this.initialRegister = false});
@@ -510,7 +501,6 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                         decoration: BoxDecoration(
                           color: ov.primaryContainer,
                           borderRadius: BorderRadius.circular(OvRadius.xl),
-                          boxShadow: _royalOrbShadow(ov),
                         ),
                         alignment: Alignment.center,
                         child: const OpenVaultVaultEmblem(size: 40),
@@ -606,13 +596,6 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                       borderRadius: BorderRadius.circular(
                                         OvRadius.sm,
                                       ),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: ov.shadow(0.1),
-                                          blurRadius: 6,
-                                          offset: const Offset(0, 2),
-                                        ),
-                                      ],
                                     ),
                                     child: Center(
                                       child: Text(
@@ -1030,20 +1013,11 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                             decoration: BoxDecoration(
                               color: ov.surfaceContainerLowest,
                               shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: ov.shadow(0.16),
-                                  blurRadius: 40,
-                                  spreadRadius: -14,
-                                  offset: const Offset(0, 18),
-                                ),
-                              ],
                             ),
                             child: Container(
                               decoration: BoxDecoration(
                                 color: ov.primaryContainer,
                                 shape: BoxShape.circle,
-                                boxShadow: _royalOrbShadow(ov),
                               ),
                               alignment: Alignment.center,
                               child: OpenVaultVaultEmblem(
@@ -1898,7 +1872,6 @@ class _PrimaryActionButton extends StatelessWidget {
             decoration: BoxDecoration(
               color: ov.primaryContainer,
               borderRadius: BorderRadius.circular(borderRadius),
-              boxShadow: _royalOrbShadow(ov),
             ),
             child: ConstrainedBox(
               constraints: BoxConstraints(

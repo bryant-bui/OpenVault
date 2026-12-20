@@ -561,13 +561,6 @@ class _FlatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tint ?? ov.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.04),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
-          ),
-        ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(OvRadius.xl),

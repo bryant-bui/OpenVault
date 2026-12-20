@@ -440,6 +440,33 @@ describe("OpenVault Backend v2 — Directories, Delta Sync, 409, Devices, Unifie
     expect(statusJson.configured).toBe(true);
     expect(statusJson.recoverySalt).toBe(recoverySalt);
 
+    // Step 1: public KDF params only, no wrapped key leaks
+    const paramsRes = await apiFetch("/api/accounts/recover/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: auth.email }),
+    });
+    expect(paramsRes.status).toBe(200);
+    const paramsJson = (await paramsRes.json()) as {
+      recoverySalt: string;
+      recoveryKdfIterations: number;
+      recoveryEncryptedKey?: string;
+    };
+    expect(paramsJson.recoverySalt).toBe(recoverySalt);
+    expect(paramsJson.recoveryKdfIterations).toBe(600_000);
+    expect(paramsJson.recoveryEncryptedKey).toBeUndefined();
+
+    // Unknown account gets dummy params of the same shape
+    const dummyRes = await apiFetch("/api/accounts/recover/challenge", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "nobody@openvault.test" }),
+    });
+    expect(dummyRes.status).toBe(200);
+    const dummyJson = (await dummyRes.json()) as { recoverySalt: string };
+    expect(dummyJson.recoverySalt.length).toBeGreaterThan(10);
+    expect(dummyJson.recoverySalt).not.toBe(recoverySalt);
+
     // Wrong verifier rejected
     const badChal = await apiFetch("/api/accounts/recover/challenge", {
       method: "POST",

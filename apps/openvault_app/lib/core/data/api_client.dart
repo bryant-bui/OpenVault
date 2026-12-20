@@ -573,24 +573,31 @@ class OpenVaultApiClient {
     );
   }
 
-  Future<Map<String, dynamic>> fetchRecoveryChallenge(String email) {
+  /// Step 1 (no verifier): public recovery KDF salt/iterations only.
+  /// Step 2 (with verifier): the wrapped user key, only if the
+  /// verifier matches. The recovery key itself never leaves the device.
+  Future<Map<String, dynamic>> fetchRecoveryChallenge(
+    String email, {
+    String? recoveryVerifier,
+  }) {
     return _requestJson(
       'POST',
       '/api/accounts/recover/challenge',
       auth: false,
-      body: {'email': email},
+      body: {'email': email, 'recoveryVerifier': ?recoveryVerifier},
     );
   }
 
   Future<Map<String, dynamic>> submitAccountRecovery({
     required String email,
-    required String recoveryVerifierHash,
+    required String recoveryVerifier,
     required String newMasterPasswordHash,
     required String newProtectedUserKey,
     required int kdf,
     required int kdfIterations,
     int? kdfMemory,
     int? kdfParallelism,
+    String? kdfSalt,
   }) {
     return _requestJson(
       'POST',
@@ -598,13 +605,35 @@ class OpenVaultApiClient {
       auth: false,
       body: {
         'email': email,
-        'recoveryVerifierHash': recoveryVerifierHash,
+        'recoveryVerifier': recoveryVerifier,
         'newMasterPasswordHash': newMasterPasswordHash,
-        'newKey': newProtectedUserKey,
+        'key': newProtectedUserKey,
         'kdf': kdf,
         'kdfIterations': kdfIterations,
         'kdfMemory': ?kdfMemory,
         'kdfParallelism': ?kdfParallelism,
+        'kdfSalt': ?kdfSalt,
+      },
+    );
+  }
+
+  /// Persist a regenerated Vault+ recovery-key wrapping on the server.
+  /// Requires the current master-password hash (step-up re-auth); only
+  /// the wrapped safe key + public salt are sent, never the key itself.
+  Future<Map<String, dynamic>> updateSafeRecoveryKey({
+    required String masterPasswordHash,
+    required String recoverySalt,
+    required int recoveryKdfIterations,
+    required String recoveryEncryptedSafeKey,
+  }) {
+    return _requestJson(
+      'PUT',
+      '/api/openvault/safe/recovery-key',
+      body: {
+        'masterPasswordHash': masterPasswordHash,
+        'recoverySalt': recoverySalt,
+        'recoveryKdfIterations': recoveryKdfIterations,
+        'recoveryEncryptedSafeKey': recoveryEncryptedSafeKey,
       },
     );
   }

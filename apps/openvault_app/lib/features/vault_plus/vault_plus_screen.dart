@@ -46,7 +46,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   // storage block, scan/lock circles and filter pills collapse,
   // so results get the space. Stays on while a query is present.
   bool _searchMode = false;
-  bool _showTour = false;
   String? _setupError;
 
   @override
@@ -163,13 +162,15 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
     final safe = ref.watch(vaultPlusStateProvider);
-    return _buildContent(ov, l10n, safe);
+    final auth = ref.watch(authStateProvider);
+    return _buildContent(ov, l10n, safe, auth);
   }
 
   Widget _buildContent(
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
     VaultPlusState safe,
+    AuthState auth,
   ) {
     if (!safe.isConfigured) {
       // Config check runs in the background.
@@ -199,7 +200,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
       return _buildUnlockView(ov, l10n, safe);
     }
 
-    return _buildStorageView(ov, l10n, safe);
+    return _buildStorageView(ov, l10n, safe, auth);
   }
 
   // ---- Group 13 (Stitch 102-106, 101, 036, 037) shared pieces ----
@@ -1430,13 +1431,6 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                     alpha: 0.85,
                                   ),
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.shadow(0.1),
-                                    blurRadius: 24,
-                                    offset: const Offset(0, 10),
-                                  ),
-                                ],
                               ),
                               child: Container(
                                 decoration: BoxDecoration(
@@ -1711,6 +1705,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
     VaultPlusState safe,
+    AuthState auth,
   ) {
     final textTheme = Theme.of(context).textTheme;
     final vi = l10n.localeName.startsWith('vi');
@@ -2504,20 +2499,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                                           .w600,
                                                                   color: Colors
                                                                       .white,
-                                                                ).copyWith(
-                                                                  shadows: [
-                                                                    Shadow(
-                                                                      color: Colors
-                                                                          .black
-                                                                          .withValues(
-                                                                            alpha:
-                                                                                0.40,
-                                                                          ),
-                                                                      blurRadius:
-                                                                          4,
-                                                                    ),
-                                                                  ],
-                                                                ),
+                                                                ).copyWith(),
                                                           ),
                                                         ),
                                                       ],
@@ -2557,6 +2539,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 Tooltip(
                                   message: l10n.vaultPlusCaptureCamera,
                                   child: Material(
+                                    key: TourTargets.key('vp-ram-camera'),
                                     color: ov.primaryContainer,
                                     shape: const CircleBorder(),
                                     child: InkWell(
@@ -2582,6 +2565,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 Tooltip(
                                   message: l10n.vaultPlusLockVaultPlus,
                                   child: Material(
+                                    key: TourTargets.key('vp-autolock'),
                                     color: ov.primaryContainer,
                                     shape: const CircleBorder(),
                                     child: InkWell(
@@ -2650,6 +2634,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               IgnorePointer(
                                 ignoring: _searchMode,
                                 child: SingleChildScrollView(
+                                  key: TourTargets.key('vp-filter-view'),
                                   scrollDirection: Axis.horizontal,
                                   child: Row(
                                     children: [
@@ -2990,11 +2975,13 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               ],
             ),
           ),
-          if (_showTour)
+          if (!auth.vaultPlusTourSeen)
             TourCoachmarkOverlay(
               steps: OpenVaultTourSpecs.vaultPlusTour(l10n),
-              onComplete: () => setState(() => _showTour = false),
-              onSkip: () => setState(() => _showTour = false),
+              onComplete: () =>
+                  ref.read(authStateProvider.notifier).markVaultPlusTourSeen(),
+              onSkip: () =>
+                  ref.read(authStateProvider.notifier).markVaultPlusTourSeen(),
             ),
         ],
       ),

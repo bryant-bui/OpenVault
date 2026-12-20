@@ -778,7 +778,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not change the icon. Please try again.';
 
   @override
-  String get settingsAppearance => 'Appearance';
+  String get settingsAppearance => 'Theme';
 
   @override
   String settingsAutoClearSensitiveDataAfterS(int seconds) {
@@ -1389,7 +1389,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM =>
-      'Capture IDs and passports straight into encrypted RAM—the photo never lands in your phone gallery.';
+      'Capture IDs and passports; the app auto-detects corners, lets you drag them, then straightens the page. Photos stay in temporary memory, never in your gallery.';
 
   @override
   String get tourContextFilters => 'Context Filters';
@@ -1412,18 +1412,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourGroupItemsIntoFoldersWithCreateOrTap =>
-      'Group items into Folders with + Create, or tap the + button below to add from 20+ item types.';
+      'Switch to the Vault tab to group items into folders, or tap + to add a new item.';
 
   @override
   String get tourItemsVaultVaultSafe => 'Items Vault & Vault+ Safe';
 
   @override
   String get tourQuicklyCopyPinnedAccountsAnd2FACodesRight =>
-      'Quickly copy pinned accounts and 2FA codes right from the home screen.';
+      'Tap to quickly copy pinned accounts and 2FA codes right from Home.';
 
   @override
   String get tourQuicklyFilterAccountsByWorkPersonalFinanceOr =>
-      'Quickly filter accounts by Work, Personal, Finance, or Needs Attention.';
+      'Quickly filter by Overview, Work, Personal, Finance, or Folder.';
 
   @override
   String get tourRAMOnlyPrivateCamera => 'RAM-Only Private Camera';
@@ -1432,19 +1432,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tourSafetyScoreWatchtower => 'Safety Score & Watchtower';
 
   @override
-  String get tourSearchSwipeRight => 'Search & Swipe Right';
+  String get tourSearchSwipeRight => 'Quick Search';
 
   @override
-  String get tourSwipeLeftForAccountAutofill =>
-      'Swipe Left for Account & Autofill';
+  String get tourSwipeLeftForAccountAutofill => 'Avatar, Settings & Quick Lock';
 
   @override
   String get tourSwipeLeftToOpenYourProfileEnableAutofill =>
-      'Swipe left to open your profile, enable Autofill, and save your Recovery Key.';
+      'Tap your avatar at the top right to open Settings and enable Autofill. Swipe the avatar right to lock the vault instantly.';
 
   @override
   String get tourSwipeRightOrTapTheSearchBarTo =>
-      'Swipe right or tap the search bar to look up items, generate passwords, and scan 2FA QR codes.';
+      'Tap the search bar to look items up; the keyboard opens right away. The key button creates a password, the QR icon scans 2FA codes.';
 
   @override
   String get tourSwitchQuicklyBetweenTheRegularItemVaultAnd =>
@@ -1452,14 +1451,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourTapCustomizeToPinFrequentGroupsSwipeThe =>
-      'Tap Customize to pin frequent groups; swipe the cards to preview card counts and 2FA.';
+      'Tap Customize at the bottom of Home to reorder or show/hide widgets. Tap a whole Recent or Frequent row to collapse or expand it.';
 
   @override
-  String get tourTapOrHoldForQuickMenu => 'Tap or Hold + for Quick Menu';
+  String get tourTapOrHoldForQuickMenu => 'Tap + to Add';
 
   @override
   String get tourTapToAddANewItemHoldFor =>
-      'Tap + to add a new item; hold for 1 second to open filters, the generator, and QR scanning.';
+      'Tap the + button at the bottom right to add a new item. While Vault+ is unlocked, + adds a document to the safe.';
 
   @override
   String get tourTapToCaptureWithTheRAMCameraPick =>
@@ -1467,11 +1466,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourTapToCheckWeakOrReusedPasswordsAnd =>
-      'Tap to check weak or reused passwords and breach alerts.';
+      'Tap the chart to see your score by Week, Month, Quarter, or Year; tap an alert tile to open Watchtower for weak, reused, or breached passwords.';
 
   @override
   String get tourVaultLocksAgainWhenTheCountdownEndsTap =>
-      'Vault+ locks again when the countdown ends. Tap Lock anytime to close the safe, or open Settings to change the master passphrase.';
+      'Vault+ locks again after the wait set in Vault+ Settings. Tap the lock icon on the storage card to lock it now.';
 
   @override
   String get itemAddField => 'Add field';
@@ -4798,4 +4797,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsDeviceActiveNow => 'Active now';
+
+  @override
+  String get settingsMadeWithLoveByBryantBui => 'Made with ❤️ by Bryant Bui';
+
+  @override
+  String get settingsContactSupport => 'Contact & Support';
+
+  @override
+  String get settingsSourceCode => 'Source Code';
+
+  @override
+  String get settingsBuyMeCoffee => 'Buy me a coffee';
 }

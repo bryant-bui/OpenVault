@@ -26,7 +26,14 @@ class DocumentCorners {
 }
 
 const List<double> _fallbackCorners = [
-  0.08, 0.08, 0.92, 0.08, 0.92, 0.92, 0.08, 0.92,
+  0.08,
+  0.08,
+  0.92,
+  0.08,
+  0.92,
+  0.92,
+  0.08,
+  0.92,
 ];
 
 /// Minimal 2D point used internally (dart:ui Offset is not a plain
@@ -38,7 +45,8 @@ class _Pt {
   _Pt operator -(_Pt other) => _Pt(x - other.x, y - other.y);
   double get distance => math.sqrt(x * x + y * y);
   @override
-  bool operator ==(Object other) => other is _Pt && other.x == x && other.y == y;
+  bool operator ==(Object other) =>
+      other is _Pt && other.x == x && other.y == y;
   @override
   int get hashCode => Object.hash(x, y);
 }
@@ -50,7 +58,10 @@ DocumentCorners detectDocumentCorners(Uint8List jpegBytes) {
   try {
     final decoded = img.decodeJpg(jpegBytes);
     if (decoded == null) {
-      return const DocumentCorners(corners: _fallbackCorners, aspectRatio: 3 / 4);
+      return const DocumentCorners(
+        corners: _fallbackCorners,
+        aspectRatio: 3 / 4,
+      );
     }
     final upright = img.bakeOrientation(decoded);
     final aspect = upright.width / upright.height;
@@ -60,7 +71,10 @@ DocumentCorners detectDocumentCorners(Uint8List jpegBytes) {
       interpolation: img.Interpolation.average,
     );
     final corners = _detectOnSmall(small);
-    return DocumentCorners(corners: corners ?? _fallbackCorners, aspectRatio: aspect);
+    return DocumentCorners(
+      corners: corners ?? _fallbackCorners,
+      aspectRatio: aspect,
+    );
   } catch (_) {
     return const DocumentCorners(corners: _fallbackCorners, aspectRatio: 3 / 4);
   }
@@ -89,11 +103,19 @@ List<double>? _detectOnSmall(img.Image image) {
     for (var x = 1; x < w - 1; x++) {
       final i = y * w + x;
       final gx =
-          -gray[i - w - 1] - 2 * gray[i - 1] - gray[i + w - 1] +
-          gray[i - w + 1] + 2 * gray[i + 1] + gray[i + w + 1];
+          -gray[i - w - 1] -
+          2 * gray[i - 1] -
+          gray[i + w - 1] +
+          gray[i - w + 1] +
+          2 * gray[i + 1] +
+          gray[i + w + 1];
       final gy =
-          -gray[i - w - 1] - 2 * gray[i - w] - gray[i - w + 1] +
-          gray[i + w - 1] + 2 * gray[i + w] + gray[i + w + 1];
+          -gray[i - w - 1] -
+          2 * gray[i - w] -
+          gray[i - w + 1] +
+          gray[i + w - 1] +
+          2 * gray[i + w] +
+          gray[i + w + 1];
       final m = math.sqrt(gx * gx + gy * gy);
       mag[i] = m;
       if (m > maxMag) maxMag = m;
@@ -139,7 +161,9 @@ List<double>? _detectOnSmall(img.Image image) {
     extreme((p) => p.x - p.y, maximize: false), // bottom-left
   ];
   if (!_isPlausibleQuad(corners)) return null;
-  return [for (final c in corners) ...[c.x, c.y]];
+  return [
+    for (final c in corners) ...[c.x, c.y],
+  ];
 }
 
 Float64List _boxBlur(Float64List src, int w, int h) {
@@ -276,8 +300,10 @@ Uint8List? warpDocumentToRectangle((Uint8List, List<double>) args) {
     for (var y = 0; y < outH; y++) {
       for (var x = 0; x < outW; x++) {
         final denom = homography[6] * x + homography[7] * y + 1;
-        final sx = (homography[0] * x + homography[1] * y + homography[2]) / denom;
-        final sy = (homography[3] * x + homography[4] * y + homography[5]) / denom;
+        final sx =
+            (homography[0] * x + homography[1] * y + homography[2]) / denom;
+        final sy =
+            (homography[3] * x + homography[4] * y + homography[5]) / denom;
         final pixel = _sampleBilinear(src, sx, sy);
         out.setPixelRgb(x, y, pixel.$1, pixel.$2, pixel.$3);
       }
@@ -296,10 +322,10 @@ Uint8List? warpDocumentToRectangle((Uint8List, List<double>) args) {
   final fx = (x - x0).clamp(0.0, 1.0);
   final fy = (y - y0).clamp(0.0, 1.0);
   int channel(num Function(img.Pixel) pick) {
-    final top = pick(src.getPixel(x0, y0)) * (1 - fx) +
-        pick(src.getPixel(x1, y0)) * fx;
-    final bottom = pick(src.getPixel(x0, y1)) * (1 - fx) +
-        pick(src.getPixel(x1, y1)) * fx;
+    final top =
+        pick(src.getPixel(x0, y0)) * (1 - fx) + pick(src.getPixel(x1, y0)) * fx;
+    final bottom =
+        pick(src.getPixel(x0, y1)) * (1 - fx) + pick(src.getPixel(x1, y1)) * fx;
     return (top * (1 - fy) + bottom * fy).round().clamp(0, 255);
   }
 

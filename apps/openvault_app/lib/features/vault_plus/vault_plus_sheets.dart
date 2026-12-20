@@ -1857,7 +1857,9 @@ class _RamCameraPageState extends State<_RamCameraPage>
     setState(() => _warping = true);
     final warped = await compute(warpDocumentToRectangle, (
       shot,
-      [for (final c in corners) ...[c.dx, c.dy]],
+      [
+        for (final c in corners) ...[c.dx, c.dy],
+      ],
     ));
     if (!mounted) return;
     setState(() => _warping = false);
@@ -2031,7 +2033,11 @@ class _RamCameraPageState extends State<_RamCameraPage>
                 right: 24,
                 bottom: 12,
                 child: Text(
-                  _t(context, 'Đưa tài liệu vào khung — chụp xong app tự nhận diện góc', 'Frame the document — corners are detected after capture'),
+                  _t(
+                    context,
+                    'Đưa tài liệu vào khung — chụp xong app tự nhận diện góc',
+                    'Frame the document — corners are detected after capture',
+                  ),
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
@@ -2176,10 +2182,7 @@ class _RamCameraPageState extends State<_RamCameraPage>
                                   borderRadius: BorderRadius.circular(
                                     OvRadius.lg,
                                   ),
-                                  child: Image.memory(
-                                    shot,
-                                    fit: BoxFit.fill,
-                                  ),
+                                  child: Image.memory(shot, fit: BoxFit.fill),
                                 ),
                               ),
                               Positioned.fill(

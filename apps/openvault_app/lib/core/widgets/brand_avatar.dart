@@ -208,13 +208,6 @@ class OpenVaultBrandCrest extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.28),
         color: ov.primary,
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.16),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       child: Icon(
         Symbols.shield_lock,
@@ -249,13 +242,6 @@ class OpenVaultKeyholeDial extends StatelessWidget {
           color: ov.primaryContainer.withValues(alpha: 0.24),
           width: 2,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.11),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
       ),
       child: AnimatedRotation(
         turns: unlocked ? 0.25 : 0.0,

@@ -18,6 +18,7 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/matte_content_card.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/syntax_password_text.dart';
+import '../../core/widgets/tour_coachmark_overlay.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'home_customize_sheet.dart';
@@ -130,6 +131,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   String? _copiedFavItemId;
   bool _totpCopied = false;
   bool _avatarSettingsTipDismissed = false;
+  bool _avatarSettingsTipPending = false;
   bool _homePrefsLoaded = false;
 
   Timer? _totpTicker;
@@ -181,8 +183,16 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         }
         _avatarSettingsTipDismissed =
             prefs.getBool('ov_home_avatar_settings_tip_seen') ?? false;
+        _avatarSettingsTipPending =
+            prefs.getBool('ov_home_avatar_settings_tip_pending') ?? false;
         _homePrefsLoaded = true;
       });
+      if (!ref.read(authStateProvider).mobileTourSeen &&
+          !_avatarSettingsTipDismissed &&
+          !_avatarSettingsTipPending) {
+        _avatarSettingsTipPending = true;
+        await prefs.setBool('ov_home_avatar_settings_tip_pending', true);
+      }
     } catch (_) {}
   }
 
@@ -242,10 +252,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     if (_avatarSettingsTipDismissed) return;
     setState(() => _avatarSettingsTipDismissed = true);
     SharedPreferences.getInstance()
-        .then(
-          (prefs) => prefs.setBool('ov_home_avatar_settings_tip_seen', true),
-        )
-        .catchError((_) => false);
+        .then((prefs) async {
+          await prefs.setBool('ov_home_avatar_settings_tip_seen', true);
+          await prefs.setBool('ov_home_avatar_settings_tip_pending', false);
+        })
+        .catchError((_) => null);
   }
 
   String? _totpCodeFor(VaultItem? item) {
@@ -1630,6 +1641,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                       ],
                     ),
                     Material(
+                      key: TourTargets.key('account-autofill-swipe-left'),
                       color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
                       borderRadius: BorderRadius.circular(OvRadius.full),
                       elevation: 0,
@@ -1798,7 +1810,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 // or dismissed; existing accounts that already saw
                 // the mobile tour never see it (Bùi 2026-12-20).
                 if (_homePrefsLoaded &&
-                    !auth.mobileTourSeen &&
+                    auth.mobileTourSeen &&
+                    _avatarSettingsTipPending &&
                     !_avatarSettingsTipDismissed) ...[
                   const SizedBox(height: OvSpacing.gutterSm),
                   Align(
@@ -1820,8 +1833,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         Material(
                           color: ov.primary,
                           borderRadius: BorderRadius.circular(14),
-                          elevation: 12,
-                          shadowColor: ov.shadow(0.28),
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
                           child: InkWell(
                             borderRadius: BorderRadius.circular(14),
                             onTap: () {
@@ -1897,92 +1910,110 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
           OvEntrance(
             key: const ValueKey('home-entrance-filter'),
             index: 1,
-            child: SingleChildScrollView(
-              key: const Key('home-context-tabs'),
-              scrollDirection: Axis.horizontal,
-              clipBehavior: Clip.hardEdge,
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  for (var idx = 0; idx < 4; idx++) ...[
-                    if (idx > 0) const SizedBox(width: OvSpacing.gutterSm),
-                    Builder(
-                      builder: (context) {
-                        final tab = _HomeContextTab.values[idx];
-                        final selected = _contextTab == tab;
-                        return Material(
-                          color: selected
-                              ? ov.primaryContainer
-                              : ov.surfaceContainerLowest.withValues(
-                                  alpha: 0.78,
-                                ),
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                            onTap: () => _selectContextTab(tab),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterLg,
-                                vertical: OvSpacing.gutterSm,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                _contextTabLabel(tab, l10n),
-                                style: Theme.of(context).textTheme.labelLarge
-                                    ?.copyWith(
-                                      color: selected
-                                          ? ov.onPrimary
-                                          : ov.onSurfaceVariant,
+            child: TourTarget(
+              id: 'folders-add-item',
+              child: TourTarget(
+                id: 'context-filters',
+                child: SingleChildScrollView(
+                  key: const Key('home-context-tabs'),
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.hardEdge,
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    children: [
+                      for (var idx = 0; idx < 4; idx++) ...[
+                        if (idx > 0) const SizedBox(width: OvSpacing.gutterSm),
+                        Builder(
+                          builder: (context) {
+                            final tab = _HomeContextTab.values[idx];
+                            final selected = _contextTab == tab;
+                            return Material(
+                              color: selected
+                                  ? ov.primaryContainer
+                                  : ov.surfaceContainerLowest.withValues(
+                                      alpha: 0.78,
                                     ),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
                               ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                  for (final folder in extraFolders) ...[
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Builder(
-                      builder: (context) {
-                        final selected =
-                            _contextTab == _HomeContextTab.folder &&
-                            _selectedFolderId == folder.id;
-                        return Material(
-                          color: selected
-                              ? ov.primaryContainer
-                              : ov.surfaceContainerLowest.withValues(
-                                  alpha: 0.78,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
                                 ),
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                            onTap: () => _selectContextTab(
-                              _HomeContextTab.folder,
-                              folderId: folder.id,
-                            ),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterLg,
-                                vertical: OvSpacing.gutterSm,
+                                onTap: () => _selectContextTab(tab),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: OvSpacing.gutterLg,
+                                    vertical: OvSpacing.gutterSm,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _contextTabLabel(tab, l10n),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: selected
+                                              ? ov.onPrimary
+                                              : ov.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ),
                               ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                folder.name,
-                                style: Theme.of(context).textTheme.labelLarge
-                                    ?.copyWith(
-                                      color: selected
-                                          ? ov.onPrimary
-                                          : ov.onSurfaceVariant,
+                            );
+                          },
+                        ),
+                      ],
+                      for (final folder in extraFolders) ...[
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Builder(
+                          builder: (context) {
+                            final selected =
+                                _contextTab == _HomeContextTab.folder &&
+                                _selectedFolderId == folder.id;
+                            return Material(
+                              color: selected
+                                  ? ov.primaryContainer
+                                  : ov.surfaceContainerLowest.withValues(
+                                      alpha: 0.78,
                                     ),
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
                               ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ],
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
+                                onTap: () => _selectContextTab(
+                                  _HomeContextTab.folder,
+                                  folderId: folder.id,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: OvSpacing.gutterLg,
+                                    vertical: OvSpacing.gutterSm,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    folder.name,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: selected
+                                              ? ov.onPrimary
+                                              : ov.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -2062,19 +2093,13 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     key: const ValueKey('home-entrance-score'),
                     index: 2,
                     child: Container(
+                      key: TourTargets.key('security-score-watchtower'),
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
                         color: ov.surfaceContainerLowest.withValues(
                           alpha: 0.90,
                         ),
                         borderRadius: BorderRadius.circular(OvRadius.xl),
-                        boxShadow: [
-                          BoxShadow(
-                            color: ov.shadow(0.14),
-                            blurRadius: 32,
-                            offset: const Offset(0, 14),
-                          ),
-                        ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2662,18 +2687,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                           BorderRadius.circular(
                                                             12,
                                                           ),
-                                                      boxShadow: [
-                                                        BoxShadow(
-                                                          color: ov.shadow(
-                                                            0.18,
-                                                          ),
-                                                          blurRadius: 12,
-                                                          offset: const Offset(
-                                                            0,
-                                                            4,
-                                                          ),
-                                                        ),
-                                                      ],
                                                     ),
                                                     child: Column(
                                                       mainAxisSize:
@@ -2783,8 +2796,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           // 2 Integrated Footer Sub-Tiles
                           Container(
                             decoration: BoxDecoration(
-                              color: ov.surfaceContainerLow.withValues(
-                                alpha: 0.55,
+                              color: ov.surfaceContainerLowest.withValues(
+                                alpha: 0.90,
                               ),
                               border: Border(
                                 top: BorderSide(
@@ -2844,6 +2857,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                     key: const ValueKey('home-entrance-search'),
                     index: 3,
                     child: Row(
+                      key: TourTargets.key('search-swipe-right'),
                       children: [
                         Material(
                           color: ov.primaryContainer,
@@ -2887,13 +2901,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   borderRadius: BorderRadius.circular(
                                     OvRadius.full,
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: ov.shadow(0.14),
-                                      blurRadius: 32,
-                                      offset: const Offset(0, 14),
-                                    ),
-                                  ],
                                 ),
                                 child: Row(
                                   children: [
@@ -2943,17 +2950,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               HomeWidgetId.quickGenerator,
             );
             final favCard = Container(
+              key: TourTargets.key('favorites-2fa'),
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(OvRadius.xl),
-                boxShadow: [
-                  BoxShadow(
-                    color: ov.shadow(0.14),
-                    blurRadius: 32,
-                    offset: const Offset(0, 14),
-                  ),
-                ],
               ),
               // Rows/page follows the card's actual height: however
               // tall the bento row is, Favorites fills it with as
@@ -3001,55 +3002,60 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          OvSpacing.gutterMd,
-                          OvSpacing.gutterMd,
-                          OvSpacing.gutterMd,
-                          OvSpacing.gutterXs,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              cfg.cardIcon,
-                              size: 18,
-                              fill: 1.0,
-                              color: cfg.cardIconColor,
-                            ),
-                            const SizedBox(width: OvSpacing.gutterXs),
-                            Expanded(
-                              child: Text(
-                                cfg.cardTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium,
+                      InkWell(
+                        onTap: () => context.push('/favorites'),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            OvSpacing.gutterMd,
+                            OvSpacing.gutterMd,
+                            OvSpacing.gutterMd,
+                            OvSpacing.gutterXs,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                cfg.cardIcon,
+                                size: 18,
+                                fill: 1.0,
+                                color: cfg.cardIconColor,
                               ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterSm,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ov.secondaryContainer.withValues(
-                                  alpha: 0.75,
-                                ),
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.full,
+                              const SizedBox(width: OvSpacing.gutterXs),
+                              Expanded(
+                                child: Text(
+                                  cfg.cardTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
                                 ),
                               ),
-                              child: Text(
-                                '${listItems.length}',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: ov.primary,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterSm,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ov.secondaryContainer.withValues(
+                                    alpha: 0.75,
+                                  ),
+                                  borderRadius: BorderRadius.circular(
+                                    OvRadius.full,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${listItems.length}',
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: ov.primary,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                       Expanded(
@@ -3222,7 +3228,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         ),
                       // Footer Link Row: Xem tất cả
                       Material(
-                        color: ov.surfaceContainerLow.withValues(alpha: 0.55),
+                        color: Colors.white,
                         child: InkWell(
                           onTap: () => context.push('/favorites'),
                           child: Container(
@@ -3268,13 +3274,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               decoration: BoxDecoration(
                 color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
                 borderRadius: BorderRadius.circular(OvRadius.xl),
-                boxShadow: [
-                  BoxShadow(
-                    color: ov.shadow(0.14),
-                    blurRadius: 32,
-                    offset: const Offset(0, 14),
-                  ),
-                ],
               ),
               child: Material(
                 color: Colors.transparent,
@@ -3461,8 +3460,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             Row(
                               children: [
                                 Container(
-                                  width: 32,
-                                  height: 32,
+                                  width: 28,
+                                  height: 28,
                                   decoration: BoxDecoration(
                                     color: ov.surfaceBright.withValues(
                                       alpha: 0.20,
@@ -3475,18 +3474,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     Symbols.cloud,
                                     size: 18,
                                     color: ov.onPrimary,
-                                  ),
-                                ),
-                                const SizedBox(width: OvSpacing.gutterSm),
-                                Expanded(
-                                  child: Text(
-                                    l10n.homeServerStorage,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(color: ov.onPrimary),
                                   ),
                                 ),
                               ],
@@ -3577,28 +3564,15 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                           ),
                                           maxLines: 1,
                                           style: OpenVaultTheme.monoStyle(
-                                            fontSize: 26,
+                                            fontSize: 20,
                                             fontWeight: FontWeight.w700,
                                             color: ov.onPrimary,
                                           ),
                                         ),
                                       ),
                                       const SizedBox(height: 6),
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(
-                                          OvRadius.full,
-                                        ),
-                                        child: LinearProgressIndicator(
-                                          value: quotaFraction,
-                                          minHeight: 6,
-                                          backgroundColor: ov.onPrimary
-                                              .withValues(alpha: 0.25),
-                                          color: ov.onPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        l10n.homeStorageUsedOfQuota(
+                                      Semantics(
+                                        label: l10n.homeStorageUsedOfQuota(
                                           _formatStorageBytes(
                                             usage.documentsR2Bytes,
                                             l10n.localeName,
@@ -3608,14 +3582,60 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                             l10n.localeName,
                                           ),
                                         ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: ov.onPrimaryContainer,
-                                            ),
+                                        child: LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final pct = (quotaFraction * 100)
+                                                .clamp(0, 100);
+                                            final pctText = pct < 1 && pct > 0
+                                                ? '<1%'
+                                                : '${pct.round()}%';
+                                            return ClipRRect(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                    OvRadius.full,
+                                                  ),
+                                              child: Stack(
+                                                children: [
+                                                  Container(
+                                                    height: 18,
+                                                    color: ov.onPrimary
+                                                        .withValues(
+                                                          alpha: 0.25,
+                                                        ),
+                                                  ),
+                                                  Container(
+                                                    height: 18,
+                                                    width:
+                                                        constraints.maxWidth *
+                                                        quotaFraction.clamp(
+                                                          0.14,
+                                                          1.0,
+                                                        ),
+                                                    color: ov.onPrimary,
+                                                  ),
+                                                  Positioned(
+                                                    left: 8,
+                                                    top: 0,
+                                                    bottom: 0,
+                                                    child: Center(
+                                                      child: Text(
+                                                        pctText,
+                                                        style:
+                                                            OpenVaultTheme.monoStyle(
+                                                              fontSize: 10,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                              color: ov.primary,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            );
+                                          },
+                                        ),
                                       ),
                                     ],
                                   );
@@ -3755,13 +3775,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           alpha: 0.78,
                         ),
                         borderRadius: BorderRadius.circular(OvRadius.xl),
-                        boxShadow: [
-                          BoxShadow(
-                            color: ov.shadow(0.14),
-                            blurRadius: 32,
-                            offset: const Offset(0, 14),
-                          ),
-                        ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3846,13 +3859,6 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           alpha: 0.78,
                         ),
                         borderRadius: BorderRadius.circular(OvRadius.xl),
-                        boxShadow: [
-                          BoxShadow(
-                            color: ov.shadow(0.14),
-                            blurRadius: 32,
-                            offset: const Offset(0, 14),
-                          ),
-                        ],
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3994,6 +4000,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             index: 7,
             child: Center(
               child: InkWell(
+                key: TourTargets.key('customize-quick-view'),
                 borderRadius: BorderRadius.circular(OvRadius.full),
                 onTap: () => showCustomizeHomeSheet(context),
                 child: Padding(

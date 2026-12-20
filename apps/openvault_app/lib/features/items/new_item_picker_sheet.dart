@@ -160,13 +160,6 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(OvRadius.xl),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: ov.shadow(0.14),
-                  blurRadius: 32,
-                  offset: const Offset(0, -8),
-                ),
-              ],
             ),
             child: Column(
               children: [

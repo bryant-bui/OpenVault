@@ -101,14 +101,6 @@ BoxDecoration _flatCardDecoration(
   return BoxDecoration(
     color: color ?? ov.surfaceContainerLowest,
     borderRadius: BorderRadius.circular(radius),
-    boxShadow: [
-      BoxShadow(
-        color: ov.shadow(0.14),
-        blurRadius: 32,
-        spreadRadius: -12,
-        offset: const Offset(0, 14),
-      ),
-    ],
   );
 }
 
@@ -456,14 +448,6 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
       decoration: BoxDecoration(
         color: ov.primaryContainer,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.22),
-            blurRadius: 40,
-            spreadRadius: -14,
-            offset: const Offset(0, 20),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Material(
@@ -981,14 +965,6 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                 borderRadius: BorderRadius.circular(
                                   OvRadius.xl,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.shadow(0.14),
-                                    blurRadius: 32,
-                                    spreadRadius: -12,
-                                    offset: const Offset(0, 14),
-                                  ),
-                                ],
                               ),
                               clipBehavior: Clip.antiAlias,
                               child: Stack(
@@ -1075,21 +1051,6 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                         style: textTheme.bodyMedium?.copyWith(
                                           color: ov.surfaceContainerLowest,
                                           fontWeight: FontWeight.w600,
-                                          shadows: [
-                                            Shadow(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.55,
-                                              ),
-                                              blurRadius: 8,
-                                              offset: const Offset(0, 1),
-                                            ),
-                                            Shadow(
-                                              color: Colors.black.withValues(
-                                                alpha: 0.35,
-                                              ),
-                                              blurRadius: 16,
-                                            ),
-                                          ],
                                         ),
                                       ),
                                     ),
@@ -1884,14 +1845,6 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                     borderRadius: const BorderRadius.vertical(
                       top: Radius.circular(OvRadius.xl),
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: ov.shadow(0.2),
-                        blurRadius: 32,
-                        spreadRadius: -12,
-                        offset: const Offset(0, -6),
-                      ),
-                    ],
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: ListView(

@@ -273,13 +273,6 @@ class _CustomizeHomeSheetBodyState
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.18),
-            blurRadius: 48,
-            offset: const Offset(0, -18),
-          ),
-        ],
       ),
       child: SingleChildScrollView(
         padding: EdgeInsets.only(
@@ -326,16 +319,7 @@ class _CustomizeHomeSheetBodyState
                       child: Container(
                         width: 40,
                         height: 40,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: ov.shadow(0.14),
-                              blurRadius: 32,
-                              offset: const Offset(0, 14),
-                            ),
-                          ],
-                        ),
+                        decoration: BoxDecoration(shape: BoxShape.circle),
                         child: Icon(
                           Symbols.close,
                           size: 18,
@@ -384,13 +368,6 @@ class _CustomizeHomeSheetBodyState
                         ),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(OvRadius.full),
-                          boxShadow: [
-                            BoxShadow(
-                              color: ov.shadow(0.22),
-                              blurRadius: 28,
-                              offset: const Offset(0, 12),
-                            ),
-                          ],
                         ),
                         child: Text(
                           context.l10n.vaultSaveItem,
@@ -457,13 +434,6 @@ class _CustomizeHomeSheetBodyState
                 decoration: BoxDecoration(
                   color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
                   borderRadius: BorderRadius.circular(OvRadius.xl),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ov.shadow(0.14),
-                      blurRadius: 32,
-                      offset: const Offset(0, 14),
-                    ),
-                  ],
                 ),
                 child: ReorderableListView.builder(
                   shrinkWrap: true,

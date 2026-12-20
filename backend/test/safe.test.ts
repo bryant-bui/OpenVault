@@ -95,7 +95,7 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
   });
 
   it("handles full Vault+ lifecycle: setup, 2-step OVSF upload/download, thumbnail, trash, backup & hard delete", async () => {
-    const { accessToken } = await registerAndLogin();
+    const { accessToken, masterPasswordHash } = await registerAndLogin();
     const authHeaders = {
       Authorization: `Bearer ${accessToken}`,
       "Content-Type": "application/json",
@@ -146,6 +146,56 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
       }),
     });
     expect(dupRes.status).toBe(409);
+
+    // Regenerated recovery key: wrong master hash rejected, correct
+    // hash persists the new wrapping and config reflects it.
+    const recovery2 = generateRecoveryKey();
+    const recWrapped2 = await protectSafeKeyWithRecoveryKey(
+      safeKey,
+      recovery2.formatted,
+    );
+    const badUpdate = await apiFetch("/api/openvault/safe/recovery-key", {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        masterPasswordHash: "wrong-master-password-hash-value",
+        recoverySalt: recWrapped2.saltB64,
+        recoveryKdfIterations: recWrapped2.iterations,
+        recoveryEncryptedSafeKey: recWrapped2.encryptedSafeKey,
+      }),
+    });
+    expect(badUpdate.status).toBe(400);
+
+    const updateRes = await apiFetch("/api/openvault/safe/recovery-key", {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        masterPasswordHash,
+        recoverySalt: recWrapped2.saltB64,
+        recoveryKdfIterations: recWrapped2.iterations,
+        recoveryEncryptedSafeKey: recWrapped2.encryptedSafeKey,
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+
+    const cfgAfter = await apiFetch("/api/openvault/safe/config", {
+      headers: authHeaders,
+    });
+    const cfgAfterJson = (await cfgAfter.json()) as {
+      recoverySalt: string;
+      recoveryEncryptedSafeKey: string;
+    };
+    expect(cfgAfterJson.recoverySalt).toBe(recWrapped2.saltB64);
+    expect(cfgAfterJson.recoveryEncryptedSafeKey).toBe(
+      recWrapped2.encryptedSafeKey,
+    );
+    const unwrapped = await unprotectSafeKeyWithRecoveryKey(
+      cfgAfterJson.recoveryEncryptedSafeKey,
+      recovery2.formatted,
+      cfgAfterJson.recoverySalt,
+      recWrapped2.iterations,
+    );
+    expect(bytesToBase64(unwrapped.raw)).toBe(bytesToBase64(safeKey.raw));
 
     // Create pending item + encrypt file + upload blob & thumbnail
     const fileKey = generateFileKey();

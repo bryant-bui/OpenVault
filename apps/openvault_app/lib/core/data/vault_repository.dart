@@ -858,48 +858,134 @@ class AuthNotifier extends Notifier<AuthState> {
     return true;
   }
 
-  /// Zero-knowledge Unified Recovery Key (`OVRK-...`) reset (without wiping encrypted vault items).
+  /// Zero-knowledge Unified Recovery Key (`OVRK-...`) account recovery
+  /// against the configured remote server, without wiping vault items.
+  ///
+  /// Flow: fetch the public recovery KDF salt, derive the verifier
+  /// locally from the recovery key, exchange it for the wrapped user
+  /// key, unwrap it on-device, re-wrap the SAME user key under the new
+  /// master password, submit, then sign in normally (which syncs).
+  /// The recovery key and both passwords never leave the device; the
+  /// server only sees hashes and wrapped keys. Fail closed: any error
+  /// leaves the account untouched and never creates a fresh user key.
   Future<bool> recoverWithUnifiedKey({
     required String email,
     required String recoveryKey,
     required String newMasterPassword,
   }) async {
     if (state.isBusy) return false;
-    if (!recoveryKey.trim().toUpperCase().startsWith('OVRK-') ||
+    final trimmedEmail = email.trim().toLowerCase();
+    final trimmedKey = recoveryKey.trim().toUpperCase();
+    if (!trimmedKey.startsWith('OVRK-') ||
+        !trimmedEmail.contains('@') ||
         newMasterPassword.length < 8) {
       state = state.copyWith(lastError: 'Invalid OVRK key or weak password');
+      return false;
+    }
+    final serverUrl = state.serverUrl.trim();
+    if (!isRemoteServerUrl(serverUrl) || !isAllowedRemoteServerUrl(serverUrl)) {
+      state = state.copyWith(
+        lastError: 'Chưa có máy chủ để khôi phục. Đăng nhập một lần để lưu máy chủ rồi thử lại.',
+      );
       return false;
     }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
       final bridge = RustCryptoBridge.instance;
+      api.setServerUrl(serverUrl);
+
+      // Step 1: public recovery KDF parameters (dummy for unknown
+      // accounts, so this cannot enumerate registered emails).
+      final params = await api.fetchRecoveryChallenge(trimmedEmail);
+      final recoverySalt = params['recoverySalt']?.toString() ?? '';
+      final recoveryIterations =
+          (params['recoveryKdfIterations'] as num?)?.toInt() ?? 200000;
+      if (recoverySalt.isEmpty) {
+        throw StateError('invalid_recovery_credentials');
+      }
+      final recKeyB64 = await bridge.deriveMasterKeyB64Async(
+        password: trimmedKey,
+        email: 'ov-recovery-kit',
+        kdf: 0,
+        kdfIterations: recoveryIterations,
+        saltB64: recoverySalt,
+      );
+      final recoveryVerifier = await bridge.deriveMasterPasswordHashAsync(
+        masterKeyB64: recKeyB64,
+        password: trimmedKey,
+      );
+
+      // Step 2: verifier exchange for the wrapped user key.
+      final challenge = await api.fetchRecoveryChallenge(
+        trimmedEmail,
+        recoveryVerifier: recoveryVerifier,
+      );
+      final recoveryEncryptedKey =
+          challenge['recoveryEncryptedKey']?.toString() ?? '';
+      if (recoveryEncryptedKey.isEmpty) {
+        throw StateError('invalid_recovery_credentials');
+      }
+      final recStretched = bridge.stretchMasterKeyB64(recKeyB64);
+      final userKey = bridge.unprotectSymmetricKeyB64(
+        recoveryEncryptedKey,
+        recStretched,
+      );
+      if (userKey.isEmpty) {
+        throw StateError('invalid_recovery_credentials');
+      }
+
+      // Re-wrap the same user key under the new master password
+      // (Argon2id + fresh salt, same profile as registration).
+      final rng = Random.secure();
+      final kdfSalt = base64Encode(
+        List<int>.generate(16, (_) => rng.nextInt(256)),
+      );
       final newMasterKey = await bridge.deriveMasterKeyB64Async(
         password: newMasterPassword,
-        email: email.trim().toLowerCase(),
+        email: trimmedEmail,
         kdf: 1,
         kdfIterations: 3,
         kdfMemory: 64,
         kdfParallelism: 4,
+        saltB64: kdfSalt,
       );
-      _localMasterVerifier = await bridge.deriveMasterPasswordHashAsync(
+      final newMasterHash = await bridge.deriveMasterPasswordHashAsync(
         masterKeyB64: newMasterKey,
         password: newMasterPassword,
       );
-      _localKdf = 1;
-      _localKdfIterations = 3;
-      _localKdfMemory = 64;
-      _localKdfParallelism = 4;
-      _userKeyB64 ??= bridge.generateUserSymmetricKeyB64();
-      state = state.copyWith(
-        email: email.trim(),
-        isAuthenticated: true,
-        isUnlocked: true,
-        isBusy: false,
-        clearError: true,
+      final newStretched = bridge.stretchMasterKeyB64(newMasterKey);
+      final newProtectedKey = bridge.protectSymmetricKey(userKey, newStretched);
+
+      await api.submitAccountRecovery(
+        email: trimmedEmail,
+        recoveryVerifier: recoveryVerifier,
+        newMasterPasswordHash: newMasterHash,
+        newProtectedUserKey: newProtectedKey,
+        kdf: 1,
+        kdfIterations: 3,
+        kdfMemory: 64,
+        kdfParallelism: 4,
+        kdfSalt: kdfSalt,
       );
-      return true;
+      if (!ref.mounted) return false;
+
+      // Server revoked every old session; sign in fresh with the new
+      // password so tokens, protected key and sync are the real ones.
+      state = state.copyWith(isBusy: false);
+      return await signIn(
+        serverUrl: serverUrl,
+        email: trimmedEmail,
+        masterPassword: newMasterPassword,
+      );
     } catch (e) {
-      state = state.copyWith(isBusy: false, lastError: e.toString());
+      if (!ref.mounted) return false;
+      final raw = e.toString();
+      state = state.copyWith(
+        isBusy: false,
+        lastError: raw.contains('invalid_recovery_credentials')
+            ? 'Email hoặc khóa khôi phục không đúng.'
+            : raw,
+      );
       return false;
     }
   }
@@ -5519,7 +5605,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  Future<void> regenerateRecoveryKey() async {
+  /// Regenerates the Vault+ recovery key and persists the new wrapping
+  /// on the server BEFORE showing the code. The old key stops working
+  /// only once the server accepts the replacement; on any failure the
+  /// previous wrapping (and the user's saved old key) stays valid and
+  /// no new code is shown. Remote accounts must re-authenticate with
+  /// the main master password, exactly like a passcode change.
+  Future<void> regenerateRecoveryKey({String masterPassword = ''}) async {
     if (state.isBusy) return;
     // Fail closed: without the unlocked Safe key a generated code
     // would wrap nothing and could never recover the safe.
@@ -5527,24 +5619,71 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'safe_locked');
       return;
     }
+    final authState = ref.read(authStateProvider);
+    final auth = ref.read(authStateProvider.notifier);
+    final remote = isRemoteServerUrl(authState.serverUrl);
     state = state.copyWith(isBusy: true, clearError: true);
     try {
+      String? masterPasswordHash;
+      if (remote) {
+        if (_failIfRemoteSessionExpired()) {
+          state = state.copyWith(isBusy: false);
+          return;
+        }
+        if (masterPassword.isEmpty ||
+            !await auth.verifyMasterPassword(masterPassword)) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'wrong_master_password',
+          );
+          return;
+        }
+        masterPasswordHash = auth._localMasterVerifier;
+        if (masterPasswordHash == null || masterPasswordHash.isEmpty) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'wrong_master_password',
+          );
+          return;
+        }
+      }
       final bridge = RustCryptoBridge.instance;
       final rec = bridge.call('generate_recovery_key');
       final formatted = rec['formatted']?.toString();
-      if (_safeKeyB64 != null && formatted != null && formatted.isNotEmpty) {
-        final recWrapped = await bridge.callAsync(
-          'protect_safe_key_with_recovery_key',
-          {
-            'safeKeyB64': _safeKeyB64!,
-            'recoveryKey': formatted,
-            'iterations': 100000,
-          },
+      if (formatted == null || formatted.isEmpty) {
+        throw StateError('Failed to generate recovery key');
+      }
+      final recWrapped = await bridge.callAsync(
+        'protect_safe_key_with_recovery_key',
+        {
+          'safeKeyB64': _safeKeyB64!,
+          'recoveryKey': formatted,
+          'iterations': 100000,
+        },
+      );
+      if (!ref.mounted) return;
+      final salt = recWrapped['saltB64']?.toString();
+      final encrypted = recWrapped['encryptedSafeKey']?.toString();
+      if (salt == null ||
+          salt.isEmpty ||
+          encrypted == null ||
+          encrypted.isEmpty) {
+        throw StateError('Failed to wrap safe key with recovery key');
+      }
+      if (remote) {
+        auth.api.setServerUrl(authState.serverUrl);
+        await auth.api.updateSafeRecoveryKey(
+          masterPasswordHash: masterPasswordHash!,
+          recoverySalt: salt,
+          recoveryKdfIterations: 100000,
+          recoveryEncryptedSafeKey: encrypted,
         );
         if (!ref.mounted) return;
-        _recoverySaltB64 = recWrapped['saltB64']?.toString();
-        _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']?.toString();
       }
+      // Server accepted (or local sandbox): only now swap local state.
+      _recoverySaltB64 = salt;
+      _recoveryEncryptedSafeKey = encrypted;
+      _recoveryKdfIterations = 100000;
       state = state.copyWith(
         safeRecoveryCode: formatted,
         hasRecoveryKey: true,

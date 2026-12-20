@@ -5,6 +5,7 @@ import {
   safeItemCreateSchema,
   safeItemUpdateSchema,
   safePasscodeUpdateSchema,
+  safeRecoveryKeyUpdateSchema,
   safeRecoverSchema,
   safeResetSchema,
   safeSettingsPatchSchema,
@@ -748,6 +749,96 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
     ),
     201,
   );
+});
+
+/**
+ * Replace the Vault+ recovery-key wrapping after regenerating the key
+ * on the client. Master-password re-auth is mandatory (same bar as a
+ * passcode change): a stolen JWT alone must not be able to swap in a
+ * recovery wrapping the attacker controls. Only the recovery fields
+ * change — passcode wrapping, lockout counters and documents are
+ * untouched, and the old recovery key stops working immediately.
+ */
+safeRoutes.put("/api/openvault/safe/recovery-key", async (c) => {
+  const user = c.get("user");
+  const parsed = safeRecoveryKeyUpdateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!parsed.success) {
+    return c.json(
+      { error: "validation_error", details: parsed.error.flatten().fieldErrors },
+      400,
+    );
+  }
+  const data = parsed.data;
+
+  const existing = await c.env.DB.prepare(
+    "SELECT user_id FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (!existing) {
+    return c.json({ error: "not_initialized" }, 404);
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("safe_recovery_key", ip, user.id);
+  const rl = await checkRateLimit(c.env.DB, rlKey);
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      {
+        error: "rate_limited",
+        message: `Too many recovery key updates. Try again in ${rl.retryAfterSeconds}s`,
+      },
+      429,
+    );
+  }
+
+  const valid = await verifyServerPassword(
+    data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_password", message: "Master Password is incorrect" },
+      400,
+    );
+  }
+  await clearRateLimit(c.env.DB, rlKey);
+
+  const now = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE personal_safe_configs
+       SET recovery_salt = ?, recovery_kdf_iterations = ?,
+           recovery_encrypted_safe_key = ?, revision_date = ?, updated_at = ?
+       WHERE user_id = ?`,
+    ).bind(
+      data.recoverySalt,
+      data.recoveryKdfIterations,
+      data.recoveryEncryptedSafeKey,
+      now,
+      now,
+      user.id,
+    ),
+    c.env.DB.prepare(
+      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      user.id,
+      "safe_recovery_key_updated",
+      (await sha256Hex(ip)).slice(0, 32),
+      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+      now,
+    ),
+  ]);
+
+  return c.json({ ok: true });
 });
 
 safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {

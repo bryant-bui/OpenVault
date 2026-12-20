@@ -783,7 +783,7 @@ class AppLocalizationsVi extends AppLocalizations {
       'Chưa đổi được biểu tượng. Thử lại sau nhé.';
 
   @override
-  String get settingsAppearance => 'Chế độ hiển thị';
+  String get settingsAppearance => 'Chủ đề';
 
   @override
   String settingsAutoClearSensitiveDataAfterS(int seconds) {
@@ -1396,7 +1396,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM =>
-      'Chụp CCCD, hộ chiếu trực tiếp vào bộ nhớ mã hóa RAM—ảnh không bao giờ lưu ra Thư viện ảnh của điện thoại.';
+      'Chụp CCCD, hộ chiếu; app tự nhận diện góc, kéo chỉnh rồi làm phẳng. Ảnh chỉ ở bộ nhớ tạm, không lưu vào Thư viện ảnh.';
 
   @override
   String get tourContextFilters => 'Bộ lọc ngữ cảnh';
@@ -1419,18 +1419,18 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourGroupItemsIntoFoldersWithCreateOrTap =>
-      'Gom nhóm theo Thư mục với + Tạo mới, hoặc chạm nút + góc dưới để thêm từ 20+ loại mục.';
+      'Sang tab Kho để gom mục theo thư mục, hoặc chạm nút + để thêm mục mới.';
 
   @override
   String get tourItemsVaultVaultSafe => 'Kho Items & Két sắt Vault+';
 
   @override
   String get tourQuicklyCopyPinnedAccountsAnd2FACodesRight =>
-      'Sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại màn hình chính.';
+      'Chạm để sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại Trang chủ.';
 
   @override
   String get tourQuicklyFilterAccountsByWorkPersonalFinanceOr =>
-      'Lọc nhanh tài khoản theo Công việc, Cá nhân, Tài chính hoặc Cần xử lý.';
+      'Lọc nhanh theo Tổng quan, Công việc, Cá nhân, Tài chính hoặc Thư mục.';
 
   @override
   String get tourRAMOnlyPrivateCamera => 'Camera RAM không lưu tạm';
@@ -1439,19 +1439,18 @@ class AppLocalizationsVi extends AppLocalizations {
   String get tourSafetyScoreWatchtower => 'Điểm an toàn & Watchtower';
 
   @override
-  String get tourSearchSwipeRight => 'Tìm kiếm & Vuốt phải';
+  String get tourSearchSwipeRight => 'Tìm kiếm nhanh';
 
   @override
-  String get tourSwipeLeftForAccountAutofill =>
-      'Vuốt trái mở Tài khoản & Autofill';
+  String get tourSwipeLeftForAccountAutofill => 'Avatar, Cài đặt & Khóa nhanh';
 
   @override
   String get tourSwipeLeftToOpenYourProfileEnableAutofill =>
-      'Vuốt trái để mở Hồ sơ, bật Tự động điền và lưu Khóa khôi phục.';
+      'Chạm avatar ở góc trên phải để mở Cài đặt và bật Tự động điền. Vuốt avatar sang phải để khóa kho ngay.';
 
   @override
   String get tourSwipeRightOrTapTheSearchBarTo =>
-      'Vuốt phải hoặc chạm thanh tìm kiếm để tra cứu, tạo mật khẩu và quét QR 2FA.';
+      'Chạm thanh tìm kiếm để tra cứu, bàn phím hiện ngay. Nút khóa bên trái để tạo mật khẩu, biểu tượng QR bên phải để quét mã 2FA.';
 
   @override
   String get tourSwitchQuicklyBetweenTheRegularItemVaultAnd =>
@@ -1459,14 +1458,14 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourTapCustomizeToPinFrequentGroupsSwipeThe =>
-      'Chạm Tùy chỉnh để ghim nhóm hay dùng; lướt thẻ để xem nhanh số thẻ và 2FA.';
+      'Chạm Tùy chỉnh ở cuối Trang chủ để sắp xếp, ẩn hoặc hiện widget. Chạm cả hàng Mới tạo & Cập nhật hoặc Thường dùng để thu gọn, mở rộng.';
 
   @override
-  String get tourTapOrHoldForQuickMenu => 'Chạm hoặc Giữ + mở Quick Menu';
+  String get tourTapOrHoldForQuickMenu => 'Nút + thêm mới';
 
   @override
   String get tourTapToAddANewItemHoldFor =>
-      'Chạm + để thêm mục mới; giữ 1 giây để mở nhanh bộ lọc, tạo mã và quét QR.';
+      'Chạm nút + ở góc dưới phải để thêm mục mới. Khi Vault+ đang mở, nút + thêm tài liệu vào két.';
 
   @override
   String get tourTapToCaptureWithTheRAMCameraPick =>
@@ -1474,11 +1473,11 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourTapToCheckWeakOrReusedPasswordsAnd =>
-      'Chạm để kiểm tra mật khẩu yếu, trùng lặp và cảnh báo rò rỉ.';
+      'Chạm biểu đồ để xem điểm theo Tuần, Tháng, Quý hoặc Năm; chạm thẻ cảnh báo để mở Watchtower kiểm tra mật khẩu yếu, trùng hoặc bị lộ.';
 
   @override
   String get tourVaultLocksAgainWhenTheCountdownEndsTap =>
-      'Vault+ tự khóa lại khi hết đồng hồ đếm ngược. Chạm Khóa bất kỳ lúc nào để đóng két sắt hoặc vào Cài đặt đổi mật khẩu chính.';
+      'Vault+ tự khóa sau thời gian chờ đặt trong Cài đặt Vault+. Chạm biểu tượng khóa trên thẻ dung lượng để khóa ngay.';
 
   @override
   String get itemAddField => 'Thêm thông tin';
@@ -4800,4 +4799,16 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get settingsDeviceActiveNow => 'Đang hoạt động';
+
+  @override
+  String get settingsMadeWithLoveByBryantBui => 'Làm với ❤️ bởi Bryant Bui';
+
+  @override
+  String get settingsContactSupport => 'Liên hệ & Hỗ trợ';
+
+  @override
+  String get settingsSourceCode => 'Mã nguồn';
+
+  @override
+  String get settingsBuyMeCoffee => 'Mời mình một ly cà phê';
 }

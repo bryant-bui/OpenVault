@@ -2639,15 +2639,11 @@ class SettingsAboutStitchScreen extends ConsumerWidget {
       title: l10n.settingsAbout2,
       hero: Column(
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: ov.surfaceContainerLowest.withValues(alpha: 0.95),
-              borderRadius: BorderRadius.circular(OvRadius.xl),
-            ),
-            alignment: Alignment.center,
-            child: Icon(Symbols.shield_lock, size: 32, color: ov.primary),
+          Image.asset(
+            'assets/images/openvault_logo.png',
+            width: 72,
+            height: 72,
+            fit: BoxFit.contain,
           ),
           const SizedBox(height: OvSpacing.gutterSm),
           Text(
@@ -2679,27 +2675,41 @@ class SettingsAboutStitchScreen extends ConsumerWidget {
         SettingsGlassGroup(
           children: [
             SettingsNavRow(
-              icon: Symbols.new_releases,
-              iconBg: OvStitchIcon.emeraldBg,
-              iconColor: OvStitchIcon.emeraldFg,
-              title: l10n.settingsVersionLabel(kOpenVaultAppVersion),
-              badge: l10n.settingsReleaseNotes,
-              badgeColor: ov.primary,
-              badgePill: false,
+              icon: Symbols.favorite,
+              iconBg: const Color(0x26E11D48),
+              iconColor: const Color(0xFFE11D48),
+              title: l10n.settingsMadeWithLoveByBryantBui,
               showChevron: false,
+            ),
+            SettingsNavRow(
+              icon: Symbols.support_agent,
+              iconBg: OvStitchIcon.skyBg,
+              iconColor: OvStitchIcon.skyFg,
+              title: l10n.settingsContactSupport,
+              subtitle: 'GitHub Issues',
+              chevronIcon: Symbols.open_in_new,
               onTap: () => _launchHttps(
-                'https://github.com/bryant-bui/OpenVault/releases',
+                'https://github.com/bryant-bui/OpenVault/issues',
               ),
             ),
             SettingsNavRow(
               icon: Symbols.code,
               iconBg: OvStitchIcon.indigoBg,
               iconColor: OvStitchIcon.indigoFg,
-              title: l10n.settingsBuiltByOpenVaultCommunity,
+              title: l10n.settingsSourceCode,
               subtitle: 'github.com/bryant-bui/OpenVault',
               chevronIcon: Symbols.open_in_new,
               onTap: () =>
                   _launchHttps('https://github.com/bryant-bui/OpenVault'),
+            ),
+            SettingsNavRow(
+              icon: Symbols.coffee,
+              iconBg: OvStitchIcon.amberBg,
+              iconColor: OvStitchIcon.amberFg,
+              title: l10n.settingsBuyMeCoffee,
+              subtitle: 'ko-fi.com/bryantbui',
+              chevronIcon: Symbols.open_in_new,
+              onTap: () => _launchHttps('https://ko-fi.com/bryantbui'),
             ),
           ],
         ),

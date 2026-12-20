@@ -1597,41 +1597,68 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                           ? null
                           : () async {
                               // An existing key is never replaced by a
-                              // stray tap: confirm first, because the
-                              // old saved copy stops working.
-                              if (safe.hasRecoveryKey) {
-                                final confirmed = await showDialog<bool>(
-                                  context: context,
-                                  builder: (dialogContext) => AlertDialog(
-                                    title: Text(
-                                      l10n.vaultPlusRegenerateKeyConfirmTitle,
-                                    ),
-                                    content: Text(
-                                      l10n.vaultPlusRegenerateKeyConfirmBody,
-                                    ),
-                                    actions: [
-                                      TextButton(
-                                        onPressed: () =>
-                                            Navigator.of(dialogContext)
-                                                .pop(false),
-                                        child: Text(l10n.vaultCancel),
-                                      ),
-                                      FilledButton(
-                                        onPressed: () =>
-                                            Navigator.of(dialogContext)
-                                                .pop(true),
-                                        child: Text(
-                                          l10n.vaultPlusRegenerateKey,
+                              // stray tap, and the server requires the
+                              // main master password before it swaps
+                              // the wrapping: confirm + verify first,
+                              // because the old saved copy stops
+                              // working once the server accepts.
+                              final pwCtrl = TextEditingController();
+                              final masterPassword = await showDialog<String>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: Text(
+                                    l10n.vaultPlusRegenerateKeyConfirmTitle,
+                                  ),
+                                  content: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (safe.hasRecoveryKey)
+                                        Text(
+                                          l10n.vaultPlusRegenerateKeyConfirmBody,
                                         ),
+                                      const SizedBox(height: 16),
+                                      TextField(
+                                        controller: pwCtrl,
+                                        obscureText: true,
+                                        autofocus: true,
+                                        decoration: InputDecoration(
+                                          labelText: l10n.masterPassword,
+                                          hintText:
+                                              l10n.settingsVerifyMasterPassword,
+                                        ),
+                                        onSubmitted: (value) =>
+                                            Navigator.of(dialogContext)
+                                                .pop(value),
                                       ),
                                     ],
                                   ),
-                                );
-                                if (confirmed != true) return;
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext).pop(),
+                                      child: Text(l10n.vaultCancel),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext)
+                                              .pop(pwCtrl.text),
+                                      child: Text(l10n.vaultPlusRegenerateKey),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              pwCtrl.dispose();
+                              if (masterPassword == null ||
+                                  masterPassword.isEmpty) {
+                                return;
                               }
                               await ref
                                   .read(vaultPlusStateProvider.notifier)
-                                  .regenerateRecoveryKey();
+                                  .regenerateRecoveryKey(
+                                    masterPassword: masterPassword,
+                                  );
                             },
                       style: OutlinedButton.styleFrom(
                         side: BorderSide.none,

@@ -537,7 +537,7 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
                   child: Material(
                     color: ov.error,
                     shape: const CircleBorder(),
-                    elevation: 4,
+                    elevation: 0,
                     child: InkWell(
                       customBorder: const CircleBorder(),
                       onTap: widget.onDelete,
@@ -932,14 +932,6 @@ class _WalletCardFront extends StatelessWidget {
             color: ov.onPrimary.withValues(alpha: 0.28),
             width: 1.0,
           ),
-          boxShadow: [
-            BoxShadow(
-              color: ov.shadow(0.20),
-              blurRadius: 28,
-              spreadRadius: -8,
-              offset: const Offset(0, 14),
-            ),
-          ],
         ),
         child: CustomPaint(
           painter: _CardRingsPainter(color: ov.onPrimary),
@@ -1176,13 +1168,6 @@ class _WalletCardBack extends StatelessWidget {
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.14),
-            blurRadius: 28,
-            offset: const Offset(0, 12),
-          ),
-        ],
       ),
       padding: const EdgeInsets.all(OvSpacing.gutterMd),
       child: Column(

@@ -50,29 +50,10 @@ class OvLiquidGlassSurface extends StatelessWidget {
         ? BorderRadius.circular(OvRadius.full)
         : (borderRadius ?? BorderRadius.circular(OvRadius.md));
 
-    final dropColor = style == OvGlassStyle.sheet
-        ? ov.shadow(0.2)
-        : ov.shadow(0.18);
-    final dropBlur = style == OvGlassStyle.sheet
-        ? 30.0
-        : (style == OvGlassStyle.pill ? 22.0 : 18.0);
-    final dropOffsetY = style == OvGlassStyle.sheet
-        ? 12.0
-        : (style == OvGlassStyle.pill ? 8.0 : 6.0);
-
+    // No drop shadow anywhere (Bùi 2026-12-20); showShadow kept
+    // for call-site compatibility and ignored.
     final inner = Container(
-      decoration: BoxDecoration(
-        borderRadius: shapeRadius,
-        boxShadow: showShadow
-            ? [
-                BoxShadow(
-                  color: dropColor,
-                  blurRadius: dropBlur,
-                  offset: Offset(0, dropOffsetY),
-                ),
-              ]
-            : const [],
-      ),
+      decoration: BoxDecoration(borderRadius: shapeRadius),
       child: ClipRRect(
         borderRadius: shapeRadius,
         child: BackdropFilter(

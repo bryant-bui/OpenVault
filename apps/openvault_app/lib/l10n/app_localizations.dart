@@ -1538,7 +1538,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAppearance.
   ///
   /// In vi, this message translates to:
-  /// **'Chế độ hiển thị'**
+  /// **'Chủ đề'**
   String get settingsAppearance;
 
   /// No description provided for @settingsAutoClearSensitiveDataAfterS.
@@ -2666,7 +2666,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourCaptureIDsAndPassportsStraightIntoEncryptedRAM.
   ///
   /// In vi, this message translates to:
-  /// **'Chụp CCCD, hộ chiếu trực tiếp vào bộ nhớ mã hóa RAM—ảnh không bao giờ lưu ra Thư viện ảnh của điện thoại.'**
+  /// **'Chụp CCCD, hộ chiếu; app tự nhận diện góc, kéo chỉnh rồi làm phẳng. Ảnh chỉ ở bộ nhớ tạm, không lưu vào Thư viện ảnh.'**
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM;
 
   /// No description provided for @tourContextFilters.
@@ -2708,7 +2708,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourGroupItemsIntoFoldersWithCreateOrTap.
   ///
   /// In vi, this message translates to:
-  /// **'Gom nhóm theo Thư mục với + Tạo mới, hoặc chạm nút + góc dưới để thêm từ 20+ loại mục.'**
+  /// **'Sang tab Kho để gom mục theo thư mục, hoặc chạm nút + để thêm mục mới.'**
   String get tourGroupItemsIntoFoldersWithCreateOrTap;
 
   /// No description provided for @tourItemsVaultVaultSafe.
@@ -2720,13 +2720,13 @@ abstract class AppLocalizations {
   /// No description provided for @tourQuicklyCopyPinnedAccountsAnd2FACodesRight.
   ///
   /// In vi, this message translates to:
-  /// **'Sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại màn hình chính.'**
+  /// **'Chạm để sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại Trang chủ.'**
   String get tourQuicklyCopyPinnedAccountsAnd2FACodesRight;
 
   /// No description provided for @tourQuicklyFilterAccountsByWorkPersonalFinanceOr.
   ///
   /// In vi, this message translates to:
-  /// **'Lọc nhanh tài khoản theo Công việc, Cá nhân, Tài chính hoặc Cần xử lý.'**
+  /// **'Lọc nhanh theo Tổng quan, Công việc, Cá nhân, Tài chính hoặc Thư mục.'**
   String get tourQuicklyFilterAccountsByWorkPersonalFinanceOr;
 
   /// No description provided for @tourRAMOnlyPrivateCamera.
@@ -2744,25 +2744,25 @@ abstract class AppLocalizations {
   /// No description provided for @tourSearchSwipeRight.
   ///
   /// In vi, this message translates to:
-  /// **'Tìm kiếm & Vuốt phải'**
+  /// **'Tìm kiếm nhanh'**
   String get tourSearchSwipeRight;
 
   /// No description provided for @tourSwipeLeftForAccountAutofill.
   ///
   /// In vi, this message translates to:
-  /// **'Vuốt trái mở Tài khoản & Autofill'**
+  /// **'Avatar, Cài đặt & Khóa nhanh'**
   String get tourSwipeLeftForAccountAutofill;
 
   /// No description provided for @tourSwipeLeftToOpenYourProfileEnableAutofill.
   ///
   /// In vi, this message translates to:
-  /// **'Vuốt trái để mở Hồ sơ, bật Tự động điền và lưu Khóa khôi phục.'**
+  /// **'Chạm avatar ở góc trên phải để mở Cài đặt và bật Tự động điền. Vuốt avatar sang phải để khóa kho ngay.'**
   String get tourSwipeLeftToOpenYourProfileEnableAutofill;
 
   /// No description provided for @tourSwipeRightOrTapTheSearchBarTo.
   ///
   /// In vi, this message translates to:
-  /// **'Vuốt phải hoặc chạm thanh tìm kiếm để tra cứu, tạo mật khẩu và quét QR 2FA.'**
+  /// **'Chạm thanh tìm kiếm để tra cứu, bàn phím hiện ngay. Nút khóa bên trái để tạo mật khẩu, biểu tượng QR bên phải để quét mã 2FA.'**
   String get tourSwipeRightOrTapTheSearchBarTo;
 
   /// No description provided for @tourSwitchQuicklyBetweenTheRegularItemVaultAnd.
@@ -2774,19 +2774,19 @@ abstract class AppLocalizations {
   /// No description provided for @tourTapCustomizeToPinFrequentGroupsSwipeThe.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm Tùy chỉnh để ghim nhóm hay dùng; lướt thẻ để xem nhanh số thẻ và 2FA.'**
+  /// **'Chạm Tùy chỉnh ở cuối Trang chủ để sắp xếp, ẩn hoặc hiện widget. Chạm cả hàng Mới tạo & Cập nhật hoặc Thường dùng để thu gọn, mở rộng.'**
   String get tourTapCustomizeToPinFrequentGroupsSwipeThe;
 
   /// No description provided for @tourTapOrHoldForQuickMenu.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm hoặc Giữ + mở Quick Menu'**
+  /// **'Nút + thêm mới'**
   String get tourTapOrHoldForQuickMenu;
 
   /// No description provided for @tourTapToAddANewItemHoldFor.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm + để thêm mục mới; giữ 1 giây để mở nhanh bộ lọc, tạo mã và quét QR.'**
+  /// **'Chạm nút + ở góc dưới phải để thêm mục mới. Khi Vault+ đang mở, nút + thêm tài liệu vào két.'**
   String get tourTapToAddANewItemHoldFor;
 
   /// No description provided for @tourTapToCaptureWithTheRAMCameraPick.
@@ -2798,13 +2798,13 @@ abstract class AppLocalizations {
   /// No description provided for @tourTapToCheckWeakOrReusedPasswordsAnd.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm để kiểm tra mật khẩu yếu, trùng lặp và cảnh báo rò rỉ.'**
+  /// **'Chạm biểu đồ để xem điểm theo Tuần, Tháng, Quý hoặc Năm; chạm thẻ cảnh báo để mở Watchtower kiểm tra mật khẩu yếu, trùng hoặc bị lộ.'**
   String get tourTapToCheckWeakOrReusedPasswordsAnd;
 
   /// No description provided for @tourVaultLocksAgainWhenTheCountdownEndsTap.
   ///
   /// In vi, this message translates to:
-  /// **'Vault+ tự khóa lại khi hết đồng hồ đếm ngược. Chạm Khóa bất kỳ lúc nào để đóng két sắt hoặc vào Cài đặt đổi mật khẩu chính.'**
+  /// **'Vault+ tự khóa sau thời gian chờ đặt trong Cài đặt Vault+. Chạm biểu tượng khóa trên thẻ dung lượng để khóa ngay.'**
   String get tourVaultLocksAgainWhenTheCountdownEndsTap;
 
   /// No description provided for @itemAddField.
@@ -8769,6 +8769,30 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Đang hoạt động'**
   String get settingsDeviceActiveNow;
+
+  /// No description provided for @settingsMadeWithLoveByBryantBui.
+  ///
+  /// In vi, this message translates to:
+  /// **'Làm với ❤️ bởi Bryant Bui'**
+  String get settingsMadeWithLoveByBryantBui;
+
+  /// No description provided for @settingsContactSupport.
+  ///
+  /// In vi, this message translates to:
+  /// **'Liên hệ & Hỗ trợ'**
+  String get settingsContactSupport;
+
+  /// No description provided for @settingsSourceCode.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mã nguồn'**
+  String get settingsSourceCode;
+
+  /// No description provided for @settingsBuyMeCoffee.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mời mình một ly cà phê'**
+  String get settingsBuyMeCoffee;
 }
 
 class _AppLocalizationsDelegate

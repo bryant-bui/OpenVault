@@ -444,6 +444,22 @@ abstract final class OpenVaultTheme {
           ),
         ),
       ),
+      // No shadows anywhere except dropdown menus above (Bùi 2026-12-20): flat cards, menus,
+      // nav, sheets and dialogs; separation comes from surface
+      // colour and hairline dividers only.
+      cardTheme: const CardThemeData(
+        elevation: 0,
+        shadowColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        elevation: 0,
+        focusElevation: 0,
+        hoverElevation: 0,
+        highlightElevation: 0,
+        disabledElevation: 0,
+      ),
+      snackBarTheme: const SnackBarThemeData(elevation: 0),
       dividerTheme: DividerThemeData(
         color: tokens.outlineVariant.withValues(alpha: 0.4),
         thickness: 1,

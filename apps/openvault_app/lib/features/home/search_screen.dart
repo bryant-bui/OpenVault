@@ -200,13 +200,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                   decoration: BoxDecoration(
                     color: ov.surfaceContainerLowest.withValues(alpha: 0.90),
                     borderRadius: BorderRadius.circular(OvRadius.full),
-                    boxShadow: [
-                      BoxShadow(
-                        color: ov.shadow(0.14),
-                        blurRadius: 32,
-                        offset: const Offset(0, 14),
-                      ),
-                    ],
                   ),
                   child: Row(
                     children: [
@@ -437,13 +430,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           decoration: BoxDecoration(
             color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
             borderRadius: BorderRadius.circular(OvRadius.xl),
-            boxShadow: [
-              BoxShadow(
-                color: ov.shadow(0.14),
-                blurRadius: 32,
-                offset: const Offset(0, 14),
-              ),
-            ],
           ),
           child: Column(
             children: [
@@ -661,13 +647,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
             decoration: BoxDecoration(
               color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
               borderRadius: BorderRadius.circular(OvRadius.xl),
-              boxShadow: [
-                BoxShadow(
-                  color: ov.shadow(0.14),
-                  blurRadius: 32,
-                  offset: const Offset(0, 14),
-                ),
-              ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -998,13 +977,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               borderRadius: BorderRadius.circular(
                                 OvRadius.full,
                               ),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: ov.shadow(0.2),
-                                  blurRadius: 20,
-                                  offset: const Offset(0, 8),
-                                ),
-                              ],
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -1056,13 +1028,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
             decoration: BoxDecoration(
               color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
               borderRadius: BorderRadius.circular(OvRadius.xl),
-              boxShadow: [
-                BoxShadow(
-                  color: ov.shadow(0.14),
-                  blurRadius: 32,
-                  offset: const Offset(0, 14),
-                ),
-              ],
             ),
             child: Column(
               children: [
@@ -1096,13 +1061,6 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
             decoration: BoxDecoration(
               color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
               borderRadius: BorderRadius.circular(OvRadius.xl),
-              boxShadow: [
-                BoxShadow(
-                  color: ov.shadow(0.14),
-                  blurRadius: 32,
-                  offset: const Offset(0, 14),
-                ),
-              ],
             ),
             child: Column(
               children: [

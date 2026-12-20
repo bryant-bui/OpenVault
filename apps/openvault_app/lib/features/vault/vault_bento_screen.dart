@@ -21,15 +21,6 @@ import '../items/item_shared_widgets.dart';
 import '../items/new_item_picker_sheet.dart';
 import 'financial_wallet_stack.dart';
 
-List<BoxShadow> _vaultOrbShadow(OpenVaultThemeTokens ov) => [
-  BoxShadow(
-    color: ov.shadow(0.22),
-    blurRadius: 32,
-    spreadRadius: -8,
-    offset: const Offset(0, 14),
-  ),
-];
-
 void _copyAndNotify(
   BuildContext context,
   WidgetRef ref,
@@ -233,7 +224,6 @@ class _VaultAddOrb extends StatelessWidget {
             decoration: BoxDecoration(
               color: ov.primaryContainer,
               shape: BoxShape.circle,
-              boxShadow: _vaultOrbShadow(ov),
             ),
             child: Center(
               child: Icon(Symbols.add, size: 22, color: ov.onPrimary),
@@ -679,7 +669,6 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                           decoration: BoxDecoration(
                             color: ov.primaryContainer,
                             shape: BoxShape.circle,
-                            boxShadow: _vaultOrbShadow(ov),
                           ),
                           alignment: Alignment.center,
                           child: Icon(
@@ -724,7 +713,6 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                                 borderRadius: BorderRadius.circular(
                                   OvRadius.full,
                                 ),
-                                boxShadow: _vaultOrbShadow(ov),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -1071,7 +1059,6 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                           decoration: BoxDecoration(
                             color: ov.primary,
                             borderRadius: BorderRadius.circular(OvRadius.xl),
-                            boxShadow: _vaultOrbShadow(ov),
                           ),
                           child: CustomPaint(
                             painter: _RoyalBentoRadarPainter(
@@ -1889,8 +1876,8 @@ class _CustomizePinnedKindsScreenState
                       child: ReorderableListView.builder(
                         proxyDecorator: (child, index, animation) => Material(
                           color: ov.surfaceContainerLowest,
-                          elevation: 6,
-                          shadowColor: ov.shadow(0.16),
+                          elevation: 0,
+                          shadowColor: Colors.transparent,
                           borderRadius: BorderRadius.circular(OvRadius.xl),
                           child: child,
                         ),

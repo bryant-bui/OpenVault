@@ -40,17 +40,7 @@ class _WtCard extends StatelessWidget {
     final ov = context.ov;
     final radius = BorderRadius.circular(OvRadius.xl);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.14),
-            blurRadius: 32,
-            spreadRadius: -12,
-            offset: const Offset(0, 14),
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(borderRadius: radius),
       child: Material(
         color: ov.surfaceContainerLowest,
         borderRadius: radius,
@@ -301,14 +291,6 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                     DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(OvRadius.full),
-                        boxShadow: [
-                          BoxShadow(
-                            color: ov.shadow(0.14),
-                            blurRadius: 32,
-                            spreadRadius: -12,
-                            offset: const Offset(0, 14),
-                          ),
-                        ],
                       ),
                       child: OvPressable(
                         enabled: !_scanning,

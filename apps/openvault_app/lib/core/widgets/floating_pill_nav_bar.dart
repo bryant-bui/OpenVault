@@ -1,4 +1,7 @@
 import 'dart:math' as math;
+
+import 'tour_coachmark_overlay.dart';
+
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -194,16 +197,7 @@ class _LegacyNavSurfaceState extends State<_LegacyNavSurface> {
       ),
     );
     return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 20,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
+      decoration: BoxDecoration(borderRadius: radius),
       child: usingShader
           ? Stack(
               clipBehavior: Clip.none,
@@ -481,180 +475,189 @@ class _OpenVaultFloatingPillNavBarState
     final tabs = MainTab.values;
     final activeTab = _isDragging ? _hoveredTab : widget.selectedTab;
 
-    final navPill = _LegacySpringValue(
-      target: targetPillW,
-      dampingRatio: 0.78,
-      stiffness: 400,
-      builder: (context, pillW) => SizedBox(
-        width: pillW,
-        height: pillHeight,
-        child: _LegacyNavSurface(
-          color: _LegacyNavColors.pillBg(ov.isDark),
-          padding: EdgeInsets.symmetric(
-            horizontal: isNarrow ? 6 : 8,
-            vertical: isNarrow ? 6 : 7,
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final innerW = constraints.maxWidth;
-              // Compute the active pill from icon + label metrics instead of
-              // measured slot bounds: measurement during the AnimatedSize
-              // expansion captured a mid-animation (too narrow) width, so
-              // the label spilled past the pill background.
-              final hasMeasuredPill = innerW > 0;
-              final targetWidth = hasMeasuredPill
-                  ? _activeSlotWidth(
-                      context: context,
-                      label: activeTab.label(l10n),
-                      isNarrow: isNarrow,
-                      innerWidth: innerW,
-                    )
-                  : 0.0;
-              final activeIndex = tabs.indexOf(activeTab);
-              final restingLeft =
-                  activeIndex * math.max(0.0, innerW - targetWidth) / 2.0;
-              final double targetLeft = hasMeasuredPill
-                  ? (_isDragging
-                        ? (_dragFingerX - targetWidth / 2.0)
-                              .clamp(0.0, math.max(0.0, innerW - targetWidth))
-                              .toDouble()
-                        : restingLeft)
-                  : 0.0;
+    final navPill = TourTarget(
+      id: 'items-vault-plus',
+      child: _LegacySpringValue(
+        target: targetPillW,
+        dampingRatio: 0.78,
+        stiffness: 400,
+        builder: (context, pillW) => SizedBox(
+          width: pillW,
+          height: pillHeight,
+          child: _LegacyNavSurface(
+            color: _LegacyNavColors.pillBg(ov.isDark),
+            padding: EdgeInsets.symmetric(
+              horizontal: isNarrow ? 6 : 8,
+              vertical: isNarrow ? 6 : 7,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final innerW = constraints.maxWidth;
+                // Compute the active pill from icon + label metrics instead of
+                // measured slot bounds: measurement during the AnimatedSize
+                // expansion captured a mid-animation (too narrow) width, so
+                // the label spilled past the pill background.
+                final hasMeasuredPill = innerW > 0;
+                final targetWidth = hasMeasuredPill
+                    ? _activeSlotWidth(
+                        context: context,
+                        label: activeTab.label(l10n),
+                        isNarrow: isNarrow,
+                        innerWidth: innerW,
+                      )
+                    : 0.0;
+                final activeIndex = tabs.indexOf(activeTab);
+                final restingLeft =
+                    activeIndex * math.max(0.0, innerW - targetWidth) / 2.0;
+                final double targetLeft = hasMeasuredPill
+                    ? (_isDragging
+                          ? (_dragFingerX - targetWidth / 2.0)
+                                .clamp(0.0, math.max(0.0, innerW - targetWidth))
+                                .toDouble()
+                          : restingLeft)
+                    : 0.0;
 
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: (d) {
-                  if (innerW <= 0) return;
-                  final idx = ((d.localPosition.dx / innerW) * tabs.length)
-                      .floor()
-                      .clamp(0, tabs.length - 1);
-                  setState(() {
-                    _isDragging = true;
-                    _dragFingerX = d.localPosition.dx;
-                    _hoveredTab = tabs[idx];
-                  });
-                  ovHapticSelection();
-                },
-                onHorizontalDragUpdate: (d) {
-                  if (!_isDragging || innerW <= 0) return;
-                  final idx = ((d.localPosition.dx / innerW) * tabs.length)
-                      .floor()
-                      .clamp(0, tabs.length - 1);
-                  setState(() {
-                    _dragFingerX = d.localPosition.dx;
-                    if (tabs[idx] != _hoveredTab) {
+                return GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: (d) {
+                    if (innerW <= 0) return;
+                    final idx = ((d.localPosition.dx / innerW) * tabs.length)
+                        .floor()
+                        .clamp(0, tabs.length - 1);
+                    setState(() {
+                      _isDragging = true;
+                      _dragFingerX = d.localPosition.dx;
                       _hoveredTab = tabs[idx];
-                      ovHapticSelection();
+                    });
+                    ovHapticSelection();
+                  },
+                  onHorizontalDragUpdate: (d) {
+                    if (!_isDragging || innerW <= 0) return;
+                    final idx = ((d.localPosition.dx / innerW) * tabs.length)
+                        .floor()
+                        .clamp(0, tabs.length - 1);
+                    setState(() {
+                      _dragFingerX = d.localPosition.dx;
+                      if (tabs[idx] != _hoveredTab) {
+                        _hoveredTab = tabs[idx];
+                        ovHapticSelection();
+                      }
+                    });
+                  },
+                  onHorizontalDragEnd: (_) {
+                    if (!_isDragging) return;
+                    final committed = _hoveredTab;
+                    setState(() => _isDragging = false);
+                    if (committed != widget.selectedTab) {
+                      widget.onSelect(committed);
                     }
-                  });
-                },
-                onHorizontalDragEnd: (_) {
-                  if (!_isDragging) return;
-                  final committed = _hoveredTab;
-                  setState(() => _isDragging = false);
-                  if (committed != widget.selectedTab) {
-                    widget.onSelect(committed);
-                  }
-                },
-                onHorizontalDragCancel: () {
-                  setState(() {
-                    _isDragging = false;
-                    _hoveredTab = widget.selectedTab;
-                  });
-                },
-                child: Stack(
-                  key: _pillInnerKey,
-                  clipBehavior: Clip.none,
-                  children: [
-                    if (hasMeasuredPill)
-                      _LegacySpringValue(
-                        target: targetLeft,
-                        dampingRatio: _isDragging ? 0.88 : 0.72,
-                        stiffness: _isDragging ? 10000 : 400,
-                        builder: (context, pillLeft) => _LegacySpringValue(
-                          target: targetWidth,
-                          dampingRatio: 0.78,
-                          stiffness: 400,
-                          builder: (context, pillWidth) => _LegacySpringValue(
-                            target: _isDragging ? 1.0 : 0.0,
-                            dampingRatio: 0.65,
-                            stiffness: 1500,
-                            builder: (context, dragT) => Positioned(
-                              left: pillLeft,
-                              top: 0,
-                              bottom: 0,
-                              width: pillWidth,
-                              child: Transform.scale(
-                                scaleX: 1.0 + 0.04 * dragT,
-                                scaleY: 1.0 - 0.04 * dragT,
-                                child: _LegacyNavSurface(
-                                  color: _LegacyNavColors.active(ov.isDark),
-                                  refract: false,
-                                  child: const SizedBox.expand(),
+                  },
+                  onHorizontalDragCancel: () {
+                    setState(() {
+                      _isDragging = false;
+                      _hoveredTab = widget.selectedTab;
+                    });
+                  },
+                  child: Stack(
+                    key: _pillInnerKey,
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (hasMeasuredPill)
+                        _LegacySpringValue(
+                          target: targetLeft,
+                          dampingRatio: _isDragging ? 0.88 : 0.72,
+                          stiffness: _isDragging ? 10000 : 400,
+                          builder: (context, pillLeft) => _LegacySpringValue(
+                            target: targetWidth,
+                            dampingRatio: 0.78,
+                            stiffness: 400,
+                            builder: (context, pillWidth) => _LegacySpringValue(
+                              target: _isDragging ? 1.0 : 0.0,
+                              dampingRatio: 0.65,
+                              stiffness: 1500,
+                              builder: (context, dragT) => Positioned(
+                                left: pillLeft,
+                                top: 0,
+                                bottom: 0,
+                                width: pillWidth,
+                                child: Transform.scale(
+                                  scaleX: 1.0 + 0.04 * dragT,
+                                  scaleY: 1.0 - 0.04 * dragT,
+                                  child: _LegacyNavSurface(
+                                    color: _LegacyNavColors.active(ov.isDark),
+                                    refract: false,
+                                    child: const SizedBox.expand(),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          for (final tab in tabs)
+                            _buildTabSlot(
+                              tab: tab,
+                              active: tab == activeTab,
+                              innerWidth: innerW,
+                              isNarrow: isNarrow,
+                              l10n: l10n,
+                              ov: ov,
+                              fallbackActiveBg: !hasMeasuredPill,
+                            ),
+                        ],
                       ),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        for (final tab in tabs)
-                          _buildTabSlot(
-                            tab: tab,
-                            active: tab == activeTab,
-                            innerWidth: innerW,
-                            isNarrow: isNarrow,
-                            l10n: l10n,
-                            ov: ov,
-                            fallbackActiveBg: !hasMeasuredPill,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            },
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),
     );
 
-    final addButton = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => setState(() => _isPressingAdd = true),
-      onTapUp: (_) => setState(() => _isPressingAdd = false),
-      onTapCancel: () => setState(() => _isPressingAdd = false),
-      onTap: () {
-        ovHapticSelection();
-        widget.onNewItem();
-      },
-      child: SizedBox(
-        width: pillHeight,
-        height: pillHeight,
-        child: Semantics(
-          button: true,
-          label: l10n.newItem,
-          // Legacy '+' exactly (Bùi 2026-12-19, no quick action):
-          // GlassStyle.PILL circle tinted floatingPillBg, rounded add
-          // icon 26/30 in floatingAddFg, press scale spring
-          // (damping 0.55, stiffness Medium) to 0.92. Tap only — no
-          // hold, no charge ring, no radial menu.
-          child: _LegacySpringValue(
-            target: _isPressingAdd ? 0.92 : 1.0,
-            dampingRatio: 0.55,
-            stiffness: 1500,
-            builder: (context, pressScale) => Transform.scale(
-              scale: pressScale,
-              child: _LegacyNavSurface(
-                color: _LegacyNavColors.pillBg(ov.isDark),
-                child: Center(
-                  child: Icon(
-                    Symbols.add,
-                    size: isNarrow ? 26.0 : 30.0,
-                    color: ov.primaryContainer,
+    final addButton = TourTarget(
+      id: 'vp-add-encrypted',
+      child: TourTarget(
+        id: 'quick-menu',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _isPressingAdd = true),
+          onTapUp: (_) => setState(() => _isPressingAdd = false),
+          onTapCancel: () => setState(() => _isPressingAdd = false),
+          onTap: () {
+            ovHapticSelection();
+            widget.onNewItem();
+          },
+          child: SizedBox(
+            width: pillHeight,
+            height: pillHeight,
+            child: Semantics(
+              button: true,
+              label: l10n.newItem,
+              // Legacy '+' exactly (Bùi 2026-12-19, no quick action):
+              // GlassStyle.PILL circle tinted floatingPillBg, rounded add
+              // icon 26/30 in floatingAddFg, press scale spring
+              // (damping 0.55, stiffness Medium) to 0.92. Tap only — no
+              // hold, no charge ring, no radial menu.
+              child: _LegacySpringValue(
+                target: _isPressingAdd ? 0.92 : 1.0,
+                dampingRatio: 0.55,
+                stiffness: 1500,
+                builder: (context, pressScale) => Transform.scale(
+                  scale: pressScale,
+                  child: _LegacyNavSurface(
+                    color: _LegacyNavColors.pillBg(ov.isDark),
+                    child: Center(
+                      child: Icon(
+                        Symbols.add,
+                        size: isNarrow ? 26.0 : 30.0,
+                        color: ov.primaryContainer,
+                      ),
+                    ),
                   ),
                 ),
               ),

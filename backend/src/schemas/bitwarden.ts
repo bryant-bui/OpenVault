@@ -198,7 +198,11 @@ export const setRecoveryKitSchema = z.object({
 
 export const recoverChallengeSchema = z.object({
   email: z.string().trim().email().max(254),
-  recoveryVerifier: z.string().min(32).max(256),
+  // Optional first step: without a verifier the endpoint only returns
+  // the public recovery KDF salt/iterations (dummy values for unknown
+  // accounts) so the client can derive the verifier locally. The
+  // wrapped user key is only returned when the verifier matches.
+  recoveryVerifier: z.string().min(32).max(256).optional(),
 });
 
 export const recoverAccountSchema = z.object({

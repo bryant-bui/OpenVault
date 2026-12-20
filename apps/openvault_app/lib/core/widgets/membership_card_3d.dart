@@ -122,13 +122,6 @@ class _MembershipCard3DState extends State<MembershipCard3D>
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(OvRadius.xl),
         color: baseColor,
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.2),
-            blurRadius: 28,
-            offset: const Offset(0, 14),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -238,13 +231,6 @@ class _MembershipCard3DState extends State<MembershipCard3D>
           color: baseColor.withValues(alpha: 0.35),
           width: 1.5,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.14),
-            blurRadius: 24,
-            offset: const Offset(0, 12),
-          ),
-        ],
       ),
       child: Row(
         children: [

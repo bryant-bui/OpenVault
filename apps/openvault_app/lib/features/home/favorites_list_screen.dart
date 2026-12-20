@@ -144,16 +144,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                             child: Container(
                               width: 40,
                               height: 40,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.shadow(0.14),
-                                    blurRadius: 32,
-                                    offset: const Offset(0, 14),
-                                  ),
-                                ],
-                              ),
+                              decoration: BoxDecoration(shape: BoxShape.circle),
                               child: Icon(
                                 Symbols.arrow_back,
                                 size: 20,
@@ -228,16 +219,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                             child: Container(
                               width: 40,
                               height: 40,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.shadow(0.22),
-                                    blurRadius: 28,
-                                    offset: const Offset(0, 12),
-                                  ),
-                                ],
-                              ),
+                              decoration: BoxDecoration(shape: BoxShape.circle),
                               child: Icon(
                                 Symbols.add,
                                 size: 20,
@@ -267,13 +249,6 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                             alpha: 0.85,
                           ),
                           borderRadius: BorderRadius.circular(OvRadius.full),
-                          boxShadow: [
-                            BoxShadow(
-                              color: ov.shadow(0.14),
-                              blurRadius: 32,
-                              offset: const Offset(0, 14),
-                            ),
-                          ],
                         ),
                         child: Row(
                           children: [
@@ -507,13 +482,6 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
       decoration: BoxDecoration(
         color: ov.surfaceContainerLowest.withValues(alpha: alpha),
         borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: ov.shadow(0.14),
-            blurRadius: 32,
-            offset: const Offset(0, 14),
-          ),
-        ],
       ),
       child: Column(
         children: [

@@ -113,12 +113,10 @@ class _BSwitchRow extends StatelessWidget {
   }
 }
 
-/// Dropdown row: tinted-circle icon, title-md, value pill with
-/// expand_more. Tapping opens a real overlay dropdown menu anchored
-/// under the pill instead of expanding inline and pushing the rest
-/// of the page down. The menu is flat white with a drop shadow
-/// (dropdowns only — cards/buttons stay flat) so it stands out
-/// from the content underneath.
+/// Picker row: tinted-circle icon, title-md, value pill with
+/// expand_more. Tapping opens a flush bottom sheet (Bui
+/// 2026-12-20: every picker is a sheet; only the Watchtower
+/// chart filter keeps a dropdown menu).
 /// [disabledValues] render muted with [disabledSuffix] and cannot be
 /// selected (honest "coming soon" entries, never fake-applied).
 class _BPickerRow<T> extends StatefulWidget {
@@ -148,109 +146,125 @@ class _BPickerRow<T> extends StatefulWidget {
 }
 
 class _BPickerRowState<T> extends State<_BPickerRow<T>> {
-  final GlobalKey _pillKey = GlobalKey();
   bool _menuOpen = false;
 
-  // [menuContext] sits under the transparent-splash Theme in build,
-  // so menu rows get no grey hover/splash (Bùi 2026-12-20).
-  Future<void> _openMenu(BuildContext menuContext) async {
-    final context = menuContext;
-    final ov = context.ov;
-    final textTheme = Theme.of(context).textTheme;
-    final pillBox = _pillKey.currentContext?.findRenderObject() as RenderBox?;
-    final overlayBox =
-        Overlay.of(context).context.findRenderObject() as RenderBox?;
-    if (pillBox == null || overlayBox == null) return;
-    final pillRect = Rect.fromPoints(
-      pillBox.localToGlobal(Offset.zero, ancestor: overlayBox),
-      pillBox.localToGlobal(
-        pillBox.size.bottomRight(Offset.zero),
-        ancestor: overlayBox,
-      ),
-    );
+  /// Bottom-sheet variant (Bui 2026-12-20): flush to the edges,
+  /// title, hairline-divided scrollable rows; disabled options stay
+  /// muted with their suffix and cannot be picked.
+  Future<void> _openSheet(BuildContext hostContext) async {
+    final ov = hostContext.ov;
+    final textTheme = Theme.of(hostContext).textTheme;
     setState(() => _menuOpen = true);
-    final picked = await showMenu<T>(
-      context: context,
-      color: ov.surfaceContainerLowest,
-      surfaceTintColor: Colors.transparent,
-      // Stronger elevation plus a hairline edge on every side:
-      // Material shadow falls mostly downward, so the top edge
-      // needs the border to separate from content behind
-      // (Bùi 2026-12-20).
-      elevation: 24,
-      shadowColor: ov.shadow(0.42),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(OvRadius.standard),
-        side: BorderSide(color: ov.outlineVariant.withValues(alpha: 0.65)),
-      ),
-      // At most 5 rows visible (5 x 48 + 4 dividers + top menu
-      // padding); longer lists scroll inside the menu instead of
-      // covering the whole screen (Bùi 2026-12-20).
-      constraints: const BoxConstraints(
-        minWidth: 220,
-        maxWidth: 300,
-        maxHeight: 252,
-      ),
-      position: RelativeRect.fromRect(
-        Rect.fromLTRB(
-          pillRect.right - 220,
-          pillRect.bottom + OvSpacing.gutterSm,
-          pillRect.right,
-          pillRect.bottom + OvSpacing.gutterSm,
-        ),
-        Offset.zero & overlayBox.size,
-      ),
-      items: [
-        for (final (index, opt) in widget.options.indexed) ...[
-          if (index > 0)
-            PopupMenuItem<T>(
-              enabled: false,
-              height: 1,
-              padding: EdgeInsets.zero,
-              child: Divider(
-                height: 1,
-                indent: 16,
-                endIndent: 16,
-                color: ov.outlineVariant.withValues(alpha: 0.4),
-              ),
-            ),
-          PopupMenuItem<T>(
-            value: opt.value,
-            height: 48,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            enabled: !widget.disabledValues.contains(opt.value),
-            // No leading icon in dropdown rows outside the
-            // Watchtower chart filter (Bùi 2026-12-20); the row
-            // icon badge stays on the settings row itself.
-            child: Row(
+    final picked = await ovShowModalBottomSheet<T>(
+      context: hostContext,
+      isScrollControlled: true,
+      useSafeArea: false,
+      builder: (sheetContext) {
+        final maxHeight = MediaQuery.sizeOf(sheetContext).height * 0.72;
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    opt.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodyMedium?.copyWith(
-                      color: widget.disabledValues.contains(opt.value)
-                          ? ov.onSurfaceVariant
-                          : (opt.value == widget.selectedValue
-                                ? ov.primary
-                                : ov.onSurface),
+                const SizedBox(height: OvSpacing.gutterSm),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: ov.outlineVariant,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
                     ),
                   ),
                 ),
-                if (widget.disabledValues.contains(opt.value) &&
-                    widget.disabledSuffix != null)
-                  Text(
-                    widget.disabledSuffix!,
-                    style: textTheme.labelSmall?.copyWith(
-                      color: ov.onSurfaceVariant,
-                    ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    OvSpacing.gutterLg,
+                    OvSpacing.gutterMd,
+                    OvSpacing.gutterLg,
+                    OvSpacing.gutterSm,
                   ),
+                  child: Text(
+                    widget.title,
+                    style: textTheme.titleLarge?.copyWith(color: ov.onSurface),
+                  ),
+                ),
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.only(bottom: OvSpacing.gutterMd),
+                    itemCount: widget.options.length,
+                    separatorBuilder: (_, _) => Divider(
+                      height: 1,
+                      indent: OvSpacing.gutterLg,
+                      endIndent: OvSpacing.gutterLg,
+                      color: ov.outlineVariant.withValues(alpha: 0.35),
+                    ),
+                    itemBuilder: (context, index) {
+                      final opt = widget.options[index];
+                      final disabled = widget.disabledValues.contains(
+                        opt.value,
+                      );
+                      final selected = opt.value == widget.selectedValue;
+                      return InkWell(
+                        onTap: disabled
+                            ? null
+                            : () => Navigator.of(sheetContext).pop(opt.value),
+                        splashColor: Colors.transparent,
+                        highlightColor: Colors.transparent,
+                        hoverColor: Colors.transparent,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterLg,
+                            vertical: OvSpacing.gutterMd,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  opt.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodyLarge?.copyWith(
+                                    color: disabled
+                                        ? ov.onSurfaceVariant
+                                        : (selected
+                                              ? ov.primary
+                                              : ov.onSurface),
+                                    fontWeight: selected
+                                        ? FontWeight.w600
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              if (disabled && widget.disabledSuffix != null)
+                                Text(
+                                  widget.disabledSuffix!,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: ov.onSurfaceVariant,
+                                  ),
+                                ),
+                              if (selected)
+                                Icon(
+                                  Symbols.check,
+                                  size: 20,
+                                  color: ov.primary,
+                                ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ],
             ),
           ),
-        ],
-      ],
+        );
+      },
     );
     if (!mounted) return;
     setState(() => _menuOpen = false);
@@ -280,7 +294,7 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
         builder: (menuContext) => Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () => _openMenu(menuContext),
+            onTap: () => _openSheet(menuContext),
             hoverColor: Colors.transparent,
             splashColor: Colors.transparent,
             highlightColor: Colors.transparent,
@@ -303,7 +317,6 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Container(
-                    key: _pillKey,
                     padding: const EdgeInsets.symmetric(
                       horizontal: OvSpacing.gutterMd,
                       vertical: OvSpacing.gutterXs,
@@ -670,64 +683,23 @@ class SettingsGeneralScreen extends ConsumerWidget {
         SettingsSectionLabel(l10n.settingsThemeColors),
         SettingsGlassGroup(
           children: [
-            // Chế độ hiển thị — only Light exists in the theme today, so
-            // Dark/System render as Stitch pills but stay disabled
-            // rather than pretending to switch.
-            Padding(
-              padding: const EdgeInsets.all(OvSpacing.gutterLg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          l10n.settingsAppearance,
-                          style: textTheme.titleMedium?.copyWith(
-                            color: ov.onSurface,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: OvSpacing.gutterMd),
-                      Text(
-                        l10n.settingsLight,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.primary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Container(
-                    padding: const EdgeInsets.all(OvSpacing.gutterXs),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(OvRadius.md),
-                    ),
-                    child: Row(
-                      children: [
-                        _ModePill(
-                          icon: Symbols.light_mode,
-                          label: l10n.settingsLight,
-                          selected: true,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        _ModePill(
-                          icon: Symbols.dark_mode,
-                          label: l10n.settingsDark,
-                          selected: false,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        _ModePill(
-                          icon: Symbols.contrast,
-                          label: l10n.settingsSystemMode,
-                          selected: false,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+            // Theme (Bui 2026-12-20): sheet picker ordered
+            // System / Light / Dark. Only Light exists in the theme
+            // today, so System/Dark stay honestly disabled as
+            // coming soon instead of pretending to switch.
+            _BPickerRow<String>(
+              icon: Symbols.contrast,
+              iconColor: const Color(0xFF2454E8),
+              title: l10n.settingsAppearance,
+              selectedValue: 'light',
+              options: [
+                (value: 'system', label: l10n.settingsSystemMode),
+                (value: 'light', label: l10n.settingsLight),
+                (value: 'dark', label: l10n.settingsDark),
+              ],
+              disabledValues: const {'system', 'dark'},
+              disabledSuffix: isVi ? 'Sắp có' : 'Soon',
+              onSelected: (_) {},
             ),
             // Màu nhấn chủ đạo — Stitch swatches are the preset primary
             // hues, 36px circles, white check, no ring/border.
@@ -1142,60 +1114,8 @@ class SettingsGeneralScreen extends ConsumerWidget {
   }
 }
 
-/// Stitch theme pill inside the segmented track. No onTap: Light is the
-/// only real mode, Dark/System are disabled placeholders.
-class _ModePill extends StatelessWidget {
-  const _ModePill({
-    required this.icon,
-    required this.label,
-    required this.selected,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final ov = context.ov;
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterXs,
-          vertical: OvSpacing.gutterSm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? ov.primaryContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(OvRadius.sm),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-            ),
-            const SizedBox(width: OvSpacing.gutterXs),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: selected ? ov.onPrimary : ov.onSurfaceVariant,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Stitch background-theme radio row: 56x36 dot preview, title/subtitle,
-/// 20px check circle; selected row gets a faint royal tint, no border.
+/// 20px check circle; no tint/halo around the row (Bui 2026-12-20),
 class _BgChoiceRow extends StatelessWidget {
   const _BgChoiceRow({
     required this.mode,
@@ -1222,16 +1142,16 @@ class _BgChoiceRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(OvRadius.md),
-          hoverColor: ov.surfaceContainerLow.withValues(alpha: 0.55),
+          hoverColor: Colors.transparent,
+          splashColor: Colors.transparent,
+          highlightColor: Colors.transparent,
           child: Container(
             padding: const EdgeInsets.symmetric(
               horizontal: OvSpacing.gutterXs,
               vertical: OvSpacing.gutterSm,
             ),
             decoration: BoxDecoration(
-              color: selected
-                  ? ov.primaryContainer.withValues(alpha: 0.08)
-                  : Colors.transparent,
+              color: Colors.transparent,
               borderRadius: BorderRadius.circular(OvRadius.md),
             ),
             child: Row(
@@ -2900,15 +2820,11 @@ class SettingsAboutScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(OvSpacing.gutterXl),
           child: Column(
             children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: BoxDecoration(
-                  color: ov.primaryContainer,
-                  borderRadius: BorderRadius.circular(OvRadius.xl),
-                ),
-                alignment: Alignment.center,
-                child: Icon(Symbols.shield_lock, size: 32, color: ov.onPrimary),
+              Image.asset(
+                'assets/images/openvault_logo.png',
+                width: 72,
+                height: 72,
+                fit: BoxFit.contain,
               ),
               const SizedBox(height: OvSpacing.gutterMd),
               Text(
@@ -2938,21 +2854,28 @@ class SettingsAboutScreen extends ConsumerWidget {
         SettingsGlassGroup(
           children: [
             _CNavRow(
-              icon: Symbols.new_releases,
-              iconColor: const Color(0xFF059669),
-              title: l10n.settingsVersionLabel(kOpenVaultAppVersion),
-              trailing: Text(
-                l10n.settingsReleaseNotes,
-                style: textTheme.bodyMedium?.copyWith(color: ov.primary),
+              icon: Symbols.favorite,
+              iconColor: const Color(0xFFE11D48),
+              title: l10n.settingsMadeWithLoveByBryantBui,
+            ),
+            _CNavRow(
+              icon: Symbols.support_agent,
+              iconColor: const Color(0xFF0284C7),
+              title: l10n.settingsContactSupport,
+              subtitle: 'GitHub Issues',
+              trailing: Icon(
+                Symbols.open_in_new,
+                size: 20,
+                color: ov.onSurfaceVariant,
               ),
               onTap: () => _launchHttps(
-                'https://github.com/bryant-bui/OpenVault/releases',
+                'https://github.com/bryant-bui/OpenVault/issues',
               ),
             ),
             _CNavRow(
               icon: Symbols.code,
               iconColor: const Color(0xFF4F46E5),
-              title: l10n.settingsBuiltByOpenVaultCommunity,
+              title: l10n.settingsSourceCode,
               subtitle: 'github.com/bryant-bui/OpenVault',
               trailing: Icon(
                 Symbols.open_in_new,
@@ -2961,6 +2884,18 @@ class SettingsAboutScreen extends ConsumerWidget {
               ),
               onTap: () =>
                   _launchHttps('https://github.com/bryant-bui/OpenVault'),
+            ),
+            _CNavRow(
+              icon: Symbols.coffee,
+              iconColor: const Color(0xFFD97706),
+              title: l10n.settingsBuyMeCoffee,
+              subtitle: 'ko-fi.com/bryantbui',
+              trailing: Icon(
+                Symbols.open_in_new,
+                size: 20,
+                color: ov.onSurfaceVariant,
+              ),
+              onTap: () => _launchHttps('https://ko-fi.com/bryantbui'),
             ),
           ],
         ),

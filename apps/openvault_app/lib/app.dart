@@ -73,9 +73,12 @@ class _OpenVaultAppState extends ConsumerState<OpenVaultApp>
     _autoLockTimer?.cancel();
     final auth = ref.read(authStateProvider);
     if (!auth.isUnlocked || auth.autoLockMinutes <= 0) return;
-    _autoLockTimer = Timer(after ?? Duration(minutes: auth.autoLockMinutes), () {
-      if (mounted) ref.read(authStateProvider.notifier).lockVault();
-    });
+    _autoLockTimer = Timer(
+      after ?? Duration(minutes: auth.autoLockMinutes),
+      () {
+        if (mounted) ref.read(authStateProvider.notifier).lockVault();
+      },
+    );
   }
 
   void _noteUserActivity() {

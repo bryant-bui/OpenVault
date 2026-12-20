@@ -733,6 +733,20 @@ identityRoutes.post("/api/accounts/recover/challenge", async (c) => {
   const user = await c.env.DB.prepare("SELECT * FROM users WHERE email = ?")
     .bind(email)
     .first<UserRow>();
+
+  if (!parsed.data.recoveryVerifier) {
+    // Public KDF parameters only. Unknown / unconfigured accounts get a
+    // deterministic dummy salt so this step cannot enumerate accounts;
+    // deriving a verifier from it simply fails the next step.
+    const dummyHex = await sha256Hex(`ov-recovery-dummy:${email}`);
+    return c.json({
+      recoverySalt:
+        user?.recovery_salt ??
+        Buffer.from(dummyHex.slice(0, 32), "hex").toString("base64"),
+      recoveryKdfIterations: user?.recovery_kdf_iterations ?? 200_000,
+    });
+  }
+
   const verifierHash = await sha256Hex(parsed.data.recoveryVerifier);
 
   if (

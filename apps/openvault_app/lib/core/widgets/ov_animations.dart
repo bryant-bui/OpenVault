@@ -456,7 +456,7 @@ Future<T?> ovShowModalBottomSheet<T>({
     showDragHandle: showDragHandle,
     backgroundColor: backgroundColor,
     barrierColor: barrierColor,
-    elevation: elevation,
+    elevation: 0,
     shape: shape,
     clipBehavior: clipBehavior,
     constraints: constraints,

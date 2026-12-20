@@ -193,14 +193,6 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 borderRadius: BorderRadius.circular(
                                   OvRadius.full,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: ov.shadow(0.22),
-                                    blurRadius: 32,
-                                    spreadRadius: -8,
-                                    offset: const Offset(0, 16),
-                                  ),
-                                ],
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -536,14 +528,6 @@ class _SlideAccessAnywhere extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: ov.primaryContainer,
                     shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: ov.shadow(0.22),
-                        blurRadius: 32,
-                        spreadRadius: -8,
-                        offset: const Offset(0, 16),
-                      ),
-                    ],
                   ),
                   alignment: Alignment.center,
                   child: Icon(
@@ -747,14 +731,6 @@ class _SlideSecureByDesign extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: ov.primaryContainer,
                   borderRadius: BorderRadius.circular(OvRadius.xl),
-                  boxShadow: [
-                    BoxShadow(
-                      color: ov.shadow(0.22),
-                      blurRadius: 32,
-                      spreadRadius: -8,
-                      offset: const Offset(0, 16),
-                    ),
-                  ],
                 ),
                 alignment: Alignment.center,
                 child: Icon(
