@@ -31,6 +31,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 import io.openvault.app.autofill.OpenVaultAutofillService
+import io.openvault.app.passkey.OpenVaultCredentialProviderService
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -163,6 +164,29 @@ open class MainActivity : FlutterFragmentActivity() {
         if (route != null && route.contains("token=")) {
             authActivityRef = WeakReference(this)
         }
+        // Credential-unlock / save / phishing flows carry no token.
+        // Track the latest external instance separately so
+        // finishExternalAuth cannot finish a stale dataset-auth
+        // activity (authActivityRef) instead of the activity
+        // Credential Manager is actually waiting on.
+        if (route != null && route.contains("external=1") &&
+            this is ExternalAuthActivity
+        ) {
+            externalAuthActivityRef = WeakReference(this)
+        }
+    }
+
+    private fun externalTargetActivity(): MainActivity? {
+        val external = externalAuthActivityRef?.get()
+        if (external != null && !external.isFinishing &&
+            !external.isDestroyed
+        ) {
+            return external
+        }
+        val current = currentActivityRef?.get()
+        return current?.takeIf {
+            it is ExternalAuthActivity && !it.isFinishing && !it.isDestroyed
+        }
     }
 
     private fun authTargetActivity(): MainActivity? {
@@ -183,6 +207,9 @@ open class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         if (authActivityRef?.get() === this) authActivityRef = null
+        if (externalAuthActivityRef?.get() === this) {
+            externalAuthActivityRef = null
+        }
         if (currentActivityRef?.get() === this) currentActivityRef = null
         super.onDestroy()
     }
@@ -494,19 +521,45 @@ open class MainActivity : FlutterFragmentActivity() {
                 }
 
                 // System-launched flow done: return to the calling
-                // app (Credential Manager then re-queries providers
-                // after its authentication action).
+                // app. For a Credential Manager authentication
+                // action, RESULT_OK alone is not enough: the result
+                // intent must carry a fresh BeginGetCredentialResponse
+                // built from the original request now that the vault
+                // is unlocked, otherwise the selector keeps showing
+                // the locked "Unlock OpenVault" action (the
+                // fingerprint loop). unlockResultIntent returns null
+                // for non-Credential-Manager flows (save, phishing,
+                // unlock launched by CredentialResultActivity).
                 "finishExternalAuth" -> {
                     val success = call.argument<Boolean>("success") ?: false
-                    val target = authTargetActivity()
+                    val target = externalTargetActivity()
                         ?: (this as? ExternalAuthActivity)
                     if (target == null) {
                         result.success(false)
                     } else {
-                        target.setResult(
-                            if (success) Activity.RESULT_OK
-                            else Activity.RESULT_CANCELED,
-                        )
+                        val credentialResult = if (
+                            success &&
+                            Build.VERSION.SDK_INT >=
+                                Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                        ) {
+                            runCatching {
+                                OpenVaultCredentialProviderService
+                                    .unlockResultIntent(target)
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        if (credentialResult != null) {
+                            target.setResult(
+                                Activity.RESULT_OK,
+                                credentialResult,
+                            )
+                        } else {
+                            target.setResult(
+                                if (success) Activity.RESULT_OK
+                                else Activity.RESULT_CANCELED,
+                            )
+                        }
                         result.success(true)
                         target.finish()
                     }
@@ -889,6 +942,10 @@ open class MainActivity : FlutterFragmentActivity() {
 
         @Volatile
         private var currentActivityRef: WeakReference<MainActivity>? = null
+
+        @Volatile
+        private var externalAuthActivityRef:
+            WeakReference<MainActivity>? = null
 
         private const val REQUEST_POST_NOTIFICATIONS = 4410
         const val CHANNEL_NAME = "io.openvault.app/native"

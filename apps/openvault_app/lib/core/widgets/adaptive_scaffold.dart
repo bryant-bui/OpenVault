@@ -118,20 +118,26 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
         child: Stack(
           children: [
             Positioned.fill(child: widget.body),
+            if (widget.tourOverlay != null) widget.tourOverlay!,
+            // Nav paints above the tour scrim so it never looks
+            // missing during the tour (Bui 2026-12-20); taps stay
+            // blocked while the tour is up.
             if (widget.showNavBar)
               Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: Center(
-                  child: OpenVaultFloatingPillNavBar(
-                    selectedTab: widget.selectedTab,
-                    onSelect: widget.onSelectTab,
-                    onNewItem: widget.onNewItem,
+                child: IgnorePointer(
+                  ignoring: widget.tourOverlay != null,
+                  child: Center(
+                    child: OpenVaultFloatingPillNavBar(
+                      selectedTab: widget.selectedTab,
+                      onSelect: widget.onSelectTab,
+                      onNewItem: widget.onNewItem,
+                    ),
                   ),
                 ),
               ),
-            if (widget.tourOverlay != null) widget.tourOverlay!,
           ],
         ),
       ),

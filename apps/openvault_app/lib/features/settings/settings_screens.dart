@@ -966,6 +966,14 @@ class SettingsHubScreen extends ConsumerWidget {
         SettingsGlassGroup(
           children: [
             SettingsNavRow(
+              icon: Symbols.tune,
+              iconBg: OvStitchIcon.indigoBg,
+              iconColor: OvStitchIcon.indigoFg,
+              title: l10n.settingsGeneral,
+              badge: l10n.settingsLight,
+              onTap: () => context.push('/settings/general'),
+            ),
+            SettingsNavRow(
               icon: Symbols.lock,
               iconBg: OvStitchIcon.emeraldBg,
               iconColor: OvStitchIcon.emeraldFg,
@@ -973,11 +981,14 @@ class SettingsHubScreen extends ConsumerWidget {
               onTap: () => context.push('/settings/security'),
             ),
             SettingsNavRow(
-              icon: Symbols.verified_user,
-              iconBg: OvStitchIcon.tealBg,
-              iconColor: OvStitchIcon.tealFg,
-              title: l10n.settingsPrivacy,
-              onTap: () => context.push('/settings/privacy'),
+              icon: Symbols.notifications_active,
+              iconBg: OvStitchIcon.amberBg,
+              iconColor: OvStitchIcon.amberFg,
+              title: l10n.settingsRemindersNotifications,
+              badge: settings.notificationsEnabled
+                  ? (l10n.settingsOn)
+                  : (l10n.settingsOff),
+              onTap: () => context.push('/settings/reminders'),
             ),
             SettingsNavRow(
               icon: Symbols.auto_fix_high,
@@ -993,22 +1004,11 @@ class SettingsHubScreen extends ConsumerWidget {
         SettingsGlassGroup(
           children: [
             SettingsNavRow(
-              icon: Symbols.notifications_active,
-              iconBg: OvStitchIcon.amberBg,
-              iconColor: OvStitchIcon.amberFg,
-              title: l10n.settingsRemindersNotifications,
-              badge: settings.notificationsEnabled
-                  ? (l10n.settingsOn)
-                  : (l10n.settingsOff),
-              onTap: () => context.push('/settings/reminders'),
-            ),
-            SettingsNavRow(
-              icon: Symbols.tune,
-              iconBg: OvStitchIcon.indigoBg,
-              iconColor: OvStitchIcon.indigoFg,
-              title: l10n.settingsGeneral,
-              badge: l10n.settingsLight,
-              onTap: () => context.push('/settings/general'),
+              icon: Symbols.verified_user,
+              iconBg: OvStitchIcon.tealBg,
+              iconColor: OvStitchIcon.tealFg,
+              title: l10n.settingsPrivacy,
+              onTap: () => context.push('/settings/privacy'),
             ),
             SettingsNavRow(
               icon: Symbols.cloud_upload,

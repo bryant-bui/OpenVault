@@ -905,7 +905,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsGeneral.
   ///
   /// In vi, this message translates to:
-  /// **'Chung & Giao diện'**
+  /// **'Giao diện'**
   String get settingsGeneral;
 
   /// No description provided for @settingsSecurity.
@@ -1562,7 +1562,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAutofillPasskey.
   ///
   /// In vi, this message translates to:
-  /// **'Tự động điền & Passkey'**
+  /// **'Tự động điền & Passkeys'**
   String get settingsAutofillPasskey;
 
   /// No description provided for @settingsAutofillSetup.
@@ -1586,7 +1586,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsBackupImportExport.
   ///
   /// In vi, this message translates to:
-  /// **'Sao lưu & Nhập/Xuất'**
+  /// **'Sao lưu & Khôi phục'**
   String get settingsBackupImportExport;
 
   /// No description provided for @settingsBackupPassword.
@@ -2300,7 +2300,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsRemindersNotifications.
   ///
   /// In vi, this message translates to:
-  /// **'Nhắc nhở & Thông báo'**
+  /// **'Thông báo'**
   String get settingsRemindersNotifications;
 
   /// No description provided for @settingsReplayQuickTour.
@@ -2666,7 +2666,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourCaptureIDsAndPassportsStraightIntoEncryptedRAM.
   ///
   /// In vi, this message translates to:
-  /// **'Chụp CCCD, hộ chiếu; app tự nhận diện góc, kéo chỉnh rồi làm phẳng. Ảnh chỉ ở bộ nhớ tạm, không lưu vào Thư viện ảnh.'**
+  /// **'Chụp giấy tờ, tự nhận diện góc. Ảnh chỉ ở bộ nhớ tạm.'**
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM;
 
   /// No description provided for @tourContextFilters.
@@ -2690,7 +2690,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourFilterDocumentsByIDPassportOrFinanceOr.
   ///
   /// In vi, this message translates to:
-  /// **'Lọc nhanh tài liệu theo CCCD, Hộ chiếu, Tài chính hoặc chuyển đổi giữa chế độ xem Lưới trực quan và Danh sách gọn nhẹ.'**
+  /// **'Lọc tài liệu, đổi xem Lưới hoặc Danh sách.'**
   String get tourFilterDocumentsByIDPassportOrFinanceOr;
 
   /// No description provided for @tourFilterGridListToggle.
@@ -2708,7 +2708,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourGroupItemsIntoFoldersWithCreateOrTap.
   ///
   /// In vi, this message translates to:
-  /// **'Sang tab Kho để gom mục theo thư mục, hoặc chạm nút + để thêm mục mới.'**
+  /// **'Tab Kho: gom mục theo thư mục, chạm + thêm mới.'**
   String get tourGroupItemsIntoFoldersWithCreateOrTap;
 
   /// No description provided for @tourItemsVaultVaultSafe.
@@ -2720,13 +2720,13 @@ abstract class AppLocalizations {
   /// No description provided for @tourQuicklyCopyPinnedAccountsAnd2FACodesRight.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm để sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại Trang chủ.'**
+  /// **'Sao chép nhanh tài khoản đã ghim và mã 2FA.'**
   String get tourQuicklyCopyPinnedAccountsAnd2FACodesRight;
 
   /// No description provided for @tourQuicklyFilterAccountsByWorkPersonalFinanceOr.
   ///
   /// In vi, this message translates to:
-  /// **'Lọc nhanh theo Tổng quan, Công việc, Cá nhân, Tài chính hoặc Thư mục.'**
+  /// **'Lọc theo Công việc, Cá nhân, Tài chính hoặc Thư mục.'**
   String get tourQuicklyFilterAccountsByWorkPersonalFinanceOr;
 
   /// No description provided for @tourRAMOnlyPrivateCamera.
@@ -2756,25 +2756,25 @@ abstract class AppLocalizations {
   /// No description provided for @tourSwipeLeftToOpenYourProfileEnableAutofill.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm avatar ở góc trên phải để mở Cài đặt và bật Tự động điền. Vuốt avatar sang phải để khóa kho ngay.'**
+  /// **'Chạm avatar mở Cài đặt. Vuốt phải để khóa nhanh.'**
   String get tourSwipeLeftToOpenYourProfileEnableAutofill;
 
   /// No description provided for @tourSwipeRightOrTapTheSearchBarTo.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm thanh tìm kiếm để tra cứu, bàn phím hiện ngay. Nút khóa bên trái để tạo mật khẩu, biểu tượng QR bên phải để quét mã 2FA.'**
+  /// **'Chạm để tìm kiếm. Khóa: tạo mật khẩu. QR: quét 2FA.'**
   String get tourSwipeRightOrTapTheSearchBarTo;
 
   /// No description provided for @tourSwitchQuicklyBetweenTheRegularItemVaultAnd.
   ///
   /// In vi, this message translates to:
-  /// **'Chuyển nhanh giữa kho mục thường và két sắt tài liệu mật Vault+.'**
+  /// **'Chuyển giữa Kho và két tài liệu Vault+.'**
   String get tourSwitchQuicklyBetweenTheRegularItemVaultAnd;
 
   /// No description provided for @tourTapCustomizeToPinFrequentGroupsSwipeThe.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm Tùy chỉnh ở cuối Trang chủ để sắp xếp, ẩn hoặc hiện widget. Chạm cả hàng Mới tạo & Cập nhật hoặc Thường dùng để thu gọn, mở rộng.'**
+  /// **'Sắp xếp, ẩn/hiện widget Trang chủ tại đây.'**
   String get tourTapCustomizeToPinFrequentGroupsSwipeThe;
 
   /// No description provided for @tourTapOrHoldForQuickMenu.
@@ -2786,25 +2786,25 @@ abstract class AppLocalizations {
   /// No description provided for @tourTapToAddANewItemHoldFor.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm nút + ở góc dưới phải để thêm mục mới. Khi Vault+ đang mở, nút + thêm tài liệu vào két.'**
+  /// **'Chạm + chọn loại thêm nhanh. Vault+: thêm tài liệu.'**
   String get tourTapToAddANewItemHoldFor;
 
   /// No description provided for @tourTapToCaptureWithTheRAMCameraPick.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm nút + để chụp ảnh RAM, chọn ảnh từ thư viện, nhập tệp PDF hoặc viết ghi chú nhanh—tất cả đều được mã hóa AES-256.'**
+  /// **'Chạm + thêm ảnh, PDF hoặc ghi chú mã hóa.'**
   String get tourTapToCaptureWithTheRAMCameraPick;
 
   /// No description provided for @tourTapToCheckWeakOrReusedPasswordsAnd.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm biểu đồ để xem điểm theo Tuần, Tháng, Quý hoặc Năm; chạm thẻ cảnh báo để mở Watchtower kiểm tra mật khẩu yếu, trùng hoặc bị lộ.'**
+  /// **'Chạm biểu đồ xem điểm; chạm cảnh báo mở Watchtower.'**
   String get tourTapToCheckWeakOrReusedPasswordsAnd;
 
   /// No description provided for @tourVaultLocksAgainWhenTheCountdownEndsTap.
   ///
   /// In vi, this message translates to:
-  /// **'Vault+ tự khóa sau thời gian chờ đặt trong Cài đặt Vault+. Chạm biểu tượng khóa trên thẻ dung lượng để khóa ngay.'**
+  /// **'Vault+ tự khóa theo hẹn giờ. Chạm khóa để khóa ngay.'**
   String get tourVaultLocksAgainWhenTheCountdownEndsTap;
 
   /// No description provided for @itemAddField.

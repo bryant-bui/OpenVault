@@ -2975,7 +2975,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               ],
             ),
           ),
-          if (!auth.vaultPlusTourSeen)
+          if (!auth.vaultPlusTourSeen && auth.mobileTourSeen)
             TourCoachmarkOverlay(
               steps: OpenVaultTourSpecs.vaultPlusTour(l10n),
               onComplete: () =>

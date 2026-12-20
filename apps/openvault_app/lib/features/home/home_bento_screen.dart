@@ -107,6 +107,7 @@ class HomeBentoScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
+  final ScrollController _homeScrollController = ScrollController();
   _HomeContextTab _contextTab = _HomeContextTab.overview;
   String? _selectedFolderId;
   bool _recentExpanded = true;
@@ -144,6 +145,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
   @override
   void initState() {
     super.initState();
+    TourTargets.registerScrollController('home-scroll', _homeScrollController);
     _loadWidgetExpandState();
     _loadMonthlyHistory();
     _remainingSeconds = _computeRemaining();
@@ -158,6 +160,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
   @override
   void dispose() {
+    TourTargets.unregisterScrollController(
+      'home-scroll',
+      _homeScrollController,
+    );
+    _homeScrollController.dispose();
     _totpTicker?.cancel();
     _favCopyTimer?.cancel();
     _totpCopyTimer?.cancel();
@@ -1609,6 +1616,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     return SafeArea(
       bottom: false,
       child: ListView(
+        controller: _homeScrollController,
         padding: EdgeInsets.fromLTRB(hPad, OvSpacing.gutterXl, hPad, 128),
         children: [
           // ── Top Atmospheric Header (HOME_BENTO.html L372-390) ──────────────
@@ -1911,108 +1919,97 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             key: const ValueKey('home-entrance-filter'),
             index: 1,
             child: TourTarget(
-              id: 'folders-add-item',
-              child: TourTarget(
-                id: 'context-filters',
-                child: SingleChildScrollView(
-                  key: const Key('home-context-tabs'),
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.hardEdge,
-                  padding: const EdgeInsets.symmetric(vertical: 2),
-                  child: Row(
-                    children: [
-                      for (var idx = 0; idx < 4; idx++) ...[
-                        if (idx > 0) const SizedBox(width: OvSpacing.gutterSm),
-                        Builder(
-                          builder: (context) {
-                            final tab = _HomeContextTab.values[idx];
-                            final selected = _contextTab == tab;
-                            return Material(
-                              color: selected
-                                  ? ov.primaryContainer
-                                  : ov.surfaceContainerLowest.withValues(
-                                      alpha: 0.78,
-                                    ),
+              id: 'context-filters',
+              child: SingleChildScrollView(
+                key: const Key('home-context-tabs'),
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.hardEdge,
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    for (var idx = 0; idx < 4; idx++) ...[
+                      if (idx > 0) const SizedBox(width: OvSpacing.gutterSm),
+                      Builder(
+                        builder: (context) {
+                          final tab = _HomeContextTab.values[idx];
+                          final selected = _contextTab == tab;
+                          return Material(
+                            color: selected
+                                ? ov.primaryContainer
+                                : ov.surfaceContainerLowest.withValues(
+                                    alpha: 0.78,
+                                  ),
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                            child: InkWell(
                               borderRadius: BorderRadius.circular(
                                 OvRadius.full,
                               ),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.full,
+                              onTap: () => _selectContextTab(tab),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterLg,
+                                  vertical: OvSpacing.gutterSm,
                                 ),
-                                onTap: () => _selectContextTab(tab),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: OvSpacing.gutterLg,
-                                    vertical: OvSpacing.gutterSm,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    _contextTabLabel(tab, l10n),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(
-                                          color: selected
-                                              ? ov.onPrimary
-                                              : ov.onSurfaceVariant,
-                                        ),
-                                  ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  _contextTabLabel(tab, l10n),
+                                  style: Theme.of(context).textTheme.labelLarge
+                                      ?.copyWith(
+                                        color: selected
+                                            ? ov.onPrimary
+                                            : ov.onSurfaceVariant,
+                                      ),
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                      ],
-                      for (final folder in extraFolders) ...[
-                        const SizedBox(width: OvSpacing.gutterSm),
-                        Builder(
-                          builder: (context) {
-                            final selected =
-                                _contextTab == _HomeContextTab.folder &&
-                                _selectedFolderId == folder.id;
-                            return Material(
-                              color: selected
-                                  ? ov.primaryContainer
-                                  : ov.surfaceContainerLowest.withValues(
-                                      alpha: 0.78,
-                                    ),
-                              borderRadius: BorderRadius.circular(
-                                OvRadius.full,
-                              ),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.full,
-                                ),
-                                onTap: () => _selectContextTab(
-                                  _HomeContextTab.folder,
-                                  folderId: folder.id,
-                                ),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: OvSpacing.gutterLg,
-                                    vertical: OvSpacing.gutterSm,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    folder.name,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(
-                                          color: selected
-                                              ? ov.onPrimary
-                                              : ov.onSurfaceVariant,
-                                        ),
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
+                            ),
+                          );
+                        },
+                      ),
                     ],
-                  ),
+                    for (final folder in extraFolders) ...[
+                      const SizedBox(width: OvSpacing.gutterSm),
+                      Builder(
+                        builder: (context) {
+                          final selected =
+                              _contextTab == _HomeContextTab.folder &&
+                              _selectedFolderId == folder.id;
+                          return Material(
+                            color: selected
+                                ? ov.primaryContainer
+                                : ov.surfaceContainerLowest.withValues(
+                                    alpha: 0.78,
+                                  ),
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
+                              onTap: () => _selectContextTab(
+                                _HomeContextTab.folder,
+                                folderId: folder.id,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterLg,
+                                  vertical: OvSpacing.gutterSm,
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  folder.name,
+                                  style: Theme.of(context).textTheme.labelLarge
+                                      ?.copyWith(
+                                        color: selected
+                                            ? ov.onPrimary
+                                            : ov.onSurfaceVariant,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
@@ -3597,14 +3594,14 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                               child: Stack(
                                                 children: [
                                                   Container(
-                                                    height: 18,
+                                                    height: 12,
                                                     color: ov.onPrimary
                                                         .withValues(
                                                           alpha: 0.25,
                                                         ),
                                                   ),
                                                   Container(
-                                                    height: 18,
+                                                    height: 12,
                                                     width:
                                                         constraints.maxWidth *
                                                         quotaFraction.clamp(
@@ -3614,7 +3611,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                     color: ov.onPrimary,
                                                   ),
                                                   Positioned(
-                                                    left: 8,
+                                                    left: 6,
                                                     top: 0,
                                                     bottom: 0,
                                                     child: Center(
@@ -3622,7 +3619,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                         pctText,
                                                         style:
                                                             OpenVaultTheme.monoStyle(
-                                                              fontSize: 10,
+                                                              fontSize: 8.5,
                                                               fontWeight:
                                                                   FontWeight
                                                                       .w700,

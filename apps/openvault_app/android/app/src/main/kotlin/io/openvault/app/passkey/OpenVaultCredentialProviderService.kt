@@ -1,6 +1,8 @@
 package io.openvault.app.passkey
 
+import android.app.Activity
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
@@ -10,6 +12,7 @@ import androidx.annotation.RequiresApi
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.provider.AuthenticationAction
 import androidx.credentials.provider.BeginCreateCredentialRequest
@@ -23,6 +26,7 @@ import androidx.credentials.provider.BeginGetPublicKeyCredentialOption
 import androidx.credentials.provider.CreateEntry
 import androidx.credentials.provider.CredentialProviderService
 import androidx.credentials.provider.PasswordCredentialEntry
+import androidx.credentials.provider.PendingIntentHandler
 import androidx.credentials.provider.ProviderClearCredentialStateRequest
 import androidx.credentials.provider.PublicKeyCredentialEntry
 import io.openvault.app.ExternalAuthActivity
@@ -30,6 +34,7 @@ import io.openvault.app.MainActivity
 import io.openvault.app.autofill.AutofillSnapshot
 import io.openvault.app.autofill.OpenVaultAutofillService
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Credential Manager provider (Android 14+): passwords and passkeys.
@@ -42,7 +47,11 @@ import org.json.JSONObject
  *
  * Locked behaviour: get requests get an AuthenticationAction that
  * opens the system-auth gate (Android fingerprint prompt straight
- * away, no intermediate page); create requests still get a
+ * away, no intermediate page). That activity must return a fresh
+ * BeginGetCredentialResponse (see unlockResultIntent): Credential
+ * Manager does not re-query this provider after the action, so a
+ * bare RESULT_OK left it showing the locked action again. Create
+ * requests still get a
  * CreateEntry (there is no authentication-action concept in the
  * create response) and the activity unlocks first, then continues
  * automatically. Returning an empty create response is what made
@@ -84,9 +93,6 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         request: BeginGetCredentialRequest,
     ): BeginGetCredentialResponse? {
         val builder = BeginGetCredentialResponse.Builder()
-        val entries = AutofillSnapshot.parse(
-            OpenVaultAutofillService.ramAutofillSnapshotJson,
-        )
         if (!OpenVaultAutofillService.ramVaultUnlocked) {
             // Locked / process restarted: offer unlock instead of
             // silently returning nothing (also for passkey-only
@@ -100,108 +106,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
             return builder.build()
         }
 
-        val callingApp = request.callingAppInfo
-        val webOrigin = callingApp?.let {
-            PasskeyOriginResolver.resolveWebOrigin(this, it)
-        }
-        val host = webOrigin?.let { AutofillSnapshot.normalizeHost(it) } ?: ""
-        var added = 0
-
-        for (option in request.beginGetCredentialOptions) {
-            when (option) {
-                is BeginGetPasswordOption -> {
-                    for (entry in entries) {
-                        if (added >= MAX_ENTRIES) break
-                        if (entry.password.isEmpty()) continue
-                        if (option.allowedUserIds.isNotEmpty() &&
-                            entry.username !in option.allowedUserIds
-                        ) continue
-                        val matches = if (host.isNotEmpty()) {
-                            AutofillSnapshot.hostMatches(entry, host)
-                        } else {
-                            AutofillSnapshot.packageMatches(
-                                entry, callingApp?.packageName,
-                            )
-                        }
-                        if (!matches) continue
-                        builder.addCredentialEntry(
-                            PasswordCredentialEntry.Builder(
-                                this,
-                                entry.username.ifEmpty {
-                                    entry.title.ifEmpty { "OpenVault Login" }
-                                },
-                                entryPendingIntent(
-                                    CredentialResultActivity.MODE_PASSWORD_GET,
-                                    entry.id,
-                                ),
-                                option,
-                            ).setDisplayName(
-                                entry.title.ifEmpty {
-                                    entry.domains.firstOrNull() ?: "OpenVault Login"
-                                },
-                            ).build(),
-                        )
-                        added++
-                    }
-                }
-                is BeginGetPublicKeyCredentialOption -> {
-                    if (webOrigin == null) continue // native app: no DAL yet
-                    val options = runCatching {
-                        JSONObject(option.requestJson)
-                    }.getOrNull() ?: continue
-                    val rpId = options.optString("rpId").lowercase()
-                    if (rpId.isEmpty() || !hostMatchesRpId(host, rpId)) continue
-                    val allowIds = mutableSetOf<String>()
-                    options.optJSONArray("allowCredentials")?.let { arr ->
-                        for (i in 0 until arr.length()) {
-                            arr.optJSONObject(i)?.optString("id")
-                                ?.takeIf { it.isNotEmpty() }
-                                ?.let {
-                                    allowIds.add(
-                                        PasskeyCrypto.normalizeCredentialId(it),
-                                    )
-                                }
-                        }
-                    }
-                    for (entry in entries) {
-                        for (passkey in entry.passkeys) {
-                            if (added >= MAX_ENTRIES) break
-                            if (!AutofillSnapshot.rpIdsEqual(passkey.rpId, rpId)) {
-                                continue
-                            }
-                            if (allowIds.isNotEmpty() &&
-                                PasskeyCrypto.normalizeCredentialId(
-                                    passkey.credentialId,
-                                ) !in allowIds
-                            ) continue
-                            builder.addCredentialEntry(
-                                PublicKeyCredentialEntry.Builder(
-                                    this,
-                                    passkey.userName.ifEmpty {
-                                        entry.username.ifEmpty { rpId }
-                                    },
-                                    entryPendingIntent(
-                                        CredentialResultActivity.MODE_PASSKEY_GET,
-                                        PasskeyCrypto.normalizeCredentialId(
-                                            passkey.credentialId,
-                                        ),
-                                    ),
-                                    option,
-                                ).setDisplayName(
-                                    passkey.userDisplayName.ifEmpty {
-                                        entry.title.ifEmpty { rpId }
-                                    },
-                                ).build(),
-                            )
-                            added++
-                        }
-                    }
-                }
-                else -> Unit
-            }
-        }
-        Log.i(TAG, "beginGet entries=$added host=$host")
-        return if (added == 0) null else builder.build()
+        return buildUnlockedGetResponse(this, request)
     }
 
     override fun onBeginCreateCredentialRequest(
@@ -237,6 +142,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                     CreateEntry.Builder(
                         accountName,
                         entryPendingIntent(
+                            this,
                             CredentialResultActivity.MODE_PASSKEY_CREATE,
                             rpId.ifEmpty { "passkey" },
                         ),
@@ -255,6 +161,7 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
                     CreateEntry.Builder(
                         "OpenVault",
                         entryPendingIntent(
+                            this,
                             CredentialResultActivity.MODE_PASSWORD_CREATE,
                             "password",
                         ),
@@ -275,35 +182,33 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
         runCatching { callback.onResult(null) }
     }
 
-    private fun entryPendingIntent(mode: String, key: String): PendingIntent {
-        val intent = Intent(this, CredentialResultActivity::class.java).apply {
-            // Unique action: PendingIntent identity ignores extras.
-            // No data URI (nothing here is a Flutter deep link).
-            action = "io.openvault.app.action.CREDENTIAL.$mode." +
-                key.hashCode().toString(16)
-            putExtra(CredentialResultActivity.EXTRA_MODE, mode)
-            putExtra(CredentialResultActivity.EXTRA_ENTRY_ID, key)
-        }
-        return PendingIntent.getActivity(
-            this,
-            (mode + key).hashCode(),
-            intent,
-            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-    }
 
     private fun unlockPendingIntent(): PendingIntent {
         val intent = Intent(this, ExternalAuthActivity::class.java).apply {
-            action = "io.openvault.app.action.CREDENTIAL_UNLOCK"
+            action = "io.openvault.app.action.CREDENTIAL_UNLOCK.v2"
             putExtra(
                 MainActivity.EXTRA_OV_ROUTE,
                 "/autofill/auth?origin=credential&external=1",
             )
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Deliberately NO FLAG_ACTIVITY_NEW_TASK: Credential
+            // Manager starts this PendingIntent for a result in the
+            // calling task. A new task breaks that result chain, so
+            // the BeginGet response built after fingerprint unlock
+            // never reached the selector and it offered unlock again.
+            // The v2 action + new request code
+            // below are load-bearing: PendingIntent identity ignores
+            // extras and FLAG_UPDATE_CURRENT only replaces extras, so
+            // reusing the pre-fix identity kept the old intent's
+            // FLAG_ACTIVITY_NEW_TASK alive in the system even after
+            // the flag was removed here (logcat 2026-12-20: flg=
+            // 0x10000000, 'launching as a new task, so cancelling
+            // activity result', entries=1 built but never delivered).
+            // If these flags ever change again, bump the action/
+            // request code again instead of reusing this identity.
         }
         return PendingIntent.getActivity(
             this,
-            2002,
+            2003,
             intent,
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
@@ -312,6 +217,213 @@ class OpenVaultCredentialProviderService : CredentialProviderService() {
     companion object {
         private const val TAG = "OpenVaultCredProvider"
         private const val MAX_ENTRIES = 20
+
+        // Legacy Kotlin provider gave every entry PendingIntent a
+        // fresh request code. Reusing one deterministic identity
+        // (mode+credential hash) across Credential Manager sessions
+        // left the selector sending a stale PendingIntent whose
+        // fill-in ProviderGetCredentialRequest never arrived, so
+        // CredentialResultActivity cancelled instantly and the
+        // selector looped back on every "Đăng nhập" tap
+        // (device log 2026-12-20 19:56: selection started, no
+        // assertion, no error). Unique identity per entry build
+        // forces Android to deliver this session's request.
+        private val entryRequestCode = AtomicInteger(4000)
+
+        /**
+         * Entries for an unlocked vault. Shared by the query phase
+         * and by the AuthenticationAction result: after fingerprint
+         * unlock the activity rebuilds the response from the
+         * original BeginGet request instead of expecting Credential
+         * Manager to ask again. Null = nothing matches.
+         */
+        fun buildUnlockedGetResponse(
+            context: Context,
+            request: BeginGetCredentialRequest,
+        ): BeginGetCredentialResponse? {
+            val builder = BeginGetCredentialResponse.Builder()
+            val entries = AutofillSnapshot.parse(
+                OpenVaultAutofillService.ramAutofillSnapshotJson,
+            )
+            val callingApp = request.callingAppInfo
+            val webOrigin = callingApp?.let {
+                PasskeyOriginResolver.resolveWebOrigin(context, it)
+            }
+            val host = webOrigin?.let { AutofillSnapshot.normalizeHost(it) } ?: ""
+            var added = 0
+
+            for (option in request.beginGetCredentialOptions) {
+                when (option) {
+                    is BeginGetPasswordOption -> {
+                        for (entry in entries) {
+                            if (added >= MAX_ENTRIES) break
+                            if (entry.password.isEmpty()) continue
+                            if (option.allowedUserIds.isNotEmpty() &&
+                                entry.username !in option.allowedUserIds
+                            ) continue
+                            val matches = if (host.isNotEmpty()) {
+                                AutofillSnapshot.hostMatches(entry, host)
+                            } else {
+                                AutofillSnapshot.packageMatches(
+                                    entry, callingApp?.packageName,
+                                )
+                            }
+                            if (!matches) continue
+                            builder.addCredentialEntry(
+                                PasswordCredentialEntry.Builder(
+                                    context,
+                                    entry.username.ifEmpty {
+                                        entry.title.ifEmpty { "OpenVault Login" }
+                                    },
+                                    entryPendingIntent(
+                                        context,
+                                        CredentialResultActivity.MODE_PASSWORD_GET,
+                                        entry.id,
+                                    ),
+                                    option,
+                                ).setDisplayName(
+                                    entry.title.ifEmpty {
+                                        entry.domains.firstOrNull() ?: "OpenVault Login"
+                                    },
+                                ).build(),
+                            )
+                            added++
+                        }
+                    }
+                    is BeginGetPublicKeyCredentialOption -> {
+                        if (webOrigin == null) continue // native app: no DAL yet
+                        val options = runCatching {
+                            JSONObject(option.requestJson)
+                        }.getOrNull() ?: continue
+                        val rpId = options.optString("rpId").lowercase()
+                        if (rpId.isEmpty() || !hostMatchesRpId(host, rpId)) continue
+                        val allowIds = mutableSetOf<String>()
+                        options.optJSONArray("allowCredentials")?.let { arr ->
+                            for (i in 0 until arr.length()) {
+                                arr.optJSONObject(i)?.optString("id")
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?.let {
+                                        allowIds.add(
+                                            PasskeyCrypto.normalizeCredentialId(it),
+                                        )
+                                    }
+                            }
+                        }
+                        for (entry in entries) {
+                            for (passkey in entry.passkeys) {
+                                if (added >= MAX_ENTRIES) break
+                                if (!AutofillSnapshot.rpIdsEqual(passkey.rpId, rpId)) {
+                                    continue
+                                }
+                                if (allowIds.isNotEmpty() &&
+                                    PasskeyCrypto.normalizeCredentialId(
+                                        passkey.credentialId,
+                                    ) !in allowIds
+                                ) continue
+                                builder.addCredentialEntry(
+                                    PublicKeyCredentialEntry.Builder(
+                                        context,
+                                        passkey.userName.ifEmpty {
+                                            entry.username.ifEmpty { rpId }
+                                        },
+                                        entryPendingIntent(
+                                            context,
+                                            CredentialResultActivity.MODE_PASSKEY_GET,
+                                            PasskeyCrypto.normalizeCredentialId(
+                                                passkey.credentialId,
+                                            ),
+                                        ),
+                                        option,
+                                    ).setDisplayName(
+                                        passkey.userDisplayName.ifEmpty {
+                                            entry.title.ifEmpty { rpId }
+                                        },
+                                    ).build(),
+                                )
+                                added++
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            Log.i(TAG, "beginGet entries=$added host=$host")
+            return if (added == 0) null else builder.build()
+        }
+
+        /**
+         * Result intent for the locked AuthenticationAction, or null
+         * when this activity was not launched by Credential Manager
+         * with a BeginGet request (e.g. CredentialResultActivity
+         * launched the unlock gate itself and continues on resume).
+         * Returning only RESULT_OK here was the fingerprint loop:
+         * the selector kept the locked response and offered unlock
+         * again even though the vault had just unlocked.
+         */
+        fun unlockResultIntent(activity: Activity): Intent? {
+            val request = runCatching {
+                PendingIntentHandler.retrieveBeginGetCredentialRequest(
+                    activity.intent,
+                )
+            }.getOrNull() ?: return null
+            val result = Intent()
+            if (!OpenVaultAutofillService.ramVaultUnlocked) {
+                PendingIntentHandler.setGetCredentialException(
+                    result,
+                    GetCredentialUnknownException(
+                        "OpenVault is still locked",
+                    ),
+                )
+                return result
+            }
+            val response = runCatching {
+                buildUnlockedGetResponse(activity, request)
+            }.onFailure { Log.w(TAG, "unlock result failed", it) }
+                .getOrNull()
+            if (response == null) {
+                PendingIntentHandler.setGetCredentialException(
+                    result,
+                    NoCredentialException(
+                        "No matching credential in OpenVault",
+                    ),
+                )
+            } else {
+                PendingIntentHandler.setBeginGetCredentialResponse(
+                    result,
+                    response,
+                )
+            }
+            return result
+        }
+
+        private fun entryPendingIntent(
+            context: Context,
+            mode: String,
+            key: String,
+        ): PendingIntent {
+            val intent = Intent(
+                context,
+                CredentialResultActivity::class.java,
+            ).apply {
+                // Unique action + request code per build (see
+                // entryRequestCode): PendingIntent identity ignores
+                // extras, so a reused identity can carry a previous
+                // session's fill-in request. No data URI (nothing
+                // here is a Flutter deep link).
+                action = "io.openvault.app.action.CREDENTIAL.$mode." +
+                    key.hashCode().toString(16) + "." +
+                    entryRequestCode.incrementAndGet()
+                putExtra(CredentialResultActivity.EXTRA_MODE, mode)
+                putExtra(CredentialResultActivity.EXTRA_ENTRY_ID, key)
+            }
+            return PendingIntent.getActivity(
+                context,
+                entryRequestCode.get(),
+                intent,
+                PendingIntent.FLAG_MUTABLE or
+                    PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
 
         /** Origin host must be the rpId or a subdomain of it
          * (www-insensitive, see AutofillSnapshot.hostMatchesRpId). */

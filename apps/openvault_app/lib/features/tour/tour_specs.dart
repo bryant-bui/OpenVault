@@ -70,6 +70,8 @@ class OpenVaultTourSpecs {
     TourStepSpec(
       id: 'customize-quick-view',
       cardTop: 240,
+      scrollControllerId: 'home-scroll',
+      scrollToBottom: true,
       icon: Symbols.tune,
       alignment: Alignment.topCenter,
       title: l10n.tourCustomizeQuickView,
@@ -77,7 +79,10 @@ class OpenVaultTourSpecs {
     ),
     TourStepSpec(
       id: 'folders-add-item',
+      targetId: 'kho-folders',
       cardTop: 288,
+      scrollControllerId: 'kho-scroll',
+      scrollToBottom: true,
       icon: Symbols.folder_open,
       alignment: Alignment.topCenter,
       title: l10n.tourFoldersAddNewItem,

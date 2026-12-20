@@ -15,6 +15,7 @@ import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/tour_coachmark_overlay.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
@@ -422,10 +423,24 @@ class VaultBentoScreen extends ConsumerStatefulWidget {
 }
 
 class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
+  final ScrollController _khoScrollController = ScrollController();
   int _cardIndex = 0;
   double _avatarDragX = 0;
   bool _avatarDragging = false;
   bool _avatarThresholdHit = false;
+
+  @override
+  void initState() {
+    super.initState();
+    TourTargets.registerScrollController('kho-scroll', _khoScrollController);
+  }
+
+  @override
+  void dispose() {
+    TourTargets.unregisterScrollController('kho-scroll', _khoScrollController);
+    _khoScrollController.dispose();
+    super.dispose();
+  }
 
   String _cardTail(VaultItem item) {
     final raw = item.cardNumber?.replaceAll(RegExp(r'\s+'), '') ?? '';
@@ -779,6 +794,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
         .length;
 
     return ListView(
+      controller: _khoScrollController,
       padding: const EdgeInsets.fromLTRB(
         OvSpacing.pageMargin,
         OvSpacing.gutterXl,
@@ -1274,30 +1290,37 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
         // Folders Section
         OvEntrance(
           index: 6,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  context.l10n.vaultFolders,
-                  style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
-                ),
-                InkWell(
-                  onTap: () => _createFolderDialog(),
-                  borderRadius: BorderRadius.circular(OvRadius.sm),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: Text(
-                      context.l10n.vaultNew,
-                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
+          child: TourTarget(
+            id: 'kho-folders',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: OvSpacing.gutterXs,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    context.l10n.vaultFolders,
+                    style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+                  ),
+                  InkWell(
+                    onTap: () => _createFolderDialog(),
+                    borderRadius: BorderRadius.circular(OvRadius.sm),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        context.l10n.vaultNew,
+                        style: textTheme.labelSmall?.copyWith(
+                          color: ov.primary,
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

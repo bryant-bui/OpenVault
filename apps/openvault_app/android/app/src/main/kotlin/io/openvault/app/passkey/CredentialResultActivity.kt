@@ -28,6 +28,7 @@ import androidx.credentials.GetCredentialResponse
 import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PasswordCredential
 import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCredentialDomException
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import androidx.credentials.exceptions.domerrors.InvalidStateError
@@ -134,7 +135,9 @@ class CredentialResultActivity : Activity() {
                     MainActivity.EXTRA_OV_ROUTE,
                     "/autofill/auth?origin=credential&external=1",
                 )
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // No FLAG_ACTIVITY_NEW_TASK: keep the unlock gate in
+                // this activity's task so onResume reliably continues
+                // the pending passkey action after fingerprint unlock.
             },
         )
     }
@@ -315,7 +318,17 @@ class CredentialResultActivity : Activity() {
             ?.filterIsInstance<GetPublicKeyCredentialOption>()
             ?.firstOrNull()
         val callingApp = providerRequest?.callingAppInfo
-        if (option == null || callingApp == null) return cancel()
+        if (option == null || callingApp == null) {
+            // Never silent-cancel: RESULT_CANCELED makes the
+            // selector reappear as if the tap did nothing (the
+            // sign-in loop). Fail visibly instead.
+            Log.w(
+                TAG,
+                "passkey get missing provider request " +
+                    "option=${option != null} app=${callingApp != null}",
+            )
+            return getUnknownError("Missing credential request")
+        }
         val options = runCatching { JSONObject(option.requestJson) }
             .getOrNull() ?: return getDomError(NotSupportedError(), "Bad options")
         val rpId = options.optString("rpId").lowercase()
@@ -342,24 +355,38 @@ class CredentialResultActivity : Activity() {
                     }
             }
         }
-        val passkey = snapshotPasskeys().firstOrNull {
-            PasskeyCrypto.normalizeCredentialId(it.credentialId) ==
-                PasskeyCrypto.normalizeCredentialId(entryId) &&
-                AutofillSnapshot.rpIdsEqual(it.rpId, rpId)
-        } ?: return cancel()
         if (allowIds.isNotEmpty() &&
-            PasskeyCrypto.normalizeCredentialId(passkey.credentialId) !in allowIds
+            PasskeyCrypto.normalizeCredentialId(entryId) !in allowIds
         ) {
             return getDomError(SecurityError(), "Credential not allowed")
         }
 
+        // Look the passkey up inside the action, not here: when the
+        // vault is locked the RAM snapshot is empty, so a lookup
+        // before runOrShowSheet cancelled silently instead of
+        // unlocking first and then signing. Same if the snapshot
+        // was cleared between unlock and tapping the entry.
         runOrShowSheet(
             title = "Dùng passkey",
-            subtitle = passkey.rpName.ifEmpty { rpId },
-            detail = listOf(rpId, passkey.userName)
-                .filter { it.isNotEmpty() }.joinToString(" · "),
+            subtitle = rpId,
+            detail = rpId,
             confirmLabel = "Đăng nhập bằng OpenVault",
-        ) {
+        ) action@{
+            val passkey = snapshotPasskeys().firstOrNull {
+                PasskeyCrypto.normalizeCredentialId(it.credentialId) ==
+                    PasskeyCrypto.normalizeCredentialId(entryId) &&
+                    AutofillSnapshot.rpIdsEqual(it.rpId, rpId)
+            }
+            if (passkey == null) {
+                Log.w(
+                    TAG,
+                    "passkey get entry not in snapshot " +
+                        "unlocked=${vaultUnlocked()} " +
+                        "passkeys=${snapshotPasskeys().size}",
+                )
+                getUnknownError("Passkey not found in OpenVault")
+                return@action
+            }
             authenticate("Dùng passkey cho $rpId") {
                 setBusy("Đang đăng nhậpâ€¦")
                 val nextCounter = passkey.counter + 1
@@ -550,11 +577,15 @@ class CredentialResultActivity : Activity() {
             return
         }
         val manager = getSystemService(BiometricManager::class.java)
-        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        // Fingerprint only (BIOMETRIC_STRONG excludes 2D face and
+        // device PIN), fresh scan for every signing. Fail closed:
+        // unavailable fingerprint must never fall through to signing.
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG
         val can = manager?.canAuthenticate(authenticators)
         if (can != BiometricManager.BIOMETRIC_SUCCESS) {
-            onSuccess()
+            Log.w(TAG, "biometric unavailable can=$can")
+            if (statusView == null) cancel()
+            else setBusy(null, "Vân tay chưa sẵn sàng.")
             return
         }
         val prompt = BiometricPrompt.Builder(this)
@@ -571,6 +602,7 @@ class CredentialResultActivity : Activity() {
                 ) = onSuccess()
 
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
+                    Log.w(TAG, "biometric error code=$code")
                     // Direct (no-sheet) flow: cancelling biometric
                     // cancels the whole request instead of leaving
                     // an invisible activity behind.
@@ -582,7 +614,22 @@ class CredentialResultActivity : Activity() {
     }
 
     private fun cancel() {
+        Log.w(TAG, "selection cancelled mode=$mode")
         setResult(RESULT_CANCELED)
+        finish()
+    }
+
+    /** Visible failure instead of a silent cancel loop. */
+    private fun getUnknownError(message: String) {
+        Log.w(TAG, "get failed: $message")
+        runCatching {
+            val result = Intent()
+            PendingIntentHandler.setGetCredentialException(
+                result,
+                GetCredentialUnknownException(message),
+            )
+            setResult(RESULT_OK, result)
+        }.onFailure { setResult(RESULT_CANCELED) }
         finish()
     }
 

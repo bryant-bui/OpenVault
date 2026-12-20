@@ -434,7 +434,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsTitle => 'Cài đặt';
 
   @override
-  String get settingsGeneral => 'Chung & Giao diện';
+  String get settingsGeneral => 'Giao diện';
 
   @override
   String get settingsSecurity => 'Bảo mật & Sinh trắc học';
@@ -797,7 +797,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsAutoLockTimeout => 'Khóa khi thoát';
 
   @override
-  String get settingsAutofillPasskey => 'Tự động điền & Passkey';
+  String get settingsAutofillPasskey => 'Tự động điền & Passkeys';
 
   @override
   String get settingsAutofillSetup => 'Thiết lập Tự động điền';
@@ -809,7 +809,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsBgTheme => 'Chủ đề nền';
 
   @override
-  String get settingsBackupImportExport => 'Sao lưu & Nhập/Xuất';
+  String get settingsBackupImportExport => 'Sao lưu & Khôi phục';
 
   @override
   String get settingsBackupPassword => 'Mật khẩu sao lưu (≥ 8 ký tự)';
@@ -1198,7 +1198,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsRemindBeforeExpiry => 'Nhắc trước hạn';
 
   @override
-  String get settingsRemindersNotifications => 'Nhắc nhở & Thông báo';
+  String get settingsRemindersNotifications => 'Thông báo';
 
   @override
   String get settingsReplayQuickTour => 'Xem lại hướng dẫn nhanh';
@@ -1396,7 +1396,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM =>
-      'Chụp CCCD, hộ chiếu; app tự nhận diện góc, kéo chỉnh rồi làm phẳng. Ảnh chỉ ở bộ nhớ tạm, không lưu vào Thư viện ảnh.';
+      'Chụp giấy tờ, tự nhận diện góc. Ảnh chỉ ở bộ nhớ tạm.';
 
   @override
   String get tourContextFilters => 'Bộ lọc ngữ cảnh';
@@ -1409,7 +1409,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourFilterDocumentsByIDPassportOrFinanceOr =>
-      'Lọc nhanh tài liệu theo CCCD, Hộ chiếu, Tài chính hoặc chuyển đổi giữa chế độ xem Lưới trực quan và Danh sách gọn nhẹ.';
+      'Lọc tài liệu, đổi xem Lưới hoặc Danh sách.';
 
   @override
   String get tourFilterGridListToggle => 'Lọc & Đổi Lưới / Danh sách';
@@ -1419,18 +1419,18 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourGroupItemsIntoFoldersWithCreateOrTap =>
-      'Sang tab Kho để gom mục theo thư mục, hoặc chạm nút + để thêm mục mới.';
+      'Tab Kho: gom mục theo thư mục, chạm + thêm mới.';
 
   @override
   String get tourItemsVaultVaultSafe => 'Kho Items & Két sắt Vault+';
 
   @override
   String get tourQuicklyCopyPinnedAccountsAnd2FACodesRight =>
-      'Chạm để sao chép nhanh tài khoản đã ghim và mã 2FA ngay tại Trang chủ.';
+      'Sao chép nhanh tài khoản đã ghim và mã 2FA.';
 
   @override
   String get tourQuicklyFilterAccountsByWorkPersonalFinanceOr =>
-      'Lọc nhanh theo Tổng quan, Công việc, Cá nhân, Tài chính hoặc Thư mục.';
+      'Lọc theo Công việc, Cá nhân, Tài chính hoặc Thư mục.';
 
   @override
   String get tourRAMOnlyPrivateCamera => 'Camera RAM không lưu tạm';
@@ -1446,38 +1446,38 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourSwipeLeftToOpenYourProfileEnableAutofill =>
-      'Chạm avatar ở góc trên phải để mở Cài đặt và bật Tự động điền. Vuốt avatar sang phải để khóa kho ngay.';
+      'Chạm avatar mở Cài đặt. Vuốt phải để khóa nhanh.';
 
   @override
   String get tourSwipeRightOrTapTheSearchBarTo =>
-      'Chạm thanh tìm kiếm để tra cứu, bàn phím hiện ngay. Nút khóa bên trái để tạo mật khẩu, biểu tượng QR bên phải để quét mã 2FA.';
+      'Chạm để tìm kiếm. Khóa: tạo mật khẩu. QR: quét 2FA.';
 
   @override
   String get tourSwitchQuicklyBetweenTheRegularItemVaultAnd =>
-      'Chuyển nhanh giữa kho mục thường và két sắt tài liệu mật Vault+.';
+      'Chuyển giữa Kho và két tài liệu Vault+.';
 
   @override
   String get tourTapCustomizeToPinFrequentGroupsSwipeThe =>
-      'Chạm Tùy chỉnh ở cuối Trang chủ để sắp xếp, ẩn hoặc hiện widget. Chạm cả hàng Mới tạo & Cập nhật hoặc Thường dùng để thu gọn, mở rộng.';
+      'Sắp xếp, ẩn/hiện widget Trang chủ tại đây.';
 
   @override
   String get tourTapOrHoldForQuickMenu => 'Nút + thêm mới';
 
   @override
   String get tourTapToAddANewItemHoldFor =>
-      'Chạm nút + ở góc dưới phải để thêm mục mới. Khi Vault+ đang mở, nút + thêm tài liệu vào két.';
+      'Chạm + chọn loại thêm nhanh. Vault+: thêm tài liệu.';
 
   @override
   String get tourTapToCaptureWithTheRAMCameraPick =>
-      'Chạm nút + để chụp ảnh RAM, chọn ảnh từ thư viện, nhập tệp PDF hoặc viết ghi chú nhanh—tất cả đều được mã hóa AES-256.';
+      'Chạm + thêm ảnh, PDF hoặc ghi chú mã hóa.';
 
   @override
   String get tourTapToCheckWeakOrReusedPasswordsAnd =>
-      'Chạm biểu đồ để xem điểm theo Tuần, Tháng, Quý hoặc Năm; chạm thẻ cảnh báo để mở Watchtower kiểm tra mật khẩu yếu, trùng hoặc bị lộ.';
+      'Chạm biểu đồ xem điểm; chạm cảnh báo mở Watchtower.';
 
   @override
   String get tourVaultLocksAgainWhenTheCountdownEndsTap =>
-      'Vault+ tự khóa sau thời gian chờ đặt trong Cài đặt Vault+. Chạm biểu tượng khóa trên thẻ dung lượng để khóa ngay.';
+      'Vault+ tự khóa theo hẹn giờ. Chạm khóa để khóa ngay.';
 
   @override
   String get itemAddField => 'Thêm thông tin';

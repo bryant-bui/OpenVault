@@ -17,4 +17,20 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+    <!-- External credential/autofill gate: translucent with no
+         launch preview, so "Mở khóa" goes straight to the system
+         fingerprint prompt over the calling app instead of a white
+         OpenVault loading screen. Flutter screens that need UI
+         (picker, password fallback, save) paint their own opaque
+         scaffold over this window. -->
+    <style name="ExternalAuthTheme" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

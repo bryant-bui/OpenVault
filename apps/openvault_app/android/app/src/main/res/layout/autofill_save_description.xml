@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="horizontal" android:gravity="center_vertical"
-    android:padding="16dp" android:background="#FFFFFF">
+    android:padding="16dp" android:background="@android:color/transparent">
     <ImageView android:id="@+id/save_icon" android:layout_width="40dp"
         android:layout_height="40dp" android:contentDescription="@null"/>
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
@@ -10,10 +10,10 @@
         android:layout_marginStart="12dp">
         <TextView android:id="@+id/save_title" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:textSize="16sp"
-            android:textStyle="bold" android:textColor="#111827"/>
+            android:textStyle="bold" android:textColor="?android:attr/textColorPrimary"/>
         <TextView android:id="@+id/save_subtitle" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:textSize="13sp"
-            android:textColor="#6B7280"/>
+            android:textColor="?android:attr/textColorSecondary"/>
     </LinearLayout>
     <ImageView android:layout_width="24dp" android:layout_height="24dp"
         android:src="@mipmap/ic_launcher" android:contentDescription="OpenVault"/>

@@ -361,7 +361,9 @@ abstract final class NativeAndroidBridge {
 
   /// Finishes MainActivity after a system-launched flow (Credential
   /// Manager authentication action, save, phishing warning) so the
-  /// user returns to the calling app / system re-queries providers.
+  /// user returns to the calling app. For a Credential Manager
+  /// authentication action, native attaches a fresh BeginGet
+  /// response to the result; the system does not re-query.
   static Future<void> finishExternalAuth({required bool success}) async {
     try {
       await _channel.invokeMethod<bool>('finishExternalAuth', {

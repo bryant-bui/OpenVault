@@ -161,21 +161,29 @@ void _syncNativeSafetyState(WidgetRef ref) {
   ref.read(vaultStateProvider.notifier).syncAutofillSnapshot();
 }
 
-/// Ends a system-launched autofill/credential flow: reset navigation
-/// to a normal screen first (the Flutter engine stays cached while
-/// MainActivity finishes), then hand control back to the calling app.
+/// Ends a system-launched autofill/credential flow: hand control
+/// back to the calling app first, then reset navigation to a normal
+/// screen (the Flutter engine stays cached while the external
+/// activity finishes). Resetting first flashed the Home screen in
+/// the calling task before the Credential Manager selector
+/// reappeared after fingerprint unlock.
 Future<void> _finishExternalFlow(
   BuildContext context,
   WidgetRef ref, {
   required bool success,
 }) async {
   final unlocked = ref.read(authStateProvider).isUnlocked;
-  context.go(
-    unlocked
-        ? startTabRoute(ref.read(appSettingsProvider).startTab)
-        : '/auth/unlock',
-  );
+  final route = unlocked
+      ? startTabRoute(ref.read(appSettingsProvider).startTab)
+      : '/auth/unlock';
   await NativeAndroidBridge.finishExternalAuth(success: success);
+  // Let the external activity actually finish before resetting
+  // navigation: going Home immediately rendered one Home frame in
+  // the finishing activity (the Home flash behind the Credential
+  // Manager selector). The cached engine keeps this state alive,
+  // so the delayed reset still lands before the next app open.
+  await Future<void>.delayed(const Duration(milliseconds: 450));
+  if (context.mounted) context.go(route);
 }
 
 // ---------------------------------------------------------------------------
@@ -1149,6 +1157,18 @@ class _AutofillUnlockGateScreenState
     final auth = ref.watch(authStateProvider);
 
     if (!_showPassword) {
+      // External (Credential Manager / autofill) entry: no white
+      // loading page. The activity window is translucent and this
+      // scaffold transparent, so tapping "Mở khóa" in the system
+      // selector goes straight to the fingerprint prompt over the
+      // calling app. The password fallback below is opaque and
+      // only appears if fingerprint is cancelled/unavailable.
+      if (widget.external) {
+        return const Scaffold(
+          backgroundColor: Colors.transparent,
+          body: SizedBox.shrink(),
+        );
+      }
       return Scaffold(
         backgroundColor: ov.background,
         body: Center(

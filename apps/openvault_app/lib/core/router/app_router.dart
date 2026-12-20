@@ -449,6 +449,10 @@ class _ShellTabScaffold extends ConsumerStatefulWidget {
 class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
   bool _showDoorReveal = false;
 
+  /// Mobile tour position survives the tab switches the tour itself
+  /// makes (step 5/6 on Vault+, step 9 on Kho, the rest on Home).
+  static int _mobileTourIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -495,8 +499,7 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       MainTab.items => const VaultBentoScreen(),
     };
 
-    final showMobileTour =
-        tab == MainTab.home && auth.isAuthenticated && !auth.mobileTourSeen;
+    final showMobileTour = auth.isAuthenticated && !auth.mobileTourSeen;
 
     final scaffold = AdaptiveScaffold(
       selectedTab: tab,
@@ -521,10 +524,30 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       tourOverlay: showMobileTour
           ? TourCoachmarkOverlay(
               steps: OpenVaultTourSpecs.mobileTour(context.l10n),
-              onComplete: () =>
-                  ref.read(authStateProvider.notifier).markMobileTourSeen(true),
-              onSkip: () =>
-                  ref.read(authStateProvider.notifier).markMobileTourSeen(true),
+              initialIndex: _mobileTourIndex,
+              onIndexChanged: (next) {
+                _mobileTourIndex = next;
+                // Step 5 (index 4) navigates to the Vault+ tab and
+                // step 6 stays there for the + button; step 9
+                // (index 8) goes to the Kho tab folders; every
+                // other step lives on Home.
+                final target = switch (next) {
+                  4 || 5 => MainTab.vaultPlus,
+                  8 => MainTab.items,
+                  _ => MainTab.home,
+                };
+                if (target != tab) context.go(_tabRoute(target));
+              },
+              onComplete: () {
+                _mobileTourIndex = 0;
+                ref.read(authStateProvider.notifier).markMobileTourSeen(true);
+                if (tab != MainTab.home) context.go(_tabRoute(MainTab.home));
+              },
+              onSkip: () {
+                _mobileTourIndex = 0;
+                ref.read(authStateProvider.notifier).markMobileTourSeen(true);
+                if (tab != MainTab.home) context.go(_tabRoute(MainTab.home));
+              },
             )
           : null,
     );

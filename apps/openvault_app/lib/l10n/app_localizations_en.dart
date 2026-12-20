@@ -433,7 +433,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTitle => 'Settings';
 
   @override
-  String get settingsGeneral => 'General & Appearance';
+  String get settingsGeneral => 'Appearance';
 
   @override
   String get settingsSecurity => 'Security & Biometrics';
@@ -792,7 +792,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAutoLockTimeout => 'Auto-lock timeout';
 
   @override
-  String get settingsAutofillPasskey => 'Autofill & Passkey';
+  String get settingsAutofillPasskey => 'Autofill & Passkeys';
 
   @override
   String get settingsAutofillSetup => 'Autofill Setup';
@@ -804,7 +804,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsBgTheme => 'Background theme';
 
   @override
-  String get settingsBackupImportExport => 'Backup & Import/Export';
+  String get settingsBackupImportExport => 'Backup & Restore';
 
   @override
   String get settingsBackupPassword => 'Backup password';
@@ -1193,7 +1193,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRemindBeforeExpiry => 'Remind before expiry';
 
   @override
-  String get settingsRemindersNotifications => 'Reminders & Notifications';
+  String get settingsRemindersNotifications => 'Notifications';
 
   @override
   String get settingsReplayQuickTour => 'Replay Quick Tour';
@@ -1389,7 +1389,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM =>
-      'Capture IDs and passports; the app auto-detects corners, lets you drag them, then straightens the page. Photos stay in temporary memory, never in your gallery.';
+      'Capture IDs with auto corner-detect. RAM only.';
 
   @override
   String get tourContextFilters => 'Context Filters';
@@ -1402,7 +1402,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourFilterDocumentsByIDPassportOrFinanceOr =>
-      'Filter documents by ID, Passport, or Finance, or switch between the visual Grid and compact List views.';
+      'Filter documents; switch Grid or List view.';
 
   @override
   String get tourFilterGridListToggle => 'Filter & Grid / List Toggle';
@@ -1412,18 +1412,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourGroupItemsIntoFoldersWithCreateOrTap =>
-      'Switch to the Vault tab to group items into folders, or tap + to add a new item.';
+      'Vault tab: group into folders, tap + to add.';
 
   @override
   String get tourItemsVaultVaultSafe => 'Items Vault & Vault+ Safe';
 
   @override
   String get tourQuicklyCopyPinnedAccountsAnd2FACodesRight =>
-      'Tap to quickly copy pinned accounts and 2FA codes right from Home.';
+      'Quickly copy pinned accounts and 2FA codes.';
 
   @override
   String get tourQuicklyFilterAccountsByWorkPersonalFinanceOr =>
-      'Quickly filter by Overview, Work, Personal, Finance, or Folder.';
+      'Filter by Work, Personal, Finance, or Folder.';
 
   @override
   String get tourRAMOnlyPrivateCamera => 'RAM-Only Private Camera';
@@ -1439,38 +1439,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourSwipeLeftToOpenYourProfileEnableAutofill =>
-      'Tap your avatar at the top right to open Settings and enable Autofill. Swipe the avatar right to lock the vault instantly.';
+      'Tap avatar for Settings. Swipe right to lock.';
 
   @override
   String get tourSwipeRightOrTapTheSearchBarTo =>
-      'Tap the search bar to look items up; the keyboard opens right away. The key button creates a password, the QR icon scans 2FA codes.';
+      'Tap to search. Key: generate. QR: scan 2FA.';
 
   @override
   String get tourSwitchQuicklyBetweenTheRegularItemVaultAnd =>
-      'Switch quickly between the regular item vault and the Vault+ document safe.';
+      'Switch between Vault and the Vault+ safe.';
 
   @override
   String get tourTapCustomizeToPinFrequentGroupsSwipeThe =>
-      'Tap Customize at the bottom of Home to reorder or show/hide widgets. Tap a whole Recent or Frequent row to collapse or expand it.';
+      'Reorder or show/hide Home widgets here.';
 
   @override
   String get tourTapOrHoldForQuickMenu => 'Tap + to Add';
 
   @override
   String get tourTapToAddANewItemHoldFor =>
-      'Tap the + button at the bottom right to add a new item. While Vault+ is unlocked, + adds a document to the safe.';
+      'Tap + to quick-add by category. Vault+: add a document.';
 
   @override
   String get tourTapToCaptureWithTheRAMCameraPick =>
-      'Tap + to capture with the RAM camera, pick gallery photos, import PDFs, or write a quick note—all AES-256 encrypted.';
+      'Tap + to add photos, PDFs, or encrypted notes.';
 
   @override
   String get tourTapToCheckWeakOrReusedPasswordsAnd =>
-      'Tap the chart to see your score by Week, Month, Quarter, or Year; tap an alert tile to open Watchtower for weak, reused, or breached passwords.';
+      'Tap the chart for your score; tap an alert for Watchtower.';
 
   @override
   String get tourVaultLocksAgainWhenTheCountdownEndsTap =>
-      'Vault+ locks again after the wait set in Vault+ Settings. Tap the lock icon on the storage card to lock it now.';
+      'Vault+ auto-locks on a timer. Tap lock to lock now.';
 
   @override
   String get itemAddField => 'Add field';
