@@ -106,7 +106,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                           const SizedBox(width: OvSpacing.gutterXs),
                           Flexible(
                             child: Text(
-                              'Zero-Knowledge · AES-256',
+                              'Riêng tư & an toàn',
                               overflow: TextOverflow.ellipsis,
                               style: OpenVaultTheme.monoStyle(
                                 fontSize: 12,

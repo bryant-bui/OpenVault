@@ -2869,6 +2869,7 @@ class _VaultCategoryListScreenState
     extends ConsumerState<VaultCategoryListScreen> {
   int _filterIndex = 0;
   bool _expandedWallet = false;
+  bool _walletReordering = false;
 
   bool get _isFinancial => switch (widget.kind) {
     VaultItemKind.paymentCard ||
@@ -3289,6 +3290,9 @@ class _VaultCategoryListScreenState
                         ),
                       )
                     : ListView(
+                        physics: _walletReordering
+                            ? const NeverScrollableScrollPhysics()
+                            : null,
                         padding: const EdgeInsets.fromLTRB(
                           OvSpacing.pageMargin,
                           0,
@@ -3326,6 +3330,8 @@ class _VaultCategoryListScreenState
                               expanded: _expandedWallet,
                               onExpandedChanged: (value) =>
                                   setState(() => _expandedWallet = value),
+                              onReorderChanged: (value) =>
+                                  setState(() => _walletReordering = value),
                             )
                           else ...[
                             _VaultGroupedCard(

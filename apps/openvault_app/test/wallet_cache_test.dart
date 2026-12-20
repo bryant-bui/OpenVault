@@ -19,6 +19,29 @@ void main() {
       expect(walletPreviewActiveIndex(1, 3, 0), 2);
     });
 
+    test('target advances one slot per uniform step of travel', () {
+      int target(int start, double dy) =>
+          walletReorderTarget(start: start, dy: dy, step: 57, count: 4);
+      expect(target(3, -20), 3);
+      expect(target(3, -40), 2);
+      expect(target(3, -100), 1);
+      expect(target(3, -160), 0);
+      expect(target(3, -400), 0);
+      expect(target(0, 160), 3);
+      expect(target(1, 100), 3);
+      expect(target(2, -100), 0);
+      expect(target(0, -100), 0);
+    });
+
+    test('expanded pitch swaps by full card height', () {
+      int target(int start, double dy) =>
+          walletReorderTarget(start: start, dy: dy, step: 235, count: 4);
+      expect(target(3, -100), 3);
+      expect(target(3, -150), 2);
+      expect(target(3, -600), 0);
+      expect(target(0, 600), 3);
+    });
+
     test('default colour is stable for a card identity', () {
       final before = stableWalletColorIndex('card-123');
       // Reordering changes only the index, never the identity input.

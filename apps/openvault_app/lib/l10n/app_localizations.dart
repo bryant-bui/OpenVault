@@ -335,13 +335,13 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingZeroKnowledgeTitle.
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa Zero-Knowledge Thực thụ'**
+  /// **'Chỉ bạn mở được kho của mình'**
   String get onboardingZeroKnowledgeTitle;
 
   /// No description provided for @onboardingZeroKnowledgeBody.
   ///
   /// In vi, this message translates to:
-  /// **'Mọi mật khẩu, thẻ và khóa riêng được mã hóa tại thiết bị trước khi đồng bộ.'**
+  /// **'Mật khẩu, thẻ và khóa của bạn được bảo vệ ngay trên thiết bị trước khi đồng bộ.'**
   String get onboardingZeroKnowledgeBody;
 
   /// No description provided for @onboardingTwoFaTitle.
@@ -401,7 +401,7 @@ abstract class AppLocalizations {
   /// No description provided for @authRegisterTitle.
   ///
   /// In vi, this message translates to:
-  /// **'Tạo tài khoản Zero-Knowledge'**
+  /// **'Tạo tài khoản'**
   String get authRegisterTitle;
 
   /// No description provided for @authSwitchToRegister.
@@ -479,7 +479,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeSyncBadge.
   ///
   /// In vi, this message translates to:
-  /// **'Đồng bộ E2EE đang bật'**
+  /// **'Đang đồng bộ an toàn'**
   String get homeSyncBadge;
 
   /// No description provided for @clipboardClearIn.
@@ -647,13 +647,13 @@ abstract class AppLocalizations {
   /// No description provided for @vaultConflictTitle.
   ///
   /// In vi, this message translates to:
-  /// **'Phát hiện xung đột đồng bộ (409)'**
+  /// **'Có hai bản khác nhau'**
   String get vaultConflictTitle;
 
   /// No description provided for @vaultConflictSubtitle.
   ///
   /// In vi, this message translates to:
-  /// **'Một thiết bị khác vừa chỉnh sửa mục này. Chọn phiên bản mã hóa bạn muốn giữ.'**
+  /// **'Một thiết bị khác vừa sửa mục này. Chọn bản bạn muốn giữ.'**
   String get vaultConflictSubtitle;
 
   /// No description provided for @vaultKeepLocal.
@@ -851,7 +851,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusCaptureCamera.
   ///
   /// In vi, this message translates to:
-  /// **'Quét tài liệu'**
+  /// **'Chụp tài liệu'**
   String get vaultPlusCaptureCamera;
 
   /// No description provided for @vaultPlusAddPhoto.
@@ -869,7 +869,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusQuickNote.
   ///
   /// In vi, this message translates to:
-  /// **'Ghi chú nhanh E2EE'**
+  /// **'Ghi chú'**
   String get vaultPlusQuickNote;
 
   /// No description provided for @vaultPlusFilterAll.
@@ -1049,7 +1049,7 @@ abstract class AppLocalizations {
   /// No description provided for @autofillEndToEndEncryptedBeforeSync.
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa đầu cuối trước khi đồng bộ'**
+  /// **'Được bảo vệ trước khi đồng bộ'**
   String get autofillEndToEndEncryptedBeforeSync;
 
   /// No description provided for @autofillFillFailed.
@@ -1970,7 +1970,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsInMemoryDecryptionKeysWillBeWipedYou.
   ///
   /// In vi, this message translates to:
-  /// **'Khóa giải mã trong RAM sẽ bị xóa. Bạn sẽ cần Mật khẩu chính để đăng nhập lại.'**
+  /// **'Kho sẽ khóa lại. Bạn cần Mật khẩu chính để mở lại.'**
   String get settingsInMemoryDecryptionKeysWillBeWipedYou;
 
   /// No description provided for @settingsIncorrectMasterPassword.
@@ -2732,7 +2732,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourRAMOnlyPrivateCamera.
   ///
   /// In vi, this message translates to:
-  /// **'Camera RAM không lưu tạm'**
+  /// **'Chụp tài liệu'**
   String get tourRAMOnlyPrivateCamera;
 
   /// No description provided for @tourSafetyScoreWatchtower.
@@ -2792,7 +2792,7 @@ abstract class AppLocalizations {
   /// No description provided for @tourTapToCaptureWithTheRAMCameraPick.
   ///
   /// In vi, this message translates to:
-  /// **'Chạm + thêm ảnh, PDF hoặc ghi chú mã hóa.'**
+  /// **'Chạm + để thêm ảnh, PDF hoặc ghi chú.'**
   String get tourTapToCaptureWithTheRAMCameraPick;
 
   /// No description provided for @tourTapToCheckWeakOrReusedPasswordsAnd.
@@ -4657,7 +4657,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncConflictTitleShort.
   ///
   /// In vi, this message translates to:
-  /// **'Xung đột đồng bộ'**
+  /// **'Có hai bản khác nhau'**
   String get syncConflictTitleShort;
 
   /// No description provided for @syncNoPendingSyncConflicts.
@@ -4801,7 +4801,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultEncryptedItemsAES256.
   ///
   /// In vi, this message translates to:
-  /// **'{count} mục đã mã hóa · AES-256'**
+  /// **'{count} mục trong kho'**
   String vaultEncryptedItemsAES256(int count);
 
   /// No description provided for @vaultQuickSearchInVault.
@@ -5023,7 +5023,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultEndToEndAES256.
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa AES-256 đầu cuối'**
+  /// **'Được bảo vệ an toàn'**
   String get vaultEndToEndAES256;
 
   /// No description provided for @vaultNoMatchingItemsInFolder.
@@ -5875,13 +5875,13 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusAES256GCMLocked.
   ///
   /// In vi, this message translates to:
-  /// **'AES-256-GCM · Đang khóa'**
+  /// **'Đang khóa'**
   String get vaultPlusAES256GCMLocked;
 
   /// No description provided for @vaultPlusAES256Offline.
   ///
   /// In vi, this message translates to:
-  /// **'AES-256 · Ngoại tuyến'**
+  /// **'Ngoại tuyến'**
   String get vaultPlusAES256Offline;
 
   /// No description provided for @vaultPlusAdd.
@@ -5896,10 +5896,22 @@ abstract class AppLocalizations {
   /// **'Thêm tài liệu'**
   String get vaultPlusAddDocument;
 
+  /// No description provided for @vaultPlusAddChooseContent.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chọn nội dung muốn thêm'**
+  String get vaultPlusAddChooseContent;
+
+  /// No description provided for @vaultPlusCaptureDocument.
+  ///
+  /// In vi, this message translates to:
+  /// **'Chụp tài liệu'**
+  String get vaultPlusCaptureDocument;
+
   /// No description provided for @vaultPlusAddPDFsGalleryPhotosRAMCamera.
   ///
   /// In vi, this message translates to:
-  /// **'Thêm PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo ghi chú nhanh mã hóa.'**
+  /// **'Thêm PDF, ảnh, chụp tài liệu hoặc ghi chú.'**
   String get vaultPlusAddPDFsGalleryPhotosRAMCamera;
 
   /// No description provided for @vaultPlusAddToVault.
@@ -5983,13 +5995,13 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusCaptureDirectlyIntoRAMNeverSaved.
   ///
   /// In vi, this message translates to:
-  /// **'Chụp trực tiếp vào RAM — không lưu vào Thư viện ảnh'**
+  /// **'Chụp và lưu vào Vault+'**
   String get vaultPlusCaptureDirectlyIntoRAMNeverSaved;
 
   /// No description provided for @vaultPlusCaptureToRAM.
   ///
   /// In vi, this message translates to:
-  /// **'Chụp vào RAM'**
+  /// **'Chụp tài liệu'**
   String get vaultPlusCaptureToRAM;
 
   /// No description provided for @vaultPlusChangeMasterPassphrase.
@@ -6013,7 +6025,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusChoosePDFDocumentsOrRecords.
   ///
   /// In vi, this message translates to:
-  /// **'Chọn tệp PDF hoặc hồ sơ từ thiết bị'**
+  /// **'Thêm tệp PDF từ thiết bị'**
   String get vaultPlusChoosePDFDocumentsOrRecords;
 
   /// No description provided for @vaultPlusChoosePhotos.
@@ -6085,7 +6097,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusCreateAnIndependentPassphraseForYour.
   ///
   /// In vi, this message translates to:
-  /// **'Tạo mật khẩu chính độc lập cho Két Cá Nhân. Khóa SafeKey 64-byte sẽ được sinh và mã hóa cục bộ ngay trên thiết bị.'**
+  /// **'Tạo mật khẩu riêng cho Vault+. Mật khẩu này tách biệt với kho chính.'**
   String get vaultPlusCreateAnIndependentPassphraseForYour;
 
   /// No description provided for @vaultPlusCreateFolder.
@@ -6139,7 +6151,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusDecryptedBytesInRAM.
   ///
   /// In vi, this message translates to:
-  /// **'Đã giải mã {bytesLength} byte trong RAM.'**
+  /// **'Đã mở tài liệu ({bytesLength} byte).'**
   String vaultPlusDecryptedBytesInRAM(int bytesLength);
 
   /// No description provided for @vaultPlusDeleteFile.
@@ -6193,13 +6205,13 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusDownloadDecryptInRAMNoPlaintext.
   ///
   /// In vi, this message translates to:
-  /// **'Tải & giải mã trong RAM, không ghi tệp rõ ra đĩa'**
+  /// **'Mở tài liệu để xem'**
   String get vaultPlusDownloadDecryptInRAMNoPlaintext;
 
   /// No description provided for @vaultPlusDownloadDecryptRAM.
   ///
   /// In vi, this message translates to:
-  /// **'Tải & giải mã (RAM)'**
+  /// **'Mở tài liệu'**
   String get vaultPlusDownloadDecryptRAM;
 
   /// No description provided for @vaultPlusEditingADocumentNoteDoesNot.
@@ -6223,25 +6235,25 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusEncryptedLocallyWithAES256GCM.
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa cục bộ AES-256-GCM trước khi đồng bộ'**
+  /// **'Tài liệu được bảo vệ trong Vault+'**
   String get vaultPlusEncryptedLocallyWithAES256GCM;
 
   /// No description provided for @vaultPlusEncryptedLocallyWithAES256GCM2.
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa cục bộ bằng chuẩn AES-256-GCM'**
+  /// **'Tài liệu được bảo vệ trong Vault+'**
   String get vaultPlusEncryptedLocallyWithAES256GCM2;
 
   /// No description provided for @vaultPlusEncryptedQuickNote.
   ///
   /// In vi, this message translates to:
-  /// **'Ghi chú nhanh mã hóa'**
+  /// **'Ghi chú'**
   String get vaultPlusEncryptedQuickNote;
 
   /// No description provided for @vaultPlusEncryptedQuickNote2.
   ///
   /// In vi, this message translates to:
-  /// **'Ghi chú nhanh mã hóa'**
+  /// **'Ghi chú mới'**
   String get vaultPlusEncryptedQuickNote2;
 
   /// No description provided for @vaultPlusEnterRecoveryKey.
@@ -6295,7 +6307,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusFilesAreEncryptedLocallyOnDevice.
   ///
   /// In vi, this message translates to:
-  /// **'Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên'**
+  /// **'Tài liệu được bảo vệ trong Vault+'**
   String get vaultPlusFilesAreEncryptedLocallyOnDevice;
 
   /// No description provided for @vaultPlusFilesFolders.
@@ -6325,7 +6337,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusFoldersSyncEncryptedAcrossYourSigned.
   ///
   /// In vi, this message translates to:
-  /// **'Thư mục được đồng bộ mã hóa trên các thiết bị đã đăng nhập.'**
+  /// **'Thư mục có trên các thiết bị đã đăng nhập.'**
   String get vaultPlusFoldersSyncEncryptedAcrossYourSigned;
 
   /// No description provided for @vaultPlusForgotPassphrase.
@@ -6349,7 +6361,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusGroupDocumentsIntoAnEncryptedFolder.
   ///
   /// In vi, this message translates to:
-  /// **'Phân loại tài liệu vào thư mục riêng'**
+  /// **'Tạo thư mục để sắp xếp'**
   String get vaultPlusGroupDocumentsIntoAnEncryptedFolder;
 
   /// No description provided for @vaultPlusGroupRelatedVaultDocumentsTogether.
@@ -6415,13 +6427,13 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusLocalAES256.
   ///
   /// In vi, this message translates to:
-  /// **'AES-256 Cục bộ'**
+  /// **'Vault+'**
   String get vaultPlusLocalAES256;
 
   /// No description provided for @vaultPlusLocalAES256GCM.
   ///
   /// In vi, this message translates to:
-  /// **'AES-256-GCM Cục bộ'**
+  /// **'Vault+'**
   String get vaultPlusLocalAES256GCM;
 
   /// No description provided for @vaultPlusLocallyEncryptedPrivateNote.
@@ -6517,7 +6529,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusNoDiskWriteRAMOnly.
   ///
   /// In vi, this message translates to:
-  /// **'Không ghi đĩa · Chỉ lưu RAM'**
+  /// **'Không lưu tạm'**
   String get vaultPlusNoDiskWriteRAMOnly;
 
   /// No description provided for @vaultPlusNoDocumentsInVaultYet.
@@ -6565,7 +6577,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusOnboardingSlide2Body.
   ///
   /// In vi, this message translates to:
-  /// **'Vận hành bằng khóa SafeKey 64-byte độc lập, tách biệt hoàn toàn khỏi kho chính. Mọi tệp đều được mã hóa AES-256-GCM trước khi tải lên.'**
+  /// **'Vault+ có mật khẩu riêng, tách biệt với kho chính. Tài liệu được bảo vệ trước khi tải lên.'**
   String get vaultPlusOnboardingSlide2Body;
 
   /// No description provided for @vaultPlusOnboardingSlide2Title.
@@ -6649,7 +6661,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusPickPhotosFromBuiltInSecure.
   ///
   /// In vi, this message translates to:
-  /// **'Chọn ảnh từ trình chọn bảo mật tích hợp'**
+  /// **'Chọn ảnh từ thiết bị'**
   String get vaultPlusPickPhotosFromBuiltInSecure;
 
   /// No description provided for @vaultPlusQuickUnlockAfterSetup.
@@ -6673,7 +6685,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusRAMPrivateCamera.
   ///
   /// In vi, this message translates to:
-  /// **'Camera RAM bảo mật'**
+  /// **'Chụp tài liệu'**
   String get vaultPlusRAMPrivateCamera;
 
   /// No description provided for @vaultPlusReEnterMasterPassphrase.
@@ -7051,7 +7063,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultPlusWriteAES256GCMEncryptedPrivate.
   ///
   /// In vi, this message translates to:
-  /// **'Soạn ghi chú nhạy cảm mã hóa AES-256-GCM'**
+  /// **'Tạo ghi chú mới'**
   String get vaultPlusWriteAES256GCMEncryptedPrivate;
 
   /// No description provided for @watchtower0Safe0ToFix.
@@ -7171,7 +7183,7 @@ abstract class AppLocalizations {
   /// No description provided for @watchtowerLocalScanOnlyHIBPNotChecked.
   ///
   /// In vi, this message translates to:
-  /// **'Đã quét cục bộ (chưa kiểm tra rò rỉ HIBP và lừa đảo do chưa kết nối máy chủ).'**
+  /// **'Đã kiểm tra trên máy. Cần kết nối để kiểm tra rò rỉ và lừa đảo.'**
   String get watchtowerLocalScanOnlyHIBPNotChecked;
 
   /// No description provided for @watchtowerMarkAsUpdated.
@@ -7357,7 +7369,7 @@ abstract class AppLocalizations {
   /// features/auth/auth_screens.dart (cluster E)
   ///
   /// In vi, this message translates to:
-  /// **'Kho mật khẩu Zero-Knowledge chuẩn Bitwarden'**
+  /// **'Kho mật khẩu an toàn, tương thích Bitwarden'**
   String get authVaultTagline;
 
   /// features/auth/auth_screens.dart (cluster E)
@@ -7603,7 +7615,7 @@ abstract class AppLocalizations {
   /// features/auth/auth_screens.dart (cluster E)
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa AES-256-CBC + HMAC-SHA256'**
+  /// **'Được bảo vệ an toàn'**
   String get authEncryptionFooter;
 
   /// features/onboarding/onboarding_screen.dart (cluster E)
@@ -7627,7 +7639,7 @@ abstract class AppLocalizations {
   /// features/onboarding/onboarding_screen.dart (cluster E)
   ///
   /// In vi, this message translates to:
-  /// **'Kho mật khẩu Zero-Knowledge chuẩn Bitwarden, an toàn và tối giản cho mọi thiết bị.'**
+  /// **'Kho mật khẩu an toàn, tương thích Bitwarden, dùng trên mọi thiết bị.'**
   String get onboardingWelcomeBody;
 
   /// features/onboarding/onboarding_screen.dart (cluster E)
@@ -7729,7 +7741,7 @@ abstract class AppLocalizations {
   /// features/onboarding/onboarding_screen.dart (cluster E)
   ///
   /// In vi, this message translates to:
-  /// **'Mã hóa Zero-Knowledge đầu cuối AES-256 & Argon2id giữ bí mật luôn an toàn.'**
+  /// **'Chỉ bạn mở được kho của mình.'**
   String get onboardingSecureByDesignBody;
 
   /// core/data/vault_item_models.dart VaultKindGroup.labelL10n (cluster E)
@@ -8341,7 +8353,7 @@ abstract class AppLocalizations {
   /// settings cluster C (Stitch 008-011)
   ///
   /// In vi, this message translates to:
-  /// **'Build {build} · Zero-Knowledge E2EE'**
+  /// **'Bản {build}'**
   String settingsBuildZeroKnowledge(String build);
 
   /// settings cluster C (Stitch 008-011)

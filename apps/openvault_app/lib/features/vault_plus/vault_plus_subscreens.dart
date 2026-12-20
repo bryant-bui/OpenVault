@@ -129,7 +129,7 @@ class _VaultPlusFlowLauncher extends StatelessWidget {
     final title = switch (titleKey) {
       'pdf' => l10n.vaultPlusRecentPDFs,
       'gallery' => l10n.vaultPlusChoosePhotos,
-      _ => l10n.vaultPlusRAMPrivateCamera,
+      _ => l10n.vaultPlusCaptureDocument,
     };
     return Scaffold(
       backgroundColor: ov.surface,
@@ -292,7 +292,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         borderRadius: BorderRadius.circular(OvRadius.full),
                       ),
                       child: Text(
-                        'E2EE · R2',
+                        'Vault+',
                         style: OpenVaultTheme.monoStyle(
                           fontSize: 11,
                           color: ov.success,
@@ -419,7 +419,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           Align(
                             alignment: Alignment.centerRight,
                             child: Text(
-                              'AES-256-GCM',
+                              'Vault+',
                               style: OpenVaultTheme.monoStyle(
                                 fontSize: 12,
                                 color: Colors.white.withValues(alpha: 0.85),

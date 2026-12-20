@@ -131,11 +131,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingSignIn => 'I already have an account';
 
   @override
-  String get onboardingZeroKnowledgeTitle => 'True Zero-Knowledge Encryption';
+  String get onboardingZeroKnowledgeTitle => 'Only you can open your vault';
 
   @override
   String get onboardingZeroKnowledgeBody =>
-      'All passwords, cards, and keys are encrypted locally on your device before syncing.';
+      'Your passwords, cards and keys are protected on your device before syncing.';
 
   @override
   String get onboardingTwoFaTitle => 'Built-in 2FA & Passkeys';
@@ -168,7 +168,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authSignInTitle => 'Sign In to OpenVault';
 
   @override
-  String get authRegisterTitle => 'Create Zero-Knowledge Account';
+  String get authRegisterTitle => 'Create account';
 
   @override
   String get authSwitchToRegister => 'Create new account';
@@ -180,7 +180,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authForgotPassword => 'Forgot Master Password?';
 
   @override
-  String get authRecoveryTitle => 'Zero-Knowledge Recovery';
+  String get authRecoveryTitle => 'Account recovery';
 
   @override
   String get authRecoveryHint =>
@@ -209,7 +209,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeCustomize => 'Customize Home';
 
   @override
-  String get homeSyncBadge => 'Encrypted Sync Active';
+  String get homeSyncBadge => 'Syncing securely';
 
   @override
   String clipboardClearIn(String label, int seconds) {
@@ -301,11 +301,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultLargeType => 'Large Type';
 
   @override
-  String get vaultConflictTitle => 'Sync Conflict Detected (409)';
+  String get vaultConflictTitle => 'Two different versions';
 
   @override
   String get vaultConflictSubtitle =>
-      'Another device updated this item. Choose which encrypted version to keep.';
+      'Another device just edited this item. Choose which version to keep.';
 
   @override
   String get vaultKeepLocal => 'Keep This Device';
@@ -406,7 +406,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusUnlockButton => 'Unlock Vault+';
 
   @override
-  String get vaultPlusCaptureCamera => 'RAM Camera Scan';
+  String get vaultPlusCaptureCamera => 'Capture document';
 
   @override
   String get vaultPlusAddPhoto => 'Encrypt Photo';
@@ -448,7 +448,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDevices => 'Devices & Sessions';
 
   @override
-  String get settingsSync => 'Sync Engine & Conflicts';
+  String get settingsSync => 'Sync & conflicts';
 
   @override
   String get settingsRecovery => 'Unified Recovery Kit';
@@ -507,8 +507,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autofillCurrentPage => 'Current page';
 
   @override
-  String get autofillEndToEndEncryptedBeforeSync =>
-      'End-to-end encrypted before sync';
+  String get autofillEndToEndEncryptedBeforeSync => 'Protected before syncing';
 
   @override
   String get autofillFillFailed =>
@@ -1051,7 +1050,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsMasterPasswordsDecryptionKeysAndVaultRecords =>
-      'Master passwords, decryption keys, and vault records are encrypted locally before leaving your device.';
+      'Your vault is protected on your device before anything leaves it.';
 
   @override
   String get settingsMinimal => 'Minimal';
@@ -1389,7 +1388,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourCaptureIDsAndPassportsStraightIntoEncryptedRAM =>
-      'Capture IDs with auto corner-detect. RAM only.';
+      'Capture IDs with auto corner-detect. Not saved to Photos.';
 
   @override
   String get tourContextFilters => 'Context Filters';
@@ -1426,7 +1425,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Filter by Work, Personal, Finance, or Folder.';
 
   @override
-  String get tourRAMOnlyPrivateCamera => 'RAM-Only Private Camera';
+  String get tourRAMOnlyPrivateCamera => 'Capture document';
 
   @override
   String get tourSafetyScoreWatchtower => 'Safety Score & Watchtower';
@@ -1462,7 +1461,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tourTapToCaptureWithTheRAMCameraPick =>
-      'Tap + to add photos, PDFs, or encrypted notes.';
+      'Tap + to add photos, PDFs, or notes.';
 
   @override
   String get tourTapToCheckWeakOrReusedPasswordsAnd =>
@@ -2510,7 +2509,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchVaultPlusEncrypted => 'Vault+ · Encrypted';
 
   @override
-  String get syncConflictTitleShort => 'Sync Conflict Detected (409)';
+  String get syncConflictTitleShort => 'Two different versions';
 
   @override
   String get syncNoPendingSyncConflicts => 'No pending sync conflicts.';
@@ -2592,7 +2591,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String vaultEncryptedItemsAES256(int count) {
-    return '$count encrypted items · AES-256';
+    return '$count items in your vault';
   }
 
   @override
@@ -2722,7 +2721,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get vaultEndToEndAES256 => 'End-to-end AES-256 encrypted';
+  String get vaultEndToEndAES256 => 'Protected securely';
 
   @override
   String get vaultNoMatchingItemsInFolder => 'No matching items in folder';
@@ -3199,10 +3198,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlus32CharacterRecoveryKey => '32-character recovery key';
 
   @override
-  String get vaultPlusAES256GCMLocked => 'AES-256-GCM · Locked';
+  String get vaultPlusAES256GCMLocked => 'Locked';
 
   @override
-  String get vaultPlusAES256Offline => 'AES-256 · Offline';
+  String get vaultPlusAES256Offline => 'Offline';
 
   @override
   String get vaultPlusAdd => 'Add';
@@ -3211,8 +3210,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusAddDocument => 'Add document';
 
   @override
+  String get vaultPlusAddChooseContent => 'Choose what to add';
+
+  @override
+  String get vaultPlusCaptureDocument => 'Capture document';
+
+  @override
   String get vaultPlusAddPDFsGalleryPhotosRAMCamera =>
-      'Add PDFs, gallery photos, RAM camera scans, or encrypted quick notes.';
+      'Add PDFs, photos, document scans, or notes.';
 
   @override
   String get vaultPlusAddToVault => 'Add to Vault+';
@@ -3258,10 +3263,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusCaptureDirectlyIntoRAMNeverSaved =>
-      'Capture directly into RAM — never saved to Photos';
+      'Capture and save to Vault+';
 
   @override
-  String get vaultPlusCaptureToRAM => 'Capture to RAM';
+  String get vaultPlusCaptureToRAM => 'Capture document';
 
   @override
   String get vaultPlusChangeMasterPassphrase => 'Change master passphrase';
@@ -3274,7 +3279,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusChoosePDFDocumentsOrRecords =>
-      'Choose PDF documents or records';
+      'Add a PDF file from your device';
 
   @override
   String get vaultPlusChoosePhotos => 'Choose photos';
@@ -3343,7 +3348,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String vaultPlusDecryptedBytesInRAM(int bytesLength) {
-    return 'Decrypted $bytesLength bytes in RAM.';
+    return 'Document opened ($bytesLength bytes).';
   }
 
   @override
@@ -3371,11 +3376,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusDownload => 'Download';
 
   @override
-  String get vaultPlusDownloadDecryptInRAMNoPlaintext =>
-      'Download & decrypt in RAM, no plaintext file on disk';
+  String get vaultPlusDownloadDecryptInRAMNoPlaintext => 'Open the document';
 
   @override
-  String get vaultPlusDownloadDecryptRAM => 'Download & decrypt (RAM)';
+  String get vaultPlusDownloadDecryptRAM => 'Open document';
 
   @override
   String get vaultPlusEditingADocumentNoteDoesNot =>
@@ -3390,17 +3394,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusEncryptedLocallyWithAES256GCM =>
-      'Encrypted locally with AES-256-GCM before sync';
+      'Documents are protected in Vault+';
 
   @override
   String get vaultPlusEncryptedLocallyWithAES256GCM2 =>
-      'Encrypted locally with AES-256-GCM';
+      'Documents are protected in Vault+';
 
   @override
-  String get vaultPlusEncryptedQuickNote => 'Encrypted Quick Note';
+  String get vaultPlusEncryptedQuickNote => 'Note';
 
   @override
-  String get vaultPlusEncryptedQuickNote2 => 'Encrypted quick note';
+  String get vaultPlusEncryptedQuickNote2 => 'New note';
 
   @override
   String get vaultPlusEnterRecoveryKey => 'Enter recovery key';
@@ -3431,7 +3435,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusFilesAreEncryptedLocallyOnDevice =>
-      'Files are encrypted locally on device before saving';
+      'Documents are protected in Vault+';
 
   @override
   String vaultPlusFilesFolders(int documentsLength, int foldersLength) {
@@ -3451,7 +3455,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusFoldersSyncEncryptedAcrossYourSigned =>
-      'Folders sync encrypted across your signed-in devices.';
+      'Folders appear on your signed-in devices.';
 
   @override
   String get vaultPlusForgotPassphrase => 'Forgot passphrase?';
@@ -3465,7 +3469,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusGroupDocumentsIntoAnEncryptedFolder =>
-      'Group documents into an encrypted folder';
+      'Create a folder to organize';
 
   @override
   String get vaultPlusGroupRelatedVaultDocumentsTogether =>
@@ -3502,10 +3506,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusItems => 'items';
 
   @override
-  String get vaultPlusLocalAES256 => 'Local AES-256';
+  String get vaultPlusLocalAES256 => 'Vault+';
 
   @override
-  String get vaultPlusLocalAES256GCM => 'Local AES-256-GCM';
+  String get vaultPlusLocalAES256GCM => 'Vault+';
 
   @override
   String get vaultPlusLocallyEncryptedPrivateNote =>
@@ -3561,7 +3565,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusNewPassphrase => 'New passphrase';
 
   @override
-  String get vaultPlusNoDiskWriteRAMOnly => 'No disk write · RAM only';
+  String get vaultPlusNoDiskWriteRAMOnly => 'Not saved';
 
   @override
   String get vaultPlusNoDocumentsInVaultYet => 'No documents in Vault+ yet';
@@ -3589,7 +3593,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusOnboardingSlide2Body =>
-      'Powered by an independent 64-byte SafeKey isolated from your main vault with AES-256-GCM encryption.';
+      'Vault+ has its own password, separate from your main vault. Documents are protected before upload.';
 
   @override
   String get vaultPlusOnboardingSlide2Title =>
@@ -3636,7 +3640,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultPlusPickPhotosFromBuiltInSecure =>
-      'Pick photos from built-in secure picker';
+      'Choose a photo from your device';
 
   @override
   String get vaultPlusQuickUnlockAfterSetup => 'Quick unlock after setup';
@@ -3645,10 +3649,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusR2D1Data => 'R2 & D1 data';
 
   @override
-  String get vaultPlusRAMOnly => 'RAM-only';
+  String get vaultPlusRAMOnly => 'Not saved';
 
   @override
-  String get vaultPlusRAMPrivateCamera => 'RAM Private Camera';
+  String get vaultPlusRAMPrivateCamera => 'Capture document';
 
   @override
   String get vaultPlusReEnterMasterPassphrase => 'Re-enter master passphrase';
@@ -3858,8 +3862,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusWelcomeBack => 'Welcome back,';
 
   @override
-  String get vaultPlusWriteAES256GCMEncryptedPrivate =>
-      'Write AES-256-GCM encrypted private note';
+  String get vaultPlusWriteAES256GCMEncryptedPrivate => 'Create a new note';
 
   @override
   String get watchtower0Safe0ToFix => '0 safe · 0 to fix';
@@ -3927,7 +3930,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get watchtowerLocalScanOnlyHIBPNotChecked =>
-      'Local scan only — breach (HIBP) and phishing checks need a remote session.';
+      'Checked on this device. Connect to check leaks and phishing.';
 
   @override
   String get watchtowerMarkAsUpdated => 'Mark as updated';
@@ -4042,7 +4045,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Confirmation password does not match.';
 
   @override
-  String get authVaultTagline => 'Zero-Knowledge Bitwarden-compatible Vault';
+  String get authVaultTagline =>
+      'A secure, Bitwarden-compatible password vault';
 
   @override
   String get authCloudServer => 'OpenVault Cloud Server';
@@ -4171,7 +4175,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get authRecoverySubmitButton => 'Recover & Reset Password';
 
   @override
-  String get authEncryptionFooter => 'AES-256-CBC + HMAC-SHA256 Encrypted';
+  String get authEncryptionFooter => 'Protected securely';
 
   @override
   String get onboardingStartButton => 'Get Started';
@@ -4184,7 +4188,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingWelcomeBody =>
-      'Bitwarden-compatible Zero-Knowledge password vault, secure and minimal across devices.';
+      'A secure, Bitwarden-compatible password vault for every device.';
 
   @override
   String get onboardingYourAccount => 'Your account';
@@ -4238,8 +4242,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingSecureByDesignTitle => 'Secure by Design';
 
   @override
-  String get onboardingSecureByDesignBody =>
-      'End-to-end Zero-Knowledge AES-256 & Argon2id encryption keeps your secrets safe.';
+  String get onboardingSecureByDesignBody => 'Only you can open your vault.';
 
   @override
   String get vaultKindGroupLogin => 'Logins';
@@ -4546,7 +4549,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String settingsBuildZeroKnowledge(String build) {
-    return 'Build $build · Zero-Knowledge E2EE';
+    return 'Build $build';
   }
 
   @override

@@ -90,7 +90,7 @@ Future<void> showVaultPlusAddDocumentSheet(
                   children: [
                     Text(l10n.vaultPlusAddToVault, style: textTheme.titleLarge),
                     Text(
-                      l10n.vaultPlusFilesAreEncryptedLocallyOnDevice,
+                      l10n.vaultPlusAddChooseContent,
                       style: textTheme.bodySmall?.copyWith(
                         color: ov.onSurfaceVariant,
                       ),
@@ -130,7 +130,7 @@ Future<void> showVaultPlusAddDocumentSheet(
           _AddDocTile(
             icon: Symbols.photo_camera,
             iconColor: ov.success,
-            title: l10n.vaultPlusRAMPrivateCamera,
+            title: l10n.vaultPlusCaptureDocument,
             subtitle: l10n.vaultPlusCaptureDirectlyIntoRAMNeverSaved,
             onTap: () {
               Navigator.of(ctx).pop();
@@ -320,11 +320,7 @@ Future<void> showVaultPlusDocOptionsSheet(
           _OvSheetRow(
             icon: Symbols.visibility,
             title: _t(context, 'Xem tài liệu', 'View document'),
-            subtitle: _t(
-              context,
-              'Giải mã và hiển thị trong RAM, không ghi bản rõ ra đĩa',
-              'Decrypt and display in RAM, no plaintext written to disk',
-            ),
+            subtitle: _t(context, 'Mở tài liệu để xem', 'Open the document'),
             onTap: () {
               Navigator.of(ctx).pop();
               openVaultPlusDocumentViewer(context, doc: doc);
@@ -497,7 +493,7 @@ Future<void> showVaultPlusDocDetailSheet(
                 borderRadius: BorderRadius.circular(OvRadius.full),
               ),
               child: Text(
-                'OVSF v1 · AES-256-GCM',
+                'Vault+',
                 style: OpenVaultTheme.monoStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -1459,6 +1455,7 @@ Future<void> _showImportConfirmSheet(
     bytes.fillRange(0, bytes.length, 0);
     return;
   }
+  final safe = ref.read(vaultPlusStateProvider);
   try {
     await showItemGlassSheet<void>(
       context: context,
@@ -1466,33 +1463,99 @@ Future<void> _showImportConfirmSheet(
         title: title,
         mimeType: mimeType,
         bytes: bytes,
-        onUpload: (editedTitle) async {
-          final created = await ref
-              .read(vaultPlusStateProvider.notifier)
-              .uploadEncryptedDocumentRemote(
+        folders: safe.folders,
+        labels: safe.labels,
+        initialFolder: safe.selectedFolder,
+        onUpload:
+            (editedTitle, folder, labels, pendingFolder, pendingLabels) async {
+              final l10n = context.l10n;
+              final folderErrorText = _t(
+                context,
+                'Không tạo được thư mục.',
+                'Could not create the folder.',
+              );
+              final labelErrorText = _t(
+                context,
+                'Không tạo được nhãn.',
+                'Could not create the label.',
+              );
+              final notifier = ref.read(vaultPlusStateProvider.notifier);
+              final state = ref.read(vaultPlusStateProvider);
+              final existingFolders = {
+                for (final f in state.folders) f.trim().toLowerCase(),
+              };
+              final existingLabels = {for (final l in state.labels) l.key};
+              String? createdFolder;
+              final createdLabels = <SafeLabel>[];
+              Future<void> rollback() async {
+                for (final label in createdLabels) {
+                  await notifier.deleteLabel(label.name);
+                }
+                if (createdFolder != null) {
+                  await notifier.deleteFolder(createdFolder);
+                }
+              }
+
+              var targetFolder = folder;
+              if (pendingFolder != null &&
+                  !existingFolders.contains(
+                    pendingFolder.trim().toLowerCase(),
+                  )) {
+                final created = await notifier.createFolder(pendingFolder);
+                if (created == null) {
+                  final err = ref.read(vaultPlusStateProvider).lastError;
+                  return err == null
+                      ? folderErrorText
+                      : localizeVaultPlusError(err, l10n);
+                }
+                createdFolder = created;
+                targetFolder = created;
+              }
+              for (final label in pendingLabels) {
+                if (existingLabels.contains(label.key)) continue;
+                final created = await notifier.createLabel(
+                  label.name,
+                  label.colorValue,
+                );
+                if (created == null) {
+                  await rollback();
+                  final err = ref.read(vaultPlusStateProvider).lastError;
+                  return err == null
+                      ? labelErrorText
+                      : localizeVaultPlusError(err, l10n);
+                }
+                createdLabels.add(created);
+              }
+              final created = await notifier.uploadEncryptedDocumentRemote(
                 title: editedTitle,
                 mimeType: mimeType,
                 plainBytes: bytes,
+                folderId: targetFolder,
+                folderIdSet: true,
+                labels: labels,
               );
-          if (created != null) return null;
-          if (!context.mounted) return '';
-          final err = ref.read(vaultPlusStateProvider).lastError;
-          if (err == null || err.isEmpty) {
-            return _t(
-              context,
-              'Không tải lên được tài liệu mã hóa.',
-              'Could not upload the encrypted document.',
-            );
-          }
-          if (err == 'safe_locked') {
-            return _t(
-              context,
-              'Vault+ đang khóa. Hãy mở khóa rồi thử lại.',
-              'Vault+ is locked. Unlock it and try again.',
-            );
-          }
-          return localizeVaultPlusError(err, context.l10n);
-        },
+              if (created != null) return null;
+              // Failed save: remove anything created just for this upload
+              // so no empty folder/label is left behind.
+              await rollback();
+              if (!context.mounted) return '';
+              final err = ref.read(vaultPlusStateProvider).lastError;
+              if (err == null || err.isEmpty) {
+                return _t(
+                  context,
+                  'Không lưu được tài liệu. Thử lại nhé.',
+                  'Could not save the document. Please try again.',
+                );
+              }
+              if (err == 'safe_locked') {
+                return _t(
+                  context,
+                  'Vault+ đang khóa. Hãy mở khóa rồi thử lại.',
+                  'Vault+ is locked. Unlock it and try again.',
+                );
+              }
+              return localizeVaultPlusError(err, context.l10n);
+            },
       ),
     );
   } finally {
@@ -1505,15 +1568,30 @@ class _ImportConfirmBody extends StatefulWidget {
     required this.title,
     required this.mimeType,
     required this.bytes,
+    required this.folders,
+    required this.labels,
+    required this.initialFolder,
     required this.onUpload,
   });
 
   final String title;
   final String mimeType;
   final Uint8List bytes;
+  final List<String> folders;
+  final List<SafeLabel> labels;
+  final String? initialFolder;
 
-  /// Returns an error message, or null on success.
-  final Future<String?> Function(String title) onUpload;
+  /// Returns an error message, or null on success. [pendingFolder]
+  /// and [pendingLabels] are created only when saving, so cancelling
+  /// the preview creates nothing.
+  final Future<String?> Function(
+    String title,
+    String? folder,
+    List<SafeLabel> labels,
+    String? pendingFolder,
+    List<SafeLabel> pendingLabels,
+  )
+  onUpload;
 
   @override
   State<_ImportConfirmBody> createState() => _ImportConfirmBodyState();
@@ -1523,13 +1601,277 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
   late final TextEditingController _titleCtrl;
   bool _uploading = false;
   String? _error;
+  String? _folder;
+  String? _pendingFolder;
+  List<SafeLabel> _selectedLabels = const [];
+  List<SafeLabel> _pendingLabels = const [];
 
   bool get _isImage => widget.mimeType.startsWith('image/');
+
+  String get _typeLabel => switch (widget.mimeType) {
+    'application/pdf' => 'PDF',
+    'image/jpeg' => _t(context, 'Ảnh JPG', 'JPG photo'),
+    'image/png' => _t(context, 'Ảnh PNG', 'PNG photo'),
+    _ => widget.mimeType.split('/').last.toUpperCase(),
+  };
 
   @override
   void initState() {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.title);
+    _folder = widget.initialFolder;
+  }
+
+  Future<void> _pickFolder() async {
+    final picked = await showItemGlassSheet<String>(
+      context: context,
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            _t(ctx, 'Chọn thư mục', 'Choose folder'),
+            style: Theme.of(ctx).textTheme.titleLarge,
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                ListTile(
+                  dense: true,
+                  leading: const Icon(Symbols.folder_off),
+                  title: Text(_t(ctx, 'Không thư mục', 'No folder')),
+                  trailing: _folder == null
+                      ? Icon(Symbols.check, color: ctx.ov.primary)
+                      : null,
+                  onTap: () => Navigator.of(ctx).pop('__none__'),
+                ),
+                for (final folder in widget.folders)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Symbols.folder),
+                    title: Text(
+                      folder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: _folder == folder
+                        ? Icon(Symbols.check, color: ctx.ov.primary)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(folder),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: OvSpacing.gutterSm),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(ctx).pop('__new__'),
+            icon: const Icon(Symbols.add),
+            label: Text(_t(ctx, 'Tạo thư mục mới', 'Create new folder')),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    if (picked == '__none__') {
+      setState(() {
+        _folder = null;
+        _pendingFolder = null;
+      });
+      return;
+    }
+    if (picked != '__new__') {
+      setState(() {
+        _folder = picked;
+        _pendingFolder = null;
+      });
+      return;
+    }
+    String? name;
+    await showItemGlassSheet<void>(
+      context: context,
+      builder: (ctx) => _CreateFolderSheetBody(
+        onSubmit: (value) async {
+          name = value;
+          return null;
+        },
+      ),
+    );
+    if (name == null || name!.isEmpty || !mounted) return;
+    setState(() {
+      _folder = name;
+      _pendingFolder = name;
+    });
+  }
+
+  Future<SafeLabel?> _createLabelSheet() {
+    final nameCtrl = TextEditingController();
+    var color = safeLabelPalette.first;
+    return showItemGlassSheet<SafeLabel>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              _t(ctx, 'Tạo nhãn', 'Create label'),
+              style: Theme.of(ctx).textTheme.titleLarge,
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+            _OvFlatField(
+              label: _t(ctx, 'Tên nhãn', 'Label name'),
+              controller: nameCtrl,
+              icon: Symbols.label,
+              autofocus: true,
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+            Wrap(
+              spacing: OvSpacing.gutterSm,
+              runSpacing: OvSpacing.gutterSm,
+              children: [
+                for (final c in safeLabelPalette)
+                  InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => setLocal(() => color = c),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: Color(c),
+                        shape: BoxShape.circle,
+                        border: color == c
+                            ? Border.all(
+                                color: Theme.of(ctx).colorScheme.onSurface,
+                                width: 2.5,
+                              )
+                            : null,
+                      ),
+                      child: color == c
+                          ? const Icon(
+                              Symbols.check,
+                              size: 18,
+                              color: Colors.white,
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: OvSpacing.gutterMd),
+            FilledButton(
+              onPressed: () {
+                final name = nameCtrl.text.trim();
+                if (name.isEmpty) return;
+                Navigator.of(ctx).pop(SafeLabel(name: name, colorValue: color));
+              },
+              child: Text(_t(ctx, 'Tạo nhãn', 'Create label')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickLabels() async {
+    var selected = [..._selectedLabels];
+    var pending = [..._pendingLabels];
+    final result = await showItemGlassSheet<(List<SafeLabel>, List<SafeLabel>)>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          final all = [...widget.labels, ...pending];
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                _t(ctx, 'Chọn nhãn', 'Choose labels'),
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              const SizedBox(height: OvSpacing.gutterSm),
+              if (all.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: OvSpacing.gutterMd,
+                  ),
+                  child: Text(
+                    _t(ctx, 'Chưa có nhãn nào.', 'No labels yet.'),
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: ctx.ov.onSurfaceVariant),
+                  ),
+                ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final label in all)
+                      ListTile(
+                        dense: true,
+                        leading: _labelDot(label),
+                        title: Text(
+                          label.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Icon(
+                          selected.any((l) => l.key == label.key)
+                              ? Symbols.check_circle
+                              : Symbols.circle,
+                          color: selected.any((l) => l.key == label.key)
+                              ? ctx.ov.primary
+                              : ctx.ov.onSurfaceVariant,
+                        ),
+                        onTap: () => setLocal(() {
+                          if (selected.any((l) => l.key == label.key)) {
+                            selected = selected
+                                .where((l) => l.key != label.key)
+                                .toList();
+                          } else {
+                            selected = [...selected, label];
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: OvSpacing.gutterSm),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final created = await _createLabelSheet();
+                  if (created == null || !ctx.mounted) return;
+                  setLocal(() {
+                    if (!all.any((l) => l.key == created.key)) {
+                      pending = [...pending, created];
+                    }
+                    if (!selected.any((l) => l.key == created.key)) {
+                      selected = [...selected, created];
+                    }
+                  });
+                },
+                style: OutlinedButton.styleFrom(
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                ),
+                icon: const Icon(Symbols.add),
+                label: Text(_t(ctx, 'Tạo nhãn mới', 'Create new label')),
+              ),
+              const SizedBox(height: OvSpacing.gutterSm),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop((selected, pending)),
+                child: Text(_t(ctx, 'Xong', 'Done')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (result == null || !mounted) return;
+    setState(() {
+      _selectedLabels = result.$1;
+      _pendingLabels = result.$2;
+    });
   }
 
   @override
@@ -1545,18 +1887,17 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
       _uploading = true;
       _error = null;
     });
-    final error = await widget.onUpload(title);
+    final error = await widget.onUpload(
+      title,
+      _folder,
+      _selectedLabels,
+      _pendingFolder,
+      _pendingLabels,
+    );
     if (!mounted) return;
     if (error == null) {
       Navigator.of(context).pop();
-      _snack(
-        context,
-        _t(
-          context,
-          'Đã mã hóa và lưu vào Vault+.',
-          'Encrypted and saved to Vault+.',
-        ),
-      );
+      _snack(context, _t(context, 'Đã lưu vào Vault+.', 'Saved to Vault+.'));
     } else {
       setState(() {
         _uploading = false;
@@ -1581,15 +1922,11 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      _t(
-                        context,
-                        'Xem trước trước khi mã hóa',
-                        'Preview before encrypting',
-                      ),
+                      _t(context, 'Xem trước', 'Preview'),
                       style: textTheme.titleLarge,
                     ),
                     Text(
-                      '${_sizeLabel(widget.bytes.length)} · ${widget.mimeType}',
+                      '${_sizeLabel(widget.bytes.length)} · $_typeLabel',
                       style: textTheme.bodySmall?.copyWith(
                         color: ov.onSurfaceVariant,
                       ),
@@ -1610,7 +1947,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
             borderRadius: BorderRadius.circular(OvRadius.lg),
             child: _isImage
                 ? ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 320),
+                    constraints: const BoxConstraints(maxHeight: 240),
                     child: Image.memory(
                       widget.bytes,
                       fit: BoxFit.contain,
@@ -1626,17 +1963,22 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
             icon: Symbols.edit,
           ),
           const SizedBox(height: OvSpacing.gutterSm),
-          Row(
-            children: [
-              Icon(Symbols.verified_user, size: 16, color: ov.success),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  context.l10n.vaultPlusFilesAreEncryptedLocallyOnDevice,
-                  style: textTheme.labelSmall?.copyWith(color: ov.success),
-                ),
-              ),
-            ],
+          _OvSheetRow(
+            icon: Symbols.folder,
+            iconColor: ov.warning,
+            title: _t(context, 'Thư mục', 'Folder'),
+            subtitle: _folder ?? _t(context, 'Không thư mục', 'No folder'),
+            showChevron: true,
+            onTap: _uploading ? () {} : _pickFolder,
+          ),
+          _OvSheetRow(
+            icon: Symbols.label,
+            title: _t(context, 'Nhãn', 'Labels'),
+            subtitle: _selectedLabels.isEmpty
+                ? _t(context, 'Chưa chọn nhãn', 'No labels selected')
+                : _selectedLabels.map((l) => l.name).join(', '),
+            showChevron: true,
+            onTap: _uploading ? () {} : _pickLabels,
           ),
           if (_error != null) ...[
             const SizedBox(height: OvSpacing.gutterSm),
@@ -1683,19 +2025,11 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Symbols.lock, size: 18),
+                      : const Icon(Symbols.save, size: 18),
                   label: Text(
                     _uploading
-                        ? _t(
-                            context,
-                            'Đang mã hóa & tải lên…',
-                            'Encrypting & uploading…',
-                          )
-                        : _t(
-                            context,
-                            'Mã hóa & lưu vào Vault+',
-                            'Encrypt & save to Vault+',
-                          ),
+                        ? _t(context, 'Đang lưu…', 'Saving…')
+                        : _t(context, 'Lưu vào Vault+', 'Save to Vault+'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -2331,8 +2665,8 @@ class _RamCameraPageState extends State<_RamCameraPage>
                 child: Text(
                   _t(
                     context,
-                    'Xử lý trên máy · Chỉ lưu RAM · Không lưu vào Thư viện ảnh',
-                    'Processed on-device · RAM only · Not saved to the photo gallery',
+                    'Không lưu vào Thư viện ảnh',
+                    'Not saved to the photo gallery',
                   ),
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),

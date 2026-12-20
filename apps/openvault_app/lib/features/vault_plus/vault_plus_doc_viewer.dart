@@ -493,9 +493,9 @@ class _VaultPlusDocViewerPageState
     final textTheme = Theme.of(context).textTheme;
     final subtitle = _currentKind == _DocKind.pdf && _pdfPageCount != null
         ? '${_t(context, 'Trang', 'Page')} ${_pdfIndex + 1}/${_pdfPageCount!} · '
-              '${_t(context, 'Chỉ trong RAM', 'RAM only')}'
+              '${_t(context, 'Không lưu tạm', 'Not saved')}'
         : '${_index + 1}/${_docs.length} · '
-              '${_t(context, 'Chỉ trong RAM', 'RAM only')}';
+              '${_t(context, 'Không lưu tạm', 'Not saved')}';
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       // Black viewer: white icons while open; dispose/pop restores
@@ -1456,11 +1456,7 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
             const CircularProgressIndicator(color: Colors.white),
             const SizedBox(height: OvSpacing.gutterMd),
             Text(
-              _t(
-                context,
-                'Đang tải và giải mã trong RAM…',
-                'Downloading and decrypting in RAM…',
-              ),
+              _t(context, 'Đang mở tài liệu…', 'Opening document…'),
               style: textTheme.bodyMedium?.copyWith(color: Colors.white70),
             ),
           ],
@@ -1594,8 +1590,8 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
                   Text(
                     _t(
                       context,
-                      'Đã giải mã trong RAM ($sizeLabel · ${doc.mimeType}) nhưng app chưa hỗ trợ xem trực tiếp định dạng này. Không có bản rõ nào được ghi ra đĩa hay thư viện ảnh.',
-                      'Decrypted in RAM ($sizeLabel · ${doc.mimeType}), but the app cannot display this format yet. No plaintext was written to disk or the gallery.',
+                      'App chưa hỗ trợ xem trực tiếp định dạng này ($sizeLabel · ${doc.mimeType}).',
+                      'The app cannot display this format yet ($sizeLabel · ${doc.mimeType}).',
                     ),
                     textAlign: TextAlign.center,
                     style: textTheme.bodyMedium?.copyWith(color: Colors.white),

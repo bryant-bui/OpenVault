@@ -8553,6 +8553,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool isQuickNote = false,
     String? noteContent,
     String category = 'other',
+    List<SafeLabel> labels = const [],
   }) {
     final docId = 'safe-${DateTime.now().microsecondsSinceEpoch}';
     final fileKeyB64 = _newFileKeyB64();
@@ -8580,6 +8581,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       category: category,
       fileName: title,
       fileKeyB64: fileKeyB64,
+      labels: labels,
     );
     state = state.copyWith(documents: [doc, ...state.documents]);
   }
@@ -9166,8 +9168,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     required Uint8List plainBytes,
     String category = 'other',
     String? folderId,
+    bool folderIdSet = false,
     bool isQuickNote = false,
     String? noteContent,
+    List<SafeLabel> labels = const [],
   }) async {
     if (_failIfRemoteSessionExpired()) return null;
     final safeKey = _safeKeyB64;
@@ -9181,17 +9185,20 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         title: title,
         mimeType: mimeType,
         plainBytes: plainBytes,
-        folderId: folderId,
+        folderId: folderIdSet ? folderId : (folderId ?? state.selectedFolder),
         isQuickNote: isQuickNote,
         noteContent: noteContent,
         category: category,
+        labels: labels,
       );
       return state.documents.first;
     }
     // A document landing in a folder needs the folder entity to
     // exist server-side, or emptying the folder later would delete
     // it. Fail closed before uploading anything.
-    final targetFolder = folderId ?? state.selectedFolder;
+    final targetFolder = folderIdSet
+        ? folderId
+        : (folderId ?? state.selectedFolder);
     if (targetFolder != null &&
         targetFolder.trim().isNotEmpty &&
         !await _ensureSafeFolderEntity(
@@ -9208,10 +9215,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         byteLength: plainBytes.length,
         category: category,
         fileKeyB64: fileKeyB64,
-        folderId: folderId ?? state.selectedFolder,
+        folderId: targetFolder,
         isQuickNote: isQuickNote,
         noteContent: noteContent,
         sha256Hex: crypto.sha256.convert(plainBytes).toString(),
+        labels: labels,
       );
       final encMeta = RustCryptoBridge.instance.encryptString(
         metaJson,
@@ -9246,13 +9254,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         mimeType: mimeType,
         byteLength: plainBytes.length,
         createdAt: DateTime.now().toIso8601String().split('T').first,
-        folderId: folderId ?? state.selectedFolder,
+        folderId: targetFolder,
         isQuickNote: isQuickNote,
         noteContent: noteContent,
         digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
         category: category,
         fileName: title,
         fileKeyB64: fileKeyB64,
+        labels: labels,
       );
       state = state.copyWith(documents: [doc, ...state.documents]);
       return doc;

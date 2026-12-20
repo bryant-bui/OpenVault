@@ -49,8 +49,8 @@
   "accentGraphite": "Graphite",
   "onboardingGetStarted": "Bắt đầu ngay",
   "onboardingSignIn": "Tôi đã có tài khoản",
-  "onboardingZeroKnowledgeTitle": "Mã hóa Zero-Knowledge Thực thụ",
-  "onboardingZeroKnowledgeBody": "Mọi mật khẩu, thẻ và khóa riêng được mã hóa tại thiết bị trước khi đồng bộ.",
+  "onboardingZeroKnowledgeTitle": "Chỉ bạn mở được kho của mình",
+  "onboardingZeroKnowledgeBody": "Mật khẩu, thẻ và khóa của bạn được bảo vệ ngay trên thiết bị trước khi đồng bộ.",
   "onboardingTwoFaTitle": "Tích hợp 2FA & Passkey",
   "onboardingTwoFaBody": "Lấy mã TOTP chỉ với 1 chạm và đăng nhập không mật khẩu bằng Passkey.",
   "onboardingVaultPlusTitle": "Két tài liệu Vault+ Riêng biệt",
@@ -60,7 +60,7 @@
   "authServerUrl": "Địa chỉ Máy chủ Self-Hosted",
   "authEmail": "Địa chỉ Email",
   "authSignInTitle": "Đăng nhập OpenVault",
-  "authRegisterTitle": "Tạo tài khoản Zero-Knowledge",
+  "authRegisterTitle": "Tạo tài khoản",
   "authSwitchToRegister": "Tạo tài khoản mới",
   "authSwitchToLogin": "Đã có tài khoản? Đăng nhập",
   "authForgotPassword": "Quên Mật khẩu chính?",
@@ -73,7 +73,7 @@
   "homeFavorites": "Yêu thích & Mã 2FA 1 chạm",
   "homeQuickTiles": "Danh mục nhanh",
   "homeCustomize": "Tùy chỉnh Trang chủ",
-  "homeSyncBadge": "Đồng bộ E2EE đang bật",
+  "homeSyncBadge": "Đang đồng bộ an toàn",
   "clipboardClearIn": "Tự xóa {label} sau {seconds}s",
   "@clipboardClearIn": {
     "placeholders": {
@@ -138,8 +138,8 @@
   "vaultAllowSubdomain": "Cho phép tự điền tên miền phụ",
   "vaultWifiQrTitle": "Mã QR chia sẻ Wi-Fi",
   "vaultLargeType": "Chữ phóng lớn",
-  "vaultConflictTitle": "Phát hiện xung đột đồng bộ (409)",
-  "vaultConflictSubtitle": "Một thiết bị khác vừa chỉnh sửa mục này. Chọn phiên bản mã hóa bạn muốn giữ.",
+  "vaultConflictTitle": "Có hai bản khác nhau",
+  "vaultConflictSubtitle": "Một thiết bị khác vừa sửa mục này. Chọn bản bạn muốn giữ.",
   "vaultKeepLocal": "Giữ bản trên máy",
   "vaultKeepServer": "Giữ bản trên máy chủ",
   "totpHubTitle": "Xác thực 2FA (TOTP)",
@@ -172,10 +172,10 @@
   "vaultPlusPassphraseLabel": "Passphrase Vault+ (tối thiểu 8 ký tự, khuyến nghị >=20)",
   "vaultPlusPassphraseHint": "Dùng Passphrase mạnh + Sinh trắc học, tuyệt đối không dùng PIN trên di động.",
   "vaultPlusUnlockButton": "Mở khóa Vault+",
-  "vaultPlusCaptureCamera": "Quét tài liệu",
+  "vaultPlusCaptureCamera": "Chụp tài liệu",
   "vaultPlusAddPhoto": "Mã hóa Ảnh",
   "vaultPlusAddPdf": "Mã hóa PDF",
-  "vaultPlusQuickNote": "Ghi chú nhanh E2EE",
+  "vaultPlusQuickNote": "Ghi chú",
   "vaultPlusFilterAll": "Tất cả",
   "vaultPlusFilterDocs": "Tài liệu",
   "vaultPlusFilterPhotos": "Hình ảnh",
@@ -205,7 +205,7 @@
   "autofillBiometricUnlockIsNotEnabledInSettings": "Mở khóa sinh trắc học chưa được bật trong Cài đặt.",
   "autofillCloseStaySafe": "Đóng & Giữ an toàn",
   "autofillCurrentPage": "Trang đang mở",
-  "autofillEndToEndEncryptedBeforeSync": "Mã hóa đầu cuối trước khi đồng bộ",
+  "autofillEndToEndEncryptedBeforeSync": "Được bảo vệ trước khi đồng bộ",
   "autofillFillFailed": "Chưa điền được tài khoản này. Chạm lại vào ô nhập rồi chọn gợi ý.",
   "autofillFolder": "Thư mục lưu trữ",
   "autofillHidePassword": "Ẩn mật khẩu",
@@ -403,7 +403,7 @@
       }
     }
   },
-  "settingsInMemoryDecryptionKeysWillBeWipedYou": "Khóa giải mã trong RAM sẽ bị xóa. Bạn sẽ cần Mật khẩu chính để đăng nhập lại.",
+  "settingsInMemoryDecryptionKeysWillBeWipedYou": "Kho sẽ khóa lại. Bạn cần Mật khẩu chính để mở lại.",
   "settingsIncorrectMasterPassword": "Mật khẩu chính không đúng.",
   "settingsInteractiveDotGrid": "Lưới chấm hắt sáng",
   "settingsItems": "mục",
@@ -537,7 +537,7 @@
   "tourItemsVaultVaultSafe": "Kho Items & Két sắt Vault+",
   "tourQuicklyCopyPinnedAccountsAnd2FACodesRight": "Sao chép nhanh tài khoản đã ghim và mã 2FA.",
   "tourQuicklyFilterAccountsByWorkPersonalFinanceOr": "Lọc theo Công việc, Cá nhân, Tài chính hoặc Thư mục.",
-  "tourRAMOnlyPrivateCamera": "Camera RAM không lưu tạm",
+  "tourRAMOnlyPrivateCamera": "Chụp tài liệu",
   "tourSafetyScoreWatchtower": "Điểm an toàn & Watchtower",
   "tourSearchSwipeRight": "Tìm kiếm nhanh",
   "tourSwipeLeftForAccountAutofill": "Avatar, Cài đặt & Khóa nhanh",
@@ -547,7 +547,7 @@
   "tourTapCustomizeToPinFrequentGroupsSwipeThe": "Sắp xếp, ẩn/hiện widget Trang chủ tại đây.",
   "tourTapOrHoldForQuickMenu": "Nút + thêm mới",
   "tourTapToAddANewItemHoldFor": "Chạm + chọn loại thêm nhanh. Vault+: thêm tài liệu.",
-  "tourTapToCaptureWithTheRAMCameraPick": "Chạm + thêm ảnh, PDF hoặc ghi chú mã hóa.",
+  "tourTapToCaptureWithTheRAMCameraPick": "Chạm + để thêm ảnh, PDF hoặc ghi chú.",
   "tourTapToCheckWeakOrReusedPasswordsAnd": "Chạm biểu đồ xem điểm; chạm cảnh báo mở Watchtower.",
   "tourVaultLocksAgainWhenTheCountdownEndsTap": "Vault+ tự khóa theo hẹn giờ. Chạm khóa để khóa ngay.",
   "itemAddField": "Thêm thông tin",
@@ -1232,7 +1232,7 @@
     }
   },
   "searchVaultPlusEncrypted": "Vault+ · Đã mã hóa",
-  "syncConflictTitleShort": "Xung đột đồng bộ",
+  "syncConflictTitleShort": "Có hai bản khác nhau",
   "syncNoPendingSyncConflicts": "Không có xung đột đồng bộ nào đang chờ.",
   "syncSimulate409Conflict": "Mô phỏng xung đột 409",
   "syncUnknownTime": "Không rõ thời gian",
@@ -1281,7 +1281,7 @@
   "vaultStartStoringYourFirstPasswords": "Bắt đầu lưu mật khẩu, thẻ thanh toán và khóa bảo mật đầu tiên chỉ trong vài giây.",
   "vaultAddFirstItem": "Thêm mục đầu tiên",
   "vaultVaultItems": "Kho Lưu Trữ",
-  "vaultEncryptedItemsAES256": "{count} mục đã mã hóa · AES-256",
+  "vaultEncryptedItemsAES256": "{count} mục trong kho",
   "@vaultEncryptedItemsAES256": {
     "placeholders": {
       "count": {
@@ -1380,7 +1380,7 @@
       }
     }
   },
-  "vaultEndToEndAES256": "Mã hóa AES-256 đầu cuối",
+  "vaultEndToEndAES256": "Được bảo vệ an toàn",
   "vaultNoMatchingItemsInFolder": "Chưa có mục nào phù hợp",
   "vaultQuickAccess": "Truy cập nhanh",
   "vaultMoreInFolder": "Tài khoản & Hạ tầng",
@@ -1620,11 +1620,13 @@
   "vaultPlus15MinuteCooldown": "Tạm khóa 15 phút",
   "vaultPlus15MinuteCooldownAfter5Wrong": "Khóa 15 phút sau 5 lần thử sai liên tiếp",
   "vaultPlus32CharacterRecoveryKey": "Mã khôi phục 32 ký tự",
-  "vaultPlusAES256GCMLocked": "AES-256-GCM · Đang khóa",
-  "vaultPlusAES256Offline": "AES-256 · Ngoại tuyến",
+  "vaultPlusAES256GCMLocked": "Đang khóa",
+  "vaultPlusAES256Offline": "Ngoại tuyến",
   "vaultPlusAdd": "Thêm",
   "vaultPlusAddDocument": "Thêm tài liệu",
-  "vaultPlusAddPDFsGalleryPhotosRAMCamera": "Thêm PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo ghi chú nhanh mã hóa.",
+  "vaultPlusAddChooseContent": "Chọn nội dung muốn thêm",
+  "vaultPlusCaptureDocument": "Chụp tài liệu",
+  "vaultPlusAddPDFsGalleryPhotosRAMCamera": "Thêm PDF, ảnh, chụp tài liệu hoặc ghi chú.",
   "vaultPlusAddToVault": "Thêm vào Vault+",
   "vaultPlusAlignDocumentInsideFrameNeverSaved": "Căn chỉnh tài liệu vào khung — không bao giờ lưu vào Thư viện ảnh",
   "vaultPlusAllFolders": "Tất cả thư mục",
@@ -1638,12 +1640,12 @@
   "vaultPlusBlockScreenshotsRecordingInVault": "Chặn chụp & quay màn hình trong Vault+",
   "vaultPlusBrowseSystemFilesSAF": "Duyệt tệp hệ thống (SAF)",
   "vaultPlusCannotBeUndone": "Không thể hoàn tác",
-  "vaultPlusCaptureDirectlyIntoRAMNeverSaved": "Chụp trực tiếp vào RAM — không lưu vào Thư viện ảnh",
-  "vaultPlusCaptureToRAM": "Chụp vào RAM",
+  "vaultPlusCaptureDirectlyIntoRAMNeverSaved": "Chụp và lưu vào Vault+",
+  "vaultPlusCaptureToRAM": "Chụp tài liệu",
   "vaultPlusChangeMasterPassphrase": "Đổi mật khẩu chính",
   "vaultPlusChangeVaultPassphrase": "Đổi mật khẩu Vault+",
   "vaultPlusChooseDestinationFolder": "Chọn thư mục đích",
-  "vaultPlusChoosePDFDocumentsOrRecords": "Chọn tệp PDF hoặc hồ sơ từ thiết bị",
+  "vaultPlusChoosePDFDocumentsOrRecords": "Thêm tệp PDF từ thiết bị",
   "vaultPlusChoosePhotos": "Chọn ảnh",
   "vaultPlusClose": "Đóng",
   "vaultPlusCloudOnly": "Chỉ đám mây",
@@ -1655,7 +1657,7 @@
   "vaultPlusCooldownActive15MinLockAfter": "Đang tạm khóa 15 phút sau nhiều lần nhập sai",
   "vaultPlusCopiedRecoveryKey": "Đã sao chép Khóa Khôi Phục",
   "vaultPlusCopyKey": "Sao chép khóa",
-  "vaultPlusCreateAnIndependentPassphraseForYour": "Tạo mật khẩu chính độc lập cho Két Cá Nhân. Khóa SafeKey 64-byte sẽ được sinh và mã hóa cục bộ ngay trên thiết bị.",
+  "vaultPlusCreateAnIndependentPassphraseForYour": "Tạo mật khẩu riêng cho Vault+. Mật khẩu này tách biệt với kho chính.",
   "vaultPlusCreateFolder": "Tạo thư mục",
   "vaultPlusCreateNewFolder": "Tạo thư mục mới",
   "vaultPlusCreateNewFolderMove": "Tạo thư mục mới & Di chuyển",
@@ -1664,7 +1666,7 @@
   "vaultPlusCurrentPassphrase": "Mật khẩu hiện tại",
   "vaultPlusCurrentPassphraseDoesNotMatch": "Mật khẩu hiện tại không đúng",
   "vaultPlusDangerZone": "Vùng nguy hiểm",
-  "vaultPlusDecryptedBytesInRAM": "Đã giải mã {bytesLength} byte trong RAM.",
+  "vaultPlusDecryptedBytesInRAM": "Đã mở tài liệu ({bytesLength} byte).",
   "@vaultPlusDecryptedBytesInRAM": {
     "placeholders": {
       "bytesLength": {
@@ -1680,15 +1682,15 @@
   "vaultPlusDocuments": "tài liệu",
   "vaultPlusDocumentsFolders": "Tài liệu & Thư mục",
   "vaultPlusDownload": "Tải xuống",
-  "vaultPlusDownloadDecryptInRAMNoPlaintext": "Tải & giải mã trong RAM, không ghi tệp rõ ra đĩa",
-  "vaultPlusDownloadDecryptRAM": "Tải & giải mã (RAM)",
+  "vaultPlusDownloadDecryptInRAMNoPlaintext": "Mở tài liệu để xem",
+  "vaultPlusDownloadDecryptRAM": "Mở tài liệu",
   "vaultPlusEditingADocumentNoteDoesNot": "Sửa ghi chú của tài liệu hiện chưa đồng bộ lên máy chủ trong bản này.",
   "vaultPlusEmergencyRecoveryKey": "Khóa Khôi Phục Khẩn Cấp",
   "vaultPlusEncryptedContainerMetadata": "Siêu dữ liệu vùng chứa mã hóa",
-  "vaultPlusEncryptedLocallyWithAES256GCM": "Mã hóa cục bộ AES-256-GCM trước khi đồng bộ",
-  "vaultPlusEncryptedLocallyWithAES256GCM2": "Mã hóa cục bộ bằng chuẩn AES-256-GCM",
-  "vaultPlusEncryptedQuickNote": "Ghi chú nhanh mã hóa",
-  "vaultPlusEncryptedQuickNote2": "Ghi chú nhanh mã hóa",
+  "vaultPlusEncryptedLocallyWithAES256GCM": "Tài liệu được bảo vệ trong Vault+",
+  "vaultPlusEncryptedLocallyWithAES256GCM2": "Tài liệu được bảo vệ trong Vault+",
+  "vaultPlusEncryptedQuickNote": "Ghi chú",
+  "vaultPlusEncryptedQuickNote2": "Ghi chú mới",
   "vaultPlusEnterRecoveryKey": "Nhập khóa khôi phục",
   "vaultPlusEnterVaultMasterPassphrase": "Nhập mật khẩu chính Vault+",
   "vaultPlusEnterYour32CharRecoveryKey": "Nhập Khóa Khôi Phục 32 ký tự để mở khóa và thiết lập mật khẩu chính mới cho Vault+.",
@@ -1697,7 +1699,7 @@
   "vaultPlusFair": "Trung bình",
   "vaultPlusFavorite": "Yêu thích",
   "vaultPlusFavorites": "Yêu thích",
-  "vaultPlusFilesAreEncryptedLocallyOnDevice": "Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên",
+  "vaultPlusFilesAreEncryptedLocallyOnDevice": "Tài liệu được bảo vệ trong Vault+",
   "vaultPlusFilesFolders": "{documentsLength} tệp | {foldersLength} Thư mục",
   "@vaultPlusFilesFolders": {
     "placeholders": {
@@ -1719,11 +1721,11 @@
       }
     }
   },
-  "vaultPlusFoldersSyncEncryptedAcrossYourSigned": "Thư mục được đồng bộ mã hóa trên các thiết bị đã đăng nhập.",
+  "vaultPlusFoldersSyncEncryptedAcrossYourSigned": "Thư mục có trên các thiết bị đã đăng nhập.",
   "vaultPlusForgotPassphrase": "Quên mật khẩu?",
   "vaultPlusGenerateNewRecoveryKeyAfterRecovery": "Tạo Khóa Khôi Phục mới sau khi khôi phục",
   "vaultPlusGood": "Khá",
-  "vaultPlusGroupDocumentsIntoAnEncryptedFolder": "Phân loại tài liệu vào thư mục riêng",
+  "vaultPlusGroupDocumentsIntoAnEncryptedFolder": "Tạo thư mục để sắp xếp",
   "vaultPlusGroupRelatedVaultDocumentsTogether": "Nhóm các tài liệu Vault+ liên quan lại với nhau",
   "vaultPlusISavedMyRecoveryKeyIn": "Tôi đã sao lưu Khóa Khôi Phục ở nơi an toàn",
   "vaultPlusIncorrectVaultPassphrase": "Mật khẩu Vault+ không đúng",
@@ -1734,8 +1736,8 @@
   "vaultPlusInvalidRecoveryKey": "Khóa khôi phục không hợp lệ",
   "vaultPlusIsolatedDocumentSpace": "Không gian tài liệu bảo mật",
   "vaultPlusItems": "tài liệu",
-  "vaultPlusLocalAES256": "AES-256 Cục bộ",
-  "vaultPlusLocalAES256GCM": "AES-256-GCM Cục bộ",
+  "vaultPlusLocalAES256": "Vault+",
+  "vaultPlusLocalAES256GCM": "Vault+",
   "vaultPlusLocallyEncryptedPrivateNote": "Ghi chú cục bộ được mã hóa",
   "vaultPlusLock": "Khóa",
   "vaultPlusLockImmediatelyWhenLeavingVault": "Tự khóa ngay khi rời khỏi Vault+",
@@ -1765,7 +1767,7 @@
   "vaultPlusNewFolder": "Thư mục mới",
   "vaultPlusNewMasterPassphrase": "Mật khẩu chính mới",
   "vaultPlusNewPassphrase": "Mật khẩu mới",
-  "vaultPlusNoDiskWriteRAMOnly": "Không ghi đĩa · Chỉ lưu RAM",
+  "vaultPlusNoDiskWriteRAMOnly": "Không lưu tạm",
   "vaultPlusNoDocumentsInVaultYet": "Chưa có tài liệu trong Vault+",
   "vaultPlusNoMatchingDocuments": "Không tìm thấy tài liệu phù hợp",
   "vaultPlusNote": "Ghi chú · {title}",
@@ -1780,7 +1782,7 @@
   "vaultPlusOfflineStorage": "Bộ nhớ ngoại tuyến",
   "vaultPlusOnboardingSlide1Body": "Lưu trữ những tài liệu nhạy cảm nhất — CCCD, hộ chiếu, bằng lái xe, hồ sơ y tế PDF và ảnh riêng tư (tối đa 5 MB mỗi tệp).",
   "vaultPlusOnboardingSlide1Title": "Két Cá Nhân Tách Biệt",
-  "vaultPlusOnboardingSlide2Body": "Vận hành bằng khóa SafeKey 64-byte độc lập, tách biệt hoàn toàn khỏi kho chính. Mọi tệp đều được mã hóa AES-256-GCM trước khi tải lên.",
+  "vaultPlusOnboardingSlide2Body": "Vault+ có mật khẩu riêng, tách biệt với kho chính. Tài liệu được bảo vệ trước khi tải lên.",
   "vaultPlusOnboardingSlide2Title": "Kiến Trúc SafeKey Độc Lập",
   "vaultPlusOnboardingSlide3Body": "Chống chụp màn hình, tự động khóa thông minh, khóa chờ 15 phút khi nhập sai mật khẩu 5 lần và khôi phục ngoại tuyến qua Khóa Khôi Phục.",
   "vaultPlusOnboardingSlide3Title": "Bảo Vệ Chủ Động Đa Lớp",
@@ -1794,11 +1796,11 @@
   "vaultPlusPassphrasesDoNotMatch": "Mật khẩu xác nhận không khớp",
   "vaultPlusPermanentlyDeleteVault": "Xóa vĩnh viễn Vault+",
   "vaultPlusPhotoFromLibrary": "Ảnh từ thư viện",
-  "vaultPlusPickPhotosFromBuiltInSecure": "Chọn ảnh từ trình chọn bảo mật tích hợp",
+  "vaultPlusPickPhotosFromBuiltInSecure": "Chọn ảnh từ thiết bị",
   "vaultPlusQuickUnlockAfterSetup": "Mở nhanh két sau khi khởi tạo",
   "vaultPlusR2D1Data": "Dữ liệu R2 & D1",
   "vaultPlusRAMOnly": "Không lưu tạm",
-  "vaultPlusRAMPrivateCamera": "Camera RAM bảo mật",
+  "vaultPlusRAMPrivateCamera": "Chụp tài liệu",
   "vaultPlusReEnterMasterPassphrase": "Nhập lại mật khẩu chính",
   "vaultPlusReWrapSafeKeyWithANew": "Bọc lại SafeKey bằng mật khẩu mới",
   "vaultPlusRecentPDFs": "Tệp PDF gần đây",
@@ -1868,7 +1870,7 @@
   "vaultPlusViewOrRegenerate32CharBackup": "Xem hoặc tạo lại mã dự phòng 32 ký tự",
   "vaultPlusWeak": "Yếu",
   "vaultPlusWelcomeBack": "Xin Chào,",
-  "vaultPlusWriteAES256GCMEncryptedPrivate": "Soạn ghi chú nhạy cảm mã hóa AES-256-GCM",
+  "vaultPlusWriteAES256GCMEncryptedPrivate": "Tạo ghi chú mới",
   "watchtower0Safe0ToFix": "0 an toàn · 0 cần sửa",
   "watchtower16Chars": "16 ký tự",
   "watchtower2FANotEnabledYet": "Chưa bật xác thực 2FA",
@@ -1912,7 +1914,7 @@
     }
   },
   "watchtowerLastAuditNotScannedYet": "Quét gần nhất: Chưa quét",
-  "watchtowerLocalScanOnlyHIBPNotChecked": "Đã quét cục bộ (chưa kiểm tra rò rỉ HIBP và lừa đảo do chưa kết nối máy chủ).",
+  "watchtowerLocalScanOnlyHIBPNotChecked": "Đã kiểm tra trên máy. Cần kết nối để kiểm tra rò rỉ và lừa đảo.",
   "watchtowerMarkAsUpdated": "Đánh dấu đã cập nhật",
   "watchtowerNeedsActionNow": "Cần xử lý ngay",
   "watchtowerNeedsFix": "Cần sửa",
@@ -2011,7 +2013,7 @@
   "@authConfirmPasswordMismatch": {
     "description": "features/auth/auth_screens.dart (cluster E)"
   },
-  "authVaultTagline": "Kho mật khẩu Zero-Knowledge chuẩn Bitwarden",
+  "authVaultTagline": "Kho mật khẩu an toàn, tương thích Bitwarden",
   "@authVaultTagline": {
     "description": "features/auth/auth_screens.dart (cluster E)"
   },
@@ -2175,7 +2177,7 @@
   "@authRecoverySubmitButton": {
     "description": "features/auth/auth_screens.dart (cluster E)"
   },
-  "authEncryptionFooter": "Mã hóa AES-256-CBC + HMAC-SHA256",
+  "authEncryptionFooter": "Được bảo vệ an toàn",
   "@authEncryptionFooter": {
     "description": "features/auth/auth_screens.dart (cluster E)"
   },
@@ -2191,7 +2193,7 @@
   "@onboardingWelcomeTo": {
     "description": "features/onboarding/onboarding_screen.dart (cluster E)"
   },
-  "onboardingWelcomeBody": "Kho mật khẩu Zero-Knowledge chuẩn Bitwarden, an toàn và tối giản cho mọi thiết bị.",
+  "onboardingWelcomeBody": "Kho mật khẩu an toàn, tương thích Bitwarden, dùng trên mọi thiết bị.",
   "@onboardingWelcomeBody": {
     "description": "features/onboarding/onboarding_screen.dart (cluster E)"
   },
@@ -2259,7 +2261,7 @@
   "@onboardingSecureByDesignTitle": {
     "description": "features/onboarding/onboarding_screen.dart (cluster E)"
   },
-  "onboardingSecureByDesignBody": "Mã hóa Zero-Knowledge đầu cuối AES-256 & Argon2id giữ bí mật luôn an toàn.",
+  "onboardingSecureByDesignBody": "Chỉ bạn mở được kho của mình.",
   "@onboardingSecureByDesignBody": {
     "description": "features/onboarding/onboarding_screen.dart (cluster E)"
   },
@@ -2667,7 +2669,7 @@
   "@settingsBackupList": {
     "description": "settings cluster C (Stitch 008-011)"
   },
-  "settingsBuildZeroKnowledge": "Build {build} · Zero-Knowledge E2EE",
+  "settingsBuildZeroKnowledge": "Bản {build}",
   "@settingsBuildZeroKnowledge": {
     "description": "settings cluster C (Stitch 008-011)",
     "placeholders": {

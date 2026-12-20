@@ -2720,14 +2720,6 @@ class _SettingsAdvancedScreenState
                             );
                           },
                         ),
-                        Text(
-                          Localizations.localeOf(context).languageCode == 'vi'
-                              ? 'Xóa cache tạm Vault+, ảnh và tìm kiếm gần đây. Tài liệu ngoại tuyến được giữ.'
-                              : 'Clear temporary Vault+ cache, images and recent searches. Offline documents are kept.',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: ov.onSurfaceVariant,
-                          ),
-                        ),
                       ],
                     ),
                   ),

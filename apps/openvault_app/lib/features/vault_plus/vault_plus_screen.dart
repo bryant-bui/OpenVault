@@ -1994,7 +1994,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
             overflow: TextOverflow.ellipsis,
             style: textTheme.bodySmall?.copyWith(color: ov.onSurfaceVariant),
           ),
-          if (doc.labels.isNotEmpty) ...[
+          if (listTile && doc.labels.isNotEmpty) ...[
             const SizedBox(height: 4),
             Wrap(
               spacing: 4,
@@ -2061,29 +2061,86 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
       final showCategoryChip =
           !safe.convertedCategoryFilters.contains(safeCategoryFilterOf(doc)) &&
           !doc.labels.any((l) => l.key == catLabel.trim().toLowerCase());
-      final foot = Row(
-        mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
-        children: [
-          if (showCategoryChip)
-            Flexible(child: categoryChip(catLabel, catColor)),
-          if (doc.isOfflineReady) ...[
-            const SizedBox(width: 4),
-            Icon(Symbols.cloud_done, size: 16, color: ov.success),
-          ],
-          if (!listTile) const Spacer(),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            onPressed: () =>
-                showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
-            icon: Icon(
-              Symbols.more_horiz,
-              size: 20,
-              color: ov.onSurfaceVariant,
-            ),
+      Widget labelChip(SafeLabel label) => InkWell(
+        borderRadius: BorderRadius.circular(OvRadius.full),
+        onTap: () {
+          final n = ref.read(vaultPlusStateProvider.notifier);
+          n.setSelectedFolder(null);
+          n.setSelectedLabel(label.name);
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+          decoration: BoxDecoration(
+            color: Color(label.colorValue).withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(OvRadius.full),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: Color(label.colorValue),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                label.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.labelSmall?.copyWith(
+                  color: Color(label.colorValue),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      // One fixed-height footer row: chips scroll/truncate on the
+      // left, the ellipsis stays pinned on the same row at right.
+      final foot = SizedBox(
+        height: 28,
+        child: Row(
+          mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            if (!listTile)
+              Expanded(
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    if (showCategoryChip) ...[
+                      categoryChip(catLabel, catColor),
+                      const SizedBox(width: 4),
+                    ],
+                    for (final label in doc.labels) ...[
+                      labelChip(label),
+                      const SizedBox(width: 4),
+                    ],
+                  ],
+                ),
+              )
+            else if (showCategoryChip)
+              Flexible(child: categoryChip(catLabel, catColor)),
+            if (doc.isOfflineReady) ...[
+              const SizedBox(width: 4),
+              Icon(Symbols.cloud_done, size: 16, color: ov.success),
+            ],
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              onPressed: () =>
+                  showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
+              icon: Icon(
+                Symbols.more_horiz,
+                size: 20,
+                color: ov.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       );
       return Material(
         // List view rows are flat on the app background (no white
@@ -2127,6 +2184,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                         ),
                         child: body,
                       ),
+                      const Spacer(),
                       const SizedBox(height: OvSpacing.gutterSm),
                       Padding(
                         padding: const EdgeInsets.symmetric(
@@ -2226,13 +2284,23 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
           ),
         ],
       );
-      final foot = Row(
-        mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
-        children: [
-          Flexible(child: categoryChip(vi ? 'Thư mục' : 'Folder', amber)),
-          if (!listTile) const Spacer(),
-          Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
-        ],
+      final foot = SizedBox(
+        height: 28,
+        child: Row(
+          mainAxisSize: listTile ? MainAxisSize.min : MainAxisSize.max,
+          children: [
+            if (!listTile)
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: categoryChip(vi ? 'Thư mục' : 'Folder', amber),
+                ),
+              )
+            else
+              Flexible(child: categoryChip(vi ? 'Thư mục' : 'Folder', amber)),
+            Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
+          ],
+        ),
       );
       return Material(
         // List view rows are flat on the app background (no white
@@ -2274,6 +2342,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                         ),
                         child: body,
                       ),
+                      const Spacer(),
                       const SizedBox(height: OvSpacing.gutterSm),
                       Padding(
                         padding: const EdgeInsets.symmetric(
@@ -2543,7 +2612,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                     ),
                                               ),
                                               child: Text(
-                                                'AES-256',
+                                                'Vault+',
                                                 style: OpenVaultTheme.monoStyle(
                                                   fontSize: 11,
                                                   fontWeight: FontWeight.w600,

@@ -49,6 +49,24 @@ int? walletPreviewActiveIndex(int? active, int start, int target) {
   return active;
 }
 
+/// Target slot while dragging [start] by [dy] logical pixels.
+///
+/// Slots advance by one uniform [step] (the collapsed strip pitch,
+/// or card height + gap when expanded) — never by the physical slot
+/// tops, whose active-card gap made the next swap threshold hundreds
+/// of pixels away when dragging a card up to the back, so rear cards
+/// never visibly moved forward. A swap happens as soon as the dragged
+/// card's centre crosses the midpoint toward the neighbouring slot.
+int walletReorderTarget({
+  required int start,
+  required double dy,
+  required double step,
+  required int count,
+}) {
+  if (count <= 1 || step <= 0) return start;
+  return (start + (dy / step).round()).clamp(0, count - 1);
+}
+
 /// 1:1 Stitch 3D Depth Wallet Stack supporting all 4 Financial categories:
 /// Payment Cards, Bank Accounts, Crypto Wallets, and 3D Membership Cards.
 class FinancialWalletStack extends ConsumerStatefulWidget {
@@ -57,11 +75,16 @@ class FinancialWalletStack extends ConsumerStatefulWidget {
     required this.items,
     this.expanded = false,
     this.onExpandedChanged,
+    this.onReorderChanged,
   });
 
   final List<VaultItem> items;
   final bool expanded;
   final ValueChanged<bool>? onExpandedChanged;
+
+  /// True while a long-press reorder drag is active, so the parent
+  /// scroll view can lock scrolling instead of fighting the drag.
+  final ValueChanged<bool>? onReorderChanged;
 
   @override
   ConsumerState<FinancialWalletStack> createState() =>
@@ -89,6 +112,8 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   List<String> _dragOrder = const [];
   int _dragStartIndex = -1;
   int? _dragActiveIndex;
+  double _lastReorderStep = 64;
+  double _dragStep = 64;
   String? _deletingId;
   double _deleteDirection = 1;
   final GlobalKey _stackKey = GlobalKey();
@@ -96,12 +121,16 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   @override
   void initState() {
     super.initState();
-    GestureBinding.instance.pointerRouter.addGlobalRoute(_handleGlobalPointerDown);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(
+      _handleGlobalPointerDown,
+    );
   }
 
   @override
   void dispose() {
-    GestureBinding.instance.pointerRouter.removeGlobalRoute(_handleGlobalPointerDown);
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(
+      _handleGlobalPointerDown,
+    );
     _reorderTimer?.cancel();
     super.dispose();
   }
@@ -425,9 +454,12 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         _dragTops = List.of(_lastTops);
         _dragOrder = [for (final item in _orderedItems(widget.items)) item.id];
         _dragOffsetY = 0;
+        _dragStep = _lastReorderStep;
+        _flippedIds.remove(id);
         _openDeleteId = null;
         _swipeFocusId = null;
       });
+      widget.onReorderChanged?.call(true);
     });
   }
 
@@ -444,30 +476,29 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     }
     if (_dragTops.length != _dragOrder.length || _dragOrder.isEmpty) return;
     final startTop = _dragTops[_dragStartIndex];
-    // Nearest fixed slot to the dragged card's top. As soon as the
+    // One swap per uniform step of finger travel. The moment the
     // preview target changes, every card between start and target
     // shifts one slot into the vacated space (rear cards move
     // forward when the dragged card goes back, and vice versa).
-    final draggedTop = startTop + dy;
-    var target = _dragStartIndex;
-    var bestDistance = double.infinity;
-    for (var i = 0; i < _dragTops.length; i++) {
-      final distance = (draggedTop - _dragTops[i]).abs();
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        target = i;
-      }
-    }
-    final changed = target != _dragIndex;
-    if (changed) {
+    final target = walletReorderTarget(
+      start: _dragStartIndex,
+      dy: dy,
+      step: _dragStep,
+      count: _dragOrder.length,
+    );
+    if (target != _dragIndex) {
       _orderIds = walletPreviewOrder(_dragOrder, _dragStartIndex, target);
       _dragIndex = target;
       HapticFeedback.selectionClick();
     }
-    // Dragged card sits in its target slot, offset by the finger's
-    // remaining travel (clamped ±42 like Stitch), so it follows the
-    // finger while neighbours animate into the vacated slot.
-    final offset = (startTop + dy - _dragTops[target]).clamp(-42.0, 42.0);
+    // The dragged card follows the finger continuously (only a small
+    // overshoot past the end slots), instead of staying clamped over
+    // the vacated slot and hiding the neighbours moving into it.
+    final clampedDy = dy.clamp(
+      _dragTops.first - 42 - startTop,
+      _dragTops.last + 42 - startTop,
+    );
+    final offset = startTop + clampedDy - _dragTops[target];
     setState(() => _dragOffsetY = offset);
   }
 
@@ -497,6 +528,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       _dragOffsetY = 0;
       _activeIndex = cancelled ? originalActive : settledActive;
     });
+    widget.onReorderChanged?.call(false);
     if (cancelled) return;
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
@@ -558,13 +590,22 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
               cursor += cardHeight - 158.0 * width / 350.0;
             }
           }
+          // Uniform reorder pitch: collapsed strip step, or the
+          // expanded card pitch. Deliberately ignores the active
+          // card's extra gap (see walletReorderTarget).
+          final reorderStep = expanded
+              ? cardHeight + 14.0
+              : cardHeight - 158.0 * width / 350.0;
           // During reorder the slot geometry is frozen: cards move
           // between fixed slots instead of the slots themselves
           // resizing around the active card.
           final slotTops = _dragId != null && _dragTops.length == items.length
               ? _dragTops
               : tops;
-          if (_dragId == null) _lastTops = tops;
+          if (_dragId == null) {
+            _lastTops = tops;
+            _lastReorderStep = reorderStep;
+          }
           final totalHeight = slotTops.last + cardHeight;
 
           // Paint order: inactive first, active above them, the

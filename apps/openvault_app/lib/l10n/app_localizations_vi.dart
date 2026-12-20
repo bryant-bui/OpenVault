@@ -131,11 +131,11 @@ class AppLocalizationsVi extends AppLocalizations {
   String get onboardingSignIn => 'Tôi đã có tài khoản';
 
   @override
-  String get onboardingZeroKnowledgeTitle => 'Mã hóa Zero-Knowledge Thực thụ';
+  String get onboardingZeroKnowledgeTitle => 'Chỉ bạn mở được kho của mình';
 
   @override
   String get onboardingZeroKnowledgeBody =>
-      'Mọi mật khẩu, thẻ và khóa riêng được mã hóa tại thiết bị trước khi đồng bộ.';
+      'Mật khẩu, thẻ và khóa của bạn được bảo vệ ngay trên thiết bị trước khi đồng bộ.';
 
   @override
   String get onboardingTwoFaTitle => 'Tích hợp 2FA & Passkey';
@@ -168,7 +168,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get authSignInTitle => 'Đăng nhập OpenVault';
 
   @override
-  String get authRegisterTitle => 'Tạo tài khoản Zero-Knowledge';
+  String get authRegisterTitle => 'Tạo tài khoản';
 
   @override
   String get authSwitchToRegister => 'Tạo tài khoản mới';
@@ -209,7 +209,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get homeCustomize => 'Tùy chỉnh Trang chủ';
 
   @override
-  String get homeSyncBadge => 'Đồng bộ E2EE đang bật';
+  String get homeSyncBadge => 'Đang đồng bộ an toàn';
 
   @override
   String clipboardClearIn(String label, int seconds) {
@@ -301,11 +301,11 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultLargeType => 'Chữ phóng lớn';
 
   @override
-  String get vaultConflictTitle => 'Phát hiện xung đột đồng bộ (409)';
+  String get vaultConflictTitle => 'Có hai bản khác nhau';
 
   @override
   String get vaultConflictSubtitle =>
-      'Một thiết bị khác vừa chỉnh sửa mục này. Chọn phiên bản mã hóa bạn muốn giữ.';
+      'Một thiết bị khác vừa sửa mục này. Chọn bản bạn muốn giữ.';
 
   @override
   String get vaultKeepLocal => 'Giữ bản trên máy';
@@ -407,7 +407,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusUnlockButton => 'Mở khóa Vault+';
 
   @override
-  String get vaultPlusCaptureCamera => 'Quét tài liệu';
+  String get vaultPlusCaptureCamera => 'Chụp tài liệu';
 
   @override
   String get vaultPlusAddPhoto => 'Mã hóa Ảnh';
@@ -416,7 +416,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusAddPdf => 'Mã hóa PDF';
 
   @override
-  String get vaultPlusQuickNote => 'Ghi chú nhanh E2EE';
+  String get vaultPlusQuickNote => 'Ghi chú';
 
   @override
   String get vaultPlusFilterAll => 'Tất cả';
@@ -510,7 +510,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get autofillEndToEndEncryptedBeforeSync =>
-      'Mã hóa đầu cuối trước khi đồng bộ';
+      'Được bảo vệ trước khi đồng bộ';
 
   @override
   String get autofillFillFailed =>
@@ -1014,7 +1014,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get settingsInMemoryDecryptionKeysWillBeWipedYou =>
-      'Khóa giải mã trong RAM sẽ bị xóa. Bạn sẽ cần Mật khẩu chính để đăng nhập lại.';
+      'Kho sẽ khóa lại. Bạn cần Mật khẩu chính để mở lại.';
 
   @override
   String get settingsIncorrectMasterPassword => 'Mật khẩu chính không đúng.';
@@ -1433,7 +1433,7 @@ class AppLocalizationsVi extends AppLocalizations {
       'Lọc theo Công việc, Cá nhân, Tài chính hoặc Thư mục.';
 
   @override
-  String get tourRAMOnlyPrivateCamera => 'Camera RAM không lưu tạm';
+  String get tourRAMOnlyPrivateCamera => 'Chụp tài liệu';
 
   @override
   String get tourSafetyScoreWatchtower => 'Điểm an toàn & Watchtower';
@@ -1469,7 +1469,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get tourTapToCaptureWithTheRAMCameraPick =>
-      'Chạm + thêm ảnh, PDF hoặc ghi chú mã hóa.';
+      'Chạm + để thêm ảnh, PDF hoặc ghi chú.';
 
   @override
   String get tourTapToCheckWeakOrReusedPasswordsAnd =>
@@ -2514,7 +2514,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get searchVaultPlusEncrypted => 'Vault+ · Đã mã hóa';
 
   @override
-  String get syncConflictTitleShort => 'Xung đột đồng bộ';
+  String get syncConflictTitleShort => 'Có hai bản khác nhau';
 
   @override
   String get syncNoPendingSyncConflicts =>
@@ -2597,7 +2597,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String vaultEncryptedItemsAES256(int count) {
-    return '$count mục đã mã hóa · AES-256';
+    return '$count mục trong kho';
   }
 
   @override
@@ -2727,7 +2727,7 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get vaultEndToEndAES256 => 'Mã hóa AES-256 đầu cuối';
+  String get vaultEndToEndAES256 => 'Được bảo vệ an toàn';
 
   @override
   String get vaultNoMatchingItemsInFolder => 'Chưa có mục nào phù hợp';
@@ -3206,10 +3206,10 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlus32CharacterRecoveryKey => 'Mã khôi phục 32 ký tự';
 
   @override
-  String get vaultPlusAES256GCMLocked => 'AES-256-GCM · Đang khóa';
+  String get vaultPlusAES256GCMLocked => 'Đang khóa';
 
   @override
-  String get vaultPlusAES256Offline => 'AES-256 · Ngoại tuyến';
+  String get vaultPlusAES256Offline => 'Ngoại tuyến';
 
   @override
   String get vaultPlusAdd => 'Thêm';
@@ -3218,8 +3218,14 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusAddDocument => 'Thêm tài liệu';
 
   @override
+  String get vaultPlusAddChooseContent => 'Chọn nội dung muốn thêm';
+
+  @override
+  String get vaultPlusCaptureDocument => 'Chụp tài liệu';
+
+  @override
   String get vaultPlusAddPDFsGalleryPhotosRAMCamera =>
-      'Thêm PDF, ảnh từ thư viện, chụp Camera RAM hoặc tạo ghi chú nhanh mã hóa.';
+      'Thêm PDF, ảnh, chụp tài liệu hoặc ghi chú.';
 
   @override
   String get vaultPlusAddToVault => 'Thêm vào Vault+';
@@ -3265,10 +3271,10 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusCaptureDirectlyIntoRAMNeverSaved =>
-      'Chụp trực tiếp vào RAM — không lưu vào Thư viện ảnh';
+      'Chụp và lưu vào Vault+';
 
   @override
-  String get vaultPlusCaptureToRAM => 'Chụp vào RAM';
+  String get vaultPlusCaptureToRAM => 'Chụp tài liệu';
 
   @override
   String get vaultPlusChangeMasterPassphrase => 'Đổi mật khẩu chính';
@@ -3280,8 +3286,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusChooseDestinationFolder => 'Chọn thư mục đích';
 
   @override
-  String get vaultPlusChoosePDFDocumentsOrRecords =>
-      'Chọn tệp PDF hoặc hồ sơ từ thiết bị';
+  String get vaultPlusChoosePDFDocumentsOrRecords => 'Thêm tệp PDF từ thiết bị';
 
   @override
   String get vaultPlusChoosePhotos => 'Chọn ảnh';
@@ -3320,7 +3325,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusCreateAnIndependentPassphraseForYour =>
-      'Tạo mật khẩu chính độc lập cho Két Cá Nhân. Khóa SafeKey 64-byte sẽ được sinh và mã hóa cục bộ ngay trên thiết bị.';
+      'Tạo mật khẩu riêng cho Vault+. Mật khẩu này tách biệt với kho chính.';
 
   @override
   String get vaultPlusCreateFolder => 'Tạo thư mục';
@@ -3350,7 +3355,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String vaultPlusDecryptedBytesInRAM(int bytesLength) {
-    return 'Đã giải mã $bytesLength byte trong RAM.';
+    return 'Đã mở tài liệu ($bytesLength byte).';
   }
 
   @override
@@ -3378,11 +3383,10 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusDownload => 'Tải xuống';
 
   @override
-  String get vaultPlusDownloadDecryptInRAMNoPlaintext =>
-      'Tải & giải mã trong RAM, không ghi tệp rõ ra đĩa';
+  String get vaultPlusDownloadDecryptInRAMNoPlaintext => 'Mở tài liệu để xem';
 
   @override
-  String get vaultPlusDownloadDecryptRAM => 'Tải & giải mã (RAM)';
+  String get vaultPlusDownloadDecryptRAM => 'Mở tài liệu';
 
   @override
   String get vaultPlusEditingADocumentNoteDoesNot =>
@@ -3397,17 +3401,17 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusEncryptedLocallyWithAES256GCM =>
-      'Mã hóa cục bộ AES-256-GCM trước khi đồng bộ';
+      'Tài liệu được bảo vệ trong Vault+';
 
   @override
   String get vaultPlusEncryptedLocallyWithAES256GCM2 =>
-      'Mã hóa cục bộ bằng chuẩn AES-256-GCM';
+      'Tài liệu được bảo vệ trong Vault+';
 
   @override
-  String get vaultPlusEncryptedQuickNote => 'Ghi chú nhanh mã hóa';
+  String get vaultPlusEncryptedQuickNote => 'Ghi chú';
 
   @override
-  String get vaultPlusEncryptedQuickNote2 => 'Ghi chú nhanh mã hóa';
+  String get vaultPlusEncryptedQuickNote2 => 'Ghi chú mới';
 
   @override
   String get vaultPlusEnterRecoveryKey => 'Nhập khóa khôi phục';
@@ -3438,7 +3442,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusFilesAreEncryptedLocallyOnDevice =>
-      'Tệp được mã hóa cục bộ trên thiết bị trước khi tải lên';
+      'Tài liệu được bảo vệ trong Vault+';
 
   @override
   String vaultPlusFilesFolders(int documentsLength, int foldersLength) {
@@ -3458,7 +3462,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusFoldersSyncEncryptedAcrossYourSigned =>
-      'Thư mục được đồng bộ mã hóa trên các thiết bị đã đăng nhập.';
+      'Thư mục có trên các thiết bị đã đăng nhập.';
 
   @override
   String get vaultPlusForgotPassphrase => 'Quên mật khẩu?';
@@ -3472,7 +3476,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusGroupDocumentsIntoAnEncryptedFolder =>
-      'Phân loại tài liệu vào thư mục riêng';
+      'Tạo thư mục để sắp xếp';
 
   @override
   String get vaultPlusGroupRelatedVaultDocumentsTogether =>
@@ -3509,10 +3513,10 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusItems => 'tài liệu';
 
   @override
-  String get vaultPlusLocalAES256 => 'AES-256 Cục bộ';
+  String get vaultPlusLocalAES256 => 'Vault+';
 
   @override
-  String get vaultPlusLocalAES256GCM => 'AES-256-GCM Cục bộ';
+  String get vaultPlusLocalAES256GCM => 'Vault+';
 
   @override
   String get vaultPlusLocallyEncryptedPrivateNote =>
@@ -3568,7 +3572,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusNewPassphrase => 'Mật khẩu mới';
 
   @override
-  String get vaultPlusNoDiskWriteRAMOnly => 'Không ghi đĩa · Chỉ lưu RAM';
+  String get vaultPlusNoDiskWriteRAMOnly => 'Không lưu tạm';
 
   @override
   String get vaultPlusNoDocumentsInVaultYet => 'Chưa có tài liệu trong Vault+';
@@ -3596,7 +3600,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get vaultPlusOnboardingSlide2Body =>
-      'Vận hành bằng khóa SafeKey 64-byte độc lập, tách biệt hoàn toàn khỏi kho chính. Mọi tệp đều được mã hóa AES-256-GCM trước khi tải lên.';
+      'Vault+ có mật khẩu riêng, tách biệt với kho chính. Tài liệu được bảo vệ trước khi tải lên.';
 
   @override
   String get vaultPlusOnboardingSlide2Title => 'Kiến Trúc SafeKey Độc Lập';
@@ -3641,8 +3645,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusPhotoFromLibrary => 'Ảnh từ thư viện';
 
   @override
-  String get vaultPlusPickPhotosFromBuiltInSecure =>
-      'Chọn ảnh từ trình chọn bảo mật tích hợp';
+  String get vaultPlusPickPhotosFromBuiltInSecure => 'Chọn ảnh từ thiết bị';
 
   @override
   String get vaultPlusQuickUnlockAfterSetup => 'Mở nhanh két sau khi khởi tạo';
@@ -3654,7 +3657,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusRAMOnly => 'Không lưu tạm';
 
   @override
-  String get vaultPlusRAMPrivateCamera => 'Camera RAM bảo mật';
+  String get vaultPlusRAMPrivateCamera => 'Chụp tài liệu';
 
   @override
   String get vaultPlusReEnterMasterPassphrase => 'Nhập lại mật khẩu chính';
@@ -3864,8 +3867,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusWelcomeBack => 'Xin Chào,';
 
   @override
-  String get vaultPlusWriteAES256GCMEncryptedPrivate =>
-      'Soạn ghi chú nhạy cảm mã hóa AES-256-GCM';
+  String get vaultPlusWriteAES256GCMEncryptedPrivate => 'Tạo ghi chú mới';
 
   @override
   String get watchtower0Safe0ToFix => '0 an toàn · 0 cần sửa';
@@ -3933,7 +3935,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get watchtowerLocalScanOnlyHIBPNotChecked =>
-      'Đã quét cục bộ (chưa kiểm tra rò rỉ HIBP và lừa đảo do chưa kết nối máy chủ).';
+      'Đã kiểm tra trên máy. Cần kết nối để kiểm tra rò rỉ và lừa đảo.';
 
   @override
   String get watchtowerMarkAsUpdated => 'Đánh dấu đã cập nhật';
@@ -4047,7 +4049,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get authConfirmPasswordMismatch => 'Mật khẩu xác nhận không khớp.';
 
   @override
-  String get authVaultTagline => 'Kho mật khẩu Zero-Knowledge chuẩn Bitwarden';
+  String get authVaultTagline => 'Kho mật khẩu an toàn, tương thích Bitwarden';
 
   @override
   String get authCloudServer => 'Máy chủ đám mây OpenVault';
@@ -4174,7 +4176,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get authRecoverySubmitButton => 'Khôi phục & Đặt lại Mật khẩu';
 
   @override
-  String get authEncryptionFooter => 'Mã hóa AES-256-CBC + HMAC-SHA256';
+  String get authEncryptionFooter => 'Được bảo vệ an toàn';
 
   @override
   String get onboardingStartButton => 'Bắt đầu';
@@ -4187,7 +4189,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get onboardingWelcomeBody =>
-      'Kho mật khẩu Zero-Knowledge chuẩn Bitwarden, an toàn và tối giản cho mọi thiết bị.';
+      'Kho mật khẩu an toàn, tương thích Bitwarden, dùng trên mọi thiết bị.';
 
   @override
   String get onboardingYourAccount => 'Tài khoản của bạn';
@@ -4241,8 +4243,7 @@ class AppLocalizationsVi extends AppLocalizations {
   String get onboardingSecureByDesignTitle => 'Bảo mật ngay từ thiết kế';
 
   @override
-  String get onboardingSecureByDesignBody =>
-      'Mã hóa Zero-Knowledge đầu cuối AES-256 & Argon2id giữ bí mật luôn an toàn.';
+  String get onboardingSecureByDesignBody => 'Chỉ bạn mở được kho của mình.';
 
   @override
   String get vaultKindGroupLogin => 'Đăng nhập';
@@ -4549,7 +4550,7 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String settingsBuildZeroKnowledge(String build) {
-    return 'Build $build · Zero-Knowledge E2EE';
+    return 'Bản $build';
   }
 
   @override
