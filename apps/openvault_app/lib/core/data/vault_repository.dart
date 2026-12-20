@@ -5611,6 +5611,40 @@ List<String> mergeSafeFolderNames({
   return merged;
 }
 
+/// The category label shown on a document row (Ảnh, CCCD / ID,
+/// Tài chính, ...). These are the "nhãn có sẵn" Bùi sees on his
+/// documents, so the filter row derives its chips from exactly
+/// this mapping — a document appears under the chip printed on it.
+SafeStorageFilter safeCategoryFilterOf(SafeDocumentItem doc) =>
+    switch (doc.category) {
+      'id_card' => SafeStorageFilter.idCard,
+      'passport' => SafeStorageFilter.passport,
+      'financial' => SafeStorageFilter.finance,
+      _ when doc.isQuickNote => SafeStorageFilter.notes,
+      _ when doc.isImage => SafeStorageFilter.photos,
+      _ => SafeStorageFilter.documents,
+    };
+
+/// Category labels actually present on [documents], in a stable
+/// order. Only present categories become filter chips, so the row
+/// never shows a label none of the user's documents carry.
+List<SafeStorageFilter> presentSafeCategoryFilters(
+  Iterable<SafeDocumentItem> documents,
+) {
+  final present = {for (final doc in documents) safeCategoryFilterOf(doc)};
+  return [
+    for (final filter in const [
+      SafeStorageFilter.idCard,
+      SafeStorageFilter.passport,
+      SafeStorageFilter.finance,
+      SafeStorageFilter.photos,
+      SafeStorageFilter.documents,
+      SafeStorageFilter.notes,
+    ])
+      if (present.contains(filter)) filter,
+  ];
+}
+
 /// Merges Vault+ labels from server entities, document assignments
 /// and session state (priority in that order), deduped by
 /// case-insensitive name, then ordered by the user's saved label
@@ -5746,15 +5780,11 @@ class VaultPlusState {
           return switch (storageFilter) {
             SafeStorageFilter.all => true,
             SafeStorageFilter.favorites => doc.isFavorite,
-            SafeStorageFilter.idCard => doc.category == 'id_card',
-            SafeStorageFilter.passport => doc.category == 'passport',
-            SafeStorageFilter.finance => doc.category == 'financial',
             // Folders are rendered as cards, not documents.
             SafeStorageFilter.folders => false,
-            SafeStorageFilter.documents =>
-              doc.isPdf || (!doc.isImage && !doc.isQuickNote),
-            SafeStorageFilter.photos => doc.isImage,
-            SafeStorageFilter.notes => doc.isQuickNote,
+            // Category chips match the label printed on the row, so
+            // e.g. a CCCD photo filters under CCCD / ID, not Ảnh.
+            _ => safeCategoryFilterOf(doc) == storageFilter,
           };
         })
         .toList(growable: false);

@@ -124,6 +124,57 @@ void main() {
     ]);
   });
 
+  test('existing category labels on documents become filter chips', () {
+    SafeDocumentItem doc(
+      String id, {
+      String category = 'other',
+      String mimeType = 'application/pdf',
+      bool isQuickNote = false,
+      String? folderId,
+    }) => SafeDocumentItem(
+      id: id,
+      title: id,
+      mimeType: mimeType,
+      byteLength: 1,
+      createdAt: '2026-11-24T00:00:00Z',
+      category: category,
+      isQuickNote: isQuickNote,
+      folderId: folderId,
+    );
+    final docs = [
+      // A CCCD photo carries the CCCD / ID label, not Ảnh.
+      doc('id-photo', category: 'id_card', mimeType: 'image/jpeg'),
+      doc('photo', mimeType: 'image/jpeg', folderId: 'Folder'),
+      doc('receipt', category: 'financial', folderId: 'Folder'),
+      doc('passport', category: 'passport'),
+      doc('paper'),
+      doc('note', mimeType: 'text/plain', isQuickNote: true),
+    ];
+    // Only categories actually present, stable order, folder
+    // documents included so the row is the same inside a folder.
+    expect(presentSafeCategoryFilters(docs), [
+      SafeStorageFilter.idCard,
+      SafeStorageFilter.passport,
+      SafeStorageFilter.finance,
+      SafeStorageFilter.photos,
+      SafeStorageFilter.documents,
+      SafeStorageFilter.notes,
+    ]);
+    expect(presentSafeCategoryFilters(const []), isEmpty);
+    // Filtering matches the label printed on the row.
+    final photos = VaultPlusState(
+      documents: docs,
+      storageFilter: SafeStorageFilter.photos,
+    );
+    expect(photos.filteredDocuments.map((d) => d.id), ['photo']);
+    final inFolder = VaultPlusState(
+      documents: docs,
+      selectedFolder: 'Folder',
+      storageFilter: SafeStorageFilter.finance,
+    );
+    expect(inFolder.filteredDocuments.map((d) => d.id), ['receipt']);
+  });
+
   test('mergeSafeLabels keeps empty labels, dedupes, honours order', () {
     const red = SafeLabel(name: 'Quan trọng', colorValue: 0xFFE11D48);
     const blue = SafeLabel(name: 'Du lịch', colorValue: 0xFF0284C7);

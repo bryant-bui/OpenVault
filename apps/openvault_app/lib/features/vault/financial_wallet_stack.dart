@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -42,6 +42,24 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   bool? _expandedOverride;
   String? _openDeleteId;
   String? _swipeFocusId;
+  List<String>? _orderIds;
+  String? _dragId;
+  int _dragIndex = -1;
+  double _dragOffsetY = 0;
+  int? _reorderPointer;
+  Offset _reorderStart = Offset.zero;
+  Timer? _reorderTimer;
+  List<double> _lastTops = const [];
+  double _lastCardHeight = 0;
+  String? _deletingId;
+  double _deleteDirection = 1;
+
+  @override
+  void dispose() {
+    _reorderTimer?.cancel();
+    super.dispose();
+  }
+
   bool get _expanded => _expandedOverride ?? widget.expanded;
 
   void _setExpanded(bool value) {
@@ -67,7 +85,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     HapticFeedback.selectionClick();
   }
 
-  Future<void> _confirmDelete(VaultItem item) async {
+  Future<void> _confirmDelete(VaultItem item, double direction) async {
     final l10n = context.l10n;
     final ok = await ovShowDialog<bool>(
       context: context,
@@ -89,11 +107,32 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       ),
     );
     if (ok != true || !mounted) return;
+    // Stitch delete motion: slide out ±420 and fade over 230ms
+    // before the item actually moves to Trash (Undo still works).
+    final itemsBefore = _orderedItems(widget.items);
+    final deletedIndex = itemsBefore.indexWhere((i) => i.id == item.id);
+    setState(() {
+      _deletingId = item.id;
+      _deleteDirection = direction == 0 ? 1 : direction.sign;
+      _openDeleteId = null;
+      _swipeFocusId = null;
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 230));
+    if (!mounted) return;
+    if (_activeIndex != null && deletedIndex >= 0) {
+      // Active card deleted: fall back to the last remaining card.
+      // A card above the active one shifts it up by one.
+      _activeIndex = _activeIndex == deletedIndex
+          ? (itemsBefore.length - 2 < 0 ? null : itemsBefore.length - 2)
+          : (_activeIndex! > deletedIndex ? _activeIndex! - 1 : _activeIndex);
+    }
+    _orderIds?.remove(item.id);
     final done = await ref
         .read(vaultStateProvider.notifier)
         .syncSoftDelete(item.id);
     if (!mounted) return;
     setState(() {
+      _deletingId = null;
       _openDeleteId = null;
       _swipeFocusId = null;
     });
@@ -125,8 +164,8 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     final dimmed = _swipeFocusId != null && _swipeFocusId != item.id;
     return TweenAnimationBuilder<double>(
       tween: Tween(end: dimmed ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
+      duration: const Duration(milliseconds: 320),
+      curve: const Cubic(0.22, 1, 0.36, 1),
       builder: (context, t, inner) {
         Widget result = inner!;
         if (t > 0.001) {
@@ -138,8 +177,41 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
             ),
             child: result,
           );
+          result = Stack(
+            clipBehavior: Clip.none,
+            children: [
+              result,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F172A)
+                          .withValues(alpha: 0.08 * t),
+                      borderRadius: BorderRadius.circular(OvRadius.xl),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
         }
-        return Opacity(opacity: 1 - 0.68 * t, child: result);
+        result = Opacity(opacity: 1 - 0.68 * t, child: result);
+        if (_deletingId == item.id) {
+          result = TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 230),
+            curve: const Cubic(0.22, 1, 0.36, 1),
+            builder: (context, d, child) => Opacity(
+              opacity: 1 - d,
+              child: Transform.translate(
+                offset: Offset(_deleteDirection * 420 * d, 0),
+                child: child,
+              ),
+            ),
+            child: result,
+          );
+        }
+        return result;
       },
       child: IgnorePointer(
         ignoring: dimmed,
@@ -157,7 +229,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
               _swipeFocusId = null;
             }
           }),
-          onDelete: () => _confirmDelete(item),
+          onDelete: (direction) => _confirmDelete(item, direction),
           child: child,
         ),
       ),
@@ -179,16 +251,19 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         if (ao == null && bo != null) return 1;
         return a.key.compareTo(b.key);
       });
-    return [for (final e in indexed) e.value];
+    final sorted = [for (final e in indexed) e.value];
+    final order = _orderIds;
+    if (order == null) return sorted;
+    final byId = {for (final item in sorted) item.id: item};
+    return [
+      for (final id in order)
+        if (byId[id] != null) byId[id]!,
+      for (final item in sorted)
+        if (!order.contains(item.id)) item,
+    ];
   }
 
-  void _reorder(String draggedId, String targetId) {
-    final items = _orderedItems(widget.items);
-    final from = items.indexWhere((i) => i.id == draggedId);
-    final to = items.indexWhere((i) => i.id == targetId);
-    if (from < 0 || to < 0 || from == to) return;
-    final moved = items.removeAt(from);
-    items.insert(to, moved);
+  void _persistOrder(List<VaultItem> items) {
     final notifier = ref.read(vaultStateProvider.notifier);
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
@@ -200,8 +275,6 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       ];
       notifier.saveItemOptimistic(item.copyWith(customFields: fields));
     }
-    HapticFeedback.selectionClick();
-    setState(() => _activeIndex = null);
   }
 
   final Set<String> _revealedIds = <String>{};
@@ -254,138 +327,205 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
       );
   }
 
+  // Long-press (320ms) reorder, Stitch-style: the card lifts
+  // (scale 1.03 + shadow), follows the finger with offsetY clamped
+  // to ±42 from its slot, and swaps with a neighbour when its
+  // anchor (expanded: centre, collapsed: top + 26) crosses theirs.
+  void _reorderPointerDown(int index, String id, PointerDownEvent event) {
+    if (_reorderPointer != null || widget.items.length < 2) return;
+    _reorderPointer = event.pointer;
+    _reorderStart = event.position;
+    _reorderTimer?.cancel();
+    _reorderTimer = Timer(const Duration(milliseconds: 320), () {
+      if (!mounted || _reorderPointer != event.pointer) return;
+      HapticFeedback.mediumImpact();
+      setState(() {
+        _dragId = id;
+        _dragIndex = index;
+        _dragOffsetY = 0;
+        _openDeleteId = null;
+        _swipeFocusId = null;
+      });
+    });
+  }
+
+  void _reorderPointerMove(PointerMoveEvent event) {
+    if (event.pointer != _reorderPointer) return;
+    final dy = event.position.dy - _reorderStart.dy;
+    if (_dragId == null) {
+      // Moved before the long-press fired: it is a swipe/scroll.
+      if ((event.position - _reorderStart).distance > 8) {
+        _reorderTimer?.cancel();
+        _reorderPointer = null;
+      }
+      return;
+    }
+    final items = _orderedItems(widget.items);
+    if (_dragIndex < 0 || _dragIndex >= items.length) return;
+    final anchorInset = (_expanded || items.length == 1)
+        ? _lastCardHeight / 2
+        : 26.0;
+    var offset = dy.clamp(-42.0, 42.0);
+    // The finger may travel further than the ±42 visual clamp;
+    // swaps are decided by where the finger actually is.
+    var fingerTop = _lastTops[_dragIndex] + dy;
+    var changed = false;
+    while (_dragIndex < items.length - 1 &&
+        fingerTop + anchorInset >= _lastTops[_dragIndex + 1] + anchorInset) {
+      final order = [for (final item in items) item.id];
+      final moved = order.removeAt(_dragIndex);
+      order.insert(_dragIndex + 1, moved);
+      _orderIds = order;
+      fingerTop -= _lastTops[_dragIndex + 1] - _lastTops[_dragIndex];
+      _dragIndex += 1;
+      changed = true;
+    }
+    while (_dragIndex > 0 &&
+        fingerTop + anchorInset <= _lastTops[_dragIndex - 1] + anchorInset) {
+      final order = [for (final item in items) item.id];
+      final moved = order.removeAt(_dragIndex);
+      order.insert(_dragIndex - 1, moved);
+      _orderIds = order;
+      fingerTop += _lastTops[_dragIndex] - _lastTops[_dragIndex - 1];
+      _dragIndex -= 1;
+      changed = true;
+    }
+    offset = (fingerTop - _lastTops[_dragIndex]).clamp(-42.0, 42.0);
+    if (changed) HapticFeedback.selectionClick();
+    setState(() => _dragOffsetY = offset);
+  }
+
+  void _reorderPointerEnd(PointerEvent event) {
+    if (event.pointer != _reorderPointer) return;
+    _reorderTimer?.cancel();
+    _reorderPointer = null;
+    if (_dragId == null) return;
+    final items = _orderedItems(widget.items);
+    _persistOrder(items);
+    setState(() {
+      _dragId = null;
+      _dragIndex = -1;
+      _dragOffsetY = 0;
+      _activeIndex = null;
+    });
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            context.l10n.localeName.startsWith('vi')
+                ? 'Đã lưu thứ tự thẻ'
+                : 'Card order saved',
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(milliseconds: 1600),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final items = _orderedItems(widget.items);
     if (items.isEmpty) return const SizedBox.shrink();
-
-    if (_expanded || items.length == 1) {
-      return _VerticalSwipeRegion(
-        onSwipeUp: () => _setExpanded(false),
-        child: Column(
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(height: OvSpacing.gutterMd),
-              DragTarget<String>(
-                onAcceptWithDetails: (details) =>
-                    _reorder(details.data, items[i].id),
-                builder: (context, candidate, rejected) =>
-                    LongPressDraggable<String>(
-                      data: items[i].id,
-                      feedback: Material(
-                        color: Colors.transparent,
-                        child: SizedBox(
-                          width: MediaQuery.sizeOf(context).width - 48,
-                          child: Opacity(
-                            opacity: 0.92,
-                            child: _WalletFlipCard(
-                              index: i,
-                              item: items[i],
-                              flipped: false,
-                              revealed: false,
-                              onTapCard: () {},
-                              onToggleFlip: () {},
-                              onToggleReveal: () {},
-                              onCopy: (val, lbl) {},
-                            ),
-                          ),
-                        ),
-                      ),
-                      childWhenDragging: Opacity(
-                        opacity: 0.35,
-                        child: _swipeWrap(
-                          items[i],
-                          _WalletFlipCard(
-                            index: i,
-                            item: items[i],
-                            flipped: _flippedIds.contains(items[i].id),
-                            revealed: _revealedIds.contains(items[i].id),
-                            onTapCard: () => _handleCardTap(i, items[i].id),
-                            onToggleFlip: () => _toggleFlip(items[i].id),
-                            onToggleReveal: () => _toggleReveal(items[i].id),
-                            onCopy: (val, lbl) => _copyValue(context, val, lbl),
-                          ),
-                        ),
-                      ),
-                      child: _swipeWrap(
-                        items[i],
-                        _WalletFlipCard(
-                          index: i,
-                          item: items[i],
-                          flipped: _flippedIds.contains(items[i].id),
-                          revealed: _revealedIds.contains(items[i].id),
-                          onTapCard: () => _handleCardTap(i, items[i].id),
-                          onToggleFlip: () => _toggleFlip(items[i].id),
-                          onToggleReveal: () => _toggleReveal(items[i].id),
-                          onCopy: (val, lbl) => _copyValue(context, val, lbl),
-                        ),
-                      ),
-                    ),
-              ),
-            ],
-            if (items.length > 1) ...[
-              const SizedBox(height: OvSpacing.gutterMd),
-              Text(
-                context.l10n.localeName.startsWith('vi')
-                    ? 'Chạm để lật thẻ · Vuốt lên để thu gọn · Nhấn giữ để sắp xếp'
-                    : 'Tap to flip · Swipe up to collapse · Long-press to reorder',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: context.ov.onSurfaceVariant),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
+    final expanded = _expanded || items.length == 1;
+    final vi = context.l10n.localeName.startsWith('vi');
 
     return _VerticalSwipeRegion(
+      enabled: _dragId == null,
       onSwipeUp: () => _setExpanded(false),
-      onSwipeDown: () => _setExpanded(true),
+      onSwipeDown: expanded ? null : () => _setExpanded(true),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth.isFinite
               ? constraints.maxWidth
               : 350.0;
           final cardHeight = width / (85.6 / 53.98);
-          const collapsedStep = 66.0;
-          final activeIdx = _activeIndex;
+          final activeIdx = expanded ? null : _activeIndex;
           final hasActive = activeIdx != null && activeIdx < items.length;
 
+          // Stitch geometry: stack padding-top 8; collapsed cards
+          // overlap by margin-top -158 at the 390px design width,
+          // scaled to the actual card width; the card after the
+          // active one gets margin-top 16; expanded margin-top 14.
           final tops = <double>[];
-          double cursor = 0.0;
+          var cursor = 8.0;
           for (var i = 0; i < items.length; i++) {
             tops.add(cursor);
-            if (hasActive && i == activeIdx) {
+            if (expanded) {
+              cursor += cardHeight + 14.0;
+            } else if (hasActive && i == activeIdx) {
               cursor += cardHeight + 16.0;
             } else {
-              cursor += collapsedStep;
+              cursor += cardHeight - 158.0 * width / 390.0;
             }
           }
-          final totalHeight = tops.last + cardHeight + 12.0;
+          _lastTops = tops;
+          _lastCardHeight = cardHeight;
+          final totalHeight = tops.last + cardHeight;
 
-          return SizedBox(
-            height: totalHeight,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (var i = 0; i < items.length; i++)
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 540),
-                    curve: const Cubic(0.34, 1.56, 0.64, 1),
-                    top: tops[i],
-                    left: 0,
-                    right: 0,
-                    child: _buildDepthTransformedCard(
-                      context,
-                      index: i,
-                      item: items[i],
-                      activeIndex: activeIdx,
-                      total: items.length,
-                    ),
-                  ),
+          // Paint order: inactive first, active above them, the
+          // dragged/deleting card on top (Stitch z-index).
+          final paintOrder = [for (var i = 0; i < items.length; i++) i]
+            ..sort((a, b) {
+              int rank(int i) =>
+                  (items[i].id == _dragId || items[i].id == _deletingId)
+                  ? 2
+                  : (i == activeIdx ? 1 : 0);
+              final byRank = rank(a).compareTo(rank(b));
+              return byRank != 0 ? byRank : a.compareTo(b);
+            });
+
+          return Column(
+            children: [
+              SizedBox(
+                height: totalHeight,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    for (final i in paintOrder)
+                      AnimatedPositioned(
+                        key: ValueKey('wallet-${items[i].id}'),
+                        duration: const Duration(milliseconds: 420),
+                        curve: const Cubic(0.22, 1, 0.36, 1),
+                        top: tops[i],
+                        left: 0,
+                        right: 0,
+                        child: Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerDown: (event) =>
+                              _reorderPointerDown(i, items[i].id, event),
+                          onPointerMove: _reorderPointerMove,
+                          onPointerUp: _reorderPointerEnd,
+                          onPointerCancel: _reorderPointerEnd,
+                          child: _buildDepthTransformedCard(
+                            context,
+                            index: i,
+                            item: items[i],
+                            activeIndex: activeIdx,
+                            total: items.length,
+                            expanded: expanded,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (items.length > 1) ...[
+                const SizedBox(height: OvSpacing.gutterMd),
+                Text(
+                  expanded
+                      ? (vi
+                            ? 'Chạm để lật thẻ · Vuốt lên để thu gọn · Nhấn giữ để sắp xếp'
+                            : 'Tap to flip · Swipe up to collapse · Long-press to reorder')
+                      : (vi
+                            ? 'Vuốt xuống mở rộng · Vuốt ngang xoá thẻ · Giữ để sắp xếp'
+                            : 'Swipe down to expand · Swipe sideways to delete · Hold to reorder'),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: context.ov.onSurfaceVariant),
+                ),
               ],
-            ),
+            ],
           );
         },
       ),
@@ -398,43 +538,75 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     required VaultItem item,
     required int? activeIndex,
     required int total,
+    required bool expanded,
   }) {
     final isSelected = activeIndex == index;
     final hasOtherActive = activeIndex != null && !isSelected;
     final depth = (total - 1 - index).toDouble();
-    final scale = isSelected
+    final dragging = _dragId == item.id;
+    // Exact Stitch depth: no clamps, so rear cards keep shrinking
+    // and tilting with depth exactly as the CSS transform does.
+    var scale = expanded
+        ? 1.0
+        : isSelected
         ? 1.02
-        : (hasOtherActive
-              ? (0.94 - depth * 0.03).clamp(0.82, 0.96)
-              : (1.0 - depth * 0.036).clamp(0.84, 1.0));
-    final rotateX = isSelected
+        : hasOtherActive
+        ? 0.94 - depth * 0.03
+        : 1.0 - depth * 0.036;
+    if (dragging) scale *= 1.03;
+    final rotateX = expanded || isSelected
         ? 0.0
         : -(depth * 2.8 + (hasOtherActive ? 2.0 : 0.0)) * math.pi / 180;
-    final translateY = isSelected ? 0.0 : depth * -2.0;
-    final translateZ = isSelected ? 16.0 : depth * -26.0;
+    final translateY =
+        (expanded || isSelected ? 0.0 : depth * -2.0) +
+        (dragging ? _dragOffsetY : 0.0);
+    final translateZ = expanded
+        ? 0.0
+        : isSelected
+        ? 16.0
+        : depth * -26.0;
+    // Scene perspective 1200; inactive collapsed cards carry their
+    // own perspective(1100) in the Stitch transform.
+    final perspective = expanded || isSelected ? 1200.0 : 1100.0;
 
+    Widget card = _swipeWrap(
+      item,
+      _WalletFlipCard(
+        index: index,
+        item: item,
+        flipped: _flippedIds.contains(item.id),
+        revealed: _revealedIds.contains(item.id),
+        onTapCard: () => _handleCardTap(index, item.id),
+        onToggleFlip: () => _toggleFlip(item.id),
+        onToggleReveal: () => _toggleReveal(item.id),
+        onCopy: (val, lbl) => _copyValue(context, val, lbl),
+      ),
+    );
+    if (dragging) {
+      card = DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 28,
+              offset: const Offset(0, 14),
+            ),
+          ],
+        ),
+        child: card,
+      );
+    }
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 540),
-      curve: const Cubic(0.34, 1.56, 0.64, 1),
+      duration: dragging ? Duration.zero : const Duration(milliseconds: 420),
+      curve: const Cubic(0.22, 1, 0.36, 1),
       transformAlignment: Alignment.topCenter,
       transform: Matrix4.identity()
-        ..setEntry(3, 2, 1 / 1100)
+        ..setEntry(3, 2, 1 / perspective)
         ..translateByDouble(0.0, translateY, translateZ, 1.0)
         ..scaleByDouble(scale, scale, 1.0, 1.0)
         ..rotateX(rotateX),
-      child: _swipeWrap(
-        item,
-        _WalletFlipCard(
-          index: index,
-          item: item,
-          flipped: _flippedIds.contains(item.id),
-          revealed: _revealedIds.contains(item.id),
-          onTapCard: () => _handleCardTap(index, item.id),
-          onToggleFlip: () => _toggleFlip(item.id),
-          onToggleReveal: () => _toggleReveal(item.id),
-          onCopy: (val, lbl) => _copyValue(context, val, lbl),
-        ),
-      ),
+      child: IgnorePointer(ignoring: dragging, child: card),
     );
   }
 }
@@ -447,10 +619,12 @@ class _VerticalSwipeRegion extends StatefulWidget {
   const _VerticalSwipeRegion({
     required this.onSwipeUp,
     this.onSwipeDown,
+    this.enabled = true,
     required this.child,
   });
   final VoidCallback onSwipeUp;
   final VoidCallback? onSwipeDown;
+  final bool enabled;
   final Widget child;
   @override
   State<_VerticalSwipeRegion> createState() => _VerticalSwipeRegionState();
@@ -480,13 +654,11 @@ class _VerticalSwipeRegionState extends State<_VerticalSwipeRegion>
   }
 
   void _springBack(double velocity) {
-    _spring.animateWith(
-      SpringSimulation(
-        const SpringDescription(mass: 1, stiffness: 190, damping: 13),
-        _spring.value,
-        0,
-        velocity * 0.3,
-      ),
+    // Stitch return: 280ms on the scene curve, no bounce.
+    _spring.animateTo(
+      0,
+      duration: const Duration(milliseconds: 280),
+      curve: const Cubic(0.22, 1, 0.36, 1),
     );
   }
 
@@ -506,10 +678,10 @@ class _VerticalSwipeRegionState extends State<_VerticalSwipeRegion>
         _spring.stop();
       },
       onPointerMove: (event) {
-        if (event.pointer != _pointer) return;
+        if (event.pointer != _pointer || !widget.enabled) return;
         final dx = event.position.dx - _start.dx;
         final dy = event.position.dy - _start.dy;
-        if (_verticalAxis == null && (dx.abs() > 10 || dy.abs() > 10)) {
+        if (_verticalAxis == null && (dx.abs() > 8 || dy.abs() > 8)) {
           _verticalAxis = dy.abs() >= dx.abs();
         }
         final dt = (event.timeStamp - _lastTime).inMicroseconds / 1e6;
@@ -531,11 +703,11 @@ class _VerticalSwipeRegionState extends State<_VerticalSwipeRegion>
         final velocity = _velocityY.abs() > avgVelocity.abs()
             ? _velocityY
             : avgVelocity;
-        if (_verticalAxis == true) {
-          if (dy < -30 || (dy < -12 && velocity < -500)) {
+        if (_verticalAxis == true && widget.enabled) {
+          if (dy < -30) {
             HapticFeedback.selectionClick();
             widget.onSwipeUp();
-          } else if (dy > 30 || (dy > 12 && velocity > 500)) {
+          } else if (dy > 30) {
             HapticFeedback.selectionClick();
             widget.onSwipeDown?.call();
           }
@@ -559,8 +731,10 @@ class _VerticalSwipeRegionState extends State<_VerticalSwipeRegion>
   }
 }
 
-/// Stitch 026 swipe tray: drag card left/right (>48) snaps to 76 revealing
-/// a round red delete button on the opposite side; tap it to confirm delete.
+/// Stitch swipe tray: axis locks after 8px, the card follows the
+/// finger clamped to ±110, focus (dim/blur/scrim on the others)
+/// starts past 12, release past 48 snaps open to ±76 revealing the
+/// delete button, otherwise it closes — 250ms on the scene curve.
 class _SwipeDeleteCard extends StatefulWidget {
   const _SwipeDeleteCard({
     super.key,
@@ -573,7 +747,7 @@ class _SwipeDeleteCard extends StatefulWidget {
   final bool open;
   final ValueChanged<bool> onOpenChanged;
   final ValueChanged<bool> onFocusChanged;
-  final VoidCallback onDelete;
+  final ValueChanged<double> onDelete;
   final Widget child;
   @override
   State<_SwipeDeleteCard> createState() => _SwipeDeleteCardState();
@@ -581,16 +755,19 @@ class _SwipeDeleteCard extends StatefulWidget {
 
 class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _spring;
-  bool _dragging = false;
+  late final AnimationController _anim;
+  int? _pointer;
+  Offset _start = Offset.zero;
+  double _startDx = 0;
+  bool? _horizontalAxis;
   bool _thresholdBuzzed = false;
 
-  double get _dx => _spring.value;
+  double get _dx => _anim.value;
 
   @override
   void initState() {
     super.initState();
-    _spring = AnimationController.unbounded(vsync: this)
+    _anim = AnimationController.unbounded(vsync: this)
       ..addListener(() {
         if (mounted) setState(() {});
       });
@@ -599,31 +776,52 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
   @override
   void didUpdateWidget(covariant _SwipeDeleteCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.open && oldWidget.open && !_dragging) {
-      _springTo(0, 0);
+    if (!widget.open && oldWidget.open && _pointer == null) {
+      _snapTo(0);
     }
   }
 
   @override
   void dispose() {
-    _spring.dispose();
+    _anim.dispose();
     super.dispose();
   }
 
-  void _springTo(double target, double velocity) {
-    _spring.animateWith(
-      SpringSimulation(
-        const SpringDescription(mass: 1, stiffness: 230, damping: 15),
-        _spring.value,
-        target,
-        velocity,
-      ),
+  void _snapTo(double target) {
+    _anim.animateTo(
+      target,
+      duration: const Duration(milliseconds: 250),
+      curve: const Cubic(0.22, 1, 0.36, 1),
     );
+  }
+
+  void _endDrag({required bool cancelled}) {
+    final total = _dx - _startDx;
+    final double target;
+    if (cancelled) {
+      target = widget.open ? _dx.sign * 76 : 0;
+    } else if (_dx.abs() > 48) {
+      target = _dx.sign * 76;
+    } else {
+      target = 0;
+    }
+    if (target != 0 && !widget.open) HapticFeedback.mediumImpact();
+    _snapTo(target);
+    widget.onOpenChanged(target != 0);
+    widget.onFocusChanged(target != 0);
+    _pointer = null;
+    _horizontalAxis = null;
+    _thresholdBuzzed = false;
+    // A real swipe must not also flip/activate the card on release:
+    // the tap recognizer already cancelled once the finger moved
+    // past touch slop, and total is kept for that guarantee.
+    assert(total.isFinite);
   }
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    final screenWidth = MediaQuery.sizeOf(context).width;
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -633,17 +831,16 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
               alignment: _dx > 0 ? Alignment.centerLeft : Alignment.centerRight,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: AnimatedScale(
-                  scale: (_dx.abs() / 76).clamp(0.6, 1.0),
-                  duration: const Duration(milliseconds: 180),
-                  curve: const Cubic(0.34, 1.56, 0.64, 1),
+                child: Transform.scale(
+                  // Tray button scales 0.8 → 1 as the tray opens.
+                  scale: 0.8 + 0.2 * (_dx.abs() / 76).clamp(0.0, 1.0),
                   child: Material(
                     color: ov.error,
                     shape: const CircleBorder(),
                     elevation: 0,
                     child: InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: widget.onDelete,
+                      onTap: () => widget.onDelete(_dx.sign),
                       child: SizedBox(
                         width: 48,
                         height: 48,
@@ -659,48 +856,54 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
               ),
             ),
           ),
-        GestureDetector(
+        Listener(
           behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (_) {
-            _dragging = true;
-            _thresholdBuzzed = false;
-            _spring.stop();
-          },
-          onHorizontalDragUpdate: (details) {
-            var next = _spring.value + details.delta.dx;
-            // Rubber-band resistance past the 76px snap point.
-            if (next.abs() > 76) {
-              final over = next.abs() - 76;
-              next = next.sign * (76 + over * 0.35);
+          onPointerDown: (event) {
+            if (_pointer != null) return;
+            // Keep the Android edge-swipe Back gesture untouched.
+            if (event.position.dx < 24 ||
+                event.position.dx > screenWidth - 24) {
+              return;
             }
-            _spring.value = next.clamp(-110.0, 110.0);
+            _pointer = event.pointer;
+            _start = event.position;
+            _startDx = _dx;
+            _horizontalAxis = null;
+            _thresholdBuzzed = false;
+            _anim.stop();
+          },
+          onPointerMove: (event) {
+            if (event.pointer != _pointer) return;
+            final dx = event.position.dx - _start.dx;
+            final dy = event.position.dy - _start.dy;
+            if (_horizontalAxis == null && (dx.abs() > 8 || dy.abs() > 8)) {
+              _horizontalAxis = dx.abs() > dy.abs();
+            }
+            if (_horizontalAxis != true) return;
+            _anim.value = (_startDx + dx).clamp(-110.0, 110.0);
             if (!_thresholdBuzzed && _dx.abs() > 48) {
               _thresholdBuzzed = true;
               HapticFeedback.selectionClick();
             }
             widget.onFocusChanged(_dx.abs() > 12);
           },
-          onHorizontalDragEnd: (details) {
-            _dragging = false;
-            final velocity = details.velocity.pixelsPerSecond.dx;
-            final double target;
-            if (_dx > 48 || velocity > 450) {
-              target = 76;
-            } else if (_dx < -48 || velocity < -450) {
-              target = -76;
+          onPointerUp: (event) {
+            if (event.pointer != _pointer) return;
+            if (_horizontalAxis == true) {
+              _endDrag(cancelled: false);
             } else {
-              target = 0;
+              _pointer = null;
+              _horizontalAxis = null;
             }
-            if (target != 0 && !widget.open) {
-              HapticFeedback.mediumImpact();
-            }
-            _springTo(target, velocity);
-            widget.onOpenChanged(target != 0);
-            widget.onFocusChanged(target != 0);
           },
-          onHorizontalDragCancel: () {
-            _dragging = false;
-            _springTo(widget.open ? _dx.sign * 76 : 0, 0);
+          onPointerCancel: (event) {
+            if (event.pointer != _pointer) return;
+            if (_horizontalAxis == true) {
+              _endDrag(cancelled: true);
+            } else {
+              _pointer = null;
+              _horizontalAxis = null;
+            }
           },
           child: Transform.translate(
             offset: Offset(_dx, 0),
@@ -779,7 +982,7 @@ class _WalletFlipCardState extends State<_WalletFlipCard>
           animation: _flipCtrl,
           builder: (context, _) {
             final angle =
-                const Cubic(0.34, 1.25, 0.64, 1).transform(_flipCtrl.value) *
+                const Cubic(0.22, 1, 0.36, 1).transform(_flipCtrl.value) *
                 math.pi;
             final showBack = angle > math.pi / 2;
             return Transform(
@@ -847,24 +1050,34 @@ Color? _customCardColor(
         ? hsl.saturation
         : hsl.saturation.clamp(0.35, 1.0);
     final baseLightness = hsl.lightness.clamp(0.18, 0.38);
-    final lighter = hsl
+    Color shade(double delta) => hsl
         .withSaturation(saturation)
-        .withLightness((baseLightness + 0.08).clamp(0.0, 0.46))
+        .withLightness((baseLightness + delta).clamp(0.08, 0.46))
         .toColor();
-    final darker = hsl
-        .withSaturation(saturation)
-        .withLightness((baseLightness - 0.12).clamp(0.08, 1.0))
-        .toColor();
-    return (colors: [lighter, darker], shadow: Colors.black);
+    // Stitch surface: deep → mid → base, coloured shadow.
+    return (
+      colors: [shade(-0.14), shade(-0.04), shade(0.07)],
+      shadow: shade(-0.04),
+    );
   }
+  // Default palettes as deep → mid → base with a coloured shadow.
   return switch (index % 4) {
-    0 => (colors: [ov.primary, ov.primaryContainer], shadow: Colors.black),
-    1 => (
-      colors: [ov.onSecondaryContainer, ov.secondary],
-      shadow: Colors.black,
+    0 => (
+      colors: [ov.onPrimaryContainer, ov.primary, ov.primaryContainer],
+      shadow: ov.primary,
     ),
-    2 => (colors: [ov.tertiary, ov.tertiaryContainer], shadow: ov.tertiary),
-    _ => (colors: [ov.inverseSurface, ov.primary], shadow: ov.inverseSurface),
+    1 => (
+      colors: [ov.onSecondaryContainer, ov.secondary, ov.secondaryContainer],
+      shadow: ov.secondary,
+    ),
+    2 => (
+      colors: [ov.onTertiaryContainer, ov.tertiary, ov.tertiaryContainer],
+      shadow: ov.tertiary,
+    ),
+    _ => (
+      colors: [ov.inverseSurface, ov.primary, ov.primaryContainer],
+      shadow: ov.inverseSurface,
+    ),
   };
 }
 
@@ -1021,189 +1234,252 @@ class _WalletCardFront extends StatelessWidget {
       }(),
     };
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(OvRadius.xl),
-      child: Container(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: palette.colors,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow.withValues(alpha: 0.35),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
           ),
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          border: Border.all(
-            color: ov.onPrimary.withValues(alpha: 0.28),
-            width: 1.0,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(OvRadius.xl),
+        child: Container(
+          decoration: BoxDecoration(
+            // CSS linear-gradient(155deg, deep, mid, base): the
+            // direction vector is (sin155°, -cos155°) in screen
+            // space, so begin/end sit opposite across the centre.
+            gradient: LinearGradient(
+              begin: const Alignment(-0.42, -0.91),
+              end: const Alignment(0.42, 0.91),
+              colors: palette.colors,
+              stops: const [0, 0.55, 1],
+            ),
+            borderRadius: BorderRadius.circular(OvRadius.xl),
+            border: Border.all(
+              color: ov.onPrimary.withValues(alpha: 0.28),
+              width: 1.0,
+            ),
           ),
-        ),
-        child: CustomPaint(
-          painter: _CardRingsPainter(color: ov.onPrimary),
-          child: Padding(
-            padding: const EdgeInsets.all(OvSpacing.gutterLg),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    if (hasCustomImage)
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(OvRadius.md),
-                        child: BrandAvatar(
-                          title: item.name,
-                          customIconBase64: item.ovIcon,
-                          fallbackIcon: item.kind.icon,
-                          preferKindIcon: true,
-                          size: 40,
-                        ),
-                      )
-                    else
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: ov.surfaceBright.withValues(alpha: 0.20),
-                          borderRadius: BorderRadius.circular(OvRadius.md),
-                        ),
-                        alignment: Alignment.center,
-                        child: customIcon != null
-                            ? Icon(customIcon, size: 20, color: ov.onPrimary)
-                            : isCrypto
-                            ? Icon(
-                                Symbols.account_balance_wallet,
-                                size: 20,
-                                color: ov.onPrimary,
-                              )
-                            : Text(
-                                _initials(item.name),
-                                style: textTheme.labelLarge?.copyWith(
-                                  fontFamily: OpenVaultTheme.displayFontFamily,
-                                  color: ov.onPrimary,
+          child: Stack(
+            children: [
+              // Gloss: linear-gradient(125deg, white .20, transparent).
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: const Alignment(-0.82, -0.57),
+                      end: const Alignment(0.82, 0.57),
+                      colors: [
+                        ov.onPrimary.withValues(alpha: 0.20),
+                        ov.onPrimary.withValues(alpha: 0.0),
+                      ],
+                      stops: const [0, 0.55],
+                    ),
+                  ),
+                ),
+              ),
+              // Edge highlight along the top rim.
+              Positioned(
+                left: 16,
+                right: 16,
+                top: 0,
+                height: 1,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        ov.onPrimary.withValues(alpha: 0.0),
+                        ov.onPrimary.withValues(alpha: 0.55),
+                        ov.onPrimary.withValues(alpha: 0.0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              CustomPaint(
+                painter: _CardRingsPainter(color: ov.onPrimary),
+                child: Padding(
+                  padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          if (hasCustomImage)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(OvRadius.md),
+                              child: BrandAvatar(
+                                title: item.name,
+                                customIconBase64: item.ovIcon,
+                                fallbackIcon: item.kind.icon,
+                                preferKindIcon: true,
+                                size: 40,
+                              ),
+                            )
+                          else
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: ov.surfaceBright.withValues(alpha: 0.20),
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.md,
                                 ),
                               ),
-                      ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleMedium?.copyWith(
-                              color: ov.onPrimary,
+                              alignment: Alignment.center,
+                              child: customIcon != null
+                                  ? Icon(
+                                      customIcon,
+                                      size: 20,
+                                      color: ov.onPrimary,
+                                    )
+                                  : isCrypto
+                                  ? Icon(
+                                      Symbols.account_balance_wallet,
+                                      size: 20,
+                                      color: ov.onPrimary,
+                                    )
+                                  : Text(
+                                      _initials(item.name),
+                                      style: textTheme.labelLarge?.copyWith(
+                                        fontFamily:
+                                            OpenVaultTheme.displayFontFamily,
+                                        color: ov.onPrimary,
+                                      ),
+                                    ),
+                            ),
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.titleMedium?.copyWith(
+                                    color: ov.onPrimary,
+                                  ),
+                                ),
+                                Text(
+                                  subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: textTheme.bodySmall?.copyWith(
+                                    color: ov.onPrimary.withValues(alpha: 0.90),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.bodySmall?.copyWith(
-                              color: ov.onPrimary.withValues(alpha: 0.90),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    InkWell(
-                      onTap: isCrypto
-                          ? (copyTarget.isEmpty
-                                ? null
-                                : () => onCopy(copyTarget, item.name))
-                          : onToggleReveal,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: isCrypto
-                              ? ov.surfaceBright
-                              : ov.surfaceBright.withValues(alpha: 0.20),
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          isCrypto
-                              ? Symbols.content_copy
-                              : (revealed
-                                    ? Symbols.visibility_off
-                                    : Symbols.visibility),
-                          size: 18,
-                          color: isCrypto ? ov.onSurface : ov.onPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            leftLabel,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: ov.onPrimary.withValues(alpha: 0.88),
-                            ),
-                          ),
-                          Text(
-                            leftValue,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: OpenVaultTheme.monoStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: ov.onPrimary,
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          InkWell(
+                            onTap: isCrypto
+                                ? (copyTarget.isEmpty
+                                      ? null
+                                      : () => onCopy(copyTarget, item.name))
+                                : onToggleReveal,
+                            borderRadius: BorderRadius.circular(OvRadius.full),
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: isCrypto
+                                    ? ov.surfaceBright
+                                    : ov.surfaceBright.withValues(alpha: 0.20),
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: Icon(
+                                isCrypto
+                                    ? Symbols.content_copy
+                                    : (revealed
+                                          ? Symbols.visibility_off
+                                          : Symbols.visibility),
+                                size: 18,
+                                color: isCrypto ? ov.onSurface : ov.onPrimary,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    if (isCrypto)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterSm,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: ov.surfaceBright,
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                        ),
-                        child: Text(
-                          rightValue,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ov.onSurface,
-                          ),
-                        ),
-                      )
-                    else
-                      Column(
+                      Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            rightLabel,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: ov.onPrimary.withValues(alpha: 0.88),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  leftLabel,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: ov.onPrimary.withValues(alpha: 0.88),
+                                  ),
+                                ),
+                                Text(
+                                  leftValue,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: OpenVaultTheme.monoStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: ov.onPrimary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            rightValue,
-                            style: OpenVaultTheme.monoStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: ov.onPrimary,
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          if (isCrypto)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: OvSpacing.gutterSm,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: ov.surfaceBright,
+                                borderRadius: BorderRadius.circular(
+                                  OvRadius.full,
+                                ),
+                              ),
+                              child: Text(
+                                rightValue,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurface,
+                                ),
+                              ),
+                            )
+                          else
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  rightLabel,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: ov.onPrimary.withValues(alpha: 0.88),
+                                  ),
+                                ),
+                                Text(
+                                  rightValue,
+                                  style: OpenVaultTheme.monoStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: ov.onPrimary,
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
                         ],
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

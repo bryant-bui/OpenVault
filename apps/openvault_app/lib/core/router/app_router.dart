@@ -512,7 +512,11 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
       searchActive: false,
       selectedLabel: safe.selectedLabel,
       selectedFolder: safe.selectedFolder,
+      categoryActive: safe.storageFilter != SafeStorageFilter.all,
     )) {
+      case VaultPlusBackAction.clearCategory:
+        notifier.setFilter(SafeStorageFilter.all);
+        return;
       case VaultPlusBackAction.closeFolder:
         notifier.setSelectedFolder(null);
         return;

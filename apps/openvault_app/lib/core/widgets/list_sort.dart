@@ -392,7 +392,9 @@ class OvSortButton extends ConsumerWidget {
         button: true,
         label: label,
         child: Material(
-          color: ov.surfaceContainerLowest.withValues(alpha: 0.85),
+          // Flat on the app background (Bùi 2026-12-20): no white
+          // shape around the sort/filter icon in Kho or Vault+.
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(OvRadius.full),
           child: InkWell(
             borderRadius: BorderRadius.circular(OvRadius.full),
