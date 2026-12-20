@@ -508,10 +508,10 @@ class OvSheetUnderlayEffect extends StatelessWidget {
   const OvSheetUnderlayEffect({super.key, required this.child});
 
   /// Clearly visible iOS-like page shrink, with only a light blur/dim.
-  static const double targetScale = 0.928;
+  static const double targetScale = 0.91;
   static const double translateY = 17;
   static const double cornerRadius = 32;
-  static const double blurSigma = 2;
+  static const double blurSigma = 2.5;
   static const double dimAlpha = 0.08;
 
   final Widget child;
@@ -526,8 +526,17 @@ class OvSheetUnderlayEffect extends StatelessWidget {
         final t = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0));
         if (t <= 0.001) return child!;
         final scale = 1 - (1 - targetScale) * t;
+        final ov = context.ov;
+        // Grey stage behind the shrunken page so its rounded shape
+        // reads clearly against the backdrop in both themes.
+        final backdrop = Color.lerp(
+          ov.background,
+          ov.surfaceContainerHighest,
+          t,
+        )!;
         return ColoredBox(
-          color: Colors.black,
+          key: const ValueKey('ov-sheet-grey-backdrop'),
+          color: backdrop,
           child: Transform.translate(
             offset: Offset(0, translateY * t),
             child: Transform.scale(
@@ -619,15 +628,29 @@ class OvSheetTitle extends StatelessWidget {
     required this.title,
     this.leading,
     this.trailing,
+    this.singleLine = false,
   });
 
   final String title;
   final Widget? leading;
   final Widget? trailing;
 
+  /// Keep the title on exactly one line, shrinking to fit narrow
+  /// screens instead of wrapping.
+  final bool singleLine;
+
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    final titleText = Text(
+      title,
+      maxLines: singleLine ? 1 : 2,
+      softWrap: !singleLine,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.titleLarge
+          ?.copyWith(color: ov.onSurface, fontWeight: FontWeight.w700),
+    );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 56),
       child: Stack(
@@ -637,16 +660,9 @@ class OvSheetTitle extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 56),
             child: Semantics(
               header: true,
-              child: Text(
-                title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: ov.onSurface,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
+              child: singleLine
+                  ? FittedBox(fit: BoxFit.scaleDown, child: titleText)
+                  : titleText,
             ),
           ),
           if (leading != null) Positioned(left: 8, child: leading!),
@@ -828,6 +844,7 @@ Future<T?> ovShowModalBottomSheet<T>({
   Offset? anchorPoint,
   bool innerCard = true,
   String? title,
+  bool titleSingleLine = false,
   WidgetBuilder? titleLeadingBuilder,
   WidgetBuilder? titleTrailingBuilder,
   bool showCloseButton = false,
@@ -857,6 +874,7 @@ Future<T?> ovShowModalBottomSheet<T>({
           children: [
             OvSheetTitle(
               title: title,
+              singleLine: titleSingleLine,
               leading: titleLeadingBuilder?.call(sheetContext),
               trailing:
                   titleTrailingBuilder?.call(sheetContext) ??

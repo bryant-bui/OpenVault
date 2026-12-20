@@ -18,17 +18,21 @@ void main() {
 
     ovSheetPresentationProgress.value = 1;
     await tester.pump();
-    expect(OvSheetUnderlayEffect.targetScale, closeTo(0.928, 0.0001));
-    expect(OvSheetUnderlayEffect.blurSigma, lessThanOrEqualTo(2));
+    expect(OvSheetUnderlayEffect.targetScale, closeTo(0.91, 0.0001));
+    expect(OvSheetUnderlayEffect.blurSigma, 2.5);
     expect(OvSheetUnderlayEffect.dimAlpha, lessThanOrEqualTo(0.08));
     final filtered = tester.widget<ImageFiltered>(find.byType(ImageFiltered));
-    expect(filtered.imageFilter.toString(), contains('2'));
+    expect(filtered.imageFilter.toString(), contains('2.5'));
     final clip = tester.widget<ClipRRect>(find.byType(ClipRRect).first);
     expect(
       clip.borderRadius,
       BorderRadius.circular(OvSheetUnderlayEffect.cornerRadius),
     );
     expect(find.byType(ImageFiltered), findsOneWidget);
+    final backdrop = tester.widget<ColoredBox>(
+      find.byKey(const ValueKey('ov-sheet-grey-backdrop')),
+    );
+    expect(backdrop.color, const Color(0xFFDBDEE4));
     // Page content is scaled toward the top centre: its painted
     // rect is narrower than the full test surface (800 wide).
     final rect = tester.getRect(find.text('page'));
@@ -267,5 +271,30 @@ void main() {
           .first,
     );
     expect(selectedMaterial.color, Colors.transparent);
+  });
+
+  testWidgets('single-line sheet title fits narrow width on one line', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(280, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: OpenVaultTheme.light(),
+        home: const Scaffold(
+          body: OvSheetTitle(title: 'Thiết bị đã đăng nhập', singleLine: true),
+        ),
+      ),
+    );
+    final text = tester.widget<Text>(find.text('Thiết bị đã đăng nhập'));
+    expect(text.maxLines, 1);
+    expect(text.softWrap, isFalse);
+    expect(find.byType(FittedBox), findsOneWidget);
+    expect(tester.getSize(find.byType(OvSheetTitle)).height, lessThan(57));
+    expect(
+      tester.getRect(find.text('Thiết bị đã đăng nhập')).width,
+      lessThanOrEqualTo(280 - 112),
+    );
   });
 }

@@ -190,20 +190,24 @@ class _TotpCountdownRingState extends State<TotpCountdownRing> {
           progress: progress,
           trackColor: trackColor,
           activeColor: ringColor,
-          strokeWidth: 3,
+          strokeWidth: ringSize < 24 ? 2 : 3,
         ),
-        child: Center(
-          child: Text(
-            widget.layout == TotpRingLayout.ringFirst
-                ? '$_remaining'
-                : '${_remaining}s',
-            style: OpenVaultTheme.monoStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: ringColor,
-            ),
-          ),
-        ),
+        // Cap-height rings (item detail) are too small for a legible
+        // seconds label; the arc alone carries the countdown there.
+        child: ringSize < 24
+            ? null
+            : Center(
+                child: Text(
+                  widget.layout == TotpRingLayout.ringFirst
+                      ? '$_remaining'
+                      : '${_remaining}s',
+                  style: OpenVaultTheme.monoStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ringColor,
+                  ),
+                ),
+              ),
       ),
     );
 

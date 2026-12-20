@@ -1459,6 +1459,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
               onTap: () => ovShowModalBottomSheet<void>(
                 context: context,
                 title: l10n.settingsSignedInDevices,
+                titleSingleLine: true,
                 isScrollControlled: true,
                 useSafeArea: false,
                 builder: (_) => const _DevicesSheet(),
@@ -2171,6 +2172,7 @@ class _DevicesSheet extends ConsumerStatefulWidget {
 class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
   bool _loading = true;
   String? _error;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -2208,15 +2210,6 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!_loading && devices.isNotEmpty) ...[
-              const SizedBox(height: OvSpacing.gutterXs),
-              Text(
-                l10n.settingsDeviceCount(devices.length),
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: ov.onSurfaceVariant),
-              ),
-            ],
-            const SizedBox(height: OvSpacing.gutterMd),
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: OvSpacing.gutterLg),
@@ -2245,151 +2238,162 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                 ),
               )
             else
-              for (final dev in devices)
+              for (final (index, dev) in devices.indexed) ...[
+                if (index > 0) const OvSheetDivider(indent: 64),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: OvSpacing.gutterSm),
-                  child: Container(
-                    padding: const EdgeInsets.all(OvSpacing.gutterMd),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(OvRadius.md),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: ov.accentSoft,
-                            borderRadius: BorderRadius.circular(
-                              OvRadius.standard,
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            dev.isCurrent
-                                ? Symbols.smartphone
-                                : Symbols.laptop_windows,
-                            size: 19,
-                            color: ov.primary,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: OvSpacing.gutterMd,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: ov.accentSoft,
+                          borderRadius: BorderRadius.circular(
+                            OvRadius.standard,
                           ),
                         ),
-                        const SizedBox(width: OvSpacing.gutterMd),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Flexible(
+                        alignment: Alignment.center,
+                        child: Icon(
+                          dev.isCurrent
+                              ? Symbols.smartphone
+                              : Symbols.laptop_windows,
+                          size: 19,
+                          color: ov.primary,
+                        ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    dev.deviceLabel,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall,
+                                  ),
+                                ),
+                                if (dev.sessionCount > 1) ...[
+                                  const SizedBox(width: OvSpacing.gutterSm),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: OvSpacing.gutterSm,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: ov.accentSoft,
+                                      borderRadius: BorderRadius.circular(
+                                        OvRadius.full,
+                                      ),
+                                    ),
                                     child: Text(
-                                      dev.deviceLabel,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
+                                      l10n.settingsDeviceSessions(
+                                        dev.sessionCount,
+                                      ),
                                       style: Theme.of(context)
                                           .textTheme
-                                          .titleSmall,
+                                          .labelSmall
+                                          ?.copyWith(color: ov.primary),
                                     ),
                                   ),
-                                  if (dev.sessionCount > 1) ...[
-                                    const SizedBox(width: OvSpacing.gutterSm),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: OvSpacing.gutterSm,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: ov.accentSoft,
-                                        borderRadius: BorderRadius.circular(
-                                          OvRadius.full,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        l10n.settingsDeviceSessions(
-                                          dev.sessionCount,
-                                        ),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(color: ov.primary),
-                                      ),
-                                    ),
-                                  ],
                                 ],
-                              ),
-                              Text(
-                                _deviceSubtitle(dev, l10n),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: ov.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (!dev.isCurrent)
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 40),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterSm,
-                              ),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ],
                             ),
-                            onPressed: () async {
-                              final ok = await confirmSettingsAction(
-                                context,
-                                title: l10n.settingsRevokeDevice,
-                                message: dev.deviceLabel,
-                                confirmLabel: l10n.settingsRevoke,
-                              );
-                              if (!ok || !context.mounted) return;
-                              final revoked = await ref
-                                  .read(vaultStateProvider.notifier)
-                                  .syncRevokeDevice(dev.id);
-                              if (!revoked && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      ref.read(vaultStateProvider).syncStatus,
-                                    ),
-                                  ),
-                                );
-                              }
-                            },
-                            child: Text(l10n.settingsRevoke),
+                            Text(
+                              _deviceSubtitle(dev, l10n),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: ov.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!dev.isCurrent)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterSm,
+                            ),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                      ],
-                    ),
+                          onPressed: _busy
+                              ? null
+                              : () async {
+                                  final ok = await confirmSettingsAction(
+                                    context,
+                                    title: l10n.settingsRevokeDevice,
+                                    message: dev.deviceLabel,
+                                    confirmLabel: l10n.settingsRevoke,
+                                  );
+                                  if (!ok || !context.mounted) return;
+                                  setState(() => _busy = true);
+                                  final revoked = await ref
+                                      .read(vaultStateProvider.notifier)
+                                      .syncRevokeDevice(dev.id);
+                                  if (mounted) setState(() => _busy = false);
+                                  if (!revoked && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          ref
+                                              .read(vaultStateProvider)
+                                              .syncStatus,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                          child: Text(l10n.settingsRevoke),
+                        ),
+                    ],
                   ),
                 ),
+              ],
             if (hasOthers) ...[
-              const SizedBox(height: OvSpacing.gutterSm),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide.none,
-                  backgroundColor: ov.surfaceContainerLowest,
+              const OvSheetDivider(indent: 16),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: ov.error,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: OvSpacing.gutterMd,
+                  ),
                 ),
-                onPressed: () async {
-                  final ok = await confirmSettingsAction(
-                    context,
-                    title: l10n.settingsSignOutOfAllOtherDevices,
-                    message: l10n
-                        .settingsOnlyYourCurrentDeviceSessionWillRemainActive,
-                    confirmLabel: l10n.settingsRevokeAll,
-                  );
-                  if (!ok || !context.mounted) return;
-                  final revokedAll = await ref
-                      .read(vaultStateProvider.notifier)
-                      .syncRevokeAllOtherDevices();
-                  if (!revokedAll && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(ref.read(vaultStateProvider).syncStatus),
-                      ),
-                    );
-                  }
-                },
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        final ok = await confirmSettingsAction(
+                          context,
+                          title: l10n.settingsSignOutOfAllOtherDevices,
+                          message: l10n
+                              .settingsOnlyYourCurrentDeviceSessionWillRemainActive,
+                          confirmLabel: l10n.settingsRevokeAll,
+                        );
+                        if (!ok || !context.mounted) return;
+                        setState(() => _busy = true);
+                        final revokedAll = await ref
+                            .read(vaultStateProvider.notifier)
+                            .syncRevokeAllOtherDevices();
+                        if (mounted) setState(() => _busy = false);
+                        if (!revokedAll && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ref.read(vaultStateProvider).syncStatus,
+                              ),
+                            ),
+                          );
+                        }
+                      },
                 child: Text(l10n.settingsSignOutAllOtherDevices),
               ),
             ],

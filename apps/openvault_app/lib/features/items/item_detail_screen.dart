@@ -717,6 +717,18 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     }
   }
 
+  /// Grouped display form of a TOTP code (`123 456` / `1234 5678`).
+  String _groupedTotpCode(String raw) {
+    final clean = raw.replaceAll(RegExp(r'\s+'), '');
+    if (clean.length == 6) {
+      return '${clean.substring(0, 3)} ${clean.substring(3)}';
+    }
+    if (clean.length == 8) {
+      return '${clean.substring(0, 4)} ${clean.substring(4)}';
+    }
+    return clean;
+  }
+
   /// 'dd/mm/yyyy · hh:mm', or null when no real date is stored.
   String? _formatDateValue(String? iso) {
     if (iso == null || iso.isEmpty) return null;
@@ -1420,24 +1432,61 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     )
                   else
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         Expanded(
-                          child: TotpCountdownRing(
-                            code: _totpCodeFor(item),
-                            showCopyIcon: false,
-                            onRefresh: () => setState(() {}),
-                            onCopied: () => _copy('2FA', _totpCodeFor(item)),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(OvRadius.md),
+                            onTap: () => _copy('2FA', _totpCodeFor(item)),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  _groupedTotpCode(_totpCodeFor(item)),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: OpenVaultTheme.monoStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    color: ov.onSurface,
+                                  ).copyWith(letterSpacing: 0.5),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
+                        // Same 72-wide right icon column as the rows
+                        // below: cap-height countdown ring in the left
+                        // icon slot, copy action in the right slot.
                         SizedBox(
                           width: 72,
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: _detailIconButton(
-                              icon: Symbols.content_copy,
-                              color: ov.primary,
-                              onTap: () => _copy('2FA', _totpCodeFor(item)),
-                            ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width: 36,
+                                child: Center(
+                                  child: TotpCountdownRing(
+                                    code: _totpCodeFor(item),
+                                    layout: TotpRingLayout.ringOnly,
+                                    // Digit cap-height at 22px mono.
+                                    ringSize: 16,
+                                    showCopyIcon: false,
+                                    onRefresh: () => setState(() {}),
+                                    onCopied: () =>
+                                        _copy('2FA', _totpCodeFor(item)),
+                                  ),
+                                ),
+                              ),
+                              _detailIconButton(
+                                icon: Symbols.content_copy,
+                                color: ov.primary,
+                                onTap: () => _copy('2FA', _totpCodeFor(item)),
+                              ),
+                            ],
                           ),
                         ),
                       ],
