@@ -17,6 +17,9 @@ import '../widgets/ov_animations.dart';
 import 'api_client.dart';
 import 'cipher_codec.dart';
 import 'vault_item_models.dart';
+import 'vault_plus_metadata_outbox.dart';
+
+export 'vault_plus_metadata_outbox.dart';
 
 /// flutter_secure_storage reuses its unlocked Keystore key for the
 /// rest of the process: only the first biometric storage operation
@@ -6059,133 +6062,6 @@ List<String> vaultPlusCacheEvictions(
   return evictions;
 }
 
-/// Last verified Vault+ metadata, persisted only as a SafeKey-encrypted
-/// blob in app-private storage. It lets unlock render folders, labels
-/// and document metadata immediately while the server refresh runs in
-/// the background (stale-while-revalidate). No plaintext title, folder,
-/// label, note or thumbnail is ever written to disk.
-class SafeMetadataSnapshot {
-  const SafeMetadataSnapshot({
-    required this.documents,
-    required this.folders,
-    required this.labels,
-    required this.labelOrder,
-    required this.convertedCategories,
-    required this.folderIdsByKey,
-    required this.labelIdsByKey,
-  });
-  final List<SafeDocumentItem> documents;
-  final List<String> folders;
-  final List<SafeLabel> labels;
-  final List<String> labelOrder;
-  final Set<SafeStorageFilter> convertedCategories;
-  final Map<String, String> folderIdsByKey;
-  final Map<String, String> labelIdsByKey;
-}
-
-Map<String, dynamic> safeMetadataSnapshotToJson(
-  SafeMetadataSnapshot snapshot, {
-  required String identityHash,
-  required String keyFingerprint,
-}) => {
-  'v': 1,
-  'identityHash': identityHash,
-  'keyFingerprint': keyFingerprint,
-  'documents': [
-    for (final d in snapshot.documents)
-      {
-        'id': d.id,
-        'title': d.title,
-        'mimeType': d.mimeType,
-        'byteLength': d.byteLength,
-        'createdAt': d.createdAt,
-        'folderId': d.folderId,
-        'isFavorite': d.isFavorite,
-        'isQuickNote': d.isQuickNote,
-        'noteContent': d.noteContent,
-        'previewTag': d.previewTag,
-        'digestHex': d.digestHex,
-        'category': d.category,
-        'fileName': d.fileName,
-        'fileKeyB64': d.fileKeyB64,
-        'thumbKeyB64': d.thumbKeyB64,
-        'hasThumbnail': d.hasThumbnail,
-        'notes': d.notes,
-        'expiresAt': d.expiresAt,
-        'labels': [for (final l in d.labels) l.toJson()],
-      },
-  ],
-  'folders': snapshot.folders,
-  'labels': [for (final l in snapshot.labels) l.toJson()],
-  'labelOrder': snapshot.labelOrder,
-  'convertedCategories': [for (final f in snapshot.convertedCategories) f.name],
-  'folderIdsByKey': snapshot.folderIdsByKey,
-  'labelIdsByKey': snapshot.labelIdsByKey,
-};
-
-SafeMetadataSnapshot? safeMetadataSnapshotFromJson(
-  dynamic raw, {
-  required String identityHash,
-  required String keyFingerprint,
-}) {
-  if (raw is! Map) return null;
-  if (raw['identityHash'] != identityHash ||
-      raw['keyFingerprint'] != keyFingerprint) {
-    return null;
-  }
-  List<String> strings(dynamic v) =>
-      v is List ? [for (final e in v) e.toString()] : const [];
-  Map<String, String> stringMap(dynamic v) => v is Map
-      ? {for (final e in v.entries) e.key.toString(): e.value.toString()}
-      : const {};
-  final documents = <SafeDocumentItem>[];
-  final rawDocs = raw['documents'];
-  if (rawDocs is List) {
-    for (final e in rawDocs) {
-      if (e is! Map || (e['id']?.toString() ?? '').isEmpty) continue;
-      documents.add(
-        SafeDocumentItem(
-          id: e['id'].toString(),
-          title: e['title']?.toString() ?? 'Encrypted File',
-          mimeType: e['mimeType']?.toString() ?? 'application/octet-stream',
-          byteLength: (e['byteLength'] as num?)?.toInt() ?? 0,
-          createdAt: e['createdAt']?.toString() ?? '',
-          folderId: e['folderId']?.toString(),
-          isFavorite: e['isFavorite'] == true,
-          isQuickNote: e['isQuickNote'] == true,
-          noteContent: e['noteContent']?.toString(),
-          previewTag: e['previewTag']?.toString(),
-          digestHex: e['digestHex']?.toString(),
-          category: e['category']?.toString() ?? 'other',
-          fileName: e['fileName']?.toString(),
-          fileKeyB64: e['fileKeyB64']?.toString(),
-          thumbKeyB64: e['thumbKeyB64']?.toString(),
-          hasThumbnail: e['hasThumbnail'] == true,
-          notes: e['notes']?.toString(),
-          expiresAt: e['expiresAt']?.toString(),
-          labels: e['labels'] is List
-              ? [for (final l in e['labels'] as List) ?SafeLabel.fromJson(l)]
-              : const [],
-        ),
-      );
-    }
-  }
-  return SafeMetadataSnapshot(
-    documents: documents,
-    folders: strings(raw['folders']),
-    labels: raw['labels'] is List
-        ? [for (final l in raw['labels'] as List) ?SafeLabel.fromJson(l)]
-        : const [],
-    labelOrder: strings(raw['labelOrder']),
-    convertedCategories: {
-      for (final name in strings(raw['convertedCategories']))
-        ...SafeStorageFilter.values.where((f) => f.name == name),
-    },
-    folderIdsByKey: stringMap(raw['folderIdsByKey']),
-    labelIdsByKey: stringMap(raw['labelIdsByKey']),
-  );
-}
-
 /// Vault+ State — strictly 0% Mobile PIN. Passphrase + Biometric + 15-min cooldown + OVSF v1.
 class VaultPlusState {
   const VaultPlusState({
@@ -6219,6 +6095,8 @@ class VaultPlusState {
     this.hasRecoveryKey = false,
     this.lastError,
     this.isBusy = false,
+    this.pendingMetadataSync = false,
+    this.metadataConflict = false,
   });
 
   final bool isConfigured;
@@ -6266,6 +6144,14 @@ class VaultPlusState {
   final bool hasRecoveryKey;
   final String? lastError;
   final bool isBusy;
+
+  /// Vault+ metadata changed locally and is persisted in the
+  /// encrypted outbox, waiting for background sync.
+  final bool pendingMetadataSync;
+
+  /// A pending change conflicts with a server change and was kept
+  /// locally instead of overwriting the server.
+  final bool metadataConflict;
 
   bool get isInCooldown =>
       cooldownUntil != null && DateTime.now().isBefore(cooldownUntil!);
@@ -6325,6 +6211,8 @@ class VaultPlusState {
     String? lastError,
     bool clearError = false,
     bool? isBusy,
+    bool? pendingMetadataSync,
+    bool? metadataConflict,
   }) {
     return VaultPlusState(
       isConfigured: isConfigured ?? this.isConfigured,
@@ -6359,6 +6247,8 @@ class VaultPlusState {
       hasRecoveryKey: hasRecoveryKey ?? this.hasRecoveryKey,
       lastError: clearError ? null : (lastError ?? this.lastError),
       isBusy: isBusy ?? this.isBusy,
+      pendingMetadataSync: pendingMetadataSync ?? this.pendingMetadataSync,
+      metadataConflict: metadataConflict ?? this.metadataConflict,
     );
   }
 }
@@ -6473,6 +6363,32 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   ValueListenable<VaultPlusCacheUsage> get cacheUsageListenable => _cacheUsage;
   Future<bool>? _syncInFlight;
 
+  // Durable Vault+ metadata outbox. [_safeMetadataBase] is the last
+  // server state this device verified; the outbox pair (base,
+  // desired) is persisted only as a SafeKey-encrypted blob bound to
+  // account identity + Safe key fingerprint. Mutations update the
+  // UI and the encrypted desired snapshot immediately, then sync in
+  // the background with a three-way merge (see
+  // vault_plus_metadata_outbox.dart).
+  SafeMetadataSnapshot? _safeMetadataBase;
+  SafeMetadataSnapshot? _metadataOutboxBase;
+  SafeMetadataSnapshot? _metadataOutboxDesired;
+  Set<String> _metadataBlobPendingDocIds = {};
+  bool _metadataOutboxBlocked = false;
+  bool _metadataOutboxConflict = false;
+  int _metadataOutboxAttempts = 0;
+  Future<bool>? _metadataFlushInFlight;
+  bool _metadataFlushAgain = false;
+  Timer? _metadataRetryTimer;
+  int _metadataGeneration = 0;
+
+  bool get _isRemoteSafeAccount {
+    final auth = ref.read(authStateProvider);
+    return isRemoteServerUrl(auth.serverUrl) &&
+        auth.email.trim().isNotEmpty &&
+        auth.isAuthenticated;
+  }
+
   String get _metadataIdentityHash {
     final auth = ref.read(authStateProvider);
     return crypto.sha256
@@ -6539,6 +6455,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   void _applyMetadataCache(SafeMetadataSnapshot? snapshot) {
     if (snapshot == null) return;
+    _safeMetadataBase = snapshot;
     _knownFolders
       ..clear()
       ..addAll(snapshot.folders);
@@ -6590,6 +6507,1057 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       final dir = Directory('${base.path}/vault_plus_metadata_cache');
       if (await dir.exists()) await dir.delete(recursive: true);
     } catch (_) {}
+  }
+
+  Future<File> _metadataOutboxFile() async {
+    final base = await getApplicationSupportDirectory();
+    final dir = Directory('${base.path}/vault_plus_metadata_outbox');
+    if (!await dir.exists()) await dir.create(recursive: true);
+    return File('${dir.path}/$_metadataIdentityHash.ovoutbox');
+  }
+
+  SafeMetadataSnapshot _captureMetadataSnapshot() {
+    final folderKeys = state.folders.map(safeFolderNameKey).toSet();
+    final labelKeys = state.labels.map((l) => l.key).toSet();
+    return SafeMetadataSnapshot(
+      documents: [...state.documents],
+      folders: [...state.folders],
+      labels: [...state.labels],
+      labelOrder: [..._labelOrder],
+      convertedCategories: {..._convertedCategoryFilters},
+      folderIdsByKey: {
+        for (final e in _safeFolderIdsByKey.entries)
+          if (folderKeys.contains(e.key)) e.key: e.value,
+      },
+      labelIdsByKey: {
+        for (final e in _safeLabelIdsByKey.entries)
+          if (labelKeys.contains(e.key)) e.key: e.value,
+      },
+    );
+  }
+
+  void _applySnapshotMaps(SafeMetadataSnapshot snapshot) {
+    _knownFolders
+      ..clear()
+      ..addAll(snapshot.folders);
+    _safeFolderIdsByKey
+      ..clear()
+      ..addAll(snapshot.folderIdsByKey);
+    _safeLabelIdsByKey
+      ..clear()
+      ..addAll(snapshot.labelIdsByKey);
+    _labelOrder = [...snapshot.labelOrder];
+    _convertedCategoryFilters
+      ..clear()
+      ..addAll(snapshot.convertedCategories);
+  }
+
+  void _applySnapshotToState(SafeMetadataSnapshot snapshot) {
+    _applySnapshotMaps(snapshot);
+    // A folder/label renamed or deleted on another device must not
+    // leave a stale selection filtering to an empty view.
+    final selectedFolder = state.selectedFolder;
+    final folderGone =
+        selectedFolder != null &&
+        !snapshot.folders.contains(selectedFolder) &&
+        !snapshot.documents.any((d) => d.folderId == selectedFolder);
+    final selectedLabel = state.selectedLabel;
+    final labelGone =
+        selectedLabel != null &&
+        !snapshot.labels.any(
+          (l) => l.key == selectedLabel.trim().toLowerCase(),
+        ) &&
+        !snapshot.documents.any(
+          (d) =>
+              d.labels.any((l) => l.key == selectedLabel.trim().toLowerCase()),
+        );
+    state = state.copyWith(
+      documents: snapshot.documents,
+      folders: snapshot.folders,
+      labels: snapshot.labels,
+      convertedCategoryFilters: {...snapshot.convertedCategories},
+      pendingMetadataSync: _metadataOutboxDesired != null,
+      metadataConflict: _metadataOutboxConflict,
+      clearFolder: folderGone,
+      clearLabel: labelGone,
+    );
+  }
+
+  Future<bool> _persistMetadataOutbox() async {
+    final safeKey = _safeKeyB64;
+    final base = _metadataOutboxBase;
+    final desired = _metadataOutboxDesired;
+    if (safeKey == null || base == null || desired == null) return false;
+    try {
+      final identity = _metadataIdentityHash;
+      final fingerprint = _safeKeyFingerprint(safeKey);
+      final encrypted = RustCryptoBridge.instance.encryptString(
+        jsonEncode({
+          'v': 1,
+          'identityHash': identity,
+          'keyFingerprint': fingerprint,
+          'base': safeMetadataSnapshotToJson(
+            base,
+            identityHash: identity,
+            keyFingerprint: fingerprint,
+          ),
+          'desired': safeMetadataSnapshotToJson(
+            desired,
+            identityHash: identity,
+            keyFingerprint: fingerprint,
+          ),
+          'blobPendingDocIds': _metadataBlobPendingDocIds.toList(),
+          'attempts': _metadataOutboxAttempts,
+          'conflict': _metadataOutboxConflict,
+        }),
+        safeKey,
+      );
+      final file = await _metadataOutboxFile();
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(encrypted, flush: true);
+      await tmp.rename(file.path);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _deleteMetadataOutboxFile() async {
+    try {
+      final file = await _metadataOutboxFile();
+      if (await file.exists()) await file.delete();
+      final tmp = File('${file.path}.tmp');
+      if (await tmp.exists()) await tmp.delete();
+    } catch (_) {}
+  }
+
+  /// Loads the encrypted outbox for the current account. A file that
+  /// cannot be decrypted with this Safe key (rotated/reset key) or
+  /// belongs to another identity is quarantined: never applied,
+  /// never deleted here, and surfaced as a conflict so destructive
+  /// reset stays blocked until the user resolves it.
+  Future<bool> _loadMetadataOutbox(String safeKey) async {
+    _metadataOutboxBlocked = false;
+    try {
+      final file = await _metadataOutboxFile();
+      if (!await file.exists()) return false;
+      final encrypted = await file.readAsString();
+      if (encrypted.trim().isEmpty) return false;
+      final plain = RustCryptoBridge.instance.decryptStringAuto(
+        encrypted.trim(),
+        safeKey,
+      );
+      final decoded = jsonDecode(plain);
+      if (decoded is! Map ||
+          decoded['identityHash'] != _metadataIdentityHash ||
+          decoded['keyFingerprint'] != _safeKeyFingerprint(safeKey)) {
+        _metadataOutboxBlocked = true;
+        _metadataOutboxConflict = true;
+        return false;
+      }
+      final base = safeMetadataSnapshotFromJson(
+        decoded['base'],
+        identityHash: _metadataIdentityHash,
+        keyFingerprint: _safeKeyFingerprint(safeKey),
+      );
+      final desired = safeMetadataSnapshotFromJson(
+        decoded['desired'],
+        identityHash: _metadataIdentityHash,
+        keyFingerprint: _safeKeyFingerprint(safeKey),
+      );
+      if (base == null || desired == null) {
+        _metadataOutboxBlocked = true;
+        _metadataOutboxConflict = true;
+        return false;
+      }
+      await _loadOfflineMarks();
+      SafeMetadataSnapshot withOffline(SafeMetadataSnapshot snap) =>
+          snap.copyWith(
+            documents: [
+              for (final d in snap.documents)
+                d.copyWith(isOfflineReady: isOfflineMarked(d.id)),
+            ],
+          );
+      _metadataOutboxBase = withOffline(base);
+      _metadataOutboxDesired = withOffline(desired);
+      _safeMetadataBase = _metadataOutboxBase;
+      _metadataBlobPendingDocIds = {
+        for (final e in (decoded['blobPendingDocIds'] as List? ?? const []))
+          e.toString(),
+      };
+      _metadataOutboxAttempts = (decoded['attempts'] as num?)?.toInt() ?? 0;
+      _metadataOutboxConflict = decoded['conflict'] == true;
+      return true;
+    } catch (_) {
+      // Wrong/rotated key or corrupt blob: quarantine, do not delete.
+      _metadataOutboxBlocked = true;
+      _metadataOutboxConflict = true;
+      return false;
+    }
+  }
+
+  /// Unlock restore: encrypted metadata cache first, then the
+  /// outbox desired snapshot on top so pending offline changes are
+  /// visible immediately and survive app kill/restart.
+  Future<SafeMetadataSnapshot?> _restoreMetadataCacheAndOutbox(
+    String safeKey,
+  ) async {
+    final cached = state.documents.isEmpty
+        ? await _loadMetadataCache(safeKey)
+        : null;
+    final hadOutbox = await _loadMetadataOutbox(safeKey);
+    if (hadOutbox && _metadataOutboxDesired != null) {
+      _applySnapshotMaps(_metadataOutboxDesired!);
+      _scheduleMetadataFlush();
+      return _metadataOutboxDesired;
+    }
+    if (_metadataOutboxBlocked) {
+      // Pending work exists but cannot be read with this key/account.
+      state = state.copyWith(
+        pendingMetadataSync: true,
+        metadataConflict: true,
+        lastError: 'safe_metadata_conflict',
+      );
+    }
+    _applyMetadataCache(cached);
+    return cached;
+  }
+
+  void _scheduleMetadataFlush({Duration delay = Duration.zero}) {
+    if (_metadataOutboxDesired == null) return;
+    _metadataRetryTimer?.cancel();
+    _metadataRetryTimer = Timer(delay, () {
+      unawaited(_flushMetadataOutbox());
+    });
+  }
+
+  /// Queues the just-applied local mutation. [before] is the
+  /// snapshot captured before the UI change; repeated edits coalesce
+  /// into one desired snapshot against the original base, and an
+  /// edit sequence that returns to base (create+delete, toggle
+  /// twice, rename back) cancels the outbox entirely.
+  Future<bool> _queueMetadataMutation(SafeMetadataSnapshot before) async {
+    if (!_isRemoteSafeAccount) return true; // local sandbox
+    if (_safeKeyB64 == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      _applySnapshotToState(before);
+      return false;
+    }
+    if (_metadataOutboxBlocked) {
+      state = state.copyWith(
+        pendingMetadataSync: true,
+        metadataConflict: true,
+        lastError: 'safe_metadata_conflict',
+      );
+      _applySnapshotToState(before);
+      return false;
+    }
+    _metadataGeneration++;
+    final desired = _captureMetadataSnapshot();
+    final base = _metadataOutboxBase ?? _safeMetadataBase ?? before;
+    final baseDocs = {for (final d in base.documents) d.id: d};
+    for (final doc in desired.documents) {
+      final baseDoc = baseDocs[doc.id];
+      if (baseDoc != null &&
+          (doc.noteContent != baseDoc.noteContent ||
+              doc.isQuickNote != baseDoc.isQuickNote)) {
+        _metadataBlobPendingDocIds.add(doc.id);
+      } else if (baseDoc != null) {
+        _metadataBlobPendingDocIds.remove(doc.id);
+      }
+    }
+    if (safeMetadataSnapshotEquals(base, desired) &&
+        _metadataBlobPendingDocIds.isEmpty) {
+      _metadataOutboxBase = null;
+      _metadataOutboxDesired = null;
+      _metadataOutboxConflict = false;
+      _metadataOutboxAttempts = 0;
+      _safeMetadataBase = base;
+      await _deleteMetadataOutboxFile();
+      state = state.copyWith(
+        pendingMetadataSync: false,
+        metadataConflict: false,
+        clearError: true,
+      );
+      unawaited(_persistMetadataCache());
+      return true;
+    }
+    _metadataOutboxBase = base;
+    _metadataOutboxDesired = desired;
+    state = state.copyWith(
+      pendingMetadataSync: true,
+      metadataConflict: _metadataOutboxConflict,
+    );
+    if (!await _persistMetadataOutbox()) {
+      // Could not durably store the change: revert the UI rather
+      // than pretend it will sync.
+      _applySnapshotToState(before);
+      state = state.copyWith(lastError: 'safe_metadata_outbox_failed');
+      return false;
+    }
+    unawaited(_persistMetadataCache());
+    _scheduleMetadataFlush();
+    return true;
+  }
+
+  /// Notes a document that reached / left the server through its own
+  /// confirmed path (upload/delete) so the outbox base and desired
+  /// snapshots stay consistent and never resurrect or drop it.
+  Future<void> _noteSafeDocumentServerState(
+    SafeDocumentItem? doc, {
+    required bool present,
+  }) async {
+    if (doc == null) return;
+    SafeMetadataSnapshot adjust(SafeMetadataSnapshot snap) {
+      final docs = [
+        for (final d in snap.documents)
+          if (d.id != doc.id) d,
+        if (present) doc,
+      ];
+      return snap.copyWith(documents: docs);
+    }
+
+    if (_safeMetadataBase != null) {
+      _safeMetadataBase = adjust(_safeMetadataBase!);
+    }
+    if (_metadataOutboxBase != null && _metadataOutboxDesired != null) {
+      _metadataOutboxBase = adjust(_metadataOutboxBase!);
+      // Desired already reflects the UI; only add/remove if needed.
+      final desiredHas = _metadataOutboxDesired!.documents.any(
+        (d) => d.id == doc.id,
+      );
+      if (present && !desiredHas) {
+        _metadataOutboxDesired = adjust(_metadataOutboxDesired!);
+      } else if (!present && desiredHas) {
+        _metadataOutboxDesired = adjust(_metadataOutboxDesired!);
+      }
+      if (safeMetadataSnapshotEquals(
+            _metadataOutboxBase!,
+            _metadataOutboxDesired!,
+          ) &&
+          _metadataBlobPendingDocIds.isEmpty) {
+        _metadataOutboxBase = null;
+        _metadataOutboxDesired = null;
+        _metadataOutboxConflict = false;
+        await _deleteMetadataOutboxFile();
+        state = state.copyWith(
+          pendingMetadataSync: false,
+          metadataConflict: false,
+        );
+      } else {
+        await _persistMetadataOutbox();
+      }
+    }
+  }
+
+  Future<bool> _metadataOutboxFileExists() async {
+    if (_metadataOutboxDesired != null || _metadataOutboxBlocked) {
+      return true;
+    }
+    try {
+      final file = await _metadataOutboxFile();
+      return await file.exists() && (await file.length()) > 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Fresh decrypted server snapshot plus revision dates, for the
+  /// outbox three-way merge. Throws on any fetch/decrypt failure so
+  /// the flush fails closed and keeps the pending change.
+  Future<
+    ({
+      SafeMetadataSnapshot snapshot,
+      Map<String, String> docRevisions,
+      Map<String, String> folderRevisions,
+      Map<String, String> labelRevisions,
+      Map<String, List<String>> folderAliasIds,
+      Map<String, List<String>> labelAliasIds,
+      Map<String, String> aliasRevisions,
+      String? preferencesRevision,
+    })
+  >
+  _fetchSafeMetadataServerSnapshot(String safeKey) async {
+    final auth = ref.read(authStateProvider.notifier);
+    final results = await Future.wait<dynamic>([
+      _withSessionRefresh(auth.api.listSafeItems),
+      _withSessionRefresh(auth.api.listSafeFolders),
+      _withSessionRefresh(auth.api.listSafeLabels),
+      _withSessionRefresh(auth.api.fetchSafePreferences),
+    ]);
+    final itemsRaw = results[0] as List<Map<String, dynamic>>;
+    final folderRows = results[1] as List<Map<String, dynamic>>;
+    final labelRows = results[2] as List<Map<String, dynamic>>;
+    final prefs = results[3] as Map<String, dynamic>?;
+
+    final docs = <SafeDocumentItem>[];
+    final docRevisions = <String, String>{};
+    for (final row in itemsRaw) {
+      final id = row['id']?.toString() ?? '';
+      if (id.isEmpty) continue;
+      docRevisions[id] = (row['revisionDate'] ?? row['revision_date'] ?? '')
+          .toString();
+      final encrypted = row['encryptedMetadata']?.toString() ?? '';
+      if (encrypted.isEmpty) {
+        throw StateError('safe_metadata_undecryptable');
+      }
+      final meta = jsonDecode(
+        RustCryptoBridge.instance.decryptStringAuto(encrypted, safeKey),
+      ) as Map<String, dynamic>;
+      var folderId =
+          meta['folderName']?.toString() ?? meta['folderId']?.toString();
+      if (folderId != null && folderId.isEmpty) folderId = null;
+      docs.add(
+        SafeDocumentItem(
+          id: id,
+          title: meta['title']?.toString() ?? 'Encrypted File',
+          mimeType: meta['mimeType']?.toString() ?? 'application/octet-stream',
+          byteLength:
+              (meta['originalSize'] as num?)?.toInt() ??
+              (meta['byteLength'] as num?)?.toInt() ??
+              ((row['blobSizeBytes'] ?? row['blobBytes']) as num?)?.toInt() ??
+              0,
+          createdAt: (row['createdAt'] ?? '').toString().split('T').first,
+          folderId: folderId,
+          isFavorite: row['favorite'] == true,
+          isQuickNote:
+              meta['isQuickNote'] == true || meta['noteContent'] != null,
+          noteContent: meta['noteContent']?.toString(),
+          category:
+              meta['category']?.toString() ??
+              row['category']?.toString() ??
+              'other',
+          fileName: meta['fileName']?.toString(),
+          fileKeyB64: meta['fileKeyB64']?.toString(),
+          thumbKeyB64: meta['thumbKeyB64']?.toString(),
+          hasThumbnail: row['hasThumbnail'] == true,
+          notes: meta['notes']?.toString(),
+          expiresAt: meta['expiresAt']?.toString(),
+          labels: meta['labels'] is List
+              ? [for (final e in meta['labels'] as List) ?SafeLabel.fromJson(e)]
+              : const [],
+        ),
+      );
+    }
+
+    final folders = <String>[];
+    final folderIdsByKey = <String, String>{};
+    final folderRevisions = <String, String>{};
+    final folderAliasIds = <String, List<String>>{};
+    final aliasRevisions = <String, String>{};
+    for (final row in folderRows) {
+      final id = row['id']?.toString() ?? '';
+      final name = _decryptSafeFolderName(
+        row['encryptedMetadata']?.toString() ?? '',
+        safeKey,
+      );
+      if (id.isEmpty || name == null) {
+        throw StateError('safe_metadata_undecryptable');
+      }
+      final revision = (row['revisionDate'] ?? row['revision_date'] ?? '')
+          .toString();
+      final key = safeFolderNameKey(name);
+      if (folderIdsByKey.containsKey(key)) {
+        (folderAliasIds[key] ??= []).add(id);
+        aliasRevisions[id] = revision;
+      } else {
+        folderIdsByKey[key] = id;
+        folderRevisions[id] = revision;
+        folders.add(name);
+      }
+    }
+    // Document-only folders (legacy) join the snapshot without an
+    // entity id; the merge adopts/creates entities as needed.
+    for (final doc in docs) {
+      final folder = doc.folderId?.trim() ?? '';
+      if (folder.isEmpty) continue;
+      if (!folders.any(
+        (f) => safeFolderNameKey(f) == safeFolderNameKey(folder),
+      )) {
+        folders.add(folder);
+      }
+    }
+
+    final labels = <SafeLabel>[];
+    final labelIdsByKey = <String, String>{};
+    final labelRevisions = <String, String>{};
+    final labelAliasIds = <String, List<String>>{};
+    for (final row in labelRows) {
+      final id = row['id']?.toString() ?? '';
+      final label = _decryptSafeLabel(
+        row['encryptedMetadata']?.toString() ?? '',
+        safeKey,
+      );
+      if (id.isEmpty || label == null) {
+        throw StateError('safe_metadata_undecryptable');
+      }
+      final revision = (row['revisionDate'] ?? row['revision_date'] ?? '')
+          .toString();
+      if (labelIdsByKey.containsKey(label.key)) {
+        (labelAliasIds[label.key] ??= []).add(id);
+        aliasRevisions[id] = revision;
+      } else {
+        labelIdsByKey[label.key] = id;
+        labelRevisions[id] = revision;
+        labels.add(label);
+      }
+    }
+    for (final doc in docs) {
+      for (final label in doc.labels) {
+        if (!labels.any((l) => l.key == label.key)) labels.add(label);
+      }
+    }
+
+    var labelOrder = <String>[];
+    var converted = <SafeStorageFilter>{};
+    String? preferencesRevision;
+    final encryptedPrefs = prefs?['encryptedMetadata']?.toString();
+    if (encryptedPrefs != null && encryptedPrefs.isNotEmpty) {
+      preferencesRevision = prefs?['revisionDate']?.toString();
+      final decoded = jsonDecode(
+        RustCryptoBridge.instance.decryptStringAuto(encryptedPrefs, safeKey),
+      );
+      if (decoded is Map) {
+        final order = decoded['labelOrder'];
+        if (order is List) {
+          labelOrder = [for (final e in order) e.toString()];
+        }
+        final rawConverted = decoded['convertedCategories'];
+        converted = {
+          for (final name
+              in rawConverted is List
+                  ? rawConverted.map((e) => e.toString())
+                  : const <String>[])
+            ...SafeStorageFilter.values.where((f) => f.name == name),
+        };
+      }
+    }
+
+    return (
+      snapshot: SafeMetadataSnapshot(
+        documents: docs,
+        folders: folders,
+        labels: labels,
+        labelOrder: labelOrder,
+        convertedCategories: converted,
+        folderIdsByKey: folderIdsByKey,
+        labelIdsByKey: labelIdsByKey,
+      ),
+      docRevisions: docRevisions,
+      folderRevisions: folderRevisions,
+      labelRevisions: labelRevisions,
+      folderAliasIds: folderAliasIds,
+      labelAliasIds: labelAliasIds,
+      aliasRevisions: aliasRevisions,
+      preferencesRevision: preferencesRevision,
+    );
+  }
+
+  Future<bool> _flushMetadataOutbox() {
+    final inFlight = _metadataFlushInFlight;
+    if (inFlight != null) {
+      _metadataFlushAgain = true;
+      return inFlight;
+    }
+    late final Future<bool> future;
+    future =
+        () async {
+          var ok = true;
+          do {
+            _metadataFlushAgain = false;
+            ok = await _flushMetadataOutboxOnce();
+          } while (_metadataFlushAgain && _metadataOutboxDesired != null);
+          return ok;
+        }().whenComplete(() {
+          if (identical(_metadataFlushInFlight, future)) {
+            _metadataFlushInFlight = null;
+          }
+        });
+    _metadataFlushInFlight = future;
+    return future;
+  }
+
+  Future<bool> _flushMetadataOutboxOnce() async {
+    final base0 = _metadataOutboxBase;
+    final desired0 = _metadataOutboxDesired;
+    final safeKey = _safeKeyB64;
+    if (base0 == null || desired0 == null) return true;
+    if (safeKey == null || !state.isUnlocked || !_isRemoteSafeAccount) {
+      return false;
+    }
+    if (_metadataOutboxBlocked) {
+      state = state.copyWith(
+        pendingMetadataSync: true,
+        metadataConflict: true,
+        lastError: 'safe_metadata_conflict',
+      );
+      return false;
+    }
+    final generation = _metadataGeneration;
+    final auth = ref.read(authStateProvider.notifier);
+    try {
+      final fetched = await _fetchSafeMetadataServerSnapshot(safeKey);
+      if (_safeKeyB64 != safeKey) return false; // locked meanwhile
+      final server = fetched.snapshot;
+      final merge = mergeSafeMetadataSnapshots(
+        base: base0,
+        desired: desired0,
+        server: server,
+      );
+      var desired = merge.desired;
+      final conflicts = merge.conflicts;
+      // Working base starts as the server state; each accepted op
+      // advances it. Conflicted entities keep the original base so
+      // the conflict is re-detected, never overwritten.
+      var workingBase = server;
+
+      SafeMetadataSnapshot withFolder(
+        SafeMetadataSnapshot snap,
+        String id,
+        String? name,
+      ) {
+        final folders = [
+          for (final f in snap.folders)
+            if (snap.folderIdsByKey[safeFolderNameKey(f)] != id &&
+                safeFolderNameKey(f) !=
+                    (name == null ? '' : safeFolderNameKey(name)))
+              f,
+          ?name,
+        ];
+        final ids = {...snap.folderIdsByKey}..removeWhere((_, v) => v == id);
+        if (name != null && !id.startsWith('name:')) {
+          ids[safeFolderNameKey(name)] = id;
+        }
+        return snap.copyWith(folders: folders, folderIdsByKey: ids);
+      }
+
+      SafeMetadataSnapshot withLabel(
+        SafeMetadataSnapshot snap,
+        String id,
+        SafeLabel? label,
+      ) {
+        final labels = [
+          for (final l in snap.labels)
+            if (snap.labelIdsByKey[l.key] != id && l.key != label?.key) l,
+          ?label,
+        ];
+        final ids = {...snap.labelIdsByKey}..removeWhere((_, v) => v == id);
+        if (label != null && !id.startsWith('name:')) {
+          ids[label.key] = id;
+        }
+        return snap.copyWith(labels: labels, labelIdsByKey: ids);
+      }
+
+      SafeMetadataSnapshot withDoc(
+        SafeMetadataSnapshot snap,
+        SafeDocumentItem? doc,
+        String id,
+      ) => snap.copyWith(
+        documents: [
+          for (final d in snap.documents)
+            if (d.id != id) d,
+          ?doc,
+        ],
+      );
+
+      Future<void> checkpoint() async {
+        // Persist progress after every accepted op so an app kill
+        // mid-flush resumes idempotently instead of duplicating.
+        if (_metadataGeneration != generation) return;
+        _metadataOutboxBase = workingBase;
+        _metadataOutboxDesired = desired;
+        _metadataOutboxConflict = conflicts.isNotEmpty;
+        await _persistMetadataOutbox();
+      }
+
+      Map<String, String> folderEntities(SafeMetadataSnapshot snap) => {
+        for (final name in snap.folders)
+          snap.folderIdsByKey[safeFolderNameKey(name)] ??
+                  'name:${safeFolderNameKey(name)}':
+              name,
+      };
+      Map<String, SafeLabel> labelEntities(SafeMetadataSnapshot snap) => {
+        for (final label in snap.labels)
+          snap.labelIdsByKey[label.key] ?? 'name:${label.key}': label,
+      };
+
+      final serverFolders = folderEntities(server);
+      final desiredFolders = folderEntities(desired);
+      final serverLabels = labelEntities(server);
+      final desiredLabels = labelEntities(desired);
+
+      // 1) Create/update folders and labels (dependencies first).
+      for (final entry in desiredFolders.entries) {
+        var id = entry.key;
+        final name = entry.value;
+        if (conflicts.contains('folder:$id')) continue;
+        if (serverFolders[id] == name) continue;
+        if (_safeKeyB64 != safeKey) return false;
+        if (id.startsWith('name:')) {
+          id = _newSafeFolderId();
+          desired = withFolder(desired, entry.key, null);
+          desired = withFolder(desired, id, name);
+          // Document folder names are name-based, so no doc rewrite.
+        }
+        if (serverFolders.containsKey(id)) {
+          await _withSessionRefresh(
+            () => auth.api.updateSafeFolder(
+              id: id,
+              encryptedMetadata: _encryptSafeFolderMetadata(name, safeKey),
+              expectedRevisionDate: fetched.folderRevisions[id],
+            ),
+          );
+        } else {
+          await _withSessionRefresh(
+            () => auth.api.createSafeFolder(
+              id: id,
+              encryptedMetadata: _encryptSafeFolderMetadata(name, safeKey),
+            ),
+          );
+        }
+        workingBase = withFolder(workingBase, id, name);
+        await checkpoint();
+      }
+      for (final entry in desiredLabels.entries) {
+        var id = entry.key;
+        final label = entry.value;
+        if (conflicts.contains('label:$id')) continue;
+        if (serverLabels[id] == label) continue;
+        if (_safeKeyB64 != safeKey) return false;
+        if (id.startsWith('name:')) {
+          id = _newSafeFolderId();
+          desired = withLabel(desired, entry.key, null);
+          desired = withLabel(desired, id, label);
+        }
+        if (serverLabels.containsKey(id)) {
+          await _withSessionRefresh(
+            () => auth.api.updateSafeLabel(
+              id: id,
+              encryptedMetadata: _encryptSafeLabelMetadata(label, safeKey),
+              expectedRevisionDate: fetched.labelRevisions[id],
+            ),
+          );
+        } else {
+          await _withSessionRefresh(
+            () => auth.api.createSafeLabel(
+              id: id,
+              encryptedMetadata: _encryptSafeLabelMetadata(label, safeKey),
+            ),
+          );
+        }
+        workingBase = withLabel(workingBase, id, label);
+        await checkpoint();
+      }
+
+      // 2) Document metadata (and quick-note blob after the
+      // conditional metadata update, so a conflict is detected
+      // before any blob bytes are replaced).
+      final serverDocs = {for (final d in server.documents) d.id: d};
+      for (final doc in [...desired.documents]) {
+        final serverDoc = serverDocs[doc.id];
+        if (serverDoc == null) continue; // upload path owns creation
+        if (conflicts.contains('document:${doc.id}')) continue;
+        final blobPending = _metadataBlobPendingDocIds.contains(doc.id);
+        if (safeDocumentMetadataEquals(doc, serverDoc) && !blobPending) {
+          workingBase = withDoc(workingBase, doc, doc.id);
+          continue;
+        }
+        if (_safeKeyB64 != safeKey) return false;
+        var revision = fetched.docRevisions[doc.id];
+        if (!safeDocumentMetadataEquals(doc, serverDoc)) {
+          final fileKeyB64 = _blobKeyB64(doc, safeKey);
+          final encMeta = RustCryptoBridge.instance.encryptString(
+            _safeMetadataJson(
+              title: doc.title,
+              mimeType: doc.mimeType,
+              byteLength: doc.byteLength,
+              category: doc.category,
+              fileKeyB64: fileKeyB64,
+              folderId: doc.folderId,
+              isQuickNote: doc.isQuickNote,
+              noteContent: doc.noteContent,
+              fileName: doc.fileName,
+              thumbKeyB64: doc.thumbKeyB64,
+              notes: doc.notes,
+              expiresAt: doc.expiresAt,
+              labels: doc.labels,
+            ),
+            safeKey,
+          );
+          final updated = await _withSessionRefresh(
+            () => auth.api.updateSafeItem(
+              id: doc.id,
+              category: doc.category,
+              encryptedMetadata: encMeta,
+              favorite: doc.isFavorite,
+              expectedRevisionDate: revision,
+            ),
+          );
+          revision =
+              (updated['revisionDate'] ?? updated['revision_date'])
+                  ?.toString() ??
+              revision;
+          workingBase = withDoc(workingBase, doc, doc.id);
+          await checkpoint();
+        }
+        if (blobPending) {
+          final plainBytes = Uint8List.fromList(
+            utf8.encode(doc.noteContent ?? ''),
+          );
+          final encBlob = await RustCryptoBridge.instance.callAsync(
+            'encrypt_safe_file_binary',
+            {
+              'plaintextB64': base64Encode(plainBytes),
+              'fileKeyB64': _blobKeyB64(doc, safeKey),
+              'itemId': doc.id,
+              'kind': 'blob',
+            },
+          );
+          final envelope = base64Decode(encBlob['envelopeB64'].toString());
+          await _withSessionRefresh(
+            () => auth.api.uploadSafeItemBlob(
+              doc.id,
+              envelope,
+              expectedRevisionDate: revision,
+            ),
+          );
+          await _writeOfflineCiphertext(
+            doc.id,
+            envelope,
+            kind: 'blob',
+            plainSize: plainBytes.length,
+            version: _documentCacheVersion(doc, 'blob'),
+          );
+          _metadataBlobPendingDocIds.remove(doc.id);
+          await checkpoint();
+        }
+      }
+
+      // 3) Delete labels/folders after document assignments moved.
+      for (final entry in serverLabels.entries) {
+        final id = entry.key;
+        if (desiredLabels.containsKey(id)) continue;
+        if (conflicts.contains('label:$id')) continue;
+        if (_safeKeyB64 != safeKey) return false;
+        if (!id.startsWith('name:')) {
+          try {
+            await _withSessionRefresh(
+              () => auth.api.deleteSafeLabel(
+                id,
+                expectedRevisionDate: fetched.labelRevisions[id],
+              ),
+            );
+          } on ApiException catch (e) {
+            if (e.statusCode != 404) rethrow;
+          }
+          for (final aliasId
+              in fetched.labelAliasIds[entry.value.key] ?? const <String>[]) {
+            try {
+              await _withSessionRefresh(
+                () => auth.api.deleteSafeLabel(
+                  aliasId,
+                  expectedRevisionDate: fetched.aliasRevisions[aliasId],
+                ),
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 404) rethrow;
+            }
+          }
+        }
+        workingBase = withLabel(workingBase, id, null);
+        await checkpoint();
+      }
+      for (final entry in serverFolders.entries) {
+        final id = entry.key;
+        if (desiredFolders.containsKey(id)) continue;
+        if (conflicts.contains('folder:$id')) continue;
+        if (_safeKeyB64 != safeKey) return false;
+        if (!id.startsWith('name:')) {
+          try {
+            await _withSessionRefresh(
+              () => auth.api.deleteSafeFolder(
+                id,
+                expectedRevisionDate: fetched.folderRevisions[id],
+              ),
+            );
+          } on ApiException catch (e) {
+            if (e.statusCode != 404) rethrow;
+          }
+          for (final aliasId
+              in fetched.folderAliasIds[safeFolderNameKey(entry.value)] ??
+                  const <String>[]) {
+            try {
+              await _withSessionRefresh(
+                () => auth.api.deleteSafeFolder(
+                  aliasId,
+                  expectedRevisionDate: fetched.aliasRevisions[aliasId],
+                ),
+              );
+            } on ApiException catch (e) {
+              if (e.statusCode != 404) rethrow;
+            }
+          }
+        }
+        workingBase = withFolder(workingBase, id, null);
+        await checkpoint();
+      }
+      // Alias cleanup for renamed entities: duplicates of the old
+      // name must not resurrect it.
+      for (final entry in fetched.folderAliasIds.entries) {
+        final primary = server.folderIdsByKey[entry.key];
+        if (primary == null || conflicts.contains('folder:$primary')) {
+          continue;
+        }
+        if (!desiredFolders.containsKey(primary)) continue;
+        for (final aliasId in entry.value) {
+          try {
+            await _withSessionRefresh(
+              () => auth.api.deleteSafeFolder(
+                aliasId,
+                expectedRevisionDate: fetched.aliasRevisions[aliasId],
+              ),
+            );
+          } on ApiException catch (e) {
+            if (e.statusCode != 404) rethrow;
+          }
+        }
+      }
+      for (final entry in fetched.labelAliasIds.entries) {
+        final primary = server.labelIdsByKey[entry.key];
+        if (primary == null || conflicts.contains('label:$primary')) {
+          continue;
+        }
+        if (!desiredLabels.containsKey(primary)) continue;
+        for (final aliasId in entry.value) {
+          try {
+            await _withSessionRefresh(
+              () => auth.api.deleteSafeLabel(
+                aliasId,
+                expectedRevisionDate: fetched.aliasRevisions[aliasId],
+              ),
+            );
+          } on ApiException catch (e) {
+            if (e.statusCode != 404) rethrow;
+          }
+        }
+      }
+
+      // 4) Preferences last.
+      final prefsChanged =
+          desired.labelOrder.map(safeFolderNameKey).join('|') !=
+              server.labelOrder.map(safeFolderNameKey).join('|') ||
+          desired.convertedCategories.length !=
+              server.convertedCategories.length ||
+          !desired.convertedCategories.containsAll(server.convertedCategories);
+      if (prefsChanged && !conflicts.contains('preferences')) {
+        if (_safeKeyB64 != safeKey) return false;
+        final encrypted = RustCryptoBridge.instance.encryptString(
+          jsonEncode({
+            'v': 2,
+            'labelOrder': desired.labelOrder,
+            'convertedCategories': [
+              for (final f in desired.convertedCategories) f.name,
+            ],
+          }),
+          safeKey,
+        );
+        await _withSessionRefresh(
+          () => auth.api.updateSafePreferences(
+            encrypted,
+            expectedRevisionDate: fetched.preferencesRevision ?? '',
+          ),
+        );
+        workingBase = workingBase.copyWith(
+          labelOrder: desired.labelOrder,
+          convertedCategories: desired.convertedCategories,
+        );
+        await checkpoint();
+      }
+
+      if (_metadataGeneration != generation) {
+        // A newer local edit landed during the flush; keep it queued
+        // against the advanced base and run again.
+        _metadataOutboxBase = workingBase;
+        _metadataFlushAgain = true;
+        await _persistMetadataOutbox();
+        return false;
+      }
+
+      // Restore original base for conflicted entities.
+      var finalBase = workingBase;
+      for (final conflict in conflicts) {
+        final parts = conflict.split(':');
+        if (parts.length < 2) continue;
+        final kind = parts[0];
+        final id = parts.sublist(1).join(':');
+        if (kind == 'folder') {
+          final name = folderEntities(base0)[id];
+          finalBase = withFolder(finalBase, id, name);
+        } else if (kind == 'label') {
+          final label = labelEntities(base0)[id];
+          finalBase = withLabel(finalBase, id, label);
+        } else if (kind == 'document') {
+          final doc = base0.documents.where((d) => d.id == id).firstOrNull;
+          finalBase = withDoc(finalBase, doc, id);
+        }
+      }
+      if (conflicts.contains('preferences')) {
+        finalBase = finalBase.copyWith(
+          labelOrder: base0.labelOrder,
+          convertedCategories: base0.convertedCategories,
+        );
+      }
+
+      _safeMetadataBase = finalBase;
+      if (conflicts.isEmpty &&
+          _metadataBlobPendingDocIds.isEmpty &&
+          safeMetadataSnapshotEquals(finalBase, desired)) {
+        _metadataOutboxBase = null;
+        _metadataOutboxDesired = null;
+        _metadataOutboxConflict = false;
+        _metadataOutboxAttempts = 0;
+        await _deleteMetadataOutboxFile();
+        _applySnapshotToState(desired);
+        state = state.copyWith(
+          pendingMetadataSync: false,
+          metadataConflict: false,
+          clearError: true,
+        );
+        unawaited(_persistMetadataCache());
+        return true;
+      }
+
+      _metadataOutboxBase = finalBase;
+      _metadataOutboxDesired = desired;
+      _metadataOutboxConflict = conflicts.isNotEmpty;
+      await _persistMetadataOutbox();
+      _applySnapshotToState(desired);
+      state = state.copyWith(
+        pendingMetadataSync: true,
+        metadataConflict: conflicts.isNotEmpty,
+        lastError: conflicts.isNotEmpty
+            ? 'safe_metadata_conflict'
+            : state.lastError,
+      );
+      unawaited(_persistMetadataCache());
+      return conflicts.isEmpty;
+    } catch (e) {
+      // Network/auth/409: keep the encrypted pending change and
+      // retry in the background while Vault+ stays unlocked.
+      _metadataOutboxAttempts++;
+      await _persistMetadataOutbox();
+      if (_safeKeyB64 == safeKey && state.isUnlocked) {
+        state = state.copyWith(
+          pendingMetadataSync: true,
+          metadataConflict: _metadataOutboxConflict,
+        );
+        final backoff = _metadataOutboxAttempts >= 5
+            ? const Duration(minutes: 2)
+            : const Duration(seconds: 30);
+        _scheduleMetadataFlush(delay: backoff);
+      }
+      return false;
+    }
   }
 
   String _offlineHash(String docId) =>
@@ -7131,33 +8099,6 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return (names: names, undecryptable: undecryptable);
   }
 
-  /// Fetches the server folder list and rebuilds the id maps. False
-  /// (with lastError set) on any failure: callers must fail closed
-  /// and keep the local folder list untouched.
-  Future<bool> _refreshSafeFolderIds() async {
-    if (!_isRemoteSafe) return true;
-    if (_failIfRemoteSessionExpired()) return false;
-    final safeKey = _safeKeyB64;
-    if (safeKey == null) {
-      state = state.copyWith(lastError: 'safe_locked');
-      return false;
-    }
-    try {
-      final auth = ref.read(authStateProvider.notifier);
-      final rows = await _withSessionRefresh(auth.api.listSafeFolders);
-      final applied = _applySafeFolderRows(rows, safeKey);
-      if (applied.undecryptable > 0) {
-        state = state.copyWith(lastError: 'safe_folder_sync_failed');
-        return false;
-      }
-      return true;
-    } catch (e) {
-      debugPrint('Vault+ folder fetch failed: $e');
-      state = state.copyWith(lastError: 'safe_folder_sync_failed');
-      return false;
-    }
-  }
-
   /// Ensures a server folder entity exists for [name] so the folder
   /// persists even when empty. Local/offline-sandbox accounts have no
   /// server, so this is a no-op success there. False (lastError set)
@@ -7165,6 +8106,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   Future<bool> _ensureSafeFolderEntity(String name) async {
     final key = safeFolderNameKey(name);
     if (_safeFolderIdsByKey.containsKey(key)) return true;
+    if (_metadataOutboxDesired != null &&
+        _metadataOutboxDesired!.folders.any(
+          (f) => safeFolderNameKey(f) == key,
+        )) {
+      _safeFolderIdsByKey[key] = _newSafeFolderId();
+      return true;
+    }
     if (!_isRemoteSafe) return true;
     if (_failIfRemoteSessionExpired()) return false;
     final safeKey = _safeKeyB64;
@@ -7188,42 +8136,6 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'safe_folder_sync_failed');
       return false;
     }
-  }
-
-  /// Deletes the server entities (primary + aliases) for [key]. A 404
-  /// counts as success (already gone, e.g. deleted on another
-  /// device). Ids that fail stay in the maps so a retry can finish.
-  Future<bool> _deleteSafeFolderEntities(String key) async {
-    final ids = <String>[
-      ?_safeFolderIdsByKey[key],
-      ...?_safeFolderAliasIdsByKey[key],
-    ];
-    if (ids.isEmpty || !_isRemoteSafe) return true;
-    if (_failIfRemoteSessionExpired()) return false;
-    final auth = ref.read(authStateProvider.notifier);
-    final remaining = <String>[];
-    for (final id in ids) {
-      try {
-        await _withSessionRefresh(() => auth.api.deleteSafeFolder(id));
-      } on ApiException catch (e) {
-        if (e.statusCode != 404) remaining.add(id);
-      } catch (_) {
-        remaining.add(id);
-      }
-    }
-    if (remaining.isEmpty) {
-      _safeFolderIdsByKey.remove(key);
-      _safeFolderAliasIdsByKey.remove(key);
-      return true;
-    }
-    _safeFolderIdsByKey[key] = remaining.first;
-    if (remaining.length > 1) {
-      _safeFolderAliasIdsByKey[key] = remaining.sublist(1);
-    } else {
-      _safeFolderAliasIdsByKey.remove(key);
-    }
-    state = state.copyWith(lastError: 'safe_folder_sync_failed');
-    return false;
   }
 
   /// Server label entity ids by label key (RAM only), same model as
@@ -7296,32 +8208,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     return (labels: labels, undecryptable: undecryptable);
   }
 
-  Future<bool> _refreshSafeLabelIds() async {
-    if (!_isRemoteSafe) return true;
-    if (_failIfRemoteSessionExpired()) return false;
-    final safeKey = _safeKeyB64;
-    if (safeKey == null) {
-      state = state.copyWith(lastError: 'safe_locked');
-      return false;
-    }
-    try {
-      final auth = ref.read(authStateProvider.notifier);
-      final rows = await _withSessionRefresh(auth.api.listSafeLabels);
-      final applied = _applySafeLabelRows(rows, safeKey);
-      if (applied.undecryptable > 0) {
-        state = state.copyWith(lastError: 'safe_label_sync_failed');
-        return false;
-      }
-      return true;
-    } catch (e) {
-      debugPrint('Vault+ label fetch failed: $e');
-      state = state.copyWith(lastError: 'safe_label_sync_failed');
-      return false;
-    }
-  }
-
   Future<bool> _ensureSafeLabelEntity(SafeLabel label) async {
     if (_safeLabelIdsByKey.containsKey(label.key)) return true;
+    if (_metadataOutboxDesired != null &&
+        _metadataOutboxDesired!.labels.any((l) => l.key == label.key)) {
+      _safeLabelIdsByKey[label.key] = _newSafeFolderId();
+      return true;
+    }
     if (!_isRemoteSafe) return true;
     if (_failIfRemoteSessionExpired()) return false;
     final safeKey = _safeKeyB64;
@@ -7347,44 +8240,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  Future<bool> _deleteSafeLabelEntities(String key) async {
-    final ids = <String>[
-      ?_safeLabelIdsByKey[key],
-      ...?_safeLabelAliasIdsByKey[key],
-    ];
-    if (ids.isEmpty || !_isRemoteSafe) return true;
-    if (_failIfRemoteSessionExpired()) return false;
-    final auth = ref.read(authStateProvider.notifier);
-    final remaining = <String>[];
-    for (final id in ids) {
-      try {
-        await _withSessionRefresh(() => auth.api.deleteSafeLabel(id));
-      } on ApiException catch (e) {
-        if (e.statusCode != 404) remaining.add(id);
-      } catch (_) {
-        remaining.add(id);
-      }
-    }
-    if (remaining.isEmpty) {
-      _safeLabelIdsByKey.remove(key);
-      _safeLabelAliasIdsByKey.remove(key);
-      return true;
-    }
-    _safeLabelIdsByKey[key] = remaining.first;
-    if (remaining.length > 1) {
-      _safeLabelAliasIdsByKey[key] = remaining.sublist(1);
-    } else {
-      _safeLabelAliasIdsByKey.remove(key);
-    }
-    state = state.copyWith(lastError: 'safe_label_sync_failed');
-    return false;
-  }
-
   /// Persists the label-row order: encrypted preferences blob on the
   /// server, SharedPreferences in the local sandbox. False on remote
   /// failure (callers roll back so the UI never fakes persistence).
+
   Future<bool> _saveLabelOrder() async {
-    if (!_isRemoteSafe) {
+    if (!_isRemoteSafeAccount) {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_localLabelOrderKey, jsonEncode(_labelOrder));
@@ -7393,35 +8254,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           jsonEncode([for (final f in _convertedCategoryFilters) f.name]),
         );
       } catch (_) {}
-      return true;
     }
-    if (_failIfRemoteSessionExpired()) return false;
-    final safeKey = _safeKeyB64;
-    if (safeKey == null) {
-      state = state.copyWith(lastError: 'safe_locked');
-      return false;
-    }
-    try {
-      final auth = ref.read(authStateProvider.notifier);
-      final encrypted = RustCryptoBridge.instance.encryptString(
-        jsonEncode({
-          'v': 2,
-          'labelOrder': _labelOrder,
-          'convertedCategories': [
-            for (final f in _convertedCategoryFilters) f.name,
-          ],
-        }),
-        safeKey,
-      );
-      await _withSessionRefresh(
-        () => auth.api.updateSafePreferences(encrypted),
-      );
-      return true;
-    } catch (e) {
-      debugPrint('Vault+ label order save failed: $e');
-      state = state.copyWith(lastError: 'safe_label_sync_failed');
-      return false;
-    }
+    // Remote: label order + converted categories are part of the
+    // encrypted metadata outbox snapshot queued by the caller.
+    return true;
   }
 
   Future<void> _loadLocalLabelOrder() async {
@@ -7507,13 +8343,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   /// Creates a label (server entity first when remote). Duplicate
   /// names (case-insensitive) return the existing label.
+
   Future<SafeLabel?> createLabel(String name, int colorValue) async {
     final clean = name.trim();
     if (clean.isEmpty) return null;
     final existing = _canonicalLabel(clean);
     if (existing != null) return existing;
+    final before = _captureMetadataSnapshot();
     final label = SafeLabel(name: clean, colorValue: colorValue);
-    if (!await _ensureSafeLabelEntity(label)) return null;
+    // Client-generated id now, so assign/rename/delete before the
+    // first sync keep a stable identity in the outbox.
+    _safeLabelIdsByKey[label.key] = _newSafeFolderId();
     _labelOrder = [..._labelOrder, clean];
     state = state.copyWith(
       labels: mergeSafeLabels(
@@ -7522,28 +8362,24 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       ),
       clearError: true,
     );
-    if (!await _saveLabelOrder()) {
-      // Label exists; only its row position may not persist. Keep it
-      // visible and surface the error instead of dropping it.
-      return label;
-    }
+    if (!await _queueMetadataMutation(before)) return null;
+    await _saveLabelOrder();
     return label;
   }
 
   /// Assigns/unassigns [label] on a document, syncing the encrypted
   /// document metadata. Reverts locally on failure.
+
   Future<bool> toggleDocumentLabel(String docId, SafeLabel label) async {
     final doc = _docById(docId);
     if (doc == null) return false;
+    final before = _captureMetadataSnapshot();
     final assigned = doc.labels.any((l) => l.key == label.key);
-    if (!assigned && !await _ensureSafeLabelEntity(label)) return false;
-    final updated = doc.copyWith(
-      labels: assigned
-          ? doc.labels.where((l) => l.key != label.key).toList()
-          : [...doc.labels, label],
-    );
-    _replaceLocalDoc(updated);
-    if (_canonicalLabel(label.name) == null) {
+    if (!assigned && _canonicalLabel(label.name) == null) {
+      _safeLabelIdsByKey[label.key] = _newSafeFolderId();
+      if (!_labelOrder.any((n) => safeFolderNameKey(n) == label.key)) {
+        _labelOrder = [..._labelOrder, label.name];
+      }
       state = state.copyWith(
         labels: mergeSafeLabels(
           knownLabels: [...state.labels, label],
@@ -7551,14 +8387,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         ),
       );
     }
-    final ok = await _syncSafeDocumentMetadata(updated);
-    if (!ok && _docById(docId) != null) _replaceLocalDoc(doc);
-    return ok;
+    final updated = doc.copyWith(
+      labels: assigned
+          ? doc.labels.where((l) => l.key != label.key).toList()
+          : [...doc.labels, _canonicalLabel(label.name) ?? label],
+    );
+    _replaceLocalDoc(updated);
+    return _queueMetadataMutation(before);
   }
 
   /// Renames/recolours a label: entity first, then every assigned
   /// document's encrypted metadata. Partial failure keeps both
   /// labels listed; documents are never deleted.
+
   Future<bool> renameLabel(
     String oldName,
     String newName,
@@ -7574,57 +8415,25 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'safe_label_duplicate');
       return false;
     }
+    final before = _captureMetadataSnapshot();
     final newLabel = SafeLabel(name: clean, colorValue: colorValue);
-    if (_isRemoteSafe) {
-      if (_failIfRemoteSessionExpired()) return false;
-      final safeKey = _safeKeyB64;
-      if (safeKey == null) {
-        state = state.copyWith(lastError: 'safe_locked');
-        return false;
-      }
-      if (!_safeLabelIdsByKey.containsKey(oldKey) &&
-          !await _refreshSafeLabelIds()) {
-        return false;
-      }
-      final primaryId = _safeLabelIdsByKey[oldKey];
-      if (primaryId == null) {
-        if (!await _ensureSafeLabelEntity(newLabel)) return false;
-      } else {
-        try {
-          final auth = ref.read(authStateProvider.notifier);
-          await _withSessionRefresh(
-            () => auth.api.updateSafeLabel(
-              id: primaryId,
-              encryptedMetadata: _encryptSafeLabelMetadata(newLabel, safeKey),
-            ),
-          );
-        } catch (e) {
-          debugPrint('Vault+ label rename failed: $e');
-          state = state.copyWith(lastError: 'safe_label_sync_failed');
-          return false;
-        }
-        _safeLabelIdsByKey
-          ..remove(oldKey)
-          ..[newLabel.key] = primaryId;
-        final aliases = _safeLabelAliasIdsByKey.remove(oldKey);
-        if (aliases != null) {
-          _safeLabelAliasIdsByKey[newLabel.key] = aliases;
-        }
-      }
-    }
-    final affected = [
-      for (final d in state.documents)
-        if (d.labels.any((l) => l.key == oldKey)) d,
-    ];
+    final id = _safeLabelIdsByKey.remove(oldKey) ?? _newSafeFolderId();
+    _safeLabelIdsByKey[newLabel.key] = id;
+    final aliases = _safeLabelAliasIdsByKey.remove(oldKey);
+    if (aliases != null) _safeLabelAliasIdsByKey[newLabel.key] = aliases;
     _labelOrder = [
       for (final n in _labelOrder)
         if (n.trim().toLowerCase() == oldKey) clean else n,
     ];
+    if (!_labelOrder.any((n) => n.trim().toLowerCase() == newLabel.key)) {
+      _labelOrder = [..._labelOrder, clean];
+    }
     state = state.copyWith(
       labels: mergeSafeLabels(
         knownLabels: [
           for (final l in state.labels)
             if (l.key == oldKey) newLabel else l,
+          if (!state.labels.any((l) => l.key == oldKey)) newLabel,
         ],
         order: _labelOrder,
       ),
@@ -7642,98 +8451,49 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           : state.selectedLabel,
       clearError: true,
     );
-    var allOk = true;
-    for (final doc in affected) {
-      final updated = doc.copyWith(
-        labels: [
-          for (final l in doc.labels)
-            if (l.key == oldKey) newLabel else l,
-        ],
-      );
-      final ok = await _syncSafeDocumentMetadata(updated);
-      if (!ok) {
-        allOk = false;
-        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
-      }
-    }
-    if (!allOk) {
-      state = state.copyWith(
-        labels: mergeSafeLabels(
-          knownLabels: [
-            ...state.labels,
-            SafeLabel(name: oldName, colorValue: colorValue),
-          ],
-          order: _labelOrder,
-        ),
-      );
-    }
+    if (!await _queueMetadataMutation(before)) return false;
     await _saveLabelOrder();
-    return allOk;
+    return true;
   }
 
   /// Deletes a label: assignments are removed from documents first
   /// (documents themselves are never deleted), then the entity.
   /// Partial failure keeps the label listed for retry.
+
   Future<bool> deleteLabel(String name) async {
     final key = name.trim().toLowerCase();
-    if (_isRemoteSafe) {
-      if (_failIfRemoteSessionExpired()) return false;
-      if (_safeKeyB64 == null) {
-        state = state.copyWith(lastError: 'safe_locked');
-        return false;
-      }
-      if (!_safeLabelIdsByKey.containsKey(key) &&
-          !await _refreshSafeLabelIds()) {
-        return false;
-      }
-    }
-    final affected = [
-      for (final d in state.documents)
-        if (d.labels.any((l) => l.key == key)) d,
-    ];
-    var allOk = true;
-    for (final doc in affected) {
-      final updated = doc.copyWith(
-        labels: doc.labels.where((l) => l.key != key).toList(),
-      );
-      _replaceLocalDoc(updated);
-      final ok = await _syncSafeDocumentMetadata(updated);
-      if (!ok) {
-        allOk = false;
-        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
-      }
-    }
-    if (!allOk) return false;
-    if (_isRemoteSafe && !await _deleteSafeLabelEntities(key)) {
-      return false;
-    }
+    final before = _captureMetadataSnapshot();
+    _safeLabelIdsByKey.remove(key);
+    _safeLabelAliasIdsByKey.remove(key);
     _labelOrder = [
       for (final n in _labelOrder)
         if (n.trim().toLowerCase() != key) n,
     ];
     state = state.copyWith(
       labels: state.labels.where((l) => l.key != key).toList(),
+      documents: [
+        for (final d in state.documents)
+          d.copyWith(labels: d.labels.where((l) => l.key != key).toList()),
+      ],
       clearLabel: state.selectedLabel?.trim().toLowerCase() == key,
       clearError: true,
     );
+    if (!await _queueMetadataMutation(before)) return false;
     await _saveLabelOrder();
     return true;
   }
 
   /// Reorders the label row and persists the order encrypted.
   /// Rolls back on remote save failure.
+
   Future<bool> reorderLabels(List<SafeLabel> ordered) async {
-    final previousOrder = _labelOrder;
-    final previousLabels = state.labels;
+    final before = _captureMetadataSnapshot();
     _labelOrder = [for (final l in ordered) l.name];
     state = state.copyWith(
       labels: mergeSafeLabels(knownLabels: ordered, order: _labelOrder),
     );
-    if (!await _saveLabelOrder()) {
-      _labelOrder = previousOrder;
-      state = state.copyWith(labels: previousLabels);
-      return false;
-    }
+    if (!await _queueMetadataMutation(before)) return false;
+    await _saveLabelOrder();
     return true;
   }
 
@@ -7832,6 +8592,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     bool requireRecoveryConfirmation = false,
   }) async {
     if (state.isBusy) return false;
+    if (_isRemoteSafeAccount && await _metadataOutboxFileExists()) {
+      state = state.copyWith(
+        pendingMetadataSync: true,
+        metadataConflict: true,
+        lastError: 'safe_metadata_pending',
+      );
+      return false;
+    }
     if (_failIfRemoteSessionExpired()) return false;
     if (passphrase.length < 8) {
       state = state.copyWith(lastError: 'passphrase_too_short');
@@ -8114,10 +8882,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               ?.toString();
         }
       }
-      final cached = state.documents.isEmpty
-          ? await _loadMetadataCache(safeKey)
-          : null;
-      _applyMetadataCache(cached);
+      final cached = await _restoreMetadataCacheAndOutbox(safeKey);
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
@@ -8128,6 +8893,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         labels: cached?.labels ?? state.labels,
         convertedCategoryFilters:
             cached?.convertedCategories ?? state.convertedCategoryFilters,
+        pendingMetadataSync:
+            _metadataOutboxDesired != null || _metadataOutboxBlocked,
+        metadataConflict: _metadataOutboxConflict,
         recoveryConfirmed: true,
         failedAttempts: 0,
         clearCooldown: true,
@@ -8237,7 +9005,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  bool resetVaultPlus({required String confirmPassphrase}) {
+  Future<bool> resetVaultPlus({required String confirmPassphrase}) async {
     if (!state.isConfigured ||
         confirmPassphrase.isEmpty ||
         _passphraseVerifier == null ||
@@ -8245,6 +9013,20 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'wrong_passphrase');
       return false;
     }
+    if (await _metadataOutboxFileExists()) {
+      // Destructive clear would lose unsynced metadata changes.
+      state = state.copyWith(
+        pendingMetadataSync: true,
+        metadataConflict: _metadataOutboxConflict,
+        lastError: 'safe_metadata_pending',
+      );
+      return false;
+    }
+    _metadataRetryTimer?.cancel();
+    _safeMetadataBase = null;
+    _metadataOutboxBase = null;
+    _metadataOutboxDesired = null;
+    _metadataBlobPendingDocIds = {};
     _safeKeyB64 = null;
     _biometricCachedSafeKeyB64 = null;
     _recoveryEncryptedSafeKey = null;
@@ -8501,10 +9283,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       if (safeKey.isEmpty) throw StateError('vault_plus_key_unavailable');
       _safeKeyB64 = safeKey;
       _cacheSafeKeyForBiometric(safeKey);
-      final cached = state.documents.isEmpty
-          ? await _loadMetadataCache(safeKey)
-          : null;
-      _applyMetadataCache(cached);
+      final cached = await _restoreMetadataCacheAndOutbox(safeKey);
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
@@ -8515,6 +9294,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         labels: cached?.labels ?? state.labels,
         convertedCategoryFilters:
             cached?.convertedCategories ?? state.convertedCategoryFilters,
+        pendingMetadataSync:
+            _metadataOutboxDesired != null || _metadataOutboxBlocked,
+        metadataConflict: _metadataOutboxConflict,
         failedAttempts: 0,
         clearCooldown: true,
         clearError: true,
@@ -8604,10 +9386,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
       if (!ref.mounted) return false;
       _safeKeyB64 = safeKey;
-      final cached = state.documents.isEmpty
-          ? await _loadMetadataCache(safeKey)
-          : null;
-      _applyMetadataCache(cached);
+      final cached = await _restoreMetadataCacheAndOutbox(safeKey);
       state = state.copyWith(
         isUnlocked: true,
         clearError: true,
@@ -8616,6 +9395,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         labels: cached?.labels ?? state.labels,
         convertedCategoryFilters:
             cached?.convertedCategories ?? state.convertedCategoryFilters,
+        pendingMetadataSync:
+            _metadataOutboxDesired != null || _metadataOutboxBlocked,
+        metadataConflict: _metadataOutboxConflict,
       );
       debugPrint('Vault+ biometric unlock: ok');
       return true;
@@ -8631,6 +9413,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   void lockSafe() {
+    _metadataRetryTimer?.cancel();
+    unawaited(NativeAndroidBridge.clearDocumentExport());
     _safeKeyB64 = null;
     _clearDocRamCache();
     for (final thumb in _thumbCache.values) {
@@ -8643,6 +9427,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   void clearAll() {
+    _metadataRetryTimer?.cancel();
+    unawaited(NativeAndroidBridge.clearDocumentExport());
+    // The encrypted metadata outbox file is intentionally kept,
+    // bound to account identity + Safe key: signing back into the
+    // same account resumes it, another account/key can never read
+    // or apply it. RAM copies are dropped here.
+    _safeMetadataBase = null;
+    _metadataOutboxBase = null;
+    _metadataOutboxDesired = null;
+    _metadataBlobPendingDocIds = {};
+    _metadataOutboxBlocked = false;
+    _metadataOutboxConflict = false;
+    _metadataOutboxAttempts = 0;
     _safeKeyB64 = null;
     _biometricCachedSafeKeyB64 = null;
     _recoveryEncryptedSafeKey = null;
@@ -8826,6 +9623,25 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       await _migrateLocalCategoryLabels();
       return true;
     }
+    if (_safeKeyB64 != null &&
+        state.isUnlocked &&
+        _metadataOutboxDesired != null) {
+      final flushed = await _flushMetadataOutbox();
+      if (!flushed || _metadataOutboxDesired != null) {
+        state = state.copyWith(
+          isConfigured: true,
+          configStatusKnown: true,
+          isCheckingConfig: false,
+          pendingMetadataSync: true,
+          metadataConflict: _metadataOutboxConflict,
+          lastError: _metadataOutboxConflict
+              ? 'safe_metadata_conflict'
+              : state.lastError,
+        );
+        return false;
+      }
+    }
+    final syncGeneration = _metadataGeneration;
     state = state.copyWith(isCheckingConfig: true, clearError: true);
     final syncWatch = Stopwatch()..start();
     try {
@@ -9030,7 +9846,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           final rows = fetched.value as List<Map<String, dynamic>>;
           final applied = _applySafeFolderRows(rows, safeKey);
           serverFolderNames = applied.names;
-          if (applied.undecryptable > 0) {
+          if (syncGeneration != _metadataGeneration ||
+              _metadataOutboxDesired != null) {
+            folderSyncFailed = true;
+          } else if (applied.undecryptable > 0) {
             debugPrint(
               'Vault+ sync: ${applied.undecryptable} folder rows could '
               'not be decrypted with the current Safe key',
@@ -9131,7 +9950,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           final rows = fetchedLabels.value as List<Map<String, dynamic>>;
           final applied = _applySafeLabelRows(rows, safeKey);
           serverLabels = applied.labels;
-          if (applied.undecryptable > 0) {
+          if (syncGeneration != _metadataGeneration ||
+              _metadataOutboxDesired != null) {
+            labelSyncFailed = true;
+          } else if (applied.undecryptable > 0) {
             labelSyncFailed = true;
           } else {
             labelsAuthoritative = true;
@@ -9223,6 +10045,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // Offline/locked/error syncs never migrate or delete.
       if (safeKey != null &&
           state.isUnlocked &&
+          syncGeneration == _metadataGeneration &&
+          _metadataOutboxDesired == null &&
           undecryptable == 0 &&
           labelsAuthoritative &&
           prefsAuthoritative &&
@@ -9309,6 +10133,29 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       final canonicalSelected = selected == null
           ? null
           : canonicalByKey[safeFolderNameKey(selected)];
+      if (syncGeneration != _metadataGeneration ||
+          _metadataOutboxDesired != null) {
+        state = state.copyWith(
+          isConfigured: true,
+          configStatusKnown: true,
+          isCheckingConfig: false,
+          pendingMetadataSync: _metadataOutboxDesired != null,
+          metadataConflict: _metadataOutboxConflict,
+        );
+        _scheduleMetadataFlush();
+        return false;
+      }
+      if (undecryptable == 0 && !folderSyncFailed && !labelSyncFailed) {
+        _safeMetadataBase = SafeMetadataSnapshot(
+          documents: labelledDocs,
+          folders: folders,
+          labels: labels,
+          labelOrder: [..._labelOrder],
+          convertedCategories: {..._convertedCategoryFilters},
+          folderIdsByKey: {..._safeFolderIdsByKey},
+          labelIdsByKey: {..._safeLabelIdsByKey},
+        );
+      }
       state = state.copyWith(
         isConfigured: true,
         configStatusKnown: true,
@@ -9418,10 +10265,24 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         metaJson,
         safeKey,
       );
-      final created = await auth.api.createSafeItem(
-        category: category,
-        encryptedMetadata: encMeta,
-      );
+      final clientDocId = _newSafeFolderId();
+      Map<String, dynamic> created;
+      try {
+        created = await auth.api.createSafeItem(
+          id: clientDocId,
+          category: category,
+          encryptedMetadata: encMeta,
+        );
+      } catch (_) {
+        // Same client id + same encrypted metadata: the server
+        // returns the existing item instead of a duplicate when the
+        // first response was lost after it committed.
+        created = await auth.api.createSafeItem(
+          id: clientDocId,
+          category: category,
+          encryptedMetadata: encMeta,
+        );
+      }
       final docId = created['id']?.toString() ?? '';
       if (docId.isEmpty) {
         throw StateError('Server did not return Safe item id');
@@ -9457,6 +10318,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         labels: labels,
       );
       state = state.copyWith(documents: [doc, ...state.documents]);
+      await _noteSafeDocumentServerState(doc, present: true);
+      unawaited(_persistMetadataCache());
       return doc;
     } catch (e) {
       if (createdDocId != null) {
@@ -9646,11 +10509,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   Future<bool> toggleFavoriteDocument(String id) async {
     final doc = _docById(id);
     if (doc == null) return false;
-    final updated = doc.copyWith(isFavorite: !doc.isFavorite);
-    _replaceLocalDoc(updated);
-    final ok = await _syncSafeDocumentMetadata(updated);
-    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
-    return ok;
+    final before = _captureMetadataSnapshot();
+    _replaceLocalDoc(doc.copyWith(isFavorite: !doc.isFavorite));
+    return _queueMetadataMutation(before);
   }
 
   /// Group 15 note/folder metadata sync.
@@ -9758,41 +10619,25 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     final doc = _docById(id);
     if (clean.isEmpty || doc == null) return false;
     if (clean == doc.title) return true;
-    final updated = doc.copyWith(title: clean);
-    _replaceLocalDoc(updated);
-    final ok = await _syncSafeDocumentMetadata(updated);
-    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
-    return ok;
+    final before = _captureMetadataSnapshot();
+    _replaceLocalDoc(doc.copyWith(title: clean));
+    return _queueMetadataMutation(before);
   }
 
   Future<bool> moveDocumentToFolder(String id, String? folderId) async {
     final doc = _docById(id);
     if (doc == null) return false;
-    // Canonicalize casing against the known folder list.
     final target = folderId == null || folderId.trim().isEmpty
         ? null
         : (_canonicalFolderName(folderId) ?? folderId.trim());
     if (doc.folderId == target) return true;
-    // The target folder must exist as a server entity before the
-    // document lands in it, and the source folder must too when this
-    // is its last document — otherwise emptying it would delete it.
-    // Fail closed: on error the document does not move.
-    if (target != null && !await _ensureSafeFolderEntity(target)) {
-      return false;
-    }
-    final source = doc.folderId;
-    if (source != null &&
-        safeFolderNameKey(source) !=
-            (target == null ? null : safeFolderNameKey(target)) &&
-        state.documents.where((d) => d.folderId == source).length <= 1 &&
-        !await _ensureSafeFolderEntity(source)) {
-      return false;
-    }
-    final updated = target == null
-        ? doc.copyWith(clearFolder: true)
-        : doc.copyWith(folderId: target);
+    final before = _captureMetadataSnapshot();
     if (target != null) {
       _knownFolders.add(target);
+      _safeFolderIdsByKey.putIfAbsent(
+        safeFolderNameKey(target),
+        _newSafeFolderId,
+      );
       if (_canonicalFolderName(target) == null) {
         state = state.copyWith(
           folders: mergeSafeFolderNames(
@@ -9802,33 +10647,33 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         );
       }
     }
-    _replaceLocalDoc(updated);
-    final ok = await _syncSafeDocumentMetadata(updated);
-    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
-    return ok;
+    // Source folder entity is preserved by the snapshot: emptying a
+    // folder never deletes it unless the user deletes it explicitly.
+    _replaceLocalDoc(
+      target == null
+          ? doc.copyWith(clearFolder: true)
+          : doc.copyWith(folderId: target),
+    );
+    return _queueMetadataMutation(before);
   }
 
   /// Quick-note edit: new body is synced as encrypted metadata +
   /// encrypted blob (see [_syncSafeDocumentMetadata]). On failure the
   /// previous body is restored locally and lastError is set.
+
   Future<bool> updateDocumentNote(String id, String noteContent) async {
     final doc = _docById(id);
     if (doc == null) return false;
-    final updated = doc.copyWith(
-      noteContent: noteContent,
-      byteLength: doc.isQuickNote
-          ? utf8.encode(noteContent).length
-          : doc.byteLength,
+    final before = _captureMetadataSnapshot();
+    _replaceLocalDoc(
+      doc.copyWith(
+        noteContent: noteContent,
+        byteLength: doc.isQuickNote
+            ? utf8.encode(noteContent).length
+            : doc.byteLength,
+      ),
     );
-    _replaceLocalDoc(updated);
-    final ok = await _syncSafeDocumentMetadata(
-      updated,
-      plainBytes: doc.isQuickNote
-          ? Uint8List.fromList(utf8.encode(noteContent))
-          : null,
-    );
-    if (!ok && _docById(id) != null) _replaceLocalDoc(doc);
-    return ok;
+    return _queueMetadataMutation(before);
   }
 
   Future<bool> _setCachedDocumentPinned(String id, bool pinned) async {
@@ -9914,20 +10759,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// folder (returns null, lastError set). Local/offline-sandbox
   /// accounts keep the session-only folder as before. Creating a
   /// name that already exists returns the existing folder.
+
   Future<String?> createFolder(String name) async {
     final clean = name.trim();
     if (clean.isEmpty) return null;
     final existing = _canonicalFolderName(clean);
-    if (existing != null) {
-      // A document-only folder gains its server entity now; if that
-      // fails but documents already carry the name, the folder still
-      // exists via them, so returning it is truthful.
-      final ensured = await _ensureSafeFolderEntity(existing);
-      final hasDocuments = state.documents.any((d) => d.folderId == existing);
-      if (!ensured && !hasDocuments) return null;
-      return existing;
-    }
-    if (!await _ensureSafeFolderEntity(clean)) return null;
+    if (existing != null) return existing;
+    final before = _captureMetadataSnapshot();
+    _safeFolderIdsByKey[safeFolderNameKey(clean)] = _newSafeFolderId();
     _knownFolders.add(clean);
     state = state.copyWith(
       folders: mergeSafeFolderNames(
@@ -9936,6 +10775,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       ),
       clearError: true,
     );
+    if (!await _queueMetadataMutation(before)) return null;
     return clean;
   }
 
@@ -9945,6 +10785,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// already-synced documents on the new name, reverts the rest,
   /// lists both names and sets lastError; the old name is backfilled
   /// as an entity on the next sync from the remaining documents.
+
   Future<bool> renameFolder(String oldName, String newName) async {
     final clean = newName.trim();
     if (clean.isEmpty) return false;
@@ -9958,68 +10799,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(lastError: 'safe_folder_duplicate');
       return false;
     }
-    final affected = [
-      for (final d in state.documents)
-        if (d.folderId == oldName) d,
-    ];
-    if (_isRemoteSafe) {
-      if (_failIfRemoteSessionExpired()) return false;
-      final safeKey = _safeKeyB64;
-      if (safeKey == null) {
-        state = state.copyWith(lastError: 'safe_locked');
-        return false;
-      }
-      final oldKey = safeFolderNameKey(oldName);
-      // Refresh ids if this session has not fetched folders yet, so
-      // a document-only folder is not duplicated under the new name.
-      if (!_safeFolderIdsByKey.containsKey(oldKey) &&
-          !await _refreshSafeFolderIds()) {
-        return false;
-      }
-      final primaryId = _safeFolderIdsByKey[oldKey];
-      if (primaryId == null) {
-        // Truly document-only: create the entity under the new name.
-        if (!await _ensureSafeFolderEntity(clean)) return false;
-      } else {
-        // Remove duplicate alias entities first; if that fails,
-        // abort before renaming so the old name cannot reappear.
-        final aliases = _safeFolderAliasIdsByKey[oldKey] ?? const <String>[];
-        if (aliases.isNotEmpty) {
-          final auth = ref.read(authStateProvider.notifier);
-          for (final aliasId in aliases) {
-            try {
-              await _withSessionRefresh(
-                () => auth.api.deleteSafeFolder(aliasId),
-              );
-            } on ApiException catch (e) {
-              if (e.statusCode != 404) {
-                state = state.copyWith(lastError: 'safe_folder_sync_failed');
-                return false;
-              }
-            } catch (_) {
-              state = state.copyWith(lastError: 'safe_folder_sync_failed');
-              return false;
-            }
-          }
-          _safeFolderAliasIdsByKey.remove(oldKey);
-        }
-        try {
-          final auth = ref.read(authStateProvider.notifier);
-          await _withSessionRefresh(
-            () => auth.api.updateSafeFolder(
-              id: primaryId,
-              encryptedMetadata: _encryptSafeFolderMetadata(clean, safeKey),
-            ),
-          );
-        } catch (e) {
-          debugPrint('Vault+ folder rename failed: $e');
-          state = state.copyWith(lastError: 'safe_folder_sync_failed');
-          return false;
-        }
-        _safeFolderIdsByKey
-          ..remove(oldKey)
-          ..[safeFolderNameKey(clean)] = primaryId;
-      }
+    final before = _captureMetadataSnapshot();
+    final oldKey = safeFolderNameKey(oldName);
+    final id = _safeFolderIdsByKey.remove(oldKey) ?? _newSafeFolderId();
+    _safeFolderIdsByKey[safeFolderNameKey(clean)] = id;
+    final aliases = _safeFolderAliasIdsByKey.remove(oldKey);
+    if (aliases != null) {
+      _safeFolderAliasIdsByKey[safeFolderNameKey(clean)] = aliases;
     }
     _knownFolders
       ..remove(oldName)
@@ -10029,6 +10815,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         serverNames: [
           for (final f in state.folders)
             if (f == oldName) clean else f,
+          if (!state.folders.contains(oldName)) clean,
         ],
       ),
       documents: [
@@ -10040,24 +10827,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           : state.selectedFolder,
       clearError: true,
     );
-    var allOk = true;
-    for (final doc in affected) {
-      final ok = await _syncSafeDocumentMetadata(doc.copyWith(folderId: clean));
-      if (!ok) {
-        allOk = false;
-        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
-      }
-    }
-    if (!allOk) {
-      _knownFolders.addAll([oldName, clean]);
-      state = state.copyWith(
-        folders: mergeSafeFolderNames(
-          serverNames: state.folders,
-          knownNames: [oldName, clean],
-        ),
-      );
-    }
-    return allOk;
+    return _queueMetadataMutation(before);
   }
 
   /// Deletes a folder. Contained documents are NOT deleted: they
@@ -10066,27 +10836,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// server folder entity deleted. Partial failure restores the
   /// folder locally (and the selection) and sets lastError, so the
   /// user can retry; documents already unfiled stay unfiled.
+
   Future<bool> deleteFolder(String name) async {
     final key = safeFolderNameKey(name);
     final wasSelected = state.selectedFolder == name;
-    if (_isRemoteSafe) {
-      if (_failIfRemoteSessionExpired()) return false;
-      if (_safeKeyB64 == null) {
-        state = state.copyWith(lastError: 'safe_locked');
-        return false;
-      }
-      // Know the entity id before changing anything; fail closed
-      // offline instead of unfiling documents and leaving the
-      // folder to reappear on the next sync.
-      if (!_safeFolderIdsByKey.containsKey(key) &&
-          !await _refreshSafeFolderIds()) {
-        return false;
-      }
-    }
-    final affected = [
-      for (final d in state.documents)
-        if (d.folderId == name) d,
-    ];
+    final before = _captureMetadataSnapshot();
+    _safeFolderIdsByKey.remove(key);
+    _safeFolderAliasIdsByKey.remove(key);
     _knownFolders.remove(name);
     state = state.copyWith(
       folders: state.folders.where((f) => f != name).toList(growable: false),
@@ -10095,36 +10851,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           d.folderId == name ? d.copyWith(clearFolder: true) : d,
       ],
       clearFolder: wasSelected,
+      clearError: true,
     );
-    var allOk = true;
-    for (final doc in affected) {
-      final ok = await _syncSafeDocumentMetadata(
-        doc.copyWith(clearFolder: true),
-      );
-      if (!ok) {
-        allOk = false;
-        if (_docById(doc.id) != null) _replaceLocalDoc(doc);
-      }
-    }
-    if (allOk && _isRemoteSafe) {
-      allOk = await _deleteSafeFolderEntities(key);
-    }
-    if (!allOk) {
-      _knownFolders.add(name);
-      state = state.copyWith(
-        folders: mergeSafeFolderNames(
-          serverNames: state.folders,
-          knownNames: [name],
-        ),
-        selectedFolder: wasSelected ? name : state.selectedFolder,
-      );
-      return false;
-    }
-    state = state.copyWith(clearError: true);
-    return true;
+    return _queueMetadataMutation(before);
   }
 
   void deleteDocument(String id) {
+    final removedDoc = _docById(id);
+    if (removedDoc != null) {
+      unawaited(_noteSafeDocumentServerState(removedDoc, present: false));
+    }
     unawaited(() async {
       await _loadOfflineMarks();
       _offlineMarkedHashes.remove(_offlineHash(id));

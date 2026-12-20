@@ -53,6 +53,7 @@ Future<void> showNewItemPickerSheet(BuildContext context) {
   final ov = context.ov;
   return ovShowModalBottomSheet<void>(
     context: context,
+    innerCard: false,
     isScrollControlled: true,
     useSafeArea: false,
     constraints: const BoxConstraints(maxWidth: double.infinity),

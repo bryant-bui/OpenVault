@@ -635,7 +635,10 @@ class ItemDetailScreen extends ConsumerStatefulWidget {
 
 class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   final Set<String> _revealedKeys = {};
-  final Set<int> _usedRecoveryIndexes = {};
+  // Recovery-code used state is persisted encrypted on the item as
+  // `_ov_recovery_used` (indexes only, never the codes themselves)
+  // and synced in the background via the optimistic save queue.
+  final Map<int, int> _recoveryReactivateTaps = {};
   bool _showQrForMembership = false;
 
   void _toggleReveal(String key) {
@@ -1131,6 +1134,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(OvRadius.xl),
                           child: _buildRecoveryCodesCard(
+                            item,
                             _extractRecoveryCodes(item),
                             ov,
                             l10n,
@@ -1140,32 +1144,44 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       ),
                     ],
 
-                    // Footer timestamps
-                    const SizedBox(height: OvSpacing.gutterLg),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: OvSpacing.gutterXs,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Symbols.history,
-                            size: 14,
-                            color: ov.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: OvSpacing.gutterXs),
-                          Expanded(
-                            child: Text(
-                              _formatTimestamp(item.revisionDate, l10n),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: textTheme.bodySmall?.copyWith(
-                                color: ov.onSurfaceVariant,
-                              ),
+                    const SizedBox(height: OvSpacing.gutterXs),
+                  ],
+                ),
+              ),
+              // Metadata dates pinned centered near the bottom edge,
+              // outside the scroll view so notes/content never
+              // overlap them.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterSm,
+                  OvSpacing.pageMargin,
+                  OvSpacing.gutterMd,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Symbols.history,
+                          size: 14,
+                          color: ov.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterXs),
+                        Flexible(
+                          child: Text(
+                            _formatTimestamp(item.revisionDate, l10n),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                     if (item.kind == VaultItemKind.login &&
                         _formatDateValue(
@@ -1174,34 +1190,30 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             ) !=
                             null) ...[
                       const SizedBox(height: OvSpacing.gutterXs),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterXs,
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Symbols.calendar_today,
-                              size: 14,
-                              color: ov.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: OvSpacing.gutterXs),
-                            Expanded(
-                              child: Text(
-                                '${l10n.itemCreated}: '
-                                '${_formatDateValue(item.rawEncryptedJson?['creationDate']?.toString())}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: ov.onSurfaceVariant,
-                                ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Symbols.calendar_today,
+                            size: 14,
+                            color: ov.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: OvSpacing.gutterXs),
+                          Flexible(
+                            child: Text(
+                              '${l10n.itemCreated}: '
+                              '${_formatDateValue(item.rawEncryptedJson?['creationDate']?.toString())}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: textTheme.bodySmall?.copyWith(
+                                color: ov.onSurfaceVariant,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ],
-                    const SizedBox(height: OvSpacing.gutterXs),
                   ],
                 ),
               ),
@@ -2085,17 +2097,52 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         .toList(growable: false);
   }
 
+  Set<int> _usedRecoveryIndexes(VaultItem item, int count) {
+    final raw = item.fieldValue('_ov_recovery_used') ?? '';
+    return raw
+        .split(',')
+        .map((e) => int.tryParse(e.trim()))
+        .whereType<int>()
+        .where((i) => i >= 0 && i < count)
+        .toSet();
+  }
+
+  void _persistRecoveryUsed(VaultItem item, Set<int> used) {
+    final fields = [
+      for (final cf in item.customFields)
+        if (cf.name != '_ov_recovery_used') cf,
+      if (used.isNotEmpty)
+        VaultCustomField(
+          name: '_ov_recovery_used',
+          value: (used.toList()..sort()).join(','),
+          type: 1,
+        ),
+    ];
+    ref
+        .read(vaultStateProvider.notifier)
+        .saveItemOptimistic(item.copyWith(customFields: fields));
+  }
+
   Widget _buildRecoveryCodesCard(
+    VaultItem item,
     List<String> codes,
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
     TextTheme textTheme,
   ) {
-    final remaining = codes.length - _usedRecoveryIndexes.length;
-    // Inside the flat detail card: no nested glass/border/gradient.
+    final used = _usedRecoveryIndexes(item, codes.length);
+    final remaining = codes.length - used.length;
+    final revealed = _revealedKeys.contains('recovery_codes');
     return Column(
       children: [
-        Padding(
+        // Tinted header band behind the title row.
+        Container(
+          decoration: BoxDecoration(
+            color: ov.warningSoft,
+            borderRadius: const BorderRadius.vertical(
+              top: Radius.circular(OvRadius.xl),
+            ),
+          ),
           padding: const EdgeInsets.fromLTRB(
             OvSpacing.gutterLg,
             OvSpacing.gutterSm,
@@ -2133,32 +2180,16 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   ],
                 ),
               ),
-              InkWell(
-                onTap: () => _copy(l10n.itemRecoveryCodes, codes.join('\n')),
-                borderRadius: BorderRadius.circular(OvRadius.full),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterMd,
-                    vertical: OvSpacing.gutterXs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ov.surfaceContainerLow,
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Symbols.content_copy, size: 14, color: ov.primary),
-                      const SizedBox(width: OvSpacing.gutterXs),
-                      Text(
-                        l10n.itemCopy,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.primary,
-                        ),
-                      ),
-                    ],
-                  ),
+              IconButton(
+                tooltip: revealed
+                    ? l10n.itemHideContent
+                    : l10n.itemRevealContent,
+                icon: Icon(
+                  revealed ? Symbols.visibility_off : Symbols.visibility,
+                  size: 20,
+                  color: ov.onSurfaceVariant,
                 ),
+                onPressed: () => _toggleReveal('recovery_codes'),
               ),
             ],
           ),
@@ -2173,18 +2204,26 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   children: [
                     Expanded(
                       child: _buildRecoveryCodeCell(
+                        item: item,
                         index: r,
                         code: codes[r],
+                        used: used,
+                        revealed: revealed,
                         ov: ov,
+                        l10n: l10n,
                         hasRightBorder: true,
                       ),
                     ),
                     Expanded(
                       child: r + 1 < codes.length
                           ? _buildRecoveryCodeCell(
+                              item: item,
                               index: r + 1,
                               code: codes[r + 1],
+                              used: used,
+                              revealed: revealed,
                               ov: ov,
+                              l10n: l10n,
                               hasRightBorder: false,
                             )
                           : const SizedBox(),
@@ -2199,57 +2238,79 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   }
 
   Widget _buildRecoveryCodeCell({
+    required VaultItem item,
     required int index,
     required String code,
+    required Set<int> used,
+    required bool revealed,
     required OpenVaultThemeTokens ov,
+    required AppLocalizations l10n,
     required bool hasRightBorder,
   }) {
-    final used = _usedRecoveryIndexes.contains(index);
+    final isUsed = used.contains(index);
     return InkWell(
-      onTap: () => setState(() {
-        if (used) {
-          _usedRecoveryIndexes.remove(index);
-        } else {
-          _usedRecoveryIndexes.add(index);
+      onTap: () {
+        if (!isUsed) {
+          // Tap copies this exact code, then marks it used.
+          _recoveryReactivateTaps.clear();
+          _copy(l10n.itemRecoveryCodes, code);
+          _persistRecoveryUsed(item, {...used, index});
+          return;
         }
-      }),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
-          vertical: OvSpacing.gutterSm,
-        ),
-        decoration: BoxDecoration(
-          border: Border(
-            right: hasRightBorder
-                ? BorderSide(color: ov.outlineVariant.withValues(alpha: 0.30))
-                : BorderSide.none,
-            bottom: BorderSide(
-              color: ov.outlineVariant.withValues(alpha: 0.30),
-            ),
+        // Used cells are inert except: 5 taps reactivates.
+        final taps = (_recoveryReactivateTaps[index] ?? 0) + 1;
+        _recoveryReactivateTaps
+          ..clear()
+          ..[index] = taps;
+        if (taps >= 5) {
+          _recoveryReactivateTaps.clear();
+          _persistRecoveryUsed(item, {...used}..remove(index));
+          ovHapticSelection();
+        }
+      },
+      child: Opacity(
+        opacity: isUsed ? 0.45 : 1,
+        child: Container(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterSm,
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              (index + 1).toString().padLeft(2, '0'),
-              style: OpenVaultTheme.monoStyle(
-                fontSize: 11,
-                color: ov.onSurfaceVariant,
+          decoration: BoxDecoration(
+            border: Border(
+              right: hasRightBorder
+                  ? BorderSide(color: ov.outlineVariant.withValues(alpha: 0.30))
+                  : BorderSide.none,
+              bottom: BorderSide(
+                color: ov.outlineVariant.withValues(alpha: 0.30),
               ),
             ),
-            Text(
-              code,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: OpenVaultTheme.monoStyle(
-                fontSize: 13,
-                color: used ? ov.onSurfaceVariant : ov.onSurface,
-              ).copyWith(decoration: used ? TextDecoration.lineThrough : null),
-            ),
-          ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                (index + 1).toString().padLeft(2, '0'),
+                style: OpenVaultTheme.monoStyle(
+                  fontSize: 11,
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+              Text(
+                revealed ? code : '••••••••',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style:
+                    OpenVaultTheme.monoStyle(
+                      fontSize: 13,
+                      color: isUsed ? ov.onSurfaceVariant : ov.onSurface,
+                    ).copyWith(
+                      decoration: isUsed ? TextDecoration.lineThrough : null,
+                    ),
+              ),
+            ],
+          ),
         ),
       ),
     );

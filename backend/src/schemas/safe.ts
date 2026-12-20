@@ -124,7 +124,24 @@ export const safeSettingsPatchSchema = z.object({
   autoLockMinutes: z.number().int().min(1).max(15),
 });
 
+/**
+ * Optimistic-concurrency guard (offline outbox sync): when the client
+ * sends a non-empty expectedRevisionDate, the update only applies if the
+ * stored revision_date still matches; otherwise the server answers 409
+ * with the current revision + encrypted metadata so the client can
+ * rebase. Absent/null/empty = legacy unconditional update, EXCEPT for
+ * preferences where ''/null explicitly means "expect no row yet".
+ */
+export const expectedRevisionDateSchema = z
+  .string()
+  .max(64)
+  .nullable()
+  .optional();
+
 export const safeItemCreateSchema = z.object({
+  // Optional client-generated id: makes create retries idempotent
+  // (same id + same owner + same payload returns the existing item).
+  id: z.string().uuid().nullable().optional(),
   category: safeCategorySchema.default("other"),
   encryptedMetadata: cipherStringSchema,
   favorite: z.boolean().optional().default(false),
@@ -134,6 +151,7 @@ export const safeItemUpdateSchema = z.object({
   category: safeCategorySchema.optional(),
   encryptedMetadata: cipherStringSchema.optional(),
   favorite: z.boolean().optional(),
+  expectedRevisionDate: expectedRevisionDateSchema,
 });
 
 /**
@@ -151,6 +169,7 @@ export const safeFolderCreateSchema = z.object({
 
 export const safeFolderUpdateSchema = z.object({
   encryptedMetadata: safeFolderMetadataSchema,
+  expectedRevisionDate: expectedRevisionDateSchema,
 });
 
 /** Vault+ label entity: same encrypted-metadata model as folders. */
@@ -160,6 +179,7 @@ export const safeLabelUpdateSchema = safeFolderUpdateSchema;
 /** Vault+ filter preferences: one encrypted blob per user. */
 export const safePreferencesUpdateSchema = z.object({
   encryptedMetadata: cipherStringSchema.max(16384),
+  expectedRevisionDate: expectedRevisionDateSchema,
 });
 
 /** Replace only the Vault+ recovery-key wrapping (master-password re-auth). */

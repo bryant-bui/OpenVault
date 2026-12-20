@@ -1,9 +1,11 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../platform/native_android_bridge.dart';
+import '../theme/ov_theme.dart';
 
 /// Shared motion tokens + helpers for OpenVault.
 ///
@@ -125,7 +127,9 @@ abstract final class OvPageTransition {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return OvSheetUnderlayEffect(child: child);
+    }
     final curved = CurvedAnimation(parent: animation, curve: curve);
     return FadeTransition(
       opacity: curved,
@@ -136,7 +140,7 @@ abstract final class OvPageTransition {
         ).animate(curved),
         child: ScaleTransition(
           scale: Tween<double>(begin: scaleBegin, end: 1).animate(curved),
-          child: child,
+          child: OvSheetUnderlayEffect(child: child),
         ),
       ),
     );
@@ -150,10 +154,12 @@ abstract final class OvPageTransition {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return OvSheetUnderlayEffect(child: child);
+    }
     return FadeTransition(
       opacity: CurvedAnimation(parent: animation, curve: curve),
-      child: child,
+      child: OvSheetUnderlayEffect(child: child),
     );
   }
 
@@ -165,13 +171,15 @@ abstract final class OvPageTransition {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return OvSheetUnderlayEffect(child: child);
+    }
     final curved = CurvedAnimation(parent: animation, curve: curve);
     return FadeTransition(
       opacity: curved,
       child: ScaleTransition(
         scale: Tween<double>(begin: 0.995, end: 1).animate(curved),
-        child: child,
+        child: OvSheetUnderlayEffect(child: child),
       ),
     );
   }
@@ -426,6 +434,159 @@ AnimationStyle _ovDialogAnimationStyle(BuildContext context) =>
         reverseCurve: Curves.easeInCubic,
       );
 
+/// Presentation progress (0..1) of the topmost modal bottom sheet,
+/// driven by the sheet route's own animation so open, drag and
+/// dismiss all move the underlay in sync.
+final ValueNotifier<double> ovSheetPresentationProgress = ValueNotifier<double>(
+  0,
+);
+
+final Map<Object, double> _ovSheetProgressByRoute = <Object, double>{};
+
+void _ovPublishSheetProgress() {
+  var top = 0.0;
+  for (final value in _ovSheetProgressByRoute.values) {
+    if (value > top) top = value;
+  }
+  if ((ovSheetPresentationProgress.value - top).abs() > 0.0005) {
+    ovSheetPresentationProgress.value = top;
+  }
+}
+
+/// Reports this sheet route's animation value into
+/// [ovSheetPresentationProgress]. Nested sheets stack by max value.
+class _OvSheetProgressReporter extends StatefulWidget {
+  const _OvSheetProgressReporter({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_OvSheetProgressReporter> createState() =>
+      _OvSheetProgressReporterState();
+}
+
+class _OvSheetProgressReporterState extends State<_OvSheetProgressReporter> {
+  final Object _token = Object();
+  Animation<double>? _animation;
+
+  void _onTick() {
+    _ovSheetProgressByRoute[_token] = (_animation?.value ?? 0).clamp(0.0, 1.0);
+    _ovPublishSheetProgress();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = ModalRoute.of(context)?.animation;
+    if (!identical(next, _animation)) {
+      _animation?.removeListener(_onTick);
+      _animation = next;
+      _animation?.addListener(_onTick);
+      _onTick();
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation?.removeListener(_onTick);
+    _ovSheetProgressByRoute.remove(_token);
+    _ovPublishSheetProgress();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// Underlying-page effect while a bottom sheet is presented: the page
+/// scales down slightly, blurs and dims; reversing the sheet (close
+/// or drag) reverses it smoothly. Reduce-motion disables it (the
+/// sheet barrier still dims). The child is passed through untouched
+/// so page state/scroll/nav are never rebuilt by the effect.
+class OvSheetUnderlayEffect extends StatelessWidget {
+  const OvSheetUnderlayEffect({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return ValueListenableBuilder<double>(
+      valueListenable: ovSheetPresentationProgress,
+      child: RepaintBoundary(child: child),
+      builder: (context, progress, child) {
+        final t = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0));
+        if (t <= 0.001) return child!;
+        final scale = 1 - 0.045 * t;
+        return ColoredBox(
+          color: Colors.black,
+          child: Transform.translate(
+            offset: Offset(0, 10 * t),
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.topCenter,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(28 * t),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(
+                        sigmaX: 5 * t,
+                        sigmaY: 5 * t,
+                        tileMode: TileMode.clamp,
+                      ),
+                      child: child,
+                    ),
+                    IgnorePointer(
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: 0.22 * t),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Inner rounded surface inside a flush bottom sheet: the sheet stays
+/// flush to the bottom/edges, the content sits in this card.
+class OvSheetInnerCard extends StatelessWidget {
+  const OvSheetInnerCard({
+    super.key,
+    required this.child,
+    this.margin = const EdgeInsets.fromLTRB(12, 10, 12, 12),
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Widget child;
+  final EdgeInsets margin;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Padding(
+      padding: margin,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: ov.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Padding(padding: padding, child: child),
+        ),
+      ),
+    );
+  }
+}
+
 /// [showModalBottomSheet] with the shared OpenVault entrance.
 /// Sheet shape/flush edges still come from the app theme (or [shape]).
 Future<T?> ovShowModalBottomSheet<T>({
@@ -445,10 +606,15 @@ Future<T?> ovShowModalBottomSheet<T>({
   bool useRootNavigator = false,
   RouteSettings? routeSettings,
   Offset? anchorPoint,
+  bool innerCard = true,
 }) {
   return showModalBottomSheet<T>(
     context: context,
-    builder: builder,
+    builder: (sheetContext) {
+      Widget content = builder(sheetContext);
+      if (innerCard) content = OvSheetInnerCard(child: content);
+      return _OvSheetProgressReporter(child: content);
+    },
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
     isDismissible: isDismissible,

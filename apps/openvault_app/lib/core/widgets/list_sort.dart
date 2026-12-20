@@ -1,3 +1,5 @@
+import 'ov_animations.dart';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -455,7 +457,7 @@ Future<void> showOvSortSheet(
   bool includeRelevance = false,
 }) async {
   final ov = context.ov;
-  await showModalBottomSheet<void>(
+  await ovShowModalBottomSheet<void>(
     context: context,
     backgroundColor: ov.surfaceContainerLowest,
     shape: const RoundedRectangleBorder(

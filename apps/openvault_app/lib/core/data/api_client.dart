@@ -798,16 +798,27 @@ class OpenVaultApiClient {
   Future<Map<String, dynamic>> updateSafeFolder({
     required String id,
     required String encryptedMetadata,
+    String? expectedRevisionDate,
   }) {
     return _requestJson(
       'PUT',
       '/api/openvault/safe/folders/$id',
-      body: {'encryptedMetadata': encryptedMetadata},
+      body: {
+        'encryptedMetadata': encryptedMetadata,
+        'expectedRevisionDate': ?expectedRevisionDate,
+      },
     );
   }
 
-  Future<void> deleteSafeFolder(String id) async {
-    await _requestJson('DELETE', '/api/openvault/safe/folders/$id');
+  Future<void> deleteSafeFolder(
+    String id, {
+    String? expectedRevisionDate,
+  }) async {
+    await _requestJson(
+      'DELETE',
+      '/api/openvault/safe/folders/$id',
+      extraHeaders: {'x-expected-revision-date': ?expectedRevisionDate},
+    );
   }
 
   /// Vault+ label entities (`/api/openvault/safe/labels`): same
@@ -833,16 +844,27 @@ class OpenVaultApiClient {
   Future<Map<String, dynamic>> updateSafeLabel({
     required String id,
     required String encryptedMetadata,
+    String? expectedRevisionDate,
   }) {
     return _requestJson(
       'PUT',
       '/api/openvault/safe/labels/$id',
-      body: {'encryptedMetadata': encryptedMetadata},
+      body: {
+        'encryptedMetadata': encryptedMetadata,
+        'expectedRevisionDate': ?expectedRevisionDate,
+      },
     );
   }
 
-  Future<void> deleteSafeLabel(String id) async {
-    await _requestJson('DELETE', '/api/openvault/safe/labels/$id');
+  Future<void> deleteSafeLabel(
+    String id, {
+    String? expectedRevisionDate,
+  }) async {
+    await _requestJson(
+      'DELETE',
+      '/api/openvault/safe/labels/$id',
+      extraHeaders: {'x-expected-revision-date': ?expectedRevisionDate},
+    );
   }
 
   /// Vault+ filter preferences: one encrypted blob per user.
@@ -852,15 +874,22 @@ class OpenVaultApiClient {
     return prefs is Map<String, dynamic> ? prefs : null;
   }
 
-  Future<void> updateSafePreferences(String encryptedMetadata) async {
-    await _requestJson(
+  Future<Map<String, dynamic>> updateSafePreferences(
+    String encryptedMetadata, {
+    String? expectedRevisionDate,
+  }) {
+    return _requestJson(
       'PUT',
       '/api/openvault/safe/preferences',
-      body: {'encryptedMetadata': encryptedMetadata},
+      body: {
+        'encryptedMetadata': encryptedMetadata,
+        'expectedRevisionDate': ?expectedRevisionDate,
+      },
     );
   }
 
   Future<Map<String, dynamic>> createSafeItem({
+    String? id,
     required String category,
     required String encryptedMetadata,
     bool favorite = false,
@@ -869,6 +898,7 @@ class OpenVaultApiClient {
       'POST',
       '/api/openvault/safe/items',
       body: {
+        'id': ?id,
         'category': category,
         'encryptedMetadata': encryptedMetadata,
         'favorite': favorite,
@@ -878,13 +908,15 @@ class OpenVaultApiClient {
 
   Future<Map<String, dynamic>> uploadSafeItemBlob(
     String id,
-    Uint8List ovsfBytes,
-  ) async {
+    Uint8List ovsfBytes, {
+    String? expectedRevisionDate,
+  }) async {
     final uri = Uri.parse('$_baseUrl/api/openvault/safe/items/$id/blob');
     final request = http.Request('PUT', uri);
     request.headers.addAll({
       'Content-Type': 'application/octet-stream',
       'Accept': 'application/json',
+      'x-expected-revision-date': ?expectedRevisionDate,
       if (_accessToken != null && _accessToken!.isNotEmpty)
         'Authorization': 'Bearer $_accessToken',
     });
@@ -931,6 +963,7 @@ class OpenVaultApiClient {
     required String category,
     required String encryptedMetadata,
     required bool favorite,
+    String? expectedRevisionDate,
   }) {
     return _requestJson(
       'PUT',
@@ -939,6 +972,7 @@ class OpenVaultApiClient {
         'category': category,
         'encryptedMetadata': encryptedMetadata,
         'favorite': favorite,
+        'expectedRevisionDate': ?expectedRevisionDate,
       },
     );
   }

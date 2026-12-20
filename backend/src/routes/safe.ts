@@ -123,6 +123,29 @@ function d1ChangesOf(result: unknown): number {
   return typeof changes === "number" ? changes : 0;
 }
 
+/** Non-empty expected revision = conditional write; absent/null/'' = legacy. */
+function expectedRevisionOf(value: string | null | undefined): string | null {
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+/**
+ * 409 body for a stale expected revision. Carries the current
+ * revisionDate + encrypted metadata (CipherString only — the server
+ * never holds plaintext) so the client outbox can rebase and retry.
+ */
+function revisionConflictBody(row: {
+  revision_date: string;
+  encrypted_metadata: string;
+}) {
+  return {
+    error: "sync_conflict",
+    message: "Modified on another device",
+    revisionDate: row.revision_date,
+    serverRevisionDate: row.revision_date,
+    encryptedMetadata: row.encrypted_metadata,
+  };
+}
+
 /**
  * Atomically records ONE failed Vault+ PIN attempt (follow-up H-BE-4 /
  * M-BE-8). A single conditional UPDATE increments the counter and derives
@@ -228,6 +251,17 @@ export interface SafeUploadFinalizeInput {
   sha256?: string;
   /** R2 thumb key (thumbnail uploads only). */
   r2ThumbKey?: string;
+  /**
+   * Versioned R2 blob key (blob uploads with an expected revision
+   * only): the DB row switches to this key atomically with the
+   * revision check, so a conflict never overwrites the live object.
+   */
+  r2BlobKey?: string;
+  /**
+   * Optimistic-concurrency guard (blob uploads only): finalize only
+   * if the stored revision_date still equals this value.
+   */
+  expectedRevisionDate?: string;
   maxBytes: number;
   nowIso: string;
 }
@@ -251,20 +285,25 @@ export async function tryFinalizeSafeUpload(
     res = await db
       .prepare(
         `UPDATE personal_safe_items
-         SET status = 'ready', blob_size_bytes = ?, blob_sha256 = ?, revision_date = ?, updated_at = ?
+         SET status = 'ready', r2_blob_key = COALESCE(?, r2_blob_key),
+             blob_size_bytes = ?, blob_sha256 = ?, revision_date = ?, updated_at = ?
          WHERE id = ? AND user_id = ?
+           AND (? IS NULL OR revision_date = ?)
            AND (SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0)
                 FROM personal_safe_items WHERE user_id = ? AND deleted_at IS NULL)
              - CASE WHEN status = 'ready' THEN blob_size_bytes ELSE 0 END
              + ? <= ?`,
       )
       .bind(
+        input.r2BlobKey ?? null,
         input.newSizeBytes,
         input.sha256 ?? null,
         input.nowIso,
         input.nowIso,
         input.itemId,
         input.userId,
+        input.expectedRevisionDate ?? null,
+        input.expectedRevisionDate ?? null,
         input.userId,
         input.newSizeBytes,
         input.maxBytes,
@@ -476,6 +515,15 @@ async function readBoundedOvsfBody(
   return { ok: true, bytes: combined, sha256 };
 }
 
+/**
+ * Vault+ trash / stale-pending prune (daily cron 03:00 UTC).
+ * Boundary semantics: a trashed item is pruned only when
+ * deleted_at < now - retention (strictly older than the retention
+ * window, default 30 days). An item deleted exactly 30 days ago is
+ * RETAINED until the next run after that instant; likewise stale
+ * pending uploads use created_at < now - 24h. Ready, non-deleted
+ * (including restored) items are never touched by either rule.
+ */
 export async function pruneExpiredSafeItems(
   env: AppEnv,
   now = new Date(),
@@ -1639,11 +1687,29 @@ safeRoutes.put("/api/openvault/safe/folders/:id", async (c) => {
   }
 
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    "UPDATE personal_safe_folders SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-  )
-    .bind(parsed.data.encryptedMetadata, now, now, folderId, user.id)
-    .run();
+  const expectedRevision = expectedRevisionOf(parsed.data.expectedRevisionDate);
+  const updated = expectedRevision
+    ? await c.env.DB.prepare(
+        "UPDATE personal_safe_folders SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ? AND revision_date = ?",
+      )
+        .bind(parsed.data.encryptedMetadata, now, now, folderId, user.id, expectedRevision)
+        .run()
+    : await c.env.DB.prepare(
+        "UPDATE personal_safe_folders SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+      )
+        .bind(parsed.data.encryptedMetadata, now, now, folderId, user.id)
+        .run();
+  if (expectedRevision && d1ChangesOf(updated) === 0) {
+    const latest = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_folders WHERE id = ? AND user_id = ?",
+    )
+      .bind(folderId, user.id)
+      .first<SafeFolderRow>();
+    if (!latest) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json(revisionConflictBody(latest), 409);
+  }
 
   return c.json(
     serializeSafeFolder({
@@ -1658,6 +1724,31 @@ safeRoutes.put("/api/openvault/safe/folders/:id", async (c) => {
 safeRoutes.delete("/api/openvault/safe/folders/:id", async (c) => {
   const user = c.get("user");
   const folderId = c.req.param("id");
+  // Conditional delete: a non-empty x-expected-revision-date header
+  // only deletes if the revision still matches (409 if it moved);
+  // an absent row keeps the plain 404 the client treats as success.
+  const expectedRevision = expectedRevisionOf(
+    c.req.header("x-expected-revision-date"),
+  );
+  if (expectedRevision) {
+    const conditional = await c.env.DB.prepare(
+      "DELETE FROM personal_safe_folders WHERE id = ? AND user_id = ? AND revision_date = ?",
+    )
+      .bind(folderId, user.id, expectedRevision)
+      .run();
+    if (d1ChangesOf(conditional) > 0) {
+      return c.body(null, 204);
+    }
+    const latest = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_folders WHERE id = ? AND user_id = ?",
+    )
+      .bind(folderId, user.id)
+      .first<SafeFolderRow>();
+    if (!latest) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json(revisionConflictBody(latest), 409);
+  }
   // Deleting a folder never touches documents: clients unfile the
   // contained documents (encrypted metadata update) before this call.
   const result = await c.env.DB.prepare(
@@ -1802,11 +1893,29 @@ safeRoutes.put("/api/openvault/safe/labels/:id", async (c) => {
   }
 
   const now = new Date().toISOString();
-  await c.env.DB.prepare(
-    "UPDATE personal_safe_labels SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-  )
-    .bind(parsed.data.encryptedMetadata, now, now, labelId, user.id)
-    .run();
+  const expectedRevision = expectedRevisionOf(parsed.data.expectedRevisionDate);
+  const updated = expectedRevision
+    ? await c.env.DB.prepare(
+        "UPDATE personal_safe_labels SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ? AND revision_date = ?",
+      )
+        .bind(parsed.data.encryptedMetadata, now, now, labelId, user.id, expectedRevision)
+        .run()
+    : await c.env.DB.prepare(
+        "UPDATE personal_safe_labels SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+      )
+        .bind(parsed.data.encryptedMetadata, now, now, labelId, user.id)
+        .run();
+  if (expectedRevision && d1ChangesOf(updated) === 0) {
+    const latest = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_labels WHERE id = ? AND user_id = ?",
+    )
+      .bind(labelId, user.id)
+      .first<SafeFolderRow>();
+    if (!latest) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json(revisionConflictBody(latest), 409);
+  }
 
   return c.json(
     serializeSafeLabel({
@@ -1821,6 +1930,31 @@ safeRoutes.put("/api/openvault/safe/labels/:id", async (c) => {
 safeRoutes.delete("/api/openvault/safe/labels/:id", async (c) => {
   const user = c.get("user");
   const labelId = c.req.param("id");
+  // Conditional delete: a non-empty x-expected-revision-date header
+  // only deletes if the revision still matches (409 if it moved);
+  // an absent row keeps the plain 404 the client treats as success.
+  const expectedRevision = expectedRevisionOf(
+    c.req.header("x-expected-revision-date"),
+  );
+  if (expectedRevision) {
+    const conditional = await c.env.DB.prepare(
+      "DELETE FROM personal_safe_labels WHERE id = ? AND user_id = ? AND revision_date = ?",
+    )
+      .bind(labelId, user.id, expectedRevision)
+      .run();
+    if (d1ChangesOf(conditional) > 0) {
+      return c.body(null, 204);
+    }
+    const latest = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_labels WHERE id = ? AND user_id = ?",
+    )
+      .bind(labelId, user.id)
+      .first<SafeFolderRow>();
+    if (!latest) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json(revisionConflictBody(latest), 409);
+  }
   // Deleting a label never touches documents: clients remove the
   // assignment from document metadata before this call.
   const result = await c.env.DB.prepare(
@@ -1879,6 +2013,60 @@ safeRoutes.put("/api/openvault/safe/preferences", async (c) => {
     );
   }
   const now = new Date().toISOString();
+  // Conditional write when the client sends expectedRevisionDate:
+  // ''/null means "I believe no row exists yet" (insert only if
+  // absent), a non-empty value must match the stored revision.
+  // Absent field = legacy unconditional upsert.
+  if (parsed.data.expectedRevisionDate !== undefined) {
+    const expectedRevision = expectedRevisionOf(
+      parsed.data.expectedRevisionDate,
+    );
+    if (expectedRevision === null) {
+      const inserted = await c.env.DB.prepare(
+        `INSERT INTO personal_safe_preferences (
+           user_id, encrypted_metadata, revision_date, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO NOTHING`,
+      )
+        .bind(user.id, parsed.data.encryptedMetadata, now, now, now)
+        .run();
+      if (d1ChangesOf(inserted) === 0) {
+        const latest = await c.env.DB.prepare(
+          "SELECT encrypted_metadata, revision_date FROM personal_safe_preferences WHERE user_id = ?",
+        )
+          .bind(user.id)
+          .first<{ encrypted_metadata: string; revision_date: string }>();
+        if (latest) {
+          return c.json(revisionConflictBody(latest), 409);
+        }
+        return c.json(
+          { error: "sync_conflict", revisionDate: null, encryptedMetadata: null },
+          409,
+        );
+      }
+      return c.json({ ok: true, revisionDate: now });
+    }
+    const updated = await c.env.DB.prepare(
+      "UPDATE personal_safe_preferences SET encrypted_metadata = ?, revision_date = ?, updated_at = ? WHERE user_id = ? AND revision_date = ?",
+    )
+      .bind(parsed.data.encryptedMetadata, now, now, user.id, expectedRevision)
+      .run();
+    if (d1ChangesOf(updated) === 0) {
+      const latest = await c.env.DB.prepare(
+        "SELECT encrypted_metadata, revision_date FROM personal_safe_preferences WHERE user_id = ?",
+      )
+        .bind(user.id)
+        .first<{ encrypted_metadata: string; revision_date: string }>();
+      if (latest) {
+        return c.json(revisionConflictBody(latest), 409);
+      }
+      return c.json(
+        { error: "sync_conflict", revisionDate: null, encryptedMetadata: null },
+        409,
+      );
+    }
+    return c.json({ ok: true, revisionDate: now });
+  }
   await c.env.DB.prepare(
     `INSERT INTO personal_safe_preferences (
        user_id, encrypted_metadata, revision_date, created_at, updated_at
@@ -1930,30 +2118,85 @@ safeRoutes.post("/api/openvault/safe/items", async (c) => {
     );
   }
 
-  const id = crypto.randomUUID();
+  const id = parsed.data.id ?? crypto.randomUUID();
   const r2BlobKey = `safe/${user.id}/${id}.ovsf`;
   const now = new Date().toISOString();
 
-  await c.env.DB.prepare(
-    `INSERT INTO personal_safe_items (
-      id, user_id, status, category, encrypted_metadata, r2_blob_key, r2_thumb_key,
-      blob_size_bytes, thumb_size_bytes, blob_sha256, favorite, deleted_at, revision_date, created_at, updated_at
-    ) VALUES (?, ?, 'pending', ?, ?, ?, NULL, 0, 0, NULL, ?, NULL, ?, ?, ?)`,
-  )
-    .bind(
-      id,
-      user.id,
-      parsed.data.category,
-      parsed.data.encryptedMetadata,
-      r2BlobKey,
-      parsed.data.favorite ? 1 : 0,
-      now,
-      now,
-      now,
+  // Idempotent retry: the client may resend the same create (same
+  // client UUID + same encrypted metadata) when the first response
+  // was lost. Same owner + same category/metadata/favorite returns
+  // the existing item untouched — including while still 'pending',
+  // so the blob upload can proceed. A different payload, a trashed
+  // row, or another owner's id is a plain 409 (no details leak).
+  const existingForRetry = async (): Promise<
+    | { kind: "return"; row: SafeItemRow }
+    | { kind: "conflict" }
+    | { kind: "absent" }
+  > => {
+    const existing = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_items WHERE id = ?",
     )
-    .run();
+      .bind(id)
+      .first<SafeItemRow>();
+    if (!existing) return { kind: "absent" };
+    if (
+      existing.user_id !== user.id ||
+      existing.deleted_at !== null ||
+      existing.category !== parsed.data.category ||
+      existing.encrypted_metadata !== parsed.data.encryptedMetadata ||
+      existing.favorite !== (parsed.data.favorite ? 1 : 0)
+    ) {
+      return { kind: "conflict" };
+    }
+    return { kind: "return", row: existing };
+  };
 
-  return c.json({ id, revisionDate: now }, 201);
+  if (parsed.data.id) {
+    const prior = await existingForRetry();
+    if (prior.kind === "return") {
+      return c.json(
+        { id, revisionDate: prior.row.revision_date, status: prior.row.status },
+        200,
+      );
+    }
+    if (prior.kind === "conflict") {
+      return c.json({ error: "conflict" }, 409);
+    }
+  }
+
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO personal_safe_items (
+        id, user_id, status, category, encrypted_metadata, r2_blob_key, r2_thumb_key,
+        blob_size_bytes, thumb_size_bytes, blob_sha256, favorite, deleted_at, revision_date, created_at, updated_at
+      ) VALUES (?, ?, 'pending', ?, ?, ?, NULL, 0, 0, NULL, ?, NULL, ?, ?, ?)`,
+    )
+      .bind(
+        id,
+        user.id,
+        parsed.data.category,
+        parsed.data.encryptedMetadata,
+        r2BlobKey,
+        parsed.data.favorite ? 1 : 0,
+        now,
+        now,
+        now,
+      )
+      .run();
+  } catch {
+    // Lost a create race on the primary key: re-read and apply the
+    // same idempotency / conflict rules as above.
+    const raced = await existingForRetry();
+    if (raced.kind === "return") {
+      return c.json(
+        { id, revisionDate: raced.row.revision_date, status: raced.row.status },
+        200,
+      );
+    }
+    return c.json({ error: "conflict" }, 409);
+  }
+
+  return c.json({ id, revisionDate: now, status: "pending" }, 201);
 });
 
 safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
@@ -1993,7 +2236,19 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
     );
   }
 
-  await c.env.SAFE_FILES.put(row.r2_blob_key, read.bytes, {
+  // Conditional replace (quick-note edit): with an expected revision
+  // header the new bytes go to a fresh versioned R2 key first and the
+  // DB row only switches to it if the revision still matches — a
+  // conflict deletes the new object and leaves the live blob intact.
+  // Without the header the legacy in-place key is used unchanged.
+  const expectedRevision = expectedRevisionOf(
+    c.req.header("x-expected-revision-date"),
+  );
+  const uploadKey = expectedRevision
+    ? `safe/${user.id}/${itemId}.${crypto.randomUUID()}.ovsf`
+    : row.r2_blob_key;
+
+  await c.env.SAFE_FILES.put(uploadKey, read.bytes, {
     httpMetadata: {
       contentType: "application/octet-stream",
     },
@@ -2010,27 +2265,56 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
   // tryFinalizeSafeUpload is the atomic enforcement — if a concurrent
   // upload consumed the remaining quota first, it returns false and the
   // just-uploaded R2 object is removed again instead of overshooting.
+  // The same conditional UPDATE carries the expected-revision guard.
   const finalized = await tryFinalizeSafeUpload(c.env.DB, {
     itemId,
     userId: user.id,
     kind: "blob",
     newSizeBytes: read.bytes.byteLength,
     sha256: read.sha256,
+    r2BlobKey: expectedRevision ? uploadKey : undefined,
+    expectedRevisionDate: expectedRevision ?? undefined,
     maxBytes: maxSafeBytes,
     nowIso: now,
   });
   if (!finalized) {
-    await c.env.SAFE_FILES.delete(row.r2_blob_key);
+    await c.env.SAFE_FILES.delete(uploadKey);
+    if (expectedRevision) {
+      const latest = await c.env.DB.prepare(
+        "SELECT * FROM personal_safe_items WHERE id = ? AND user_id = ?",
+      )
+        .bind(itemId, user.id)
+        .first<SafeItemRow>();
+      if (!latest || latest.deleted_at !== null) {
+        return c.json({ error: "not_found" }, 404);
+      }
+      if (latest.revision_date !== expectedRevision) {
+        return c.json(
+          {
+            ...revisionConflictBody(latest),
+            category: latest.category,
+            favorite: latest.favorite === 1,
+          },
+          409,
+        );
+      }
+    }
     return c.json(
       { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
       413,
     );
   }
 
+  if (expectedRevision && row.r2_blob_key !== uploadKey) {
+    // Row now points at the versioned key; drop the superseded object.
+    await c.env.SAFE_FILES.delete(row.r2_blob_key);
+  }
+
   return c.json(
     serializeSafeItem({
       ...row,
       status: "ready",
+      r2_blob_key: uploadKey,
       blob_size_bytes: read.bytes.byteLength,
       blob_sha256: read.sha256,
       revision_date: now,
@@ -2203,11 +2487,36 @@ safeRoutes.put("/api/openvault/safe/items/:id", async (c) => {
       : existing.favorite;
   const now = new Date().toISOString();
 
-  await c.env.DB.prepare(
-    "UPDATE personal_safe_items SET category = ?, encrypted_metadata = ?, favorite = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-  )
-    .bind(nextCategory, nextMeta, nextFav, now, now, itemId, user.id)
-    .run();
+  const expectedRevision = expectedRevisionOf(parsed.data.expectedRevisionDate);
+  const updated = expectedRevision
+    ? await c.env.DB.prepare(
+        "UPDATE personal_safe_items SET category = ?, encrypted_metadata = ?, favorite = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ? AND revision_date = ?",
+      )
+        .bind(nextCategory, nextMeta, nextFav, now, now, itemId, user.id, expectedRevision)
+        .run()
+    : await c.env.DB.prepare(
+        "UPDATE personal_safe_items SET category = ?, encrypted_metadata = ?, favorite = ?, revision_date = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+      )
+        .bind(nextCategory, nextMeta, nextFav, now, now, itemId, user.id)
+        .run();
+  if (expectedRevision && d1ChangesOf(updated) === 0) {
+    const latest = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_items WHERE id = ? AND user_id = ?",
+    )
+      .bind(itemId, user.id)
+      .first<SafeItemRow>();
+    if (!latest) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    return c.json(
+      {
+        ...revisionConflictBody(latest),
+        category: latest.category,
+        favorite: latest.favorite === 1,
+      },
+      409,
+    );
+  }
 
   return c.json(
     serializeSafeItem({

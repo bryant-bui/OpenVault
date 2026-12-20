@@ -2,6 +2,120 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
+/// Pure export naming/MIME/kind logic for Vault+ save-copy, Share
+/// and Print, shared by the viewer and unit tests. The effective
+/// MIME comes from magic bytes first, so a mislabelled upload still
+/// reaches the receiving app/printer with a type it can open.
+abstract final class VaultPlusExport {
+  static const Map<String, String> _extensionByMime = {
+    'application/pdf': 'pdf',
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'image/heic': 'heic',
+    'image/heif': 'heic',
+    'application/json': 'json',
+    'text/plain': 'txt',
+  };
+
+  static String? extensionForMime(String mimeType) =>
+      _extensionByMime[mimeType.trim().toLowerCase()];
+
+  /// Print is only offered for kinds the native adapter renders;
+  /// unsupported documents can still be shared/saved as-is.
+  static bool isPrintableKind(String kind) =>
+      kind == 'pdf' || kind == 'image' || kind == 'text';
+
+  static bool _startsWith(Uint8List bytes, List<int> magic, [int at = 0]) {
+    if (bytes.length < at + magic.length) return false;
+    for (var i = 0; i < magic.length; i++) {
+      if (bytes[at + i] != magic[i]) return false;
+    }
+    return true;
+  }
+
+  static String _ascii(Uint8List bytes, int start, int end) =>
+      String.fromCharCodes(bytes.sublist(start, end));
+
+  /// Magic-byte MIME, falling back to the declared type (quick
+  /// notes are always text/plain) and finally octet-stream.
+  static String effectiveMimeType({
+    required Uint8List bytes,
+    required String declaredMimeType,
+    bool isQuickNote = false,
+  }) {
+    if (isQuickNote) return 'text/plain';
+    if (_startsWith(bytes, const [0x25, 0x50, 0x44, 0x46])) {
+      return 'application/pdf'; // %PDF
+    }
+    if (_startsWith(bytes, const [0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+    if (_startsWith(bytes, const [0x89, 0x50, 0x4E, 0x47])) {
+      return 'image/png';
+    }
+    if (_startsWith(bytes, const [0x47, 0x49, 0x46, 0x38])) {
+      return 'image/gif'; // GIF8
+    }
+    if (bytes.length >= 12 &&
+        _ascii(bytes, 0, 4) == 'RIFF' &&
+        _ascii(bytes, 8, 12) == 'WEBP') {
+      return 'image/webp';
+    }
+    if (bytes.length >= 12 && _ascii(bytes, 4, 8) == 'ftyp') {
+      const heicBrands = {'heic', 'heix', 'hevc', 'mif1', 'msf1', 'heim'};
+      if (heicBrands.contains(_ascii(bytes, 8, 12))) return 'image/heic';
+    }
+    final declared = declaredMimeType.trim().toLowerCase();
+    final valid = RegExp(
+      r'^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$',
+    ).hasMatch(declared);
+    return valid ? declared : 'application/octet-stream';
+  }
+
+  /// Safe display/save name: path separators and control characters
+  /// stripped, length capped, and the extension made to match the
+  /// effective MIME (added when missing, corrected when it names a
+  /// different known type, e.g. a PNG uploaded as .jpg).
+  static String exportFileName({
+    required String? fileName,
+    required String title,
+    required String mimeType,
+  }) {
+    final raw = (fileName ?? '').trim().isNotEmpty
+        ? fileName!.trim()
+        : title.trim();
+    var safe = raw
+        .replaceAll(RegExp(r'[\\/:*?"<>|\u0000-\u001F\u007F]'), '_')
+        .trim()
+        .replaceFirst(RegExp(r'^[. _]+'), '');
+    if (safe.isEmpty) safe = 'document';
+    final ext = extensionForMime(mimeType);
+    if (ext != null) {
+      final dot = safe.lastIndexOf('.');
+      final currentExt = dot > 0 ? safe.substring(dot + 1).toLowerCase() : '';
+      final matches =
+          currentExt == ext ||
+          (ext == 'jpg' && currentExt == 'jpeg') ||
+          (ext == 'heic' && currentExt == 'heif');
+      if (!matches) {
+        final base = dot > 0 ? safe.substring(0, dot) : safe;
+        safe = '${base.isEmpty ? 'document' : base}.$ext';
+      }
+    }
+    if (safe.length > 120) {
+      final dot = safe.lastIndexOf('.');
+      final suffix = dot > 0 && safe.length - dot <= 10
+          ? safe.substring(dot)
+          : '';
+      safe = safe.substring(0, 120 - suffix.length).trimRight() + suffix;
+      if (safe.isEmpty || safe.startsWith('.')) {
+        safe = ext == null ? 'document' : 'document.$ext';
+      }
+    }
+    return safe;
+  }
+}
+
 /// Safe MethodChannel wrapper to Android native bridges (Autofill, Passkeys,
 /// Clipboard EXTRA_IS_SENSITIVE + auto-clear, FLAG_SECURE, and 3 launcher aliases).
 abstract final class NativeAndroidBridge {
@@ -53,6 +167,65 @@ abstract final class NativeAndroidBridge {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Direct Share of a decrypted Vault+ document. Native holds the
+  /// bytes only in RAM behind a one-time token ContentProvider;
+  /// nothing is written to disk. Returns an error code or null.
+  static Future<String?> shareDocument({
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>('shareDocument', {
+        'bytes': bytes,
+        'fileName': fileName,
+        'mimeType': mimeType,
+      });
+    } on MissingPluginException {
+      return 'share_unsupported';
+    } on PlatformException catch (e) {
+      return e.code;
+    } catch (_) {
+      return 'share_failed';
+    }
+  }
+
+  /// Print via Android PrintManager. [kind] is pdf/image/text.
+  /// [fileName] is accepted for symmetry but never forwarded to
+  /// the spooler: the print job name stays generic. Returns an
+  /// error code or null.
+  static Future<String?> printDocument({
+    required Uint8List bytes,
+    required String fileName,
+    required String mimeType,
+    required String kind,
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>('printDocument', {
+        'bytes': bytes,
+        'fileName': fileName,
+        'mimeType': mimeType,
+        'kind': kind,
+      });
+    } on MissingPluginException {
+      return 'print_unsupported';
+    } on PlatformException catch (e) {
+      return e.code;
+    } catch (_) {
+      return 'print_failed';
+    }
+  }
+
+  /// Zeroes any RAM-held share export. Called on Vault+ lock and
+  /// sign-out so plaintext never outlives the unlocked session.
+  static Future<void> clearDocumentExport() async {
+    try {
+      await _channel.invokeMethod<bool>('clearDocumentExport');
+    } on MissingPluginException {
+      // Non-Android / widget tests no-op cleanly.
+    } catch (_) {}
   }
 
   static Future<void> setFlagSecure(bool enabled) async {

@@ -2330,8 +2330,8 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
     super.dispose();
   }
 
-  void _submitDelete() {
-    final ok = ref
+  Future<void> _submitDelete() async {
+    final ok = await ref
         .read(vaultPlusStateProvider.notifier)
         .resetVaultPlus(confirmPassphrase: _passCtrl.text);
     if (ok && mounted) {

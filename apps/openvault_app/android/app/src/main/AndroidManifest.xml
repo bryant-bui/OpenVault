@@ -159,6 +159,16 @@
             android:name=".security.ClipboardClearReceiver"
             android:exported="false" />
 
+        <!-- Vault+ Share: serves one decrypted document from RAM
+             behind a random-token URI. Not exported; receivers
+             read only via the per-URI grant on the share intent,
+             and only until expiry/lock clears the slot. -->
+        <provider
+            android:name=".share.ShareContentProvider"
+            android:authorities="io.openvault.app.shareprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

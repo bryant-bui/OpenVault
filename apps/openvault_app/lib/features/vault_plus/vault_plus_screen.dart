@@ -2853,6 +2853,53 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     ),
                   ],
                 ),
+                if (safe.pendingMetadataSync || safe.metadataConflict) ...[
+                  const SizedBox(height: OvSpacing.gutterMd),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterMd,
+                      vertical: OvSpacing.gutterSm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: safe.metadataConflict
+                          ? ov.errorContainer
+                          : ov.warningSoft,
+                      borderRadius: BorderRadius.circular(OvRadius.md),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          safe.metadataConflict
+                              ? Symbols.warning
+                              : Symbols.sync,
+                          size: 18,
+                          color: safe.metadataConflict ? ov.error : ov.warning,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Expanded(
+                          child: Text(
+                            safe.metadataConflict
+                                ? (vi
+                                      ? 'Thay đổi đang chờ xử lý xung đột. Bản trên máy này vẫn được giữ, chưa ghi đè máy khác.'
+                                      : 'A change is waiting on a conflict. This device\'s version is kept and has not overwritten the other device.')
+                                : (vi
+                                      ? 'Thay đổi đã lưu trên máy, đang chờ đồng bộ.'
+                                      : 'Changes are saved on this device and waiting to sync.'),
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurface,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => ref
+                              .read(vaultPlusStateProvider.notifier)
+                              .syncSafeFromServer(),
+                          child: Text(vi ? 'Thử lại' : 'Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 TweenAnimationBuilder<double>(
                   tween: Tween<double>(begin: 0, end: _searchMode ? 1 : 0),
                   duration: const Duration(milliseconds: 340),

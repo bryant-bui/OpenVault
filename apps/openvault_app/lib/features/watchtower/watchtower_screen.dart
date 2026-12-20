@@ -760,7 +760,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     final l10n = context.l10n;
     final textTheme = Theme.of(context).textTheme;
     final rows = summary.findings.where((f) => f.kind == kind).toList();
-    showModalBottomSheet<void>(
+    ovShowModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(

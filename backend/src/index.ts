@@ -88,6 +88,7 @@ app.use(
       "Bitwarden-Client-Version",
       "Device-Type",
       "Auth-Email",
+      "X-Expected-Revision-Date",
     ],
     maxAge: 86400,
   }),
@@ -169,42 +170,23 @@ app.onError((err, c) => {
   return c.json({ error: "internal_error", message: "Internal server error" }, 500);
 });
 
-async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
-  const now = new Date();
+/**
+ * Main-vault trash prune (daily cron 03:00 UTC), extracted from
+ * runMaintenanceAndBackup so the retention boundary is unit-testable.
+ * Boundary semantics: a trashed cipher is pruned only when
+ * deleted_at < now - retention (strictly older than the retention
+ * window, default 30 days) — exactly 30 days old is RETAINED until
+ * the next run after that instant. Pruned ciphers leave a
+ * deleted_entities tombstone (stamped now) for delta sync; tombstones
+ * themselves are pruned under the same strict boundary, so a fresh
+ * tombstone always survives the run that created it. Non-deleted
+ * (including restored) ciphers are never touched.
+ */
+export async function pruneExpiredVaultTrash(
+  env: AppEnv,
+  now = new Date(),
+): Promise<{ prunedVaultTrash: number; prunedTombstones: number }> {
   const nowIso = now.toISOString();
-  const staleWindowCutoff = now.getTime() - 24 * 60 * 60 * 1000;
-
-  // 1. Clean expired refresh tokens and stale rate-limit windows
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM refresh_tokens WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)").bind(
-      nowIso,
-      new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-    ),
-    env.DB.prepare("DELETE FROM auth_rate_limits WHERE window_start < ? AND locked_until < ?").bind(
-      staleWindowCutoff,
-      now.getTime(),
-    ),
-  ]);
-
-  // 1b. Prune auth audit logs by retention (M-BE-9, default 90 days).
-  // Without this, every failed login INSERTs a row that is never deleted
-  // and D1 grows unboundedly.
-  const auditRetentionDays = Math.max(
-    1,
-    parseIntOr(env.AUDIT_LOG_RETENTION_DAYS, 90),
-  );
-  const auditCutoff = new Date(
-    now.getTime() - auditRetentionDays * 24 * 60 * 60 * 1000,
-  ).toISOString();
-  const prunedAudit = await env.DB.prepare(
-    "DELETE FROM auth_audit_logs WHERE created_at < ?",
-  )
-    .bind(auditCutoff)
-    .run();
-  const prunedAuditCount =
-    (prunedAudit as unknown as { meta?: { changes?: number } }).meta?.changes ?? 0;
-
-  // 2. Prune expired Main Vault Trash (>30 days) + tombstones, and Vault+ Trash
   const vaultTrashDays = Math.max(
     1,
     parseIntOr(env.VAULT_TRASH_RETENTION_DAYS, 30),
@@ -257,6 +239,50 @@ async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
     .run();
   const prunedTombstonesCount =
     (prunedTombstonesRes as unknown as { meta?: { changes?: number } }).meta?.changes ?? 0;
+  return {
+    prunedVaultTrash: prunedVaultTrashCount,
+    prunedTombstones: prunedTombstonesCount,
+  };
+}
+
+async function runMaintenanceAndBackup(env: AppEnv): Promise<void> {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const staleWindowCutoff = now.getTime() - 24 * 60 * 60 * 1000;
+
+  // 1. Clean expired refresh tokens and stale rate-limit windows
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM refresh_tokens WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)").bind(
+      nowIso,
+      new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString(),
+    ),
+    env.DB.prepare("DELETE FROM auth_rate_limits WHERE window_start < ? AND locked_until < ?").bind(
+      staleWindowCutoff,
+      now.getTime(),
+    ),
+  ]);
+
+  // 1b. Prune auth audit logs by retention (M-BE-9, default 90 days).
+  // Without this, every failed login INSERTs a row that is never deleted
+  // and D1 grows unboundedly.
+  const auditRetentionDays = Math.max(
+    1,
+    parseIntOr(env.AUDIT_LOG_RETENTION_DAYS, 90),
+  );
+  const auditCutoff = new Date(
+    now.getTime() - auditRetentionDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const prunedAudit = await env.DB.prepare(
+    "DELETE FROM auth_audit_logs WHERE created_at < ?",
+  )
+    .bind(auditCutoff)
+    .run();
+  const prunedAuditCount =
+    (prunedAudit as unknown as { meta?: { changes?: number } }).meta?.changes ?? 0;
+
+  // 2. Prune expired Main Vault Trash (>30 days) + tombstones, and Vault+ Trash
+  const { prunedVaultTrash: prunedVaultTrashCount, prunedTombstones: prunedTombstonesCount } =
+    await pruneExpiredVaultTrash(env, now);
 
   const safePrune = await pruneExpiredSafeItems(env, now);
 

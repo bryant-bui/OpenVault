@@ -150,6 +150,11 @@ export const cipherInputSchema = z.object({
 });
 
 export const folderInputSchema = z.object({
+  // Optional client-generated id (optimistic create idempotency key,
+  // POST /api/folders only). Import also parses this schema but ignores
+  // the id and always mints fresh folder ids, so imports never collide
+  // with or claim existing folders.
+  id: z.string().uuid().nullable().optional(),
   name: cipherStringSchema,
 });
 

@@ -1164,7 +1164,8 @@ class _HeroCircleButton extends StatelessWidget {
   }
 }
 
-/// Stitch 004 basic-info row: muted label left, value right, optional copy.
+/// Basic-info row like item Detail: muted label above, value
+/// left-aligned below. No copy icon; long-press copies.
 class _AccountInfoRow extends ConsumerWidget {
   const _AccountInfoRow({
     required this.label,
@@ -1182,8 +1183,17 @@ class _AccountInfoRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ov = context.ov;
     final textTheme = Theme.of(context).textTheme;
+    final canCopy = copyValue != null && copyValue!.isNotEmpty;
     return InkWell(
       onTap: onTap,
+      onLongPress: canCopy
+          ? () async {
+              await ref
+                  .read(clipboardCountdownProvider.notifier)
+                  .copySensitive(label: label, value: copyValue!);
+              ovHapticSelection();
+            }
+          : null,
       hoverColor: ov.primary.withValues(alpha: 0.05),
       splashColor: ov.primary.withValues(alpha: 0.08),
       child: Padding(
@@ -1191,37 +1201,23 @@ class _AccountInfoRow extends ConsumerWidget {
           horizontal: OvSpacing.gutterLg,
           vertical: OvSpacing.gutterMd,
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               label,
-              style: textTheme.bodyMedium?.copyWith(color: ov.onSurfaceVariant),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
             ),
-            const SizedBox(width: OvSpacing.gutterMd),
-            Expanded(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
-              ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.start,
+              style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
             ),
-            if (copyValue != null && copyValue!.isNotEmpty)
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                icon: Icon(
-                  Symbols.content_copy,
-                  size: 18,
-                  color: ov.onSurfaceVariant,
-                ),
-                onPressed: () async {
-                  await ref
-                      .read(clipboardCountdownProvider.notifier)
-                      .copySensitive(label: label, value: copyValue!);
-                  ovHapticSelection();
-                },
-              ),
           ],
         ),
       ),
@@ -1538,10 +1534,15 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
                 foreground: ov.error,
                 iconColor: ov.error,
                 onTap: () async {
+                  final pendingVaultPlus = ref
+                      .read(vaultPlusStateProvider)
+                      .pendingMetadataSync;
                   final ok = await confirmSettingsAction(
                     context,
                     title: l10n.settingsSignOut2,
-                    message: l10n.settingsInMemoryDecryptionKeysWillBeWipedYou,
+                    message: pendingVaultPlus
+                        ? '${l10n.settingsInMemoryDecryptionKeysWillBeWipedYou}\n\n${l10n.localeName.startsWith('vi') ? 'Vault+ còn thay đổi chưa đồng bộ. Chúng vẫn được giữ mã hoá trên máy này và sẽ đồng bộ khi bạn đăng nhập lại đúng tài khoản.' : 'Vault+ has changes waiting to sync. They stay encrypted on this device and will sync when you sign back into the same account.'}'
+                        : l10n.settingsInMemoryDecryptionKeysWillBeWipedYou,
                     confirmLabel: l10n.settingsSignOut,
                   );
                   if (!ok || !context.mounted) return;
@@ -1774,6 +1775,9 @@ class _ChangeMasterPasswordSheetState
   final _confirmCtrl = TextEditingController();
   bool _busy = false;
   String? _error;
+  bool _showCurrent = false;
+  bool _showNew = false;
+  bool _showConfirm = false;
 
   @override
   void dispose() {
@@ -1823,6 +1827,42 @@ class _ChangeMasterPasswordSheetState
     }
   }
 
+  /// Label behaves as a placeholder: visible while the field is
+  /// empty, gone once typing starts (no floating label). Independent
+  /// eye toggle on the right of each field.
+  Widget _passwordField({
+    required String label,
+    required TextEditingController controller,
+    required bool visible,
+    required VoidCallback onToggleVisible,
+    ValueChanged<String>? onChanged,
+    TextInputAction textInputAction = TextInputAction.next,
+  }) {
+    final ov = context.ov;
+    final l10n = context.l10n;
+    return TextField(
+      controller: controller,
+      obscureText: !visible,
+      onChanged: onChanged,
+      textInputAction: textInputAction,
+      autocorrect: false,
+      enableSuggestions: false,
+      decoration: ovSettingsInputDecoration(context, hintText: label).copyWith(
+        hintStyle: Theme.of(context).textTheme.bodyMedium
+            ?.copyWith(color: ov.onSurfaceVariant),
+        suffixIcon: IconButton(
+          tooltip: visible ? l10n.settingsHide : l10n.settingsReveal,
+          icon: Icon(
+            visible ? Symbols.visibility_off : Symbols.visibility,
+            size: 20,
+            color: ov.onSurfaceVariant,
+          ),
+          onPressed: onToggleVisible,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
@@ -1830,9 +1870,9 @@ class _ChangeMasterPasswordSheetState
     final strength = itemPasswordStrengthMeta(_newCtrl.text, ov, l10n);
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        OvSpacing.pageMargin,
         OvSpacing.gutterLg,
-        OvSpacing.pageMargin,
+        OvSpacing.gutterLg,
+        OvSpacing.gutterLg,
         OvSpacing.gutterXl +
             MediaQuery.viewInsetsOf(context).bottom +
             MediaQuery.viewPaddingOf(context).bottom,
@@ -1847,23 +1887,20 @@ class _ChangeMasterPasswordSheetState
               title: l10n.settingsChangeMasterPassword,
             ),
             const SizedBox(height: OvSpacing.gutterMd),
-            TextField(
+            _passwordField(
+              label: l10n.settingsCurrentPassword,
               controller: _curCtrl,
-              obscureText: true,
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: l10n.settingsCurrentPassword,
-              ),
+              visible: _showCurrent,
+              onToggleVisible: () =>
+                  setState(() => _showCurrent = !_showCurrent),
             ),
             const SizedBox(height: OvSpacing.gutterMd),
-            TextField(
+            _passwordField(
+              label: l10n.settingsNewPassword,
               controller: _newCtrl,
-              obscureText: true,
+              visible: _showNew,
+              onToggleVisible: () => setState(() => _showNew = !_showNew),
               onChanged: (_) => setState(() {}),
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: l10n.settingsNewPassword,
-              ),
             ),
             if (_newCtrl.text.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -1880,13 +1917,13 @@ class _ChangeMasterPasswordSheetState
               ),
             ],
             const SizedBox(height: OvSpacing.gutterMd),
-            TextField(
+            _passwordField(
+              label: l10n.settingsConfirmNewPassword,
               controller: _confirmCtrl,
-              obscureText: true,
-              decoration: ovSettingsInputDecoration(
-                context,
-                labelText: l10n.settingsConfirmNewPassword,
-              ),
+              visible: _showConfirm,
+              onToggleVisible: () =>
+                  setState(() => _showConfirm = !_showConfirm),
+              textInputAction: TextInputAction.done,
             ),
             const SizedBox(height: OvSpacing.gutterSm),
             Text(

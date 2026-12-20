@@ -725,10 +725,29 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               cf.name == '_ov_recovery_codes' &&
               _extraFields.any(
                 (f) =>
-                    f.labelCtrl.text.toLowerCase().contains('khôi phục') ||
-                    f.labelCtrl.text.toLowerCase().contains('recovery'),
+                    f.labelCtrl.text.toLowerCase().contains('recovery') ||
+                    f.labelCtrl.text.contains('Khôi') ||
+                    f.labelCtrl.text.contains('khôi'),
               );
-          if (!replacedByRecoveryEntry) customFields.add(cf);
+          // Used-index state survives edits unless the codes
+          // themselves changed (indexes would no longer line up).
+          final recoveryEntry = _extraFields.where(
+            (f) =>
+                f.labelCtrl.text.toLowerCase().contains('recovery') ||
+                f.labelCtrl.text.contains('Khôi') ||
+                f.labelCtrl.text.contains('khôi'),
+          );
+          final codesChanged =
+              cf.name == '_ov_recovery_used' &&
+              recoveryEntry.isNotEmpty &&
+              recoveryEntry.first.valueCtrl.text.trim() !=
+                  (_existing!.fieldValue('_ov_recovery_codes') ??
+                          _existing!.fieldValue('recovery_codes') ??
+                          '')
+                      .trim();
+          if (!replacedByRecoveryEntry && !codesChanged) {
+            customFields.add(cf);
+          }
         }
       }
     }
@@ -876,20 +895,32 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final ok = await ref
-        .read(vaultStateProvider.notifier)
-        .syncSoftDelete(itemId);
+    final notifier = ref.read(vaultStateProvider.notifier);
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await notifier.syncSoftDelete(itemId);
     if (!mounted) return;
     if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
       );
       return;
     }
     // Editor sits above the detail screen, which would still
     // render the trashed item: land on the vault list instead of
-    // popping once back into it.
+    // popping once back into it. Unsaved edits are discarded only
+    // after the explicit trash confirmation above.
     context.go('/items');
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.itemMovedToTrash),
+          action: SnackBarAction(
+            label: l10n.itemUndo,
+            onPressed: () => notifier.syncRestore(itemId),
+          ),
+        ),
+      );
   }
 
   Future<void> _openFolderPicker(List<VaultFolder> folders) async {
@@ -1515,6 +1546,33 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         iconColor: ov.primaryContainer,
                         onTap: () => setState(() => _favorite = !_favorite),
                       ),
+                      if (widget.itemId != null) ...[
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Tooltip(
+                          message: l10n.itemMoveToTrash,
+                          child: Semantics(
+                            button: true,
+                            label: l10n.itemMoveToTrash,
+                            child: Material(
+                              color: ov.errorContainer.withValues(alpha: 0.75),
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                onTap: _confirmDeleteItem,
+                                customBorder: const CircleBorder(),
+                                child: SizedBox(
+                                  width: 40,
+                                  height: 40,
+                                  child: Icon(
+                                    Symbols.delete_outline,
+                                    size: 18,
+                                    color: ov.error,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(width: OvSpacing.gutterSm),
                       FilledButton(
                         onPressed: _save,
@@ -1654,68 +1712,46 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           ),
                         ),
                       ],
-                      if (_existing?.revisionDate != null &&
-                          DateTime.tryParse(_existing!.revisionDate!) !=
-                              null) ...[
-                        const SizedBox(height: OvSpacing.gutterLg),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterXs,
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Symbols.history,
-                                size: 14,
-                                color: ov.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: OvSpacing.gutterXs),
-                              Text(
-                                '${l10n.itemUpdated}: '
-                                '${_formatRevisionDate(_existing!.revisionDate!)}',
-                                style: textTheme.bodySmall?.copyWith(
-                                  color: ov.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      // Flat delete action, existing items only (same
-                      // look as the detail screen footer: plain error
-                      // text, no border/shadow/gradient).
-                      if (widget.itemId != null) ...[
-                        const SizedBox(height: OvSpacing.gutterLg),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            style: TextButton.styleFrom(
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterMd,
-                                vertical: OvSpacing.gutterSm,
-                              ),
-                              shape: const StadiumBorder(),
-                            ),
-                            onPressed: _confirmDeleteItem,
-                            icon: Icon(
-                              Symbols.delete,
-                              size: 14,
-                              color: ov.error,
-                            ),
-                            label: Text(
-                              l10n.itemMoveToTrash,
-                              style: textTheme.labelSmall?.copyWith(
-                                color: ov.error,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
+                // Updated date pinned centered near the bottom edge,
+                // outside the scroll view; hidden while the keyboard
+                // is up so it never crowds the notes field.
+                if (_existing?.revisionDate != null &&
+                    DateTime.tryParse(_existing!.revisionDate!) != null &&
+                    MediaQuery.viewInsetsOf(context).bottom == 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      OvSpacing.pageMargin,
+                      OvSpacing.gutterSm,
+                      OvSpacing.pageMargin,
+                      OvSpacing.gutterMd,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Symbols.history,
+                          size: 14,
+                          color: ov.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: OvSpacing.gutterXs),
+                        Flexible(
+                          child: Text(
+                            '${l10n.itemUpdated}: '
+                            '${_formatRevisionDate(_existing!.revisionDate!)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
@@ -1827,8 +1863,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               _editorIconButton(
                 icon: Symbols.qr_code_scanner,
                 color: ov.primary,
-                size: 36,
-                background: ov.secondaryContainer.withValues(alpha: 0.65),
                 onTap: () => context.push('/totp/link'),
               ),
             ],
@@ -1877,6 +1911,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             label: l10n.itemTotpLabel,
             hasContent: _totpCtrl.text.trim().isNotEmpty,
             deletable: true,
+            showDeleteIcon: false,
             onDelete: () => setState(() {
               _totpCtrl.clear();
               _shownPickerKeys.remove('__totp__');
@@ -2932,6 +2967,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     required VoidCallback onDelete,
     required Widget child,
     bool deletable = false,
+    bool showDeleteIcon = true,
   }) {
     final ov = context.ov;
     return _SwipeRevealDelete(
@@ -2940,17 +2976,19 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       child: Row(
         children: [
           Expanded(child: child),
-          if (deletable)
+          if (deletable && showDeleteIcon)
             _editorIconButton(
               icon: Symbols.delete_outline,
               color: ov.error,
               tooltip: context.l10n.itemDelete,
               onTap: () => _confirmClearField(label, hasContent, onDelete),
             ),
+          // Drag handle in the same 32dp column as every other
+          // row's trailing icons, 8dp from the card edge.
           Padding(
-            padding: const EdgeInsets.only(right: OvSpacing.gutterXs),
+            padding: const EdgeInsets.only(right: OvSpacing.gutterSm),
             child: SizedBox(
-              width: 24,
+              width: 32,
               child: Icon(
                 Symbols.drag_indicator,
                 size: 16,
@@ -3094,7 +3132,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 onTap: () => _confirmDeleteExtraField(entry),
               ),
               SizedBox(
-                width: 24,
+                width: 32,
                 child: Icon(
                   Symbols.drag_indicator,
                   size: 16,
@@ -3277,7 +3315,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               onTap: () => _confirmDeleteExtraField(entry),
             ),
             SizedBox(
-              width: 24,
+              width: 32,
               child: Icon(
                 Symbols.drag_indicator,
                 size: 16,
@@ -3532,20 +3570,22 @@ Widget _sheetOptionRow(
   );
 }
 
-/// Stitch trailing field action: p4 circle, icon 16 (QR: 36 circle).
+/// Trailing field action: plain 16px icon in a consistent 32dp
+/// slot so eye/generate/QR/trash/drag form one straight column
+/// with even spacing and no circular background.
 Widget _editorIconButton({
   required IconData icon,
   required VoidCallback onTap,
   required Color color,
   String? tooltip,
   Color? background,
-  double size = 36,
+  double size = 32,
 }) {
   return IconButton(
     onPressed: onTap,
     tooltip: tooltip,
     iconSize: 16,
-    padding: const EdgeInsets.all(10),
+    padding: const EdgeInsets.all(8),
     constraints: BoxConstraints.tightFor(width: size, height: size),
     style: IconButton.styleFrom(
       backgroundColor: background,

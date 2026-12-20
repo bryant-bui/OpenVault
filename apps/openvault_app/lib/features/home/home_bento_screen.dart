@@ -979,7 +979,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       );
     }
 
-    showModalBottomSheet<void>(
+    ovShowModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: context.ov.surfaceContainerLowest,

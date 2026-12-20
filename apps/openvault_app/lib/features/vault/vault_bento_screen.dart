@@ -522,7 +522,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
   Future<void> _showFolderActions(VaultFolder folder, int count) async {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final action = await showModalBottomSheet<String>(
+    final action = await ovShowModalBottomSheet<String>(
       context: context,
       backgroundColor: ov.surfaceContainerLowest,
       shape: const RoundedRectangleBorder(

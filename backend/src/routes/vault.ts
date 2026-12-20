@@ -572,19 +572,78 @@ vaultRoutes.post("/api/folders", async (c) => {
     return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
   }
 
-  const id = crypto.randomUUID();
+  const id = parsed.data.id ?? crypto.randomUUID();
   const now = new Date().toISOString();
 
-  await c.env.DB.batch([
-    c.env.DB.prepare(
-      "INSERT INTO folders (id, user_id, name, revision_date, created_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(id, user.id, parsed.data.name, now, now),
-    c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
-      now,
-      now,
-      user.id,
-    ),
-  ]);
+  // Idempotent retry of an optimistic create: same client id from the
+  // same user returns the existing folder (updating the encrypted
+  // name if the retry carries a newer one) instead of duplicating
+  // it. Another owner's id is a plain 409 (no details leak).
+  const existingForRetry = async (): Promise<
+    | { kind: "return"; row: FolderRow }
+    | { kind: "conflict" }
+    | { kind: "absent" }
+  > => {
+    const existing = await c.env.DB.prepare("SELECT * FROM folders WHERE id = ?")
+      .bind(id)
+      .first<FolderRow>();
+    if (!existing) return { kind: "absent" };
+    if (existing.user_id !== user.id) return { kind: "conflict" };
+    if (existing.name === parsed.data.name) {
+      return { kind: "return", row: existing };
+    }
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "UPDATE folders SET name = ?, revision_date = ? WHERE id = ? AND user_id = ?",
+      ).bind(parsed.data.name, now, id, user.id),
+      c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
+        now,
+        now,
+        user.id,
+      ),
+    ]);
+    return {
+      kind: "return",
+      row: { ...existing, name: parsed.data.name, revision_date: now },
+    };
+  };
+
+  if (parsed.data.id) {
+    const prior = await existingForRetry();
+    if (prior.kind === "return") {
+      return c.json(serializeFolder(prior.row), 200);
+    }
+    if (prior.kind === "conflict") {
+      return c.json({ error: "conflict" }, 409);
+    }
+  }
+
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        "INSERT INTO folders (id, user_id, name, revision_date, created_at) VALUES (?, ?, ?, ?, ?)",
+      ).bind(id, user.id, parsed.data.name, now, now),
+      // A client-id create after a hard delete resurrects the id:
+      // drop its stale tombstone so delta sync does not report the
+      // live folder as deleted.
+      c.env.DB.prepare(
+        "DELETE FROM deleted_entities WHERE user_id = ? AND entity_type = 'folder' AND entity_id = ?",
+      ).bind(user.id, id),
+      c.env.DB.prepare("UPDATE users SET revision_date = ?, updated_at = ? WHERE id = ?").bind(
+        now,
+        now,
+        user.id,
+      ),
+    ]);
+  } catch {
+    // Lost a create race on the primary key: re-read and apply the
+    // same idempotency / conflict rules as above.
+    const raced = await existingForRetry();
+    if (raced.kind === "return") {
+      return c.json(serializeFolder(raced.row), 200);
+    }
+    return c.json({ error: "conflict" }, 409);
+  }
 
   return c.json(
     serializeFolder({

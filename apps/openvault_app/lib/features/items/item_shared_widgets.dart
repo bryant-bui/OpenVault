@@ -165,6 +165,7 @@ class ItemAccountFolderStrip extends StatelessWidget {
 Future<T?> showItemGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool innerCard = true,
 }) {
   final ov = context.ov;
   // Stitch sheet: scrim on-surface 35%, radius-t 32, white flat,
@@ -174,6 +175,7 @@ Future<T?> showItemGlassSheet<T>({
   // added to the inner bottom padding instead).
   return ovShowModalBottomSheet<T>(
     context: context,
+    innerCard: false,
     isScrollControlled: true,
     useSafeArea: false,
     constraints: const BoxConstraints(maxWidth: double.infinity),
@@ -182,7 +184,7 @@ Future<T?> showItemGlassSheet<T>({
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
     backgroundColor: Colors.transparent,
-    barrierColor: ov.onSurface.withValues(alpha: 0.35),
+    barrierColor: ov.onSurface.withValues(alpha: 0.18),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: ConstrainedBox(
@@ -198,9 +200,9 @@ Future<T?> showItemGlassSheet<T>({
             borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             tintColor: ov.surfaceContainerLowest,
             padding: EdgeInsets.fromLTRB(
-              OvSpacing.pageMargin,
+              innerCard ? OvSpacing.gutterMd : OvSpacing.pageMargin,
               OvSpacing.gutterMd,
-              OvSpacing.pageMargin,
+              innerCard ? OvSpacing.gutterMd : OvSpacing.pageMargin,
               OvSpacing.gutterXl + MediaQuery.viewPaddingOf(ctx).bottom,
             ),
             child: SingleChildScrollView(
@@ -216,7 +218,14 @@ Future<T?> showItemGlassSheet<T>({
                     ),
                   ),
                   const SizedBox(height: OvSpacing.gutterSm),
-                  builder(ctx),
+                  if (innerCard)
+                    OvSheetInnerCard(
+                      margin: EdgeInsets.zero,
+                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                      child: builder(ctx),
+                    )
+                  else
+                    builder(ctx),
                 ],
               ),
             ),

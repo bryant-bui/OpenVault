@@ -51,6 +51,18 @@ String localizeVaultPlusError(
     l10n.localeName.startsWith('vi')
         ? 'Đã có nhãn với tên này.'
         : 'A label with this name already exists.',
+  'safe_metadata_conflict' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Thay đổi trên máy này xung đột với bản trên máy chủ nên chưa được ghi đè. Hãy kiểm tra lại rồi thử đồng bộ.'
+        : 'A change on this device conflicts with the server version, so it was not overwritten. Review it and sync again.',
+  'safe_metadata_pending' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Còn thay đổi Vault+ chưa đồng bộ. Hãy kết nối mạng, mở Vault+ để đồng bộ xong rồi thử lại.'
+        : 'Vault+ changes are still waiting to sync. Connect, open Vault+ to finish syncing, then try again.',
+  'safe_metadata_outbox_failed' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Không lưu được thay đổi trên máy này. Thay đổi đã được hoàn lại.'
+        : 'Could not store the change on this device. It was reverted.',
   'safe_locked' =>
     l10n.localeName.startsWith('vi')
         ? 'Vault+ đang khoá. Hãy mở khoá rồi thử lại.'
@@ -75,6 +87,7 @@ Future<void> showVaultPlusAddDocumentSheet(
   final l10n = context.l10n;
   return showItemGlassSheet<void>(
     context: context,
+    innerCard: false,
     builder: (ctx) {
       final ov = ctx.ov;
       final textTheme = Theme.of(ctx).textTheme;

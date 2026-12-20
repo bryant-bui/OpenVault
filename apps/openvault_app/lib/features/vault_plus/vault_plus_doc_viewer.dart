@@ -9,6 +9,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
+import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
@@ -21,8 +22,10 @@ import 'vault_plus_sheets.dart';
 /// the existing RAM-only thumbnail cache. Swipe moves between the
 /// documents of the current folder/filter/search context; PDF pages
 /// swipe vertically so they never fight the document pager. Saving a
-/// copy is the only way plaintext leaves, and only after an explicit
-/// unencrypted-copy warning + the system save picker.
+/// copy, Share and Print are the only ways plaintext leaves, each
+/// only after an explicit unencrypted-copy warning. Share serves
+/// the bytes from RAM (no temp file); print goes through the
+/// Android print spooler with a generic job name.
 Future<void> openVaultPlusDocumentViewer(
   BuildContext context, {
   required SafeDocumentItem doc,
@@ -40,6 +43,8 @@ String _t(BuildContext context, String vi, String en) =>
     context.l10n.localeName.startsWith('vi') ? vi : en;
 
 enum _DocKind { image, pdf, text, unsupported }
+
+enum _ExportAction { save, share, print }
 
 class VaultPlusDocViewerPage extends ConsumerStatefulWidget {
   const VaultPlusDocViewerPage({super.key, required this.doc, this.documents});
@@ -306,50 +311,171 @@ class _VaultPlusDocViewerPageState
     return result ?? false;
   }
 
-  String _saveName(SafeDocumentItem doc) {
-    final raw = (doc.fileName ?? '').trim().isNotEmpty
-        ? doc.fileName!.trim()
-        : doc.title.trim();
-    final safe = raw.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
-    if (safe.contains('.')) return safe;
-    final ext = switch (doc.mimeType) {
-      'application/pdf' => 'pdf',
-      'image/jpeg' => 'jpg',
-      'image/png' => 'png',
-      'text/plain' => 'txt',
-      _ => 'bin',
-    };
-    return '$safe.$ext';
-  }
+  String get _currentKindName => switch (_currentKind) {
+    _DocKind.pdf => 'pdf',
+    _DocKind.image => 'image',
+    _DocKind.text => 'text',
+    _DocKind.unsupported => 'unsupported',
+  };
 
-  Future<void> _saveCopy(SafeDocumentItem doc) async {
+  /// Unsupported formats can still be shared/saved as-is; only
+  /// Print is gated. A password-protected PDF never becomes ready,
+  /// so share/print stay disabled for it like save-copy.
+  bool get _canPrint =>
+      _currentReady && VaultPlusExport.isPrintableKind(_currentKindName);
+
+  /// Shared guard for save-copy / Share / Print: the current
+  /// document must be decrypted and ready, then the user confirms
+  /// an action-specific unencrypted-copy warning. Returns the
+  /// RAM bytes (shared LRU reference for real documents: never
+  /// zero or mutate it here; native/channel copies are wiped
+  /// natively) with the effective MIME type and export name.
+  Future<({Uint8List bytes, String mimeType, String fileName})?> _prepareExport(
+    SafeDocumentItem doc,
+    _ExportAction action,
+  ) async {
     final bytes = _currentPage?.plainBytes;
-    if (bytes == null || bytes.isEmpty) {
-      _snack(
-        _t(
+    if (!_currentReady || bytes == null || bytes.isEmpty) {
+      _snack(switch (action) {
+        _ExportAction.save => _t(
           context,
           'Tài liệu chưa sẵn sàng để lưu bản sao.',
           'Document is not ready to save a copy yet.',
         ),
+        _ExportAction.share => _t(
+          context,
+          'Tài liệu chưa sẵn sàng để chia sẻ.',
+          'Document is not ready to share yet.',
+        ),
+        _ExportAction.print => _t(
+          context,
+          'Tài liệu chưa sẵn sàng để in.',
+          'Document is not ready to print yet.',
+        ),
+      });
+      return null;
+    }
+    if (action == _ExportAction.print &&
+        !VaultPlusExport.isPrintableKind(_currentKindName)) {
+      _snack(
+        _t(
+          context,
+          'Định dạng này chưa in trực tiếp được. Bạn vẫn có thể chia sẻ hoặc lưu bản sao.',
+          'This format cannot be printed directly yet. You can still share it or save a copy.',
+        ),
       );
-      return;
+      return null;
     }
     final confirmed = await _confirm(
-      title: _t(context, 'Lưu bản sao không mã hoá?', 'Save unencrypted copy?'),
-      body: _t(
-        context,
-        'Bản sao sẽ rời Vault+ ở dạng không mã hoá và nằm ngoài sự bảo vệ của Vault+. Chỉ lưu ở nơi bạn tin cậy.',
-        'The copy will leave Vault+ unencrypted, outside Vault+ protection. Only save it somewhere you trust.',
-      ),
+      title: switch (action) {
+        _ExportAction.save => _t(
+          context,
+          'Lưu bản sao không mã hoá?',
+          'Save unencrypted copy?',
+        ),
+        _ExportAction.share => _t(
+          context,
+          'Chia sẻ bản không mã hoá?',
+          'Share unencrypted copy?',
+        ),
+        _ExportAction.print => _t(
+          context,
+          'In bản không mã hoá?',
+          'Print unencrypted copy?',
+        ),
+      },
+      body: switch (action) {
+        _ExportAction.save => _t(
+          context,
+          'Bản sao sẽ rời Vault+ ở dạng không mã hoá và nằm ngoài sự bảo vệ của Vault+. Chỉ lưu ở nơi bạn tin cậy.',
+          'The copy will leave Vault+ unencrypted, outside Vault+ protection. Only save it somewhere you trust.',
+        ),
+        _ExportAction.share => _t(
+          context,
+          'Bản sao sẽ rời Vault+ ở dạng không mã hoá. Ứng dụng và người nhận nằm ngoài sự kiểm soát của OpenVault, có thể lưu hoặc chuyển tiếp bản sao. Chỉ chia sẻ với nơi bạn tin cậy.',
+          'The copy will leave Vault+ unencrypted. The receiving app and recipient are outside OpenVault control and may keep or forward it. Only share with somewhere you trust.',
+        ),
+        _ExportAction.print => _t(
+          context,
+          'Bản in sẽ rời Vault+ ở dạng không mã hoá và đi qua hệ thống in của Android cùng máy in, nằm ngoài sự kiểm soát của OpenVault. Chỉ in ở máy in bạn tin cậy.',
+          'The printout will leave Vault+ unencrypted and pass through the Android print system and printer, outside OpenVault control. Only print on a printer you trust.',
+        ),
+      },
       confirmLabel: _t(context, 'Tiếp tục', 'Continue'),
     );
-    if (!confirmed || !mounted) return;
+    if (!confirmed || !mounted) return null;
+    final mimeType = VaultPlusExport.effectiveMimeType(
+      bytes: bytes,
+      declaredMimeType: doc.mimeType,
+      isQuickNote: doc.isQuickNote,
+    );
+    return (
+      bytes: bytes,
+      mimeType: mimeType,
+      fileName: VaultPlusExport.exportFileName(
+        fileName: doc.fileName,
+        title: doc.title,
+        mimeType: mimeType,
+      ),
+    );
+  }
+
+  String _exportErrorMessage(String code, _ExportAction action) {
+    return switch (code) {
+      'share_unsupported_api' => _t(
+        context,
+        'Chia sẻ cần Android 11 trở lên để không phải tạo tệp tạm không mã hoá.',
+        'Sharing needs Android 11 or newer so no unencrypted temp file is created.',
+      ),
+      'export_too_large' => _t(
+        context,
+        'Tài liệu vượt giới hạn 5 MB cho chia sẻ/in.',
+        'This document exceeds the 5 MB limit for sharing/printing.',
+      ),
+      'print_decode_failed' => _t(
+        context,
+        'Thiết bị không giải mã được ảnh này để in. Định dạng có thể không được hỗ trợ trên máy này.',
+        'This device could not decode the image for printing. The format may be unsupported on this device.',
+      ),
+      'print_password' => _t(
+        context,
+        'PDF này có mật khẩu nên chưa in được.',
+        'This PDF is password-protected and cannot be printed yet.',
+      ),
+      'print_invalid_pdf' => _t(
+        context,
+        'Không đọc được tệp PDF này để in.',
+        'Could not read this PDF file for printing.',
+      ),
+      'print_unsupported_kind' => _t(
+        context,
+        'Định dạng này chưa in trực tiếp được.',
+        'This format cannot be printed directly yet.',
+      ),
+      _ =>
+        action == _ExportAction.share
+            ? _t(
+                context,
+                'Không chia sẻ được tài liệu.',
+                'Could not share the document.',
+              )
+            : _t(
+                context,
+                'Không in được tài liệu.',
+                'Could not print the document.',
+              ),
+    };
+  }
+
+  Future<void> _saveCopy(SafeDocumentItem doc) async {
+    final prepared = await _prepareExport(doc, _ExportAction.save);
+    if (prepared == null || !mounted) return;
     try {
-      final location = await getSaveLocation(suggestedName: _saveName(doc));
+      final location = await getSaveLocation(suggestedName: prepared.fileName);
       if (location == null) return;
       await XFile.fromData(
-        Uint8List.fromList(bytes),
-        mimeType: doc.mimeType,
+        Uint8List.fromList(prepared.bytes),
+        mimeType: prepared.mimeType,
       ).saveTo(location.path);
       if (!mounted) return;
       _snack(_t(context, 'Đã lưu bản sao.', 'Copy saved.'));
@@ -358,6 +484,35 @@ class _VaultPlusDocViewerPageState
       _snack(
         _t(context, 'Không lưu được bản sao.', 'Could not save the copy.'),
       );
+    }
+  }
+
+  Future<void> _share(SafeDocumentItem doc) async {
+    final prepared = await _prepareExport(doc, _ExportAction.share);
+    if (prepared == null || !mounted) return;
+    final error = await NativeAndroidBridge.shareDocument(
+      bytes: prepared.bytes,
+      fileName: prepared.fileName,
+      mimeType: prepared.mimeType,
+    );
+    if (error != null && mounted) {
+      _snack(_exportErrorMessage(error, _ExportAction.share));
+    }
+  }
+
+  Future<void> _print(SafeDocumentItem doc) async {
+    final prepared = await _prepareExport(doc, _ExportAction.print);
+    if (prepared == null || !mounted) return;
+    final error = await NativeAndroidBridge.printDocument(
+      bytes: prepared.bytes,
+      // Generic on purpose: the document title never reaches the
+      // print spooler (native job name is fixed the same way).
+      fileName: 'OpenVault document',
+      mimeType: prepared.mimeType,
+      kind: _currentKindName,
+    );
+    if (error != null && mounted) {
+      _snack(_exportErrorMessage(error, _ExportAction.print));
     }
   }
 
@@ -697,6 +852,10 @@ class _VaultPlusDocViewerPageState
                                         .read(vaultPlusStateProvider.notifier)
                                         .toggleOfflineDocument(doc.id),
                                   );
+                                case 'share':
+                                  unawaited(_share(doc));
+                                case 'print':
+                                  unawaited(_print(doc));
                                 case 'save':
                                   unawaited(_saveCopy(doc));
                                 case 'delete':
@@ -736,6 +895,40 @@ class _VaultPlusDocViewerPageState
                                           'Lưu ngoại tuyến',
                                           'Save offline',
                                         ),
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'share',
+                                enabled: _currentReady,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Symbols.share,
+                                      size: 20,
+                                      color: _currentReady
+                                          ? null
+                                          : Theme.of(context).disabledColor,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(_t(context, 'Chia sẻ…', 'Share…')),
+                                  ],
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: 'print',
+                                enabled: _canPrint,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Symbols.print,
+                                      size: 20,
+                                      color: _canPrint
+                                          ? null
+                                          : Theme.of(context).disabledColor,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Text(_t(context, 'In…', 'Print…')),
+                                  ],
                                 ),
                               ),
                               PopupMenuItem(
@@ -983,9 +1176,11 @@ class _VaultPlusDocViewerPageState
                                     : null,
                               ),
                               _BottomAction(
-                                icon: Symbols.delete,
-                                label: _t(context, 'Xoá', 'Delete'),
-                                onTap: () => unawaited(_delete(doc)),
+                                icon: Symbols.share,
+                                label: _t(context, 'Chia sẻ', 'Share'),
+                                onTap: _currentReady
+                                    ? () => unawaited(_share(doc))
+                                    : null,
                               ),
                             ],
                           ),
@@ -1162,7 +1357,9 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
 
   SafeDocumentItem get doc => widget.doc;
 
-  /// Plaintext for an explicit save-copy action only.
+  /// Plaintext for explicit save-copy / Share / Print only.
+  /// Real documents return the shared RAM-LRU reference:
+  /// callers must never zero or mutate it.
   Uint8List? get plainBytes {
     if (_bytes != null) return _bytes;
     final note = doc.noteContent;

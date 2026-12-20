@@ -1,3 +1,5 @@
+import '../../core/widgets/ov_animations.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1403,7 +1405,7 @@ class _AutofillSavePasswordScreenState
   /// white, top radius only. Returns '' for no-folder, null on dismiss.
   Future<void> _pickFolder(List<VaultFolder> folders) async {
     final l10n = context.l10n;
-    final picked = await showModalBottomSheet<String>(
+    final picked = await ovShowModalBottomSheet<String>(
       context: context,
       builder: (sheetContext) {
         final ov = sheetContext.ov;

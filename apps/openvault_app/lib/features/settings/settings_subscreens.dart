@@ -130,6 +130,7 @@ class _BPickerRow<T> extends StatefulWidget {
     required this.onSelected,
     this.disabledValues = const {},
     this.disabledSuffix,
+    this.optionIcons = const {},
   });
 
   final IconData icon;
@@ -140,6 +141,7 @@ class _BPickerRow<T> extends StatefulWidget {
   final ValueChanged<T> onSelected;
   final Set<T> disabledValues;
   final String? disabledSuffix;
+  final Map<T, IconData> optionIcons;
 
   @override
   State<_BPickerRow<T>> createState() => _BPickerRowState<T>();
@@ -223,6 +225,16 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                           ),
                           child: Row(
                             children: [
+                              if (widget.optionIcons[opt.value] != null) ...[
+                                Icon(
+                                  widget.optionIcons[opt.value],
+                                  size: 20,
+                                  color: selected
+                                      ? ov.primary
+                                      : ov.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: OvSpacing.gutterMd),
+                              ],
                               Expanded(
                                 child: Text(
                                   opt.label,
@@ -316,41 +328,31 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                     ),
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: OvSpacing.gutterMd,
-                      vertical: OvSpacing.gutterXs,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ov.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            currentLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.labelSmall?.copyWith(
-                              color: ov.primary,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: OvSpacing.gutterXs),
-                        AnimatedRotation(
-                          turns: _menuOpen ? 0.5 : 0,
-                          duration: OvMotion.stateChange,
-                          curve: OvMotion.stateChangeCurve,
-                          child: Icon(
-                            Symbols.expand_more,
-                            size: 18,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          currentLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.labelSmall?.copyWith(
                             color: ov.primary,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterXs),
+                      AnimatedRotation(
+                        turns: _menuOpen ? 0.5 : 0,
+                        duration: OvMotion.stateChange,
+                        curve: OvMotion.stateChangeCurve,
+                        child: Icon(
+                          Symbols.expand_more,
+                          size: 18,
+                          color: ov.primary,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -710,6 +712,11 @@ class SettingsGeneralScreen extends ConsumerWidget {
                 (value: 'light', label: l10n.settingsLight),
                 (value: 'dark', label: l10n.settingsDark),
               ],
+              optionIcons: const {
+                'system': Symbols.brightness_auto,
+                'light': Symbols.light_mode,
+                'dark': Symbols.dark_mode,
+              },
               onSelected: (v) => ref
                   .read(appThemeModeProvider.notifier)
                   .select(ThemeMode.values.byName(v)),
@@ -822,6 +829,11 @@ class SettingsGeneralScreen extends ConsumerWidget {
                 children: [
                   Row(
                     children: [
+                      _BIconBadge(
+                        icon: Symbols.wallpaper,
+                        color: const Color(0xFF0EA5A4),
+                      ),
+                      const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
                         child: Text(
                           l10n.settingsBgTheme,

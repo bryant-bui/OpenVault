@@ -38,6 +38,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import io.openvault.app.security.ClipboardClearReceiver
 import io.openvault.app.security.WatchtowerScanWorker
+import io.openvault.app.share.DocumentExport
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.lang.ref.WeakReference
@@ -598,6 +599,57 @@ open class MainActivity : FlutterFragmentActivity() {
                             }
                         }.start()
                     }
+                }
+
+                // Vault+ Share: decrypted bytes go to a RAM-only
+                // token ContentProvider (no temp file); the channel
+                // copy is wiped once native has its own copy.
+                "shareDocument" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    try {
+                        result.success(
+                            DocumentExport.share(
+                                this,
+                                bytes,
+                                call.argument<String>("fileName"),
+                                call.argument<String>("mimeType"),
+                            ),
+                        )
+                    } finally {
+                        bytes?.fill(0)
+                    }
+                }
+
+                // Vault+ Print: validation (PDF count/password,
+                // image decode) off the UI thread; the adapter owns
+                // a copy and zeroes it in onFinish. The channel
+                // copy is wiped here; fileName is not forwarded so
+                // the title never reaches the print spooler.
+                "printDocument" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val mimeType = call.argument<String>("mimeType")
+                    val kind = call.argument<String>("kind")
+                    Thread {
+                        try {
+                            DocumentExport.print(
+                                this,
+                                bytes,
+                                mimeType,
+                                kind,
+                            ) { code ->
+                                runOnUiThread { result.success(code) }
+                            }
+                        } finally {
+                            bytes?.fill(0)
+                        }
+                    }.start()
+                }
+
+                // Vault+ lock/sign-out: zero the RAM share slot,
+                // revoke its grant, zero any held print adapter.
+                "clearDocumentExport" -> {
+                    DocumentExport.clearAll(applicationContext)
+                    result.success(true)
                 }
 
                 // Fingerprint only (Bùi 2026-12-19): BIOMETRIC_STRONG
