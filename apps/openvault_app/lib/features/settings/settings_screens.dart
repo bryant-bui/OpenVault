@@ -2317,86 +2317,94 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                           ],
                         ),
                       ),
-                      if (!dev.isCurrent)
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(0, 40),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: OvSpacing.gutterSm,
-                            ),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 40),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterSm,
                           ),
-                          onPressed: _busy
-                              ? null
-                              : () async {
-                                  final ok = await confirmSettingsAction(
-                                    context,
-                                    title: l10n.settingsRevokeDevice,
-                                    message: dev.deviceLabel,
-                                    confirmLabel: l10n.settingsRevoke,
-                                  );
-                                  if (!ok || !context.mounted) return;
-                                  setState(() => _busy = true);
-                                  final revoked = await ref
-                                      .read(vaultStateProvider.notifier)
-                                      .syncRevokeDevice(dev.id);
-                                  if (mounted) setState(() => _busy = false);
-                                  if (!revoked && context.mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          ref
-                                              .read(vaultStateProvider)
-                                              .syncStatus,
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                          child: Text(l10n.settingsRevoke),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                final ok = await confirmSettingsAction(
+                                  context,
+                                  title: dev.isCurrent
+                                      ? l10n.settingsRevokeCurrentDevice
+                                      : l10n.settingsRevokeDevice,
+                                  message: dev.isCurrent
+                                      ? l10n.settingsRevokeCurrentDeviceMessage
+                                      : dev.deviceLabel,
+                                  confirmLabel: l10n.settingsRevoke,
+                                );
+                                if (!ok || !context.mounted) return;
+                                setState(() => _busy = true);
+                                final revoked = await ref
+                                    .read(vaultStateProvider.notifier)
+                                    .syncRevokeDevice(dev.id);
+                                if (mounted) setState(() => _busy = false);
+                                if (revoked && dev.isCurrent) {
+                                  await ref
+                                      .read(authStateProvider.notifier)
+                                      .signOut();
+                                  if (context.mounted) {
+                                    context.go('/auth/login');
+                                  }
+                                  return;
+                                }
+                                if (!revoked && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ref.read(vaultStateProvider).syncStatus,
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: Text(l10n.settingsRevoke),
+                      ),
                     ],
                   ),
                 ),
               ],
-            if (hasOthers) ...[
-              const OvSheetDivider(indent: 16),
-              TextButton(
-                style: TextButton.styleFrom(
-                  foregroundColor: ov.error,
-                  padding: const EdgeInsets.symmetric(
-                    vertical: OvSpacing.gutterMd,
-                  ),
+            const OvSheetDivider(indent: 16),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: ov.error,
+                padding: const EdgeInsets.symmetric(
+                  vertical: OvSpacing.gutterMd,
                 ),
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        final ok = await confirmSettingsAction(
-                          context,
-                          title: l10n.settingsSignOutOfAllOtherDevices,
-                          message: l10n
-                              .settingsOnlyYourCurrentDeviceSessionWillRemainActive,
-                          confirmLabel: l10n.settingsRevokeAll,
-                        );
-                        if (!ok || !context.mounted) return;
-                        setState(() => _busy = true);
-                        final revokedAll = await ref
-                            .read(vaultStateProvider.notifier)
-                            .syncRevokeAllOtherDevices();
-                        if (mounted) setState(() => _busy = false);
-                        if (!revokedAll && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                ref.read(vaultStateProvider).syncStatus,
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                child: Text(l10n.settingsSignOutAllOtherDevices),
               ),
-            ],
+              onPressed: _busy || !hasOthers
+                  ? null
+                  : () async {
+                      final ok = await confirmSettingsAction(
+                        context,
+                        title: l10n.settingsSignOutOfAllOtherDevices,
+                        message: l10n
+                            .settingsOnlyYourCurrentDeviceSessionWillRemainActive,
+                        confirmLabel: l10n.settingsRevokeAll,
+                      );
+                      if (!ok || !context.mounted) return;
+                      setState(() => _busy = true);
+                      final revokedAll = await ref
+                          .read(vaultStateProvider.notifier)
+                          .syncRevokeAllOtherDevices();
+                      if (mounted) setState(() => _busy = false);
+                      if (!revokedAll && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              ref.read(vaultStateProvider).syncStatus,
+                            ),
+                          ),
+                        );
+                      }
+                    },
+              child: Text(l10n.settingsSignOutAllOtherDevices),
+            ),
           ],
         ),
       ),

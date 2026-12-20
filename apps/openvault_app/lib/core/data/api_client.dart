@@ -77,6 +77,30 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// Plain-language sign-in error: never surface a raw
+/// `ApiException(400): invalid_request` to the user, and never reveal
+/// whether the account exists.
+String friendlyAuthError(Object error) {
+  if (error is ApiException) {
+    if (error.statusCode == 429) {
+      return 'Đăng nhập sai quá nhiều lần. Vui lòng chờ một lúc rồi thử lại.';
+    }
+    if (error.statusCode == 400 || error.statusCode == 401) {
+      return 'Tên đăng nhập/email hoặc mật khẩu không đúng.';
+    }
+    if (error.statusCode >= 500) {
+      return 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau.';
+    }
+  }
+  final raw = error.toString();
+  if (raw.contains('SocketException') ||
+      raw.contains('TimeoutException') ||
+      raw.contains('ClientException')) {
+    return 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.';
+  }
+  return 'Không đăng nhập được. Vui lòng thử lại.';
+}
+
 class SyncConflictException extends ApiException {
   const SyncConflictException({
     required this.cipherId,
@@ -261,12 +285,13 @@ class OpenVaultApiClient {
     return payload;
   }
 
-  Future<PreloginParams> prelogin(String email) async {
+  /// [identifier] may be the account email or username.
+  Future<PreloginParams> prelogin(String identifier) async {
     final data = await _requestJson(
       'POST',
       '/api/accounts/prelogin',
       auth: false,
-      body: {'email': email},
+      body: {'email': identifier, 'identifier': identifier},
     );
     return PreloginParams(
       kdf: (data['kdf'] as num?)?.toInt() ?? 0,
@@ -288,6 +313,7 @@ class OpenVaultApiClient {
     int? kdfParallelism,
     String? kdfSalt,
     String? name,
+    String? username,
     String? masterPasswordHint,
   }) {
     return _requestJson(
@@ -296,6 +322,8 @@ class OpenVaultApiClient {
       auth: false,
       body: {
         'email': email,
+        if (username != null && username.isNotEmpty)
+          'username': username.trim().toLowerCase(),
         if (name != null && name.isNotEmpty) 'name': name,
         'masterPasswordHash': masterPasswordHash,
         if (masterPasswordHint != null && masterPasswordHint.isNotEmpty)
@@ -569,6 +597,29 @@ class OpenVaultApiClient {
         'kdfSalt': ?kdfSalt,
         if (masterPasswordHint != null && masterPasswordHint.isNotEmpty)
           'masterPasswordHint': masterPasswordHint,
+      },
+    );
+  }
+
+  /// Claim/backfill the account username for username-or-email login.
+  /// Legacy email-salt accounts also migrate to a random KDF salt in
+  /// the same call (new hash + rewrapped key supplied by the caller).
+  Future<Map<String, dynamic>> claimUsernameLogin({
+    required String username,
+    required String masterPasswordHash,
+    String? newMasterPasswordHash,
+    String? protectedUserKey,
+    String? kdfSalt,
+  }) {
+    return _requestJson(
+      'POST',
+      '/api/accounts/username-login',
+      body: {
+        'username': username.trim().toLowerCase(),
+        'masterPasswordHash': masterPasswordHash,
+        'newMasterPasswordHash': ?newMasterPasswordHash,
+        'key': ?protectedUserKey,
+        'kdfSalt': ?kdfSalt,
       },
     );
   }

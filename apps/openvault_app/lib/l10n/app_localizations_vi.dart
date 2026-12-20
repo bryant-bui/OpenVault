@@ -1242,6 +1242,13 @@ class AppLocalizationsVi extends AppLocalizations {
   String get settingsRevokeDevice => 'Thu hồi thiết bị?';
 
   @override
+  String get settingsRevokeCurrentDevice => 'Thu hồi thiết bị này?';
+
+  @override
+  String get settingsRevokeCurrentDeviceMessage =>
+      'Thiết bị này sẽ bị đăng xuất ngay. Bạn cần đăng nhập lại để tiếp tục.';
+
+  @override
   String get settingsSaveMobileData => 'Tiết kiệm dữ liệu di động';
 
   @override

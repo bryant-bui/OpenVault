@@ -508,11 +508,12 @@ class OvSheetUnderlayEffect extends StatelessWidget {
   const OvSheetUnderlayEffect({super.key, required this.child});
 
   /// Clearly visible iOS-like page shrink, with only a light blur/dim.
-  static const double targetScale = 0.91;
+  static const double targetScale = 0.888;
   static const double translateY = 17;
   static const double cornerRadius = 32;
   static const double blurSigma = 2.5;
   static const double dimAlpha = 0.08;
+  static const double backdropDarkenAlpha = 0.32;
 
   final Widget child;
 
@@ -527,13 +528,13 @@ class OvSheetUnderlayEffect extends StatelessWidget {
         if (t <= 0.001) return child!;
         final scale = 1 - (1 - targetScale) * t;
         final ov = context.ov;
-        // Grey stage behind the shrunken page so its rounded shape
-        // reads clearly against the backdrop in both themes.
-        final backdrop = Color.lerp(
+        // Noticeably darker stage behind the shrunken page so its
+        // rounded shape reads clearly against the backdrop in both
+        // themes, while the page itself keeps only a light blur/dim.
+        final backdrop = Color.alphaBlend(
+          Colors.black.withValues(alpha: backdropDarkenAlpha * t),
           ov.background,
-          ov.surfaceContainerHighest,
-          t,
-        )!;
+        );
         return ColoredBox(
           key: const ValueKey('ov-sheet-grey-backdrop'),
           color: backdrop,

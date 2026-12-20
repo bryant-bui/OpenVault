@@ -75,6 +75,10 @@ function buildTokenResponse(
     ResetMasterPassword: false,
     scope: "api offline_access",
     unofficialServer: true,
+    // Canonical identifiers for clients that signed in by username:
+    // only ever returned after the password hash verified.
+    email: user.email,
+    username: user.username ?? null,
   };
 }
 
@@ -101,14 +105,19 @@ async function dummyKdfConfig(email: string) {
 async function handlePrelogin(db: D1Database, rawBody: unknown) {
   const parsed = preloginSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return { status: 400 as const, body: { error: "invalid_request", message: "Valid email is required" } };
+    return { status: 400 as const, body: { error: "invalid_request", message: "Email or username is required" } };
   }
 
-  const email = parsed.data.email.toLowerCase();
+  const identifier = (parsed.data.identifier ?? parsed.data.email ?? "")
+    .trim()
+    .toLowerCase();
   const user = await db
-    .prepare("SELECT kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt FROM users WHERE email = ?")
-    .bind(email)
+    .prepare(
+      "SELECT email, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt FROM users WHERE email = ? OR username = ?",
+    )
+    .bind(identifier, identifier)
     .first<{
+      email: string;
       kdf_type: number;
       kdf_iterations: number;
       kdf_memory: number | null;
@@ -116,8 +125,13 @@ async function handlePrelogin(db: D1Database, rawBody: unknown) {
       kdf_salt: string | null;
     }>();
 
-  if (!user) {
-    return { status: 200 as const, body: { ...(await dummyKdfConfig(email)), kdfSalt: null, kdfSaltSupported: true } };
+  // Unknown identifier, or a username whose account still uses the
+  // legacy email-derived salt (username login is not ready until the
+  // client backfills a random salt after an email sign-in): answer
+  // with the deterministic dummy so neither case can be told apart
+  // from a nonexistent account, and the account email never leaks.
+  if (!user || (identifier !== user.email && !user.kdf_salt)) {
+    return { status: 200 as const, body: { ...(await dummyKdfConfig(identifier)), kdfSalt: null, kdfSaltSupported: true } };
   }
 
   return {
@@ -264,15 +278,16 @@ async function handleRegister(env: AppEnv, rawBody: unknown, ip: string, userAge
   try {
     const res = await env.DB.prepare(
       `INSERT INTO users (
-        id, email, name, master_password_hash, password_salt, server_kdf_iterations,
+        id, email, username, name, master_password_hash, password_salt, server_kdf_iterations,
         master_password_hint, symmetric_key, public_key, private_key, security_stamp,
         kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt, revision_date, created_at, updated_at
-      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
         WHERE (SELECT COUNT(*) FROM users) < ?`,
     )
       .bind(
         userId,
         email,
+        data.username ?? null,
         data.name ?? null,
         serverHash,
         saltB64,
@@ -448,8 +463,10 @@ identityRoutes.post("/identity/connect/token", async (c) => {
       );
     }
 
-    const user = await c.env.DB.prepare("SELECT * FROM users WHERE email = ?")
-      .bind(username)
+    const user = await c.env.DB.prepare(
+      "SELECT * FROM users WHERE email = ? OR username = ?",
+    )
+      .bind(username, username)
       .first<UserRow>();
 
     if (!user) {

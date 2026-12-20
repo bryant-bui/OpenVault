@@ -2381,6 +2381,18 @@ abstract class AppLocalizations {
   /// **'Thu hồi thiết bị?'**
   String get settingsRevokeDevice;
 
+  /// No description provided for @settingsRevokeCurrentDevice.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thu hồi thiết bị này?'**
+  String get settingsRevokeCurrentDevice;
+
+  /// No description provided for @settingsRevokeCurrentDeviceMessage.
+  ///
+  /// In vi, this message translates to:
+  /// **'Thiết bị này sẽ bị đăng xuất ngay. Bạn cần đăng nhập lại để tiếp tục.'**
+  String get settingsRevokeCurrentDeviceMessage;
+
   /// No description provided for @settingsSaveMobileData.
   ///
   /// In vi, this message translates to:

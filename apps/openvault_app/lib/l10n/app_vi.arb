@@ -479,6 +479,8 @@
   "settingsRevoke": "Thu hồi",
   "settingsRevokeAll": "Thu hồi tất cả",
   "settingsRevokeDevice": "Thu hồi thiết bị?",
+  "settingsRevokeCurrentDevice": "Thu hồi thiết bị này?",
+  "settingsRevokeCurrentDeviceMessage": "Thiết bị này sẽ bị đăng xuất ngay. Bạn cần đăng nhập lại để tiếp tục.",
   "settingsSaveMobileData": "Tiết kiệm dữ liệu di động",
   "settingsSavedItems": "Mục đã lưu",
   "settingsSecurity2": "Bảo mật",

@@ -427,6 +427,8 @@
   "settingsRevoke": "Revoke",
   "settingsRevokeAll": "Revoke All",
   "settingsRevokeDevice": "Revoke device?",
+  "settingsRevokeCurrentDevice": "Revoke this device?",
+  "settingsRevokeCurrentDeviceMessage": "This device will be signed out immediately. You will need to sign in again to continue.",
   "settingsSaveMobileData": "Save mobile data",
   "settingsSavedItems": "Saved items",
   "settingsSecurity2": "Security",

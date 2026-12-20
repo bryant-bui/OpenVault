@@ -8,6 +8,7 @@ import {
   folderInputSchema,
   importVaultSchema,
   setRecoveryKitSchema,
+  usernameLoginSchema,
   type CipherInput,
 } from "../schemas/bitwarden.js";
 import { backupDownloadSchema } from "../schemas/safe.js";
@@ -502,6 +503,134 @@ vaultRoutes.post("/api/accounts/password", async (c) => {
   ]);
 
   return c.json({ ok: true, revisionDate: now });
+});
+
+
+// Claim/backfill the account username so the user can sign in with
+// username-or-email. Authenticated + current master-password hash
+// proof (same oracle protection as change-password). Legacy accounts
+// (email-derived KDF salt) migrate to a random salt in the same call:
+// without that, a username-only login could not derive the master key
+// unless prelogin revealed the account email. Unlike change-password
+// this keeps sessions/security stamp: the password itself is unchanged.
+vaultRoutes.post("/api/accounts/username-login", async (c) => {
+  const user = c.get("user");
+  const rl = await enforceUserRateLimit(
+    c,
+    "username_login",
+    user.id,
+    CHANGE_PASSWORD_MAX_PER_HOUR,
+    CHANGE_PASSWORD_WINDOW_MS,
+  );
+  if (!rl.allowed) {
+    c.header("Retry-After", String(rl.retryAfterSeconds));
+    return c.json(
+      { error: "too_many_requests", message: "Too many attempts. Try again later." },
+      429,
+    );
+  }
+  const parsed = usernameLoginSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) {
+    return c.json({ error: "validation_error", details: parsed.error.flatten().fieldErrors }, 400);
+  }
+  const valid = await verifyServerPassword(
+    parsed.data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    return c.json({ error: "invalid_password", message: "Current master password is incorrect" }, 400);
+  }
+
+  const migrating = Boolean(
+    parsed.data.newMasterPasswordHash && parsed.data.key && parsed.data.kdfSalt,
+  );
+  if (!user.kdf_salt && !migrating) {
+    // Username stored but login-by-username stays on the dummy
+    // prelogin path until the salt migration lands.
+    try {
+      await c.env.DB.prepare("UPDATE users SET username = ?, updated_at = ? WHERE id = ?")
+        .bind(parsed.data.username, new Date().toISOString(), user.id)
+        .run();
+    } catch (err) {
+      if (err instanceof Error && err.message.includes("UNIQUE")) {
+        return c.json({ error: "username_unavailable", message: "That username is unavailable" }, 409);
+      }
+      throw err;
+    }
+    return c.json({ ok: true, username: parsed.data.username, usernameLoginReady: false });
+  }
+
+  let nextServerHash: string | null = null;
+  let nextSalt: string | null = null;
+  let serverIterations = user.server_kdf_iterations;
+  if (migrating) {
+    let decoded: Uint8Array;
+    try {
+      decoded = decodeBase64(parsed.data.kdfSalt!);
+    } catch {
+      return c.json({ error: "validation_error", message: "Invalid KDF salt encoding" }, 400);
+    }
+    if (decoded.byteLength !== 16 && decoded.byteLength !== 32) {
+      return c.json({ error: "validation_error", message: "KDF salt must be 16 or 32 bytes" }, 400);
+    }
+    nextSalt = generateSaltB64();
+    serverIterations = Math.min(
+      Number.parseInt(c.env.SERVER_KDF_ITERATIONS || "100000", 10) || WORKER_MAX_PBKDF2_ITERATIONS,
+      WORKER_MAX_PBKDF2_ITERATIONS,
+    );
+    nextServerHash = await hashServerPassword(
+      parsed.data.newMasterPasswordHash!,
+      nextSalt,
+      c.env.PASSWORD_PEPPER,
+      serverIterations,
+    );
+  }
+
+  const now = new Date().toISOString();
+  try {
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE users
+         SET username = ?,
+             master_password_hash = COALESCE(?, master_password_hash),
+             password_salt = COALESCE(?, password_salt),
+             server_kdf_iterations = ?,
+             symmetric_key = COALESCE(?, symmetric_key),
+             kdf_salt = COALESCE(?, kdf_salt),
+             revision_date = ?, updated_at = ?
+         WHERE id = ?`,
+      ).bind(
+        parsed.data.username,
+        nextServerHash,
+        nextSalt,
+        serverIterations,
+        migrating ? parsed.data.key! : null,
+        migrating ? parsed.data.kdfSalt! : null,
+        now,
+        now,
+        user.id,
+      ),
+      c.env.DB.prepare(
+        "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind(
+        crypto.randomUUID(),
+        user.id,
+        "username_login_enabled",
+        null,
+        (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+        now,
+      ),
+    ]);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("UNIQUE")) {
+      return c.json({ error: "username_unavailable", message: "That username is unavailable" }, 409);
+    }
+    throw err;
+  }
+  return c.json({ ok: true, username: parsed.data.username, usernameLoginReady: true });
 });
 
 vaultRoutes.post("/api/accounts/logout", async (c) => {

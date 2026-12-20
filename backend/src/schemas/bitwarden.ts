@@ -11,12 +11,29 @@ export const cipherStringSchema = z
 
 export const nullableCipherStringSchema = cipherStringSchema.nullable().optional();
 
-export const preloginSchema = z.object({
-  email: z.string().trim().email().max(254),
-});
+// Login identifier: an email OR an account username. The field keeps
+// the Bitwarden name `email` for client compatibility; `identifier`
+// is accepted as an alias. Format is deliberately loose here so an
+// unknown/invalid identifier gets the same anti-enumeration dummy
+// response as an unknown email instead of a distinguishing 400.
+export const usernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9][a-z0-9._-]{2,31}$/, "Invalid username");
+
+export const preloginSchema = z
+  .object({
+    email: z.string().trim().min(1).max(254).optional(),
+    identifier: z.string().trim().min(1).max(254).optional(),
+  })
+  .refine((v) => Boolean(v.email || v.identifier), {
+    message: "Identifier is required",
+  });
 
 export const registerSchema = z.object({
   email: z.string().trim().email().max(254),
+  username: usernameSchema.nullable().optional(),
   name: z.string().trim().max(120).nullable().optional(),
   masterPasswordHash: z.string().min(20).max(512),
   masterPasswordHint: z.string().max(120).nullable().optional(),
@@ -188,6 +205,25 @@ export const changePasswordSchema = z.object({
       message: "KDF salt must be Base64 of 16 or 32 bytes",
     })
     .nullable()
+    .optional(),
+});
+
+// Claim/backfill the account username for username login. When the
+// account still uses the legacy email-derived KDF salt, the client
+// also migrates to a random salt in the same call (new hash + rewrapped
+// key), because a username-only login cannot derive the email salt
+// without the server revealing the account email.
+export const usernameLoginSchema = z.object({
+  username: usernameSchema,
+  masterPasswordHash: z.string().min(20).max(512),
+  newMasterPasswordHash: z.string().min(20).max(512).optional(),
+  key: cipherStringSchema.optional(),
+  kdfSalt: z
+    .string()
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/, "Invalid Base64 KDF salt")
+    .refine((s) => s.length === 24 || s.length === 44, {
+      message: "KDF salt must be Base64 of 16 or 32 bytes",
+    })
     .optional(),
 });
 

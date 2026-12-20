@@ -1236,6 +1236,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRevokeDevice => 'Revoke device?';
 
   @override
+  String get settingsRevokeCurrentDevice => 'Revoke this device?';
+
+  @override
+  String get settingsRevokeCurrentDeviceMessage =>
+      'This device will be signed out immediately. You will need to sign in again to continue.';
+
+  @override
   String get settingsSaveMobileData => 'Save mobile data';
 
   @override

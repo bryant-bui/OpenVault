@@ -674,6 +674,7 @@ class AuthNotifier extends Notifier<AuthState> {
           kdfMemory: 64,
           kdfParallelism: 4,
           kdfSalt: kdfSalt,
+          username: username?.trim().toLowerCase(),
           name: displayName?.trim(),
           masterPasswordHint: passwordHint?.trim(),
         );
@@ -790,11 +791,18 @@ class AuthNotifier extends Notifier<AuthState> {
         password: masterPassword,
       );
 
+      var canonicalEmail = email.trim();
+      String? canonicalUsername;
       if (remote) {
         final tokenRes = await api.login(
           email: email.trim(),
           masterPasswordHash: hash,
         );
+        // Signing in by username: the server returns the canonical
+        // email/username only after the password hash verified.
+        final tokenEmail = tokenRes['email']?.toString().trim() ?? '';
+        if (tokenEmail.isNotEmpty) canonicalEmail = tokenEmail;
+        canonicalUsername = tokenRes['username']?.toString().trim();
         final protectedKey = tokenRes['Key']?.toString() ?? '';
         if (protectedKey.isEmpty) {
           throw StateError('Server response missing protected symmetric key');
@@ -816,7 +824,10 @@ class AuthNotifier extends Notifier<AuthState> {
 
       state = state.copyWith(
         serverUrl: serverUrl.trim(),
-        email: email.trim(),
+        email: canonicalEmail,
+        username: (canonicalUsername != null && canonicalUsername.isNotEmpty)
+            ? canonicalUsername
+            : state.username,
         isAuthenticated: true,
         isUnlocked: true,
         onboardingCompleted: true,
@@ -824,7 +835,10 @@ class AuthNotifier extends Notifier<AuthState> {
       );
       await _savePref((p) async {
         await p.setString('ov_server_url', serverUrl.trim());
-        await p.setString('ov_email', email.trim());
+        await p.setString('ov_email', canonicalEmail);
+        if (canonicalUsername != null && canonicalUsername.isNotEmpty) {
+          await p.setString('ov_username', canonicalUsername);
+        }
         await p.setBool('ov_authenticated', true);
         await p.setBool('ov_onboarding_done', true);
       });
@@ -853,11 +867,82 @@ class AuthNotifier extends Notifier<AuthState> {
           );
           return false;
         }
+        // Backfill username login for existing accounts (username
+        // known from the synced profile/local prefs) while the master
+        // password is at hand. Best-effort: never fails the sign-in.
+        await _ensureUsernameLogin(masterPassword, hash);
       }
       return true;
     } catch (e) {
-      state = state.copyWith(isBusy: false, lastError: e.toString());
+      state = state.copyWith(isBusy: false, lastError: friendlyAuthError(e));
       return false;
+    }
+  }
+
+  /// Claims the account username on the server so username-or-email
+  /// login works, migrating legacy email-salt accounts to a random
+  /// KDF salt in the same call. Runs at most once per username+server
+  /// (remembered in prefs); failures are silent and retried on the
+  /// next password sign-in/unlock.
+  Future<void> _ensureUsernameLogin(
+    String masterPassword,
+    String currentHash,
+  ) async {
+    try {
+      final username = state.username.trim().toLowerCase();
+      if (!isRemoteAuthenticated || _userKeyB64 == null) return;
+      if (!RegExp(r'^[a-z0-9][a-z0-9._-]{2,31}$').hasMatch(username)) {
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final readyKey = 'ov_username_login_ready';
+      final readyValue = '${state.serverUrl}|$username';
+      if (prefs.getString(readyKey) == readyValue && _localKdfSalt != null) {
+        return;
+      }
+      String? newHash;
+      String? newProtectedKey;
+      String? newSalt;
+      if (_localKdfSalt == null) {
+        final rng = Random.secure();
+        newSalt = base64Encode(List<int>.generate(16, (_) => rng.nextInt(256)));
+        final bridge = RustCryptoBridge.instance;
+        final newMasterKey = await bridge.deriveMasterKeyB64Async(
+          password: masterPassword,
+          email: state.email.trim().toLowerCase(),
+          kdf: _localKdf,
+          kdfIterations: _localKdfIterations,
+          kdfMemory: _localKdfMemory,
+          kdfParallelism: _localKdfParallelism,
+          saltB64: newSalt,
+        );
+        newHash = await bridge.deriveMasterPasswordHashAsync(
+          masterKeyB64: newMasterKey,
+          password: masterPassword,
+        );
+        final stretched = bridge.stretchMasterKeyB64(newMasterKey);
+        newProtectedKey = bridge.protectSymmetricKey(_userKeyB64!, stretched);
+      }
+      final res = await api.claimUsernameLogin(
+        username: username,
+        masterPasswordHash: currentHash,
+        newMasterPasswordHash: newHash,
+        protectedUserKey: newProtectedKey,
+        kdfSalt: newSalt,
+      );
+      if (res['usernameLoginReady'] == true) {
+        if (newHash != null) {
+          _localMasterVerifier = newHash;
+          _localKdfSalt = newSalt;
+          _protectedUserKey = newProtectedKey;
+          _cacheBiometricKey();
+          unawaited(_persistOfflineUnlockBlob());
+        }
+        await prefs.setString(readyKey, readyValue);
+      }
+    } catch (_) {
+      // Username taken / old server without the endpoint / offline:
+      // email login keeps working; retry next password sign-in.
     }
   }
 
@@ -949,6 +1034,9 @@ class AuthNotifier extends Notifier<AuthState> {
         final synced = await ref
             .read(vaultStateProvider.notifier)
             .triggerSyncNow();
+        if (synced && _localMasterVerifier != null) {
+          await _ensureUsernameLogin(masterPassword, _localMasterVerifier!);
+        }
         if (!synced) {
           // Offline: open the encrypted cache instead of bouncing
           // back to sign-in. Pending edits stay queued.
@@ -4427,9 +4515,19 @@ class VaultNotifier extends Notifier<VaultState> {
       return true;
     }
     final device = state.devices.where((d) => d.id == deviceId).firstOrNull;
-    final sessionIds = device == null || device.sessionIds.isEmpty
+    final rawSessionIds = device == null || device.sessionIds.isEmpty
         ? [deviceId]
         : device.sessionIds;
+    // Revoking this device must remove its duplicate sessions first;
+    // once the current session is gone the rest can no longer be
+    // authorised, so the current session always goes last.
+    final currentSessionId = device?.currentSessionId ?? '';
+    final sessionIds = [
+      ...rawSessionIds.where((id) => id != currentSessionId),
+      if (currentSessionId.isNotEmpty &&
+          rawSessionIds.contains(currentSessionId))
+        currentSessionId,
+    ];
     Object? firstError;
     var revokedAny = false;
     for (final sessionId in sessionIds) {

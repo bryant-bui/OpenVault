@@ -3,6 +3,7 @@ import type { CipherInput } from "../schemas/bitwarden.js";
 export interface UserRow {
   id: string;
   email: string;
+  username?: string | null;
   name: string | null;
   master_password_hash: string;
   password_salt: string;
@@ -55,6 +56,7 @@ export function serializeProfile(user: UserRow) {
     id: user.id,
     name: user.name,
     email: user.email,
+    username: user.username ?? null,
     // There is NO email-verification flow on this server: accounts are
     // created by direct registration, so claiming `emailVerified: true`
     // was false advertising. Clients must not treat the email as verified.

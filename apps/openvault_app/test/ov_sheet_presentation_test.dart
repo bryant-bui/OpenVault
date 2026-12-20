@@ -18,7 +18,7 @@ void main() {
 
     ovSheetPresentationProgress.value = 1;
     await tester.pump();
-    expect(OvSheetUnderlayEffect.targetScale, closeTo(0.91, 0.0001));
+    expect(OvSheetUnderlayEffect.targetScale, closeTo(0.888, 0.0001));
     expect(OvSheetUnderlayEffect.blurSigma, 2.5);
     expect(OvSheetUnderlayEffect.dimAlpha, lessThanOrEqualTo(0.08));
     final filtered = tester.widget<ImageFiltered>(find.byType(ImageFiltered));
@@ -32,7 +32,15 @@ void main() {
     final backdrop = tester.widget<ColoredBox>(
       find.byKey(const ValueKey('ov-sheet-grey-backdrop')),
     );
-    expect(backdrop.color, const Color(0xFFDBDEE4));
+    expect(
+      backdrop.color,
+      Color.alphaBlend(
+        Colors.black.withValues(
+          alpha: OvSheetUnderlayEffect.backdropDarkenAlpha,
+        ),
+        const Color(0xFFF4F5F7),
+      ),
+    );
     // Page content is scaled toward the top centre: its painted
     // rect is narrower than the full test surface (800 wide).
     final rect = tester.getRect(find.text('page'));
