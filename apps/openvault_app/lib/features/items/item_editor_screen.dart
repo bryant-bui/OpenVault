@@ -17,6 +17,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'item_avatar_sheet.dart';
 import 'item_shared_widgets.dart';
+import 'recovery_code_cells.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
 
@@ -928,16 +929,13 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final ov = context.ov;
     final picked = await showItemGlassSheet<String?>(
       context: context,
+      title: l10n.itemSelectFolder,
+      showCloseButton: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _sheetHeader(
-            ctx,
-            l10n.itemSelectFolder,
-            () => Navigator.of(ctx).pop(),
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
           _sheetOptionRow(
             ctx,
             icon: Symbols.folder_off,
@@ -946,7 +944,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             selected: _folderId == null,
             onTap: () => Navigator.of(ctx).pop('__unfiled__'),
           ),
-          for (final f in folders)
+          for (final f in folders) ...[
+            const OvSheetDivider(),
             _sheetOptionRow(
               ctx,
               icon: Symbols.verified_user,
@@ -955,6 +954,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               selected: _folderId == f.id,
               onTap: () => Navigator.of(ctx).pop(f.id),
             ),
+          ],
         ],
       ),
     );
@@ -1376,24 +1376,23 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     }).toList();
     final picked = await showItemGlassSheet<_FieldPreset>(
       context: context,
+      title: l10n.itemChooseFieldType,
+      showCloseButton: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _sheetHeader(
-            ctx,
-            l10n.itemChooseFieldType,
-            () => Navigator.of(ctx).pop(),
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
-          for (final preset in presets)
+          for (var i = 0; i < presets.length; i++) ...[
+            if (i > 0) const OvSheetDivider(),
             _sheetOptionRow(
               ctx,
-              icon: preset.icon,
-              label: isVi ? preset.labelVi : preset.labelEn,
-              showLock: preset.isSecret,
-              onTap: () => Navigator.of(ctx).pop(preset),
+              icon: presets[i].icon,
+              label: isVi ? presets[i].labelVi : presets[i].labelEn,
+              showLock: presets[i].isSecret,
+              onTap: () => Navigator.of(ctx).pop(presets[i]),
             ),
+          ],
         ],
       ),
     );
@@ -1434,26 +1433,28 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     final current = ctrl.text.isEmpty ? 'Code 128' : ctrl.text;
     final picked = await showItemGlassSheet<String>(
       context: context,
+      title: l10n.itemBarcodeFormat,
+      showCloseButton: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _sheetHeader(
-            ctx,
-            l10n.itemBarcodeFormat,
-            () => Navigator.of(ctx).pop(),
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
-          for (final fmt in formats)
+          for (var i = 0; i < formats.length; i++) ...[
+            if (i > 0) const OvSheetDivider(),
             _sheetOptionRow(
               ctx,
-              icon: fmt == 'QR Code' || fmt == 'Aztec' || fmt == 'PDF417'
+              icon:
+                  formats[i] == 'QR Code' ||
+                      formats[i] == 'Aztec' ||
+                      formats[i] == 'PDF417'
                   ? Symbols.qr_code_2
                   : Symbols.barcode,
-              label: fmt,
-              selected: current == fmt,
-              onTap: () => Navigator.of(ctx).pop(fmt),
+              label: formats[i],
+              selected: current == formats[i],
+              onTap: () => Navigator.of(ctx).pop(formats[i]),
             ),
+          ],
         ],
       ),
     );
@@ -3040,12 +3041,10 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     AppLocalizations l10n,
   ) {
     final textTheme = Theme.of(context).textTheme;
-    final codes = entry.valueCtrl.text
-        .split(RegExp(r'[\n,;]+'))
-        .map((c) => c.trim())
-        .where((c) => c.isNotEmpty)
-        .toList();
-    final cells = codes.isEmpty ? const [''] : codes;
+    final codes = parseRecoveryCodeCells(entry.valueCtrl.text);
+    final cells = codes.isEmpty
+        ? const ['']
+        : codes.map((c) => c.display).toList(growable: false);
     void updateCell(int index, String value) {
       final next = [...cells];
       next[index] = value.trim();
@@ -3484,38 +3483,6 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
 }
 
 /// Stitch sheet header: label-sm variant + 28 circle close.
-Widget _sheetHeader(BuildContext context, String title, VoidCallback onClose) {
-  final ov = context.ov;
-  return Row(
-    children: [
-      Expanded(
-        child: Text(
-          title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.labelSmall
-              ?.copyWith(color: ov.onSurfaceVariant),
-        ),
-      ),
-      InkWell(
-        onTap: onClose,
-        customBorder: const CircleBorder(),
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: BoxDecoration(
-            color: ov.surfaceContainerLow,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(Symbols.close, size: 14, color: ov.onSurfaceVariant),
-        ),
-      ),
-    ],
-  );
-}
-
-/// Stitch sheet/menu row: px4-8 py6-8 radius 12-20, icon tile 32 radius 16
-/// tinted, label-md truncate, check 14 primary when selected.
 Widget _sheetOptionRow(
   BuildContext context, {
   required IconData icon,
@@ -3526,47 +3493,14 @@ Widget _sheetOptionRow(
   Color? iconColor,
 }) {
   final ov = context.ov;
-  return InkWell(
+  return OvSheetOptionRow(
+    icon: icon,
+    title: label,
+    selected: selected,
+    trailing: showLock
+        ? Icon(Symbols.lock, size: 16, color: ov.onSurfaceVariant)
+        : null,
     onTap: onTap,
-    borderRadius: BorderRadius.circular(OvRadius.md),
-    child: Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OvSpacing.gutterXs,
-        vertical: OvSpacing.gutterSm,
-      ),
-      decoration: BoxDecoration(
-        color: selected
-            ? ov.secondaryContainer.withValues(alpha: 0.40)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(OvRadius.md),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: (iconColor ?? ov.primary).withValues(alpha: 0.15),
-              borderRadius: BorderRadius.circular(OvRadius.md),
-            ),
-            child: Icon(icon, size: 16, color: iconColor ?? ov.primary),
-          ),
-          const SizedBox(width: OvSpacing.gutterMd),
-          Expanded(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelLarge
-                  ?.copyWith(color: ov.onSurface),
-            ),
-          ),
-          if (showLock)
-            Icon(Symbols.lock, size: 14, color: ov.onSurfaceVariant),
-          if (selected) Icon(Symbols.check, size: 14, color: ov.primary),
-        ],
-      ),
-    ),
   );
 }
 

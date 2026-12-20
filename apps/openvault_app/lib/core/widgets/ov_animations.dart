@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
 import '../platform/native_android_bridge.dart';
 import '../theme/ov_theme.dart';
@@ -506,6 +507,13 @@ class _OvSheetProgressReporterState extends State<_OvSheetProgressReporter> {
 class OvSheetUnderlayEffect extends StatelessWidget {
   const OvSheetUnderlayEffect({super.key, required this.child});
 
+  /// Clearly visible iOS-like page shrink, with only a light blur/dim.
+  static const double targetScale = 0.94;
+  static const double translateY = 14;
+  static const double cornerRadius = 32;
+  static const double blurSigma = 2;
+  static const double dimAlpha = 0.08;
+
   final Widget child;
 
   @override
@@ -517,30 +525,30 @@ class OvSheetUnderlayEffect extends StatelessWidget {
       builder: (context, progress, child) {
         final t = Curves.easeOutCubic.transform(progress.clamp(0.0, 1.0));
         if (t <= 0.001) return child!;
-        final scale = 1 - 0.045 * t;
+        final scale = 1 - (1 - targetScale) * t;
         return ColoredBox(
           color: Colors.black,
           child: Transform.translate(
-            offset: Offset(0, 10 * t),
+            offset: Offset(0, translateY * t),
             child: Transform.scale(
               scale: scale,
               alignment: Alignment.topCenter,
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(28 * t),
+                borderRadius: BorderRadius.circular(cornerRadius * t),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     ImageFiltered(
                       imageFilter: ui.ImageFilter.blur(
-                        sigmaX: 5 * t,
-                        sigmaY: 5 * t,
+                        sigmaX: blurSigma * t,
+                        sigmaY: blurSigma * t,
                         tileMode: TileMode.clamp,
                       ),
                       child: child,
                     ),
                     IgnorePointer(
                       child: ColoredBox(
-                        color: Colors.black.withValues(alpha: 0.22 * t),
+                        color: Colors.black.withValues(alpha: dimAlpha * t),
                       ),
                     ),
                   ],
@@ -560,31 +568,237 @@ class OvSheetInnerCard extends StatelessWidget {
   const OvSheetInnerCard({
     super.key,
     required this.child,
-    this.margin = const EdgeInsets.fromLTRB(12, 10, 12, 12),
+    this.margin = const EdgeInsets.all(inset),
     this.padding = EdgeInsets.zero,
+    this.outerRadius = defaultOuterRadius,
   });
+
+  /// One inset on every side keeps the grey frame concentric with
+  /// the outer sheet: inner radius = outer radius - inset.
+  static const double inset = 12;
+  static const double defaultOuterRadius = 32;
 
   final Widget child;
   final EdgeInsets margin;
-  final EdgeInsets padding;
+  final EdgeInsetsGeometry padding;
+  final double outerRadius;
+
+  double get innerRadius {
+    // Callers with a grabber strip supply that strip as the top inset
+    // and pass the same horizontal inset in [margin].
+    final radius = outerRadius - margin.left;
+    return radius < 0 ? 0 : radius;
+  }
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    final radius = BorderRadius.circular(innerRadius);
     return Padding(
       padding: margin,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: ov.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: radius,
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: radius,
           child: Padding(padding: padding, child: child),
         ),
       ),
     );
   }
+}
+
+/// Large sheet title kept on the outer (white/dark) sheet surface,
+/// centred independently of any leading/trailing actions. Only the
+/// options/content below it sit inside [OvSheetInnerCard].
+class OvSheetTitle extends StatelessWidget {
+  const OvSheetTitle({
+    super.key,
+    required this.title,
+    this.leading,
+    this.trailing,
+  });
+
+  final String title;
+  final Widget? leading;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return SizedBox(
+      height: 56,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 56),
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  color: ov.onSurface,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          if (leading != null) Positioned(left: 8, child: leading!),
+          if (trailing != null) Positioned(right: 8, child: trailing!),
+        ],
+      ),
+    );
+  }
+}
+
+/// Divider between selector rows, aligned to the row text column.
+class OvSheetDivider extends StatelessWidget {
+  const OvSheetDivider({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 52,
+      endIndent: 16,
+      color: ov.outlineVariant.withValues(alpha: 0.45),
+    );
+  }
+}
+
+/// Shared selector/list row for the grey inner sheet shape: clear
+/// leading icon, consistent text alignment, selected check pinned
+/// to the far right, and the same trailing slot reserved when the
+/// row is unselected so labels never shift.
+class OvSheetOptionRow extends StatelessWidget {
+  const OvSheetOptionRow({
+    super.key,
+    required this.title,
+    this.icon,
+    this.leading,
+    this.subtitle,
+    this.selected = false,
+    this.enabled = true,
+    this.destructive = false,
+    this.showCheck = true,
+    this.trailing,
+    this.onTap,
+  });
+
+  final String title;
+  final IconData? icon;
+  final Widget? leading;
+  final String? subtitle;
+  final bool selected;
+  final bool enabled;
+  final bool destructive;
+  final bool showCheck;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    final textTheme = Theme.of(context).textTheme;
+    final foreground = !enabled
+        ? ov.onSurfaceVariant
+        : destructive
+        ? ov.error
+        : selected
+        ? ov.primary
+        : ov.onSurface;
+    return Material(
+      color: selected
+          ? ov.primaryContainer.withValues(alpha: 0.16)
+          : Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 24,
+                  child: Center(
+                    child:
+                        leading ??
+                        (icon == null
+                            ? const SizedBox.shrink()
+                            : Icon(icon, size: 22, color: foreground)),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodyLarge?.copyWith(
+                          color: foreground,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Text(
+                          subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: ov.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+                if (showCheck)
+                  SizedBox(
+                    width: 32,
+                    child: selected
+                        ? Align(
+                            alignment: Alignment.centerRight,
+                            child: Icon(
+                              Symbols.check,
+                              size: 22,
+                              color: ov.primary,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+double _ovSheetOuterRadius(BuildContext context, ShapeBorder? shape) {
+  final effectiveShape = shape ?? Theme.of(context).bottomSheetTheme.shape;
+  if (effectiveShape is RoundedRectangleBorder) {
+    return effectiveShape.borderRadius
+        .resolve(Directionality.of(context))
+        .topLeft
+        .x;
+  }
+  return OvSheetInnerCard.defaultOuterRadius;
 }
 
 /// [showModalBottomSheet] with the shared OpenVault entrance.
@@ -607,12 +821,52 @@ Future<T?> ovShowModalBottomSheet<T>({
   RouteSettings? routeSettings,
   Offset? anchorPoint,
   bool innerCard = true,
+  String? title,
+  WidgetBuilder? titleLeadingBuilder,
+  WidgetBuilder? titleTrailingBuilder,
+  bool showCloseButton = false,
 }) {
   return showModalBottomSheet<T>(
     context: context,
     builder: (sheetContext) {
       Widget content = builder(sheetContext);
-      if (innerCard) content = OvSheetInnerCard(child: content);
+      if (innerCard) {
+        content = OvSheetInnerCard(
+          margin: title == null
+              ? const EdgeInsets.all(OvSheetInnerCard.inset)
+              : const EdgeInsets.fromLTRB(
+                  OvSheetInnerCard.inset,
+                  0,
+                  OvSheetInnerCard.inset,
+                  OvSheetInnerCard.inset,
+                ),
+          outerRadius: _ovSheetOuterRadius(sheetContext, shape),
+          child: content,
+        );
+      }
+      if (title != null) {
+        content = Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OvSheetTitle(
+              title: title,
+              leading: titleLeadingBuilder?.call(sheetContext),
+              trailing:
+                  titleTrailingBuilder?.call(sheetContext) ??
+                  (showCloseButton
+                      ? IconButton(
+                          tooltip: MaterialLocalizations.of(sheetContext)
+                              .closeButtonTooltip,
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          icon: const Icon(Symbols.close),
+                        )
+                      : null),
+            ),
+            Flexible(child: content),
+          ],
+        );
+      }
       return _OvSheetProgressReporter(child: content);
     },
     isScrollControlled: isScrollControlled,
@@ -621,7 +875,7 @@ Future<T?> ovShowModalBottomSheet<T>({
     enableDrag: enableDrag,
     showDragHandle: showDragHandle,
     backgroundColor: backgroundColor,
-    barrierColor: barrierColor,
+    barrierColor: barrierColor ?? Colors.black.withValues(alpha: 0.12),
     elevation: 0,
     shape: shape,
     clipBehavior: clipBehavior,

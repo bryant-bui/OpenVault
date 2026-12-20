@@ -159,6 +159,7 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
     setState(() => _menuOpen = true);
     final picked = await ovShowModalBottomSheet<T>(
       context: hostContext,
+      title: widget.title,
       isScrollControlled: true,
       useSafeArea: false,
       builder: (sheetContext) {
@@ -171,103 +172,32 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: OvSpacing.gutterSm),
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: ov.outlineVariant,
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    OvSpacing.gutterLg,
-                    OvSpacing.gutterMd,
-                    OvSpacing.gutterLg,
-                    OvSpacing.gutterSm,
-                  ),
-                  child: Text(
-                    widget.title,
-                    style: textTheme.titleLarge?.copyWith(color: ov.onSurface),
-                  ),
-                ),
                 Flexible(
                   child: ListView.separated(
                     shrinkWrap: true,
                     padding: const EdgeInsets.only(bottom: OvSpacing.gutterMd),
                     itemCount: widget.options.length,
-                    separatorBuilder: (_, _) => Divider(
-                      height: 1,
-                      indent: OvSpacing.gutterLg,
-                      endIndent: OvSpacing.gutterLg,
-                      color: ov.outlineVariant.withValues(alpha: 0.35),
-                    ),
+                    separatorBuilder: (_, _) => const OvSheetDivider(),
                     itemBuilder: (context, index) {
                       final opt = widget.options[index];
                       final disabled = widget.disabledValues.contains(
                         opt.value,
                       );
                       final selected = opt.value == widget.selectedValue;
-                      return InkWell(
-                        onTap: disabled
-                            ? null
-                            : () => Navigator.of(sheetContext).pop(opt.value),
-                        splashColor: Colors.transparent,
-                        highlightColor: Colors.transparent,
-                        hoverColor: Colors.transparent,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterLg,
-                            vertical: OvSpacing.gutterMd,
-                          ),
-                          child: Row(
-                            children: [
-                              if (widget.optionIcons[opt.value] != null) ...[
-                                Icon(
-                                  widget.optionIcons[opt.value],
-                                  size: 20,
-                                  color: selected
-                                      ? ov.primary
-                                      : ov.onSurfaceVariant,
+                      return OvSheetOptionRow(
+                        icon: widget.optionIcons[opt.value],
+                        title: opt.label,
+                        selected: selected,
+                        enabled: !disabled,
+                        trailing: disabled && widget.disabledSuffix != null
+                            ? Text(
+                                widget.disabledSuffix!,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onSurfaceVariant,
                                 ),
-                                const SizedBox(width: OvSpacing.gutterMd),
-                              ],
-                              Expanded(
-                                child: Text(
-                                  opt.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodyLarge?.copyWith(
-                                    color: disabled
-                                        ? ov.onSurfaceVariant
-                                        : (selected
-                                              ? ov.primary
-                                              : ov.onSurface),
-                                    fontWeight: selected
-                                        ? FontWeight.w600
-                                        : null,
-                                  ),
-                                ),
-                              ),
-                              if (disabled && widget.disabledSuffix != null)
-                                Text(
-                                  widget.disabledSuffix!,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: ov.onSurfaceVariant,
-                                  ),
-                                ),
-                              if (selected)
-                                Icon(
-                                  Symbols.check,
-                                  size: 20,
-                                  color: ov.primary,
-                                ),
-                            ],
-                          ),
-                        ),
+                              )
+                            : null,
+                        onTap: () => Navigator.of(sheetContext).pop(opt.value),
                       );
                     },
                   ),

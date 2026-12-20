@@ -943,7 +943,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     final locale = Localizations.localeOf(context).languageCode;
     Widget row(IconData icon, String label, int bytes, String? sub) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
             Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
@@ -981,6 +981,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
     ovShowModalBottomSheet<void>(
       context: context,
+      title: l10n.homeServerStorage,
       isScrollControlled: true,
       backgroundColor: context.ov.surfaceContainerLowest,
       shape: const RoundedRectangleBorder(
@@ -989,31 +990,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
       builder: (sheetContext) => SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant
-                        .withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                l10n.homeServerStorage,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 4),
               if (usage == null)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1031,18 +1012,21 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   usage.totalBytes,
                   null,
                 ),
+                const OvSheetDivider(),
                 row(
                   Symbols.folder,
                   l10n.homeStorageDocuments,
                   usage.documentsBytes,
                   l10n.homeStorageDocumentCount(usage.documentCount),
                 ),
+                const OvSheetDivider(),
                 row(
                   Symbols.lock,
                   l10n.homeStorageVaultData,
                   usage.vaultBytes,
                   l10n.homeStorageItemCount(usage.vaultItemCount),
                 ),
+                const OvSheetDivider(),
                 row(
                   Symbols.backup,
                   l10n.homeStorageBackups,

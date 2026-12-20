@@ -459,6 +459,7 @@ Future<void> showOvSortSheet(
   final ov = context.ov;
   await ovShowModalBottomSheet<void>(
     context: context,
+    title: context.l10n.sortTitle,
     backgroundColor: ov.surfaceContainerLowest,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(OvRadius.xl)),
@@ -477,49 +478,11 @@ Future<void> showOvSortSheet(
             required VoidCallback onTap,
             IconData? icon,
           }) {
-            return Material(
-              color: selected
-                  ? ov.primaryContainer.withValues(alpha: 0.10)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(OvRadius.lg),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(OvRadius.lg),
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: OvSpacing.gutterMd,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      if (icon != null) ...[
-                        Icon(
-                          icon,
-                          size: 20,
-                          color: selected ? ov.primary : ov.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterSm),
-                      ],
-                      Expanded(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodyMedium
-                              ?.copyWith(
-                                color: selected ? ov.primary : ov.onSurface,
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                        ),
-                      ),
-                      if (selected)
-                        Icon(Symbols.check, size: 20, color: ov.primary),
-                    ],
-                  ),
-                ),
-              ),
+            return OvSheetOptionRow(
+              icon: icon,
+              title: label,
+              selected: selected,
+              onTap: onTap,
             );
           }
 
@@ -530,54 +493,36 @@ Future<void> showOvSortSheet(
             OvSortField.sequence,
           ];
           return SafeArea(
+            top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                OvSpacing.gutterLg,
-                OvSpacing.gutterMd,
-                OvSpacing.gutterLg,
-                OvSpacing.gutterLg,
-              ),
+              padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: ov.outlineVariant,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Text(
-                    l10n.sortTitle,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      color: ov.onSurface,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: OvSpacing.gutterSm),
-                  for (final field in fields)
+                  for (var i = 0; i < fields.length; i++) ...[
+                    if (i > 0) const OvSheetDivider(),
                     optionRow(
-                      label: sortFieldLabel(l10n, field),
-                      selected: choice.field == field,
-                      icon: switch (field) {
+                      label: sortFieldLabel(l10n, fields[i]),
+                      selected: choice.field == fields[i],
+                      icon: switch (fields[i]) {
                         OvSortField.updated => Symbols.schedule,
                         OvSortField.name => Symbols.sort_by_alpha,
                         OvSortField.sequence => Symbols.format_list_numbered,
                         OvSortField.relevance => Symbols.auto_awesome,
                       },
-                      onTap: () => select(choice.copyWith(field: field)),
+                      onTap: () => select(choice.copyWith(field: fields[i])),
                     ),
+                  ],
                   if (choice.field != OvSortField.relevance) ...[
                     const SizedBox(height: OvSpacing.gutterSm),
-                    Text(
-                      l10n.sortDirection,
-                      style: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(color: ov.onSurfaceVariant),
+                    Padding(
+                      padding: const EdgeInsets.only(left: 52),
+                      child: Text(
+                        l10n.sortDirection,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(color: ov.onSurfaceVariant),
+                      ),
                     ),
                     const SizedBox(height: 4),
                     Row(

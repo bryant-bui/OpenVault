@@ -762,8 +762,17 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     final rows = summary.findings.where((f) => f.kind == kind).toList();
     ovShowModalBottomSheet<void>(
       context: context,
+      title: title,
+      titleTrailingBuilder: (_) => _WtPill(
+        label: scanned ? '${rows.length}' : '—',
+        background: ov.surfaceContainerLow,
+        foreground: ov.onSurfaceVariant,
+        horizontalPadding: OvSpacing.gutterSm,
+        verticalPadding: 2,
+      ),
       isScrollControlled: true,
       builder: (sheetContext) => SafeArea(
+        top: false,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(sheetContext).size.height * 0.75,
@@ -772,26 +781,6 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  OvSpacing.gutterLg,
-                  OvSpacing.gutterLg,
-                  OvSpacing.gutterLg,
-                  OvSpacing.gutterSm,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(title, style: textTheme.titleMedium)),
-                    _WtPill(
-                      label: scanned ? '${rows.length}' : '—',
-                      background: ov.surfaceContainerLow,
-                      foreground: ov.onSurfaceVariant,
-                      horizontalPadding: OvSpacing.gutterSm,
-                      verticalPadding: 2,
-                    ),
-                  ],
-                ),
-              ),
               if (!scanned || rows.isEmpty)
                 Padding(
                   padding: const EdgeInsets.all(OvSpacing.gutterLg),
@@ -838,7 +827,6 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
   void _showHowScanSheet(BuildContext context) {
     final ov = context.ov;
     final l10n = context.l10n;
-    final textTheme = Theme.of(context).textTheme;
     final sections = <({IconData icon, String title, String body})>[
       (
         icon: Symbols.lock,
@@ -873,6 +861,18 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
     ];
     ovShowModalBottomSheet<void>(
       context: context,
+      title: l10n.watchtowerHowScanWorksTitle,
+      showCloseButton: true,
+      titleLeadingBuilder: (_) => Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: ov.accentSoft,
+          borderRadius: BorderRadius.circular(OvRadius.standard),
+        ),
+        alignment: Alignment.center,
+        child: Icon(Symbols.info, size: 19, fill: 1, color: ov.primary),
+      ),
       isScrollControlled: true,
       useSafeArea: false,
       constraints: const BoxConstraints(maxWidth: double.infinity),
@@ -884,56 +884,6 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: OvSpacing.gutterMd),
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: ov.outlineVariant.withValues(alpha: 0.7),
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  OvSpacing.pageMargin,
-                  OvSpacing.gutterLg,
-                  OvSpacing.pageMargin,
-                  OvSpacing.gutterSm,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: ov.accentSoft,
-                        borderRadius: BorderRadius.circular(OvRadius.standard),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Symbols.info,
-                        size: 19,
-                        fill: 1,
-                        color: ov.primary,
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterMd),
-                    Expanded(
-                      child: Text(
-                        l10n.watchtowerHowScanWorksTitle,
-                        style: textTheme.headlineMedium,
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterSm),
-                    ItemGlassCircleButton(
-                      icon: Symbols.close,
-                      onTap: () => Navigator.of(sheetContext).pop(),
-                    ),
-                  ],
-                ),
-              ),
               Flexible(
                 child: SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(

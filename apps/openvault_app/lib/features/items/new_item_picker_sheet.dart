@@ -62,7 +62,7 @@ Future<void> showNewItemPickerSheet(BuildContext context) {
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
     backgroundColor: Colors.transparent,
-    barrierColor: ov.onSurface.withValues(alpha: 0.20),
+    barrierColor: ov.onSurface.withValues(alpha: 0.12),
     builder: (_) => const NewItemPickerSheet(),
   );
 }

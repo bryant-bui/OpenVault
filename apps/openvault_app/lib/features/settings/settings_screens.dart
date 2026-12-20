@@ -1196,29 +1196,36 @@ class _AccountInfoRow extends ConsumerWidget {
           : null,
       hoverColor: ov.primary.withValues(alpha: 0.05),
       splashColor: ov.primary.withValues(alpha: 0.08),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
-          vertical: OvSpacing.gutterMd,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: textTheme.labelSmall?.copyWith(color: ov.onSurfaceVariant),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              value,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.start,
-              style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
-            ),
-          ],
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: OvSpacing.gutterLg,
+            vertical: OvSpacing.gutterMd,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.start,
+                style: textTheme.labelSmall?.copyWith(
+                  color: ov.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.start,
+                style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
+              ),
+            ],
+          ),
         ),
       ),
     );

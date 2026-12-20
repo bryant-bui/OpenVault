@@ -524,42 +524,31 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
     final l10n = AppLocalizations.of(context);
     final action = await ovShowModalBottomSheet<String>(
       context: context,
+      title: folder.name,
       backgroundColor: ov.surfaceContainerLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(OvRadius.xl)),
       ),
       builder: (ctx) => SafeArea(
+        top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            OvSpacing.gutterLg,
-            OvSpacing.gutterMd,
-            OvSpacing.gutterLg,
-            OvSpacing.gutterLg,
-          ),
+          padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                folder.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(ctx).textTheme.titleMedium,
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Symbols.edit, color: ov.primary),
-                title: Text(l10n.vaultRenameFolder),
+              OvSheetOptionRow(
+                icon: Symbols.edit,
+                title: l10n.vaultRenameFolder,
+                showCheck: false,
                 onTap: () => Navigator.of(ctx).pop('rename'),
               ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(Symbols.delete, color: ov.error),
-                title: Text(
-                  l10n.vaultDeleteFolder,
-                  style: TextStyle(color: ov.error),
-                ),
+              const OvSheetDivider(),
+              OvSheetOptionRow(
+                icon: Symbols.delete,
+                title: l10n.vaultDeleteFolder,
+                destructive: true,
+                showCheck: false,
                 onTap: () => Navigator.of(ctx).pop('delete'),
               ),
             ],

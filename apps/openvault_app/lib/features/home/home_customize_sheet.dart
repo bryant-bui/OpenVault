@@ -153,7 +153,7 @@ Future<void> showCustomizeHomeSheet(BuildContext context) {
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
     backgroundColor: Colors.transparent,
-    barrierColor: context.ov.onSurface.withValues(alpha: 0.18),
+    barrierColor: context.ov.onSurface.withValues(alpha: 0.12),
     builder: (ctx) => const _CustomizeHomeSheetBody(),
   );
 }

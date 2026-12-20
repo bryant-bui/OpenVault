@@ -323,6 +323,10 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
   @override
   void didUpdateWidget(covariant _LegacySpringValue oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = widget.target;
+      return;
+    }
     if (oldWidget.target != widget.target ||
         oldWidget.dampingRatio != widget.dampingRatio ||
         oldWidget.stiffness != widget.stiffness) {
@@ -338,6 +342,9 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return widget.builder(context, widget.target);
+    }
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) => widget.builder(context, _controller.value),
@@ -575,40 +582,51 @@ class _OpenVaultFloatingPillNavBarState
                               target: _isDragging ? 1.0 : 0.0,
                               dampingRatio: 0.65,
                               stiffness: 1500,
-                              builder: (context, dragT) => Positioned(
-                                left: pillLeft,
-                                top: 0,
-                                bottom: 0,
-                                width: pillWidth,
-                                child: Transform.scale(
-                                  scaleX: 1.0 + 0.04 * dragT,
-                                  scaleY: 1.0 - 0.04 * dragT,
-                                  child: _LegacyNavSurface(
-                                    color: _LegacyNavColors.active(ov.isDark),
-                                    refract: false,
-                                    child: const SizedBox.expand(),
+                              builder: (context, dragT) {
+                                final travel = (targetLeft - pillLeft).abs();
+                                final stretch = (travel / 140).clamp(0.0, 0.10);
+                                return Positioned(
+                                  left: pillLeft,
+                                  top: 0,
+                                  bottom: 0,
+                                  width: pillWidth,
+                                  child: Transform.scale(
+                                    scaleX: 1.0 + stretch + 0.03 * dragT,
+                                    scaleY: 1.0 - stretch * 0.5 - 0.03 * dragT,
+                                    child: _LegacyNavSurface(
+                                      color: _LegacyNavColors.active(ov.isDark),
+                                      refract: false,
+                                      child: const SizedBox.expand(),
+                                    ),
                                   ),
-                                ),
-                              ),
+                                );
+                              },
                             ),
                           ),
                         ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          for (final tab in tabs)
-                            _buildTabSlot(
-                              tab: tab,
-                              active: tab == activeTab,
-                              innerWidth: innerW,
-                              isNarrow: isNarrow,
-                              l10n: l10n,
-                              ov: ov,
-                              fallbackActiveBg: !hasMeasuredPill,
-                            ),
-                        ],
-                      ),
+                      for (var i = 0; i < tabs.length; i++)
+                        _buildTabSlot(
+                          tab: tabs[i],
+                          active: tabs[i] == activeTab,
+                          innerWidth: innerW,
+                          targetLeft: () {
+                            final inactiveWidth = (innerW - targetWidth) / 2;
+                            if (i < activeIndex) return i * inactiveWidth;
+                            if (i == activeIndex) {
+                              return activeIndex * inactiveWidth;
+                            }
+                            return activeIndex * inactiveWidth +
+                                targetWidth +
+                                (i - activeIndex - 1) * inactiveWidth;
+                          }(),
+                          targetWidth: i == activeIndex
+                              ? targetWidth
+                              : (innerW - targetWidth) / 2,
+                          isNarrow: isNarrow,
+                          l10n: l10n,
+                          ov: ov,
+                          fallbackActiveBg: !hasMeasuredPill,
+                        ),
                     ],
                   ),
                 );
@@ -728,6 +746,8 @@ class _OpenVaultFloatingPillNavBarState
     required MainTab tab,
     required bool active,
     required double innerWidth,
+    required double targetLeft,
+    required double targetWidth,
     required bool isNarrow,
     required AppLocalizations l10n,
     required OpenVaultThemeTokens ov,
@@ -739,24 +759,12 @@ class _OpenVaultFloatingPillNavBarState
         ? math.max(84.0, innerWidth - 64.0)
         : 220.0;
 
-    final activeWidth = active && innerWidth > 0
-        ? _activeSlotWidth(
-            context: context,
-            label: label,
-            isNarrow: isNarrow,
-            innerWidth: innerWidth,
-          )
-        : null;
     final innerRow = Container(
       key: slotKey,
-      width: activeWidth,
-      constraints: active
-          ? BoxConstraints(maxWidth: maxActiveWidth)
-          : const BoxConstraints(),
+      width: targetWidth,
+      constraints: BoxConstraints(maxWidth: maxActiveWidth),
       height: double.infinity,
-      padding: active
-          ? EdgeInsets.symmetric(horizontal: isNarrow ? 14 : 18)
-          : EdgeInsets.zero,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: active && fallbackActiveBg
           ? BoxDecoration(
               color: _LegacyNavColors.active(ov.isDark),
@@ -790,8 +798,11 @@ class _OpenVaultFloatingPillNavBarState
                   scale: 0.94 + 0.14 * iconT,
                   child: Icon(
                     tab.icon,
-                    size: active ? (isNarrow ? 24.0 : 30.0) : 20.0,
-                    fill: active ? 1.0 : 0.0,
+                    size:
+                        20.0 +
+                        ((isNarrow ? 24.0 : 30.0) - 20.0) *
+                            iconT.clamp(0.0, 1.0),
+                    fill: iconT.clamp(0.0, 1.0),
                     color: Color.lerp(
                       _LegacyNavColors.inactive(ov.isDark),
                       ov.primaryContainer,
@@ -809,7 +820,9 @@ class _OpenVaultFloatingPillNavBarState
                     alignment: Alignment.centerLeft,
                     widthFactor: labelT.clamp(0.0, 1.0),
                     child: AnimatedOpacity(
-                      duration: Duration(milliseconds: active ? 180 : 110),
+                      duration: MediaQuery.disableAnimationsOf(context)
+                          ? Duration.zero
+                          : Duration(milliseconds: active ? 180 : 110),
                       opacity: active ? 1 : 0,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -824,7 +837,11 @@ class _OpenVaultFloatingPillNavBarState
                               fontFamily: OpenVaultTheme.sansFontFamily,
                               fontSize: isNarrow ? 14.0 : 17.0,
                               fontWeight: FontWeight.w600,
-                              color: ov.primaryContainer,
+                              color: Color.lerp(
+                                _LegacyNavColors.inactive(ov.isDark),
+                                ov.primaryContainer,
+                                labelT.clamp(0.0, 1.0),
+                              ),
                             ),
                           ),
                         ],
@@ -846,6 +863,22 @@ class _OpenVaultFloatingPillNavBarState
       child: innerRow,
     );
 
-    return active ? wrapped : Expanded(flex: 1, child: wrapped);
+    return _LegacySpringValue(
+      target: targetLeft,
+      dampingRatio: 0.72,
+      stiffness: 400,
+      builder: (context, left) => _LegacySpringValue(
+        target: targetWidth,
+        dampingRatio: 0.78,
+        stiffness: 400,
+        builder: (context, width) => Positioned(
+          left: left,
+          top: 0,
+          bottom: 0,
+          width: width,
+          child: wrapped,
+        ),
+      ),
+    );
   }
 }

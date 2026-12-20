@@ -1407,19 +1407,14 @@ class _AutofillSavePasswordScreenState
     final l10n = context.l10n;
     final picked = await ovShowModalBottomSheet<String>(
       context: context,
+      title: l10n.autofillFolder,
       builder: (sheetContext) {
-        final ov = sheetContext.ov;
         Widget row(String? id, String label, IconData icon) {
           final selected = _selectedFolderId == id;
-          return ListTile(
-            leading: Icon(
-              icon,
-              color: selected ? ov.primary : ov.onSurfaceVariant,
-            ),
-            title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: selected
-                ? Icon(Symbols.check_circle, color: ov.primary)
-                : null,
+          return OvSheetOptionRow(
+            icon: icon,
+            title: label,
+            selected: selected,
             onTap: () => Navigator.of(sheetContext).pop(id ?? ''),
           );
         }
@@ -1427,29 +1422,21 @@ class _AutofillSavePasswordScreenState
         return SafeArea(
           top: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.pageMargin,
-              OvSpacing.gutterMd,
-              OvSpacing.pageMargin,
-              OvSpacing.gutterLg,
-            ),
+            padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  l10n.autofillFolder,
-                  style: Theme.of(sheetContext).textTheme.titleMedium,
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
                 Flexible(
                   child: SingleChildScrollView(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         row(null, l10n.autofillNoFolder, Symbols.folder_off),
-                        for (final f in folders)
+                        for (final f in folders) ...[
+                          const OvSheetDivider(),
                           row(f.id, f.name, Symbols.folder),
+                        ],
                       ],
                     ),
                   ),

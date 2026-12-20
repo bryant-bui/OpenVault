@@ -17,6 +17,7 @@ import '../../core/widgets/totp_countdown_ring.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'item_shared_widgets.dart';
+import 'recovery_code_cells.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
 
@@ -2083,28 +2084,21 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     );
   }
 
-  List<String> _extractRecoveryCodes(VaultItem item) {
-    final raw =
-        _aliasValue(item, ['recovery codes', 'mã khôi phục']) ??
-        item.fieldValue('recovery_codes') ??
-        item.fieldValue('_ov_recovery_codes') ??
-        '';
-    if (raw.trim().isEmpty) return const [];
-    return raw
-        .split(RegExp(r'[\n,;]+'))
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .toList(growable: false);
-  }
+  String _recoveryCodesRaw(VaultItem item) =>
+      _aliasValue(item, ['recovery codes', 'mã khôi phục']) ??
+      item.fieldValue('recovery_codes') ??
+      item.fieldValue('_ov_recovery_codes') ??
+      '';
+
+  List<RecoveryCodeCell> _extractRecoveryCodes(VaultItem item) =>
+      parseRecoveryCodeCells(_recoveryCodesRaw(item));
 
   Set<int> _usedRecoveryIndexes(VaultItem item, int count) {
-    final raw = item.fieldValue('_ov_recovery_used') ?? '';
-    return raw
-        .split(',')
-        .map((e) => int.tryParse(e.trim()))
-        .whereType<int>()
-        .where((i) => i >= 0 && i < count)
-        .toSet();
+    return parseRecoveryUsedIndexes(
+      item.fieldValue('_ov_recovery_used') ?? '',
+      cellCount: count,
+      legacyCellCount: legacyRecoveryCellCount(_recoveryCodesRaw(item)),
+    );
   }
 
   void _persistRecoveryUsed(VaultItem item, Set<int> used) {
@@ -2114,7 +2108,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
       if (used.isNotEmpty)
         VaultCustomField(
           name: '_ov_recovery_used',
-          value: (used.toList()..sort()).join(','),
+          value: encodeRecoveryUsedIndexes(used),
           type: 1,
         ),
     ];
@@ -2125,7 +2119,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
 
   Widget _buildRecoveryCodesCard(
     VaultItem item,
-    List<String> codes,
+    List<RecoveryCodeCell> codes,
     OpenVaultThemeTokens ov,
     AppLocalizations l10n,
     TextTheme textTheme,
@@ -2240,7 +2234,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
   Widget _buildRecoveryCodeCell({
     required VaultItem item,
     required int index,
-    required String code,
+    required RecoveryCodeCell code,
     required Set<int> used,
     required bool revealed,
     required OpenVaultThemeTokens ov,
@@ -2253,7 +2247,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         if (!isUsed) {
           // Tap copies this exact code, then marks it used.
           _recoveryReactivateTaps.clear();
-          _copy(l10n.itemRecoveryCodes, code);
+          _copy(l10n.itemRecoveryCodes, code.copyValue);
           _persistRecoveryUsed(item, {...used, index});
           return;
         }
@@ -2298,7 +2292,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                 ),
               ),
               Text(
-                revealed ? code : '••••••••',
+                revealed ? code.display : '•••• ••••',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style:

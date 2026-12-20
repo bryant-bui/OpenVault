@@ -166,6 +166,11 @@ Future<T?> showItemGlassSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool innerCard = true,
+  String? title,
+  WidgetBuilder? titleLeadingBuilder,
+  WidgetBuilder? titleTrailingBuilder,
+  bool showCloseButton = false,
+  EdgeInsetsGeometry contentPadding = const EdgeInsets.all(OvSpacing.gutterLg),
 }) {
   final ov = context.ov;
   // Stitch sheet: scrim on-surface 35%, radius-t 32, white flat,
@@ -184,7 +189,7 @@ Future<T?> showItemGlassSheet<T>({
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
     backgroundColor: Colors.transparent,
-    barrierColor: ov.onSurface.withValues(alpha: 0.18),
+    barrierColor: ov.onSurface.withValues(alpha: 0.12),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
       child: ConstrainedBox(
@@ -199,33 +204,62 @@ Future<T?> showItemGlassSheet<T>({
             showShadow: false,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             tintColor: ov.surfaceContainerLowest,
-            padding: EdgeInsets.fromLTRB(
-              innerCard ? OvSpacing.gutterMd : OvSpacing.pageMargin,
-              OvSpacing.gutterMd,
-              innerCard ? OvSpacing.gutterMd : OvSpacing.pageMargin,
-              OvSpacing.gutterXl + MediaQuery.viewPaddingOf(ctx).bottom,
-            ),
+            padding: EdgeInsets.zero,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: ov.outlineVariant.withValues(alpha: 0.70),
-                      borderRadius: BorderRadius.circular(OvRadius.full),
+                  SizedBox(
+                    height: OvSheetInnerCard.inset,
+                    child: Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: ov.outlineVariant.withValues(alpha: 0.70),
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: OvSpacing.gutterSm),
+                  if (title != null)
+                    OvSheetTitle(
+                      title: title,
+                      leading: titleLeadingBuilder?.call(ctx),
+                      trailing:
+                          titleTrailingBuilder?.call(ctx) ??
+                          (showCloseButton
+                              ? IconButton(
+                                  tooltip: MaterialLocalizations.of(ctx)
+                                      .closeButtonTooltip,
+                                  onPressed: () => Navigator.of(ctx).pop(),
+                                  icon: const Icon(Symbols.close),
+                                )
+                              : null),
+                    ),
                   if (innerCard)
                     OvSheetInnerCard(
-                      margin: EdgeInsets.zero,
-                      padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                      margin: EdgeInsets.fromLTRB(
+                        OvSheetInnerCard.inset,
+                        0,
+                        OvSheetInnerCard.inset,
+                        OvSheetInnerCard.inset +
+                            MediaQuery.viewPaddingOf(ctx).bottom,
+                      ),
+                      padding: contentPadding,
                       child: builder(ctx),
                     )
                   else
-                    builder(ctx),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        OvSpacing.pageMargin,
+                        title == null ? OvSpacing.gutterSm : 0,
+                        OvSpacing.pageMargin,
+                        OvSpacing.gutterXl +
+                            MediaQuery.viewPaddingOf(ctx).bottom,
+                      ),
+                      child: builder(ctx),
+                    ),
                 ],
               ),
             ),
@@ -576,60 +610,37 @@ class _SwipeVaultItemRowState extends ConsumerState<SwipeVaultItemRow> {
     final folders = ref.read(vaultStateProvider).folders;
     final picked = await showItemGlassSheet<Object?>(
       context: context,
+      title: _t('Chuyển thư mục', 'Move to folder'),
+      showCloseButton: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Icon(Symbols.drive_file_move, color: ctx.ov.primary),
-              const SizedBox(width: OvSpacing.gutterMd),
-              Expanded(
-                child: Text(
-                  _t('Chuyển thư mục', 'Move to folder'),
-                  style: Theme.of(ctx).textTheme.titleMedium,
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Symbols.close),
-              ),
-            ],
-          ),
           Flexible(
             child: ListView(
               shrinkWrap: true,
               children: [
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Symbols.folder_off),
-                  title: Text(_t('Không thư mục', 'No folder')),
-                  trailing: widget.item.folderId == null
-                      ? Icon(Symbols.check, color: ctx.ov.primary)
-                      : null,
+                OvSheetOptionRow(
+                  icon: Symbols.folder_off,
+                  title: _t('Không thư mục', 'No folder'),
+                  selected: widget.item.folderId == null,
                   onTap: () => Navigator.of(ctx).pop('__none__'),
                 ),
-                for (final folder in folders)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Symbols.folder),
-                    title: Text(
-                      folder.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: widget.item.folderId == folder.id
-                        ? Icon(Symbols.check, color: ctx.ov.primary)
-                        : null,
+                for (final folder in folders) ...[
+                  const OvSheetDivider(),
+                  OvSheetOptionRow(
+                    icon: Symbols.folder,
+                    title: folder.name,
+                    selected: widget.item.folderId == folder.id,
                     onTap: () => Navigator.of(ctx).pop(folder.id),
                   ),
-                ListTile(
-                  dense: true,
-                  leading: Icon(
-                    Symbols.create_new_folder,
-                    color: ctx.ov.primary,
-                  ),
-                  title: Text(_t('Tạo thư mục mới', 'Create folder')),
+                ],
+                const OvSheetDivider(),
+                OvSheetOptionRow(
+                  icon: Symbols.create_new_folder,
+                  title: _t('Tạo thư mục mới', 'Create folder'),
+                  showCheck: false,
                   onTap: () => Navigator.of(ctx).pop('__create__'),
                 ),
               ],

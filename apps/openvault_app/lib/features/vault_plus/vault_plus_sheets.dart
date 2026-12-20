@@ -14,6 +14,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/ov_animations.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
@@ -1638,42 +1639,32 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
   Future<void> _pickFolder() async {
     final picked = await showItemGlassSheet<String>(
       context: context,
+      title: _t(context, 'Chọn thư mục', 'Choose folder'),
+      showCloseButton: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
       builder: (ctx) => Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            _t(ctx, 'Chọn thư mục', 'Choose folder'),
-            style: Theme.of(ctx).textTheme.titleLarge,
-          ),
-          const SizedBox(height: OvSpacing.gutterSm),
           Flexible(
             child: ListView(
               shrinkWrap: true,
               children: [
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Symbols.folder_off),
-                  title: Text(_t(ctx, 'Không thư mục', 'No folder')),
-                  trailing: _folder == null
-                      ? Icon(Symbols.check, color: ctx.ov.primary)
-                      : null,
+                OvSheetOptionRow(
+                  icon: Symbols.folder_off,
+                  title: _t(ctx, 'Không thư mục', 'No folder'),
+                  selected: _folder == null,
                   onTap: () => Navigator.of(ctx).pop('__none__'),
                 ),
-                for (final folder in widget.folders)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Symbols.folder),
-                    title: Text(
-                      folder,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: _folder == folder
-                        ? Icon(Symbols.check, color: ctx.ov.primary)
-                        : null,
+                for (final folder in widget.folders) ...[
+                  const OvSheetDivider(),
+                  OvSheetOptionRow(
+                    icon: Symbols.folder,
+                    title: folder,
+                    selected: _folder == folder,
                     onTap: () => Navigator.of(ctx).pop(folder),
                   ),
+                ],
               ],
             ),
           ),
@@ -1792,6 +1783,9 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
     var pending = [..._pendingLabels];
     final result = await showItemGlassSheet<(List<SafeLabel>, List<SafeLabel>)>(
       context: context,
+      title: _t(context, 'Chọn nhãn', 'Choose labels'),
+      showCloseButton: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
           final all = [...widget.labels, ...pending];
@@ -1799,11 +1793,6 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                _t(ctx, 'Chọn nhãn', 'Choose labels'),
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-              const SizedBox(height: OvSpacing.gutterSm),
               if (all.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -1819,24 +1808,14 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
-                    for (final label in all)
-                      ListTile(
-                        dense: true,
-                        leading: _labelDot(label),
-                        title: Text(
-                          label.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Icon(
-                          selected.any((l) => l.key == label.key)
-                              ? Symbols.check_circle
-                              : Symbols.circle,
-                          color: selected.any((l) => l.key == label.key)
-                              ? ctx.ov.primary
-                              : ctx.ov.onSurfaceVariant,
-                        ),
+                    for (var i = 0; i < all.length; i++) ...[
+                      if (i > 0) const OvSheetDivider(),
+                      OvSheetOptionRow(
+                        leading: _labelDot(all[i]),
+                        title: all[i].name,
+                        selected: selected.any((l) => l.key == all[i].key),
                         onTap: () => setLocal(() {
+                          final label = all[i];
                           if (selected.any((l) => l.key == label.key)) {
                             selected = selected
                                 .where((l) => l.key != label.key)
@@ -1846,6 +1825,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                           }
                         }),
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -3111,6 +3091,9 @@ Future<void> showVaultPlusLabelSheet(
 }) {
   return showItemGlassSheet<void>(
     context: context,
+    title: _t(context, 'Gắn nhãn', 'Labels'),
+    showCloseButton: true,
+    contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
     builder: (ctx) => Consumer(
       builder: (ctx, ref, _) {
         final ov = ctx.ov;
@@ -3125,22 +3108,6 @@ Future<void> showVaultPlusLabelSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(Symbols.label, color: ov.primary),
-                const SizedBox(width: OvSpacing.gutterMd),
-                Expanded(
-                  child: Text(
-                    _t(ctx, 'Gắn nhãn', 'Labels'),
-                    style: textTheme.titleMedium,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Symbols.close),
-                ),
-              ],
-            ),
             if (safe.labels.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -3161,56 +3128,41 @@ Future<void> showVaultPlusLabelSheet(
               child: ListView(
                 shrinkWrap: true,
                 children: [
-                  for (final label in safe.labels)
-                    ListTile(
-                      dense: true,
-                      leading: _labelDot(label),
-                      title: Text(
-                        label.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
-                            icon: const Icon(Symbols.edit, size: 18),
-                            onPressed: () async {
-                              final edited = await _showLabelEditDialog(
-                                ctx,
-                                existing: label,
-                              );
-                              if (edited == null || !ctx.mounted) return;
-                              final ok = await notifier.renameLabel(
-                                label.name,
-                                edited.$1,
-                                edited.$2,
-                              );
-                              if (!ok && ctx.mounted) {
-                                _labelErrorSnack(ctx, ref);
-                              }
-                            },
-                          ),
-                          Icon(
-                            assignedKeys.contains(label.key)
-                                ? Symbols.check_circle
-                                : Symbols.circle,
-                            color: assignedKeys.contains(label.key)
-                                ? ov.primary
-                                : ov.onSurfaceVariant,
-                          ),
-                        ],
+                  for (var i = 0; i < safe.labels.length; i++) ...[
+                    if (i > 0) const OvSheetDivider(),
+                    OvSheetOptionRow(
+                      leading: _labelDot(safe.labels[i]),
+                      title: safe.labels[i].name,
+                      selected: assignedKeys.contains(safe.labels[i].key),
+                      trailing: IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
+                        icon: const Icon(Symbols.edit, size: 18),
+                        onPressed: () async {
+                          final edited = await _showLabelEditDialog(
+                            ctx,
+                            existing: safe.labels[i],
+                          );
+                          if (edited == null || !ctx.mounted) return;
+                          final ok = await notifier.renameLabel(
+                            safe.labels[i].name,
+                            edited.$1,
+                            edited.$2,
+                          );
+                          if (!ok && ctx.mounted) {
+                            _labelErrorSnack(ctx, ref);
+                          }
+                        },
                       ),
                       onTap: () async {
                         final ok = await notifier.toggleDocumentLabel(
                           doc.id,
-                          label,
+                          safe.labels[i],
                         );
                         if (!ok && ctx.mounted) _labelErrorSnack(ctx, ref);
                       },
                     ),
+                  ],
                 ],
               ),
             ),
@@ -3249,6 +3201,9 @@ Future<void> showVaultPlusManageLabelsSheet(
 }) {
   return showItemGlassSheet<void>(
     context: context,
+    title: _t(context, 'Tuỳ biến nhãn', 'Customise labels'),
+    showCloseButton: true,
+    contentPadding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
     builder: (ctx) => Consumer(
       builder: (ctx, ref, _) {
         final ov = ctx.ov;
@@ -3259,22 +3214,6 @@ Future<void> showVaultPlusManageLabelsSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Icon(Symbols.label, color: ov.primary),
-                const SizedBox(width: OvSpacing.gutterMd),
-                Expanded(
-                  child: Text(
-                    _t(ctx, 'Tuỳ biến nhãn', 'Customise labels'),
-                    style: textTheme.titleMedium,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Symbols.close),
-                ),
-              ],
-            ),
             if (safe.labels.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(
@@ -3302,66 +3241,70 @@ Future<void> showVaultPlusManageLabelsSheet(
                   },
                   itemBuilder: (ctx, i) {
                     final label = safe.labels[i];
-                    return ListTile(
+                    return Column(
                       key: ValueKey('label-${label.key}'),
-                      dense: true,
-                      leading: _labelDot(label),
-                      title: Text(
-                        label.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
-                            icon: const Icon(Symbols.edit, size: 18),
-                            onPressed: () async {
-                              final edited = await _showLabelEditDialog(
-                                ctx,
-                                existing: label,
-                              );
-                              if (edited == null || !ctx.mounted) return;
-                              final ok = await notifier.renameLabel(
-                                label.name,
-                                edited.$1,
-                                edited.$2,
-                              );
-                              if (!ok && ctx.mounted) {
-                                _labelErrorSnack(ctx, ref);
-                              }
-                            },
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        OvSheetOptionRow(
+                          leading: _labelDot(label),
+                          title: label.name,
+                          showCheck: false,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
+                                icon: const Icon(Symbols.edit, size: 18),
+                                onPressed: () async {
+                                  final edited = await _showLabelEditDialog(
+                                    ctx,
+                                    existing: label,
+                                  );
+                                  if (edited == null || !ctx.mounted) return;
+                                  final ok = await notifier.renameLabel(
+                                    label.name,
+                                    edited.$1,
+                                    edited.$2,
+                                  );
+                                  if (!ok && ctx.mounted) {
+                                    _labelErrorSnack(ctx, ref);
+                                  }
+                                },
+                              ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                tooltip: _t(ctx, 'Xoá nhãn', 'Delete label'),
+                                icon: Icon(
+                                  Symbols.delete_outline,
+                                  size: 18,
+                                  color: ov.error,
+                                ),
+                                onPressed: () async {
+                                  if (!await _confirmDeleteLabel(ctx, label)) {
+                                    return;
+                                  }
+                                  if (!ctx.mounted) return;
+                                  final ok = await notifier.deleteLabel(
+                                    label.name,
+                                  );
+                                  if (!ok && ctx.mounted) {
+                                    _labelErrorSnack(ctx, ref);
+                                  }
+                                },
+                              ),
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: Icon(
+                                  Symbols.drag_handle,
+                                  color: ov.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: _t(ctx, 'Xoá nhãn', 'Delete label'),
-                            icon: Icon(
-                              Symbols.delete_outline,
-                              size: 18,
-                              color: ov.error,
-                            ),
-                            onPressed: () async {
-                              if (!await _confirmDeleteLabel(ctx, label)) {
-                                return;
-                              }
-                              if (!ctx.mounted) return;
-                              final ok = await notifier.deleteLabel(label.name);
-                              if (!ok && ctx.mounted) {
-                                _labelErrorSnack(ctx, ref);
-                              }
-                            },
-                          ),
-                          ReorderableDragStartListener(
-                            index: i,
-                            child: Icon(
-                              Symbols.drag_handle,
-                              color: ov.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                        if (i < safe.labels.length - 1) const OvSheetDivider(),
+                      ],
                     );
                   },
                 ),
