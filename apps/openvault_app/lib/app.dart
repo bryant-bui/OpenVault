@@ -160,6 +160,7 @@ class _OpenVaultAppState extends ConsumerState<OpenVaultApp>
   @override
   Widget build(BuildContext context) {
     final accent = ref.watch(accentPresetProvider);
+    final themeMode = ref.watch(appThemeModeProvider);
     final locale = ref.watch(appLocaleProvider);
     final router = ref.watch(appRouterProvider);
     // Autofill SaveInfo captures wait in native RAM. The system
@@ -193,20 +194,26 @@ class _OpenVaultAppState extends ConsumerState<OpenVaultApp>
       debugShowCheckedModeBanner: false,
       onGenerateTitle: (context) => AppLocalizations.of(context).appName,
       theme: OpenVaultTheme.light(accent: accent),
-      themeMode: ThemeMode.light,
+      darkTheme: OpenVaultTheme.dark(accent: accent),
+      themeMode: themeMode,
       locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: router,
       // Any pointer-down counts as activity for auto-lock. The
-      // App-level default: dark system icons on the light UI
-      // (Android dark mode otherwise flips them white/invisible).
-      // Only screens whose dark/coloured surface runs under the
-      // status bar (flush Vault+ heroes, black viewer/camera)
-      // nest ovDarkSurfaceOverlayStyle; popping back restores
-      // dark icons immediately.
+      // App-level default follows the resolved theme: dark icons
+      // on light surfaces, white icons in Dark Mode. Screens whose
+      // dark/coloured surface runs under the status bar (flush
+      // Vault+ heroes, black viewer/camera) nest
+      // ovDarkSurfaceOverlayStyle; popping back restores this.
       builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: ovLightSurfaceOverlayStyle,
+        value:
+            (themeMode == ThemeMode.dark ||
+                (themeMode == ThemeMode.system &&
+                    MediaQuery.platformBrightnessOf(context) ==
+                        Brightness.dark))
+            ? ovDarkSurfaceOverlayStyle
+            : ovLightSurfaceOverlayStyle,
         child: Listener(
           behavior: HitTestBehavior.translucent,
           onPointerDown: (_) => _noteUserActivity(),

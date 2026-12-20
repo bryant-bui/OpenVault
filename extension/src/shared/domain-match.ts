@@ -44,11 +44,9 @@ const MULTI_PART_TLDS = new Set([
 ]);
 
 /**
- * Hidden custom field (stored E2EE on the Login cipher, like `_ov_icon`) that
- * opts a single item into subdomain autofill. Default: absent/false — only an
- * exact host (100) or www-variant (95) matches. Subdomain matching (75) is
- * only enabled when the user explicitly turns it on for that item.
- * (H-EX-3)
+ * Legacy hidden custom field from the old per-item subdomain opt-in.
+ * Subdomain autofill is now a global Security setting, default ON;
+ * this field is ignored for matching and stripped on save.
  */
 export const OV_ALLOW_SUBDOMAIN_FIELD = "_ov_allow_subdomain";
 
@@ -127,8 +125,8 @@ export interface UriMatchResult {
 
 export interface ScoreUriMatchOptions {
   /**
-   * Allow a shared-base-domain (subdomain) match at 75. Default false:
-   * only exact host (100) or www-variant (95) match.
+   * Allow a shared-base-domain (subdomain) match at 75. Callers pass
+   * the global Security setting (default on).
    */
   allowSubdomain?: boolean;
   /**
@@ -142,8 +140,8 @@ export interface ScoreUriMatchOptions {
 /**
  * Scores one stored URI against the page URL (H-EX-3).
  * - Never autofills an http:// page from an item stored as https://.
- * - Subdomain matches (75) only when `allowSubdomain` is explicitly enabled
- *   for that item; by default only exact host (100) or www (95) match.
+ * - Subdomain matches (75) when the global setting is on (default);
+ *   off means only exact host (100) or www (95) match.
  * - Honors the item's URI `match` mode: Never (5) and RegEx (4) never match.
  */
 export function scoreUriMatch(
@@ -205,6 +203,7 @@ export function scoreUriMatch(
 export function findMatchingLogins(
   ciphers: CipherPayload[],
   pageUrl: string,
+  allowSubdomain = true,
 ): AutofillCandidate[] {
   const candidates: AutofillCandidate[] = [];
 
@@ -214,7 +213,6 @@ export function findMatchingLogins(
     let bestScore = 0;
     let bestUri: string | null = null;
     let bestSchemeWarning = false;
-    const allowSubdomain = isSubdomainAllowedForCipher(cipher);
 
     for (const u of cipher.login.uris ?? []) {
       const result = scoreUriMatch(pageUrl, u.uri, {
@@ -281,6 +279,7 @@ export function findMatchingLoginCipher(
   pageUrl: string,
   username: string,
   preferredCipherId?: string | null,
+  allowSubdomain = true,
 ): CipherPayload | null {
   const activeLogins = ciphers.filter((c) => !c.deletedDate && c.type === 1 && c.login && c.id);
   if (preferredCipherId) {
@@ -288,7 +287,7 @@ export function findMatchingLoginCipher(
     if (preferred) return preferred;
   }
 
-  const domainMatches = findMatchingLogins(activeLogins, pageUrl);
+  const domainMatches = findMatchingLogins(activeLogins, pageUrl, allowSubdomain);
   if (domainMatches.length === 0) return null;
 
   const domainCiphers = domainMatches
@@ -336,6 +335,7 @@ export function findPasskeyTargetLoginCiphers(
   rpId: string,
   userName?: string | null,
   userDisplayName?: string | null,
+  allowSubdomain = true,
 ): PasskeyTargetMatchResult {
   const cleanRp = rpId.trim().toLowerCase().replace(/\.$/, "");
   const cleanRpBase = cleanRp ? getBaseDomain(cleanRp) : "";
@@ -344,7 +344,6 @@ export function findPasskeyTargetLoginCiphers(
   const scored: Array<{ cipher: CipherPayload; domainScore: number }> = [];
   for (const c of activeLogins) {
     let bestScore = 0;
-    const allowSubdomain = isSubdomainAllowedForCipher(c);
     for (const u of c.login?.uris ?? []) {
       const originScore = scoreUriMatch(origin, u.uri, {
         allowSubdomain,

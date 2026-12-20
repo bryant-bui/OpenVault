@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- OS dark mode must not flip the system icons white: the app
-         UI stays light (#F4F5F7), so keep the Light parent theme and
+         UI stays light (#11131B), so keep the Light parent theme and
          dark status/navigation icons here too. -->
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
-        <item name="android:statusBarColor">#F4F5F7</item>
-        <item name="android:navigationBarColor">#F4F5F7</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#11131B</item>
+        <item name="android:navigationBarColor">#11131B</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
-        <!-- Background token #F4F5F7 (app is light-only, avoid black flash) -->
-        <item name="android:windowBackground">#F4F5F7</item>
+        <!-- Background token #11131B (app is light-only, avoid black flash) -->
+        <item name="android:windowBackground">#11131B</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
     <!-- External credential/autofill gate: translucent with no
          launch preview, so "Mở khóa" goes straight to the system
@@ -31,7 +31,7 @@
         <item name="android:windowDisablePreview">true</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

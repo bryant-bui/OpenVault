@@ -31,5 +31,40 @@ void main() {
       final result = coalesceItemOutboxEntry([a], b);
       expect(result.map((e) => e['localId']), ['a', 'b']);
     });
+
+    test('folder create then delete offline cancels both', () {
+      final create = {
+        'localId': 'folder:local-folder-1',
+        'op': 'folderCreate',
+        'folderId': 'local-folder-1',
+        'encryptedName': '2.a',
+      };
+      final delete = {
+        'localId': 'folder:local-folder-1',
+        'op': 'folderDelete',
+        'folderId': 'local-folder-1',
+      };
+      expect(coalesceItemOutboxEntry([create], delete), isEmpty);
+    });
+
+    test('folder rename folds into queued create, position kept', () {
+      final create = {
+        'localId': 'folder:local-folder-1',
+        'op': 'folderCreate',
+        'folderId': 'local-folder-1',
+        'encryptedName': '2.old',
+      };
+      final item = {'localId': 'a', 'isCreate': false, 'encrypted': {}};
+      final rename = {
+        'localId': 'folder:local-folder-1',
+        'op': 'folderRename',
+        'folderId': 'local-folder-1',
+        'encryptedName': '2.new',
+      };
+      final result = coalesceItemOutboxEntry([create, item], rename);
+      expect(result.map((e) => e['localId']), ['folder:local-folder-1', 'a']);
+      expect(result.first['op'], 'folderCreate');
+      expect(result.first['encryptedName'], '2.new');
+    });
   });
 }

@@ -75,21 +75,17 @@ flutter:
   shaders:
     - shaders/liquid_glass_nav.frag
   fonts:
-    - family: Wix Madefor Display
+    # Be Vietnam Pro (OFL, see assets/fonts/BeVietnamPro-OFL.txt) —
+    # full Vietnamese glyph set; mono stays for passwords/codes.
+    - family: Be Vietnam Pro
       fonts:
-        - asset: assets/fonts/wix_madefor_display_semibold.ttf
-          weight: 600
-        - asset: assets/fonts/wix_madefor_display_bold.ttf
-          weight: 700
-    - family: Instrument Sans
-      fonts:
-        - asset: assets/fonts/instrument_sans_regular.ttf
+        - asset: assets/fonts/be_vietnam_pro_regular.ttf
           weight: 400
-        - asset: assets/fonts/instrument_sans_medium.ttf
+        - asset: assets/fonts/be_vietnam_pro_medium.ttf
           weight: 500
-        - asset: assets/fonts/instrument_sans_semibold.ttf
+        - asset: assets/fonts/be_vietnam_pro_semibold.ttf
           weight: 600
-        - asset: assets/fonts/instrument_sans_bold.ttf
+        - asset: assets/fonts/be_vietnam_pro_bold.ttf
           weight: 700
     - family: Red Hat Mono
       fonts:

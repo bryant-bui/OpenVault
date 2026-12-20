@@ -47,8 +47,8 @@ data class AutofillSnapshotEntry(
  * never matches b.other.co.uk. Lookalike/suffix hosts
  * (evilgithub.com, github.com.evil.example) never match. IP
  * literals and single-label hosts match exactly only.
- * allowSubdomain is kept for snapshot compatibility; base-domain
- * matching is a superset of it.
+ * allowSubdomain carries the global Settings → Security toggle
+ * (default on): on = base-domain matching, off = exact/www host only.
  *
  * Package matching is exact and empty values never match. A known
  * browser package never matches package-only: with no web host the
@@ -129,7 +129,7 @@ object AutofillSnapshot {
                     password = obj.optString("password"),
                     domains = domains,
                     packages = packages,
-                    allowSubdomain = obj.optBoolean("allowSubdomain", false),
+                    allowSubdomain = obj.optBoolean("allowSubdomain", true),
                     passkeys = passkeys,
                 ),
             )
@@ -277,7 +277,8 @@ object AutofillSnapshot {
         val currentBase = registrableDomain(current)
         return entry.domains.any { saved ->
             current == saved ||
-                (currentBase.isNotEmpty() &&
+                (entry.allowSubdomain &&
+                    currentBase.isNotEmpty() &&
                     currentBase == registrableDomain(saved) &&
                     // A bare public suffix (github.io) as the saved
                     // domain must not claim every tenant under it.

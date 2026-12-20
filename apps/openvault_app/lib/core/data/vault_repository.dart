@@ -1580,17 +1580,42 @@ List<Map<String, dynamic>> coalesceItemOutboxEntry(
   Map<String, dynamic> entry,
 ) {
   final localId = entry['localId'].toString();
-  final existing = entries.where((e) => e['localId'].toString() == localId);
+  final op = entry['op']?.toString() ?? 'upsert';
+  final existingIndex = entries.indexWhere(
+    (e) => e['localId'].toString() == localId,
+  );
   final merged = Map<String, dynamic>.from(entry);
-  if (existing.isNotEmpty) {
-    merged['isCreate'] = existing.first['isCreate'];
-    merged['expectedRevisionDate'] = existing.first['expectedRevisionDate'];
+  if (existingIndex >= 0) {
+    final existing = entries[existingIndex];
+    final existingOp = existing['op']?.toString() ?? 'upsert';
+    // Folder created offline then deleted before first sync: it
+    // never existed on the server, so both ops cancel out.
+    if (existingOp == 'folderCreate' && op == 'folderDelete') {
+      return [
+        for (final e in entries)
+          if (e['localId'].toString() != localId) e,
+      ];
+    }
+    // Rename of a not-yet-created folder just updates the queued
+    // create payload; delete supersedes a queued rename.
+    if (existingOp == 'folderCreate' && op == 'folderRename') {
+      merged['op'] = 'folderCreate';
+    }
+    if (op == 'upsert' || existingOp == 'upsert') {
+      merged['isCreate'] = existing['isCreate'];
+      merged['expectedRevisionDate'] = existing['expectedRevisionDate'];
+    }
+    // Keep the original queue position: a folderCreate must stay
+    // ahead of item saves that reference its temporary id.
+    return [
+      for (var i = 0; i < entries.length; i++)
+        if (i == existingIndex)
+          merged
+        else if (entries[i]['localId'].toString() != localId)
+          entries[i],
+    ];
   }
-  return [
-    for (final e in entries)
-      if (e['localId'].toString() != localId) e,
-    merged,
-  ];
+  return [...entries, merged];
 }
 
 class VaultState {
@@ -1972,7 +1997,7 @@ class VaultNotifier extends Notifier<VaultState> {
         'domains': domains,
         'packageName': packages.isEmpty ? '' : packages.first,
         'packages': packages,
-        'allowSubdomain': item.allowSubdomain,
+        'allowSubdomain': ref.read(appSettingsProvider).allowSubdomainAutofill,
         'username': item.username ?? '',
         'password': password,
         // RAM-only, cleared on lock with the rest of the snapshot.
@@ -3259,6 +3284,9 @@ class VaultNotifier extends Notifier<VaultState> {
   // overwriting newer server data.
   static const _itemOutboxKey = 'ov_item_outbox_v1';
   bool _flushingItemOutbox = false;
+  bool _flushItemOutboxAgain = false;
+  Future<void> _itemOutboxWriteChain = Future<void>.value();
+  final Map<String, String?> _itemServerRevisionDates = {};
   Timer? _itemOutboxRetryTimer;
   final Map<String, String> _itemIdAliases = {};
 
@@ -3283,6 +3311,18 @@ class VaultNotifier extends Notifier<VaultState> {
         for (final entry in entries) jsonEncode(entry),
       ]);
     } catch (_) {}
+  }
+
+  /// Serializes outbox load/persist so rapid taps cannot overwrite
+  /// each other's queued entry; coalescing keeps only the final state.
+  Future<void> _enqueueItemOutbox(Map<String, dynamic> entry) {
+    _itemOutboxWriteChain = _itemOutboxWriteChain.then((_) async {
+      try {
+        final entries = await _loadItemOutbox();
+        await _persistItemOutbox(coalesceItemOutboxEntry(entries, entry));
+      } catch (_) {}
+    });
+    return _itemOutboxWriteChain;
   }
 
   /// Saves [draft] locally right away and queues the encrypted change
@@ -3313,15 +3353,14 @@ class VaultNotifier extends Notifier<VaultState> {
       syncStatus: 'Pending sync',
     );
     unawaited(() async {
-      final entries = await _loadItemOutbox();
-      final next = coalesceItemOutboxEntry(entries, {
+      await _enqueueItemOutbox({
         'localId': local.id,
         'isCreate': isCreate,
-        'expectedRevisionDate': draft.revisionDate,
+        'expectedRevisionDate':
+            _itemServerRevisionDates[draft.id] ?? draft.revisionDate,
         'encrypted': encrypted,
         'queuedAt': DateTime.now().toUtc().toIso8601String(),
       });
-      await _persistItemOutbox(next);
       await flushItemOutbox();
     }());
     return local;
@@ -3330,7 +3369,10 @@ class VaultNotifier extends Notifier<VaultState> {
   /// Sends queued encrypted item changes. Safe to call repeatedly;
   /// failures keep the entry queued and schedule a retry.
   Future<void> flushItemOutbox() async {
-    if (_flushingItemOutbox) return;
+    if (_flushingItemOutbox) {
+      _flushItemOutboxAgain = true;
+      return;
+    }
     final auth = ref.read(authStateProvider.notifier);
     if (!auth.isRemoteAuthenticated || _failIfRemoteSessionExpired()) {
       return;
@@ -3340,12 +3382,78 @@ class VaultNotifier extends Notifier<VaultState> {
       var entries = await _loadItemOutbox();
       if (entries.isEmpty) return;
       state = state.copyWith(
-        pendingSyncItemIds: {for (final e in entries) e['localId'].toString()},
+        pendingSyncItemIds: {
+          for (final e in entries)
+            if (!(e['op']?.toString() ?? '').startsWith('folder'))
+              e['localId'].toString(),
+        },
       );
       for (final entry in List.of(entries)) {
         final localId = entry['localId'].toString();
         try {
           final op = entry['op']?.toString() ?? 'upsert';
+          if (op.startsWith('folder')) {
+            final folderId = entry['folderId'].toString();
+            try {
+              if (op == 'folderCreate') {
+                final res = await auth.api.createFolder(
+                  entry['encryptedName'].toString(),
+                );
+                final real = decryptVaultFolder(res, auth.userKeyB64!);
+                // Remap the temporary id everywhere: folder list,
+                // items already moved into it locally, and queued
+                // item payloads still waiting behind this entry.
+                final queued = await _loadItemOutbox();
+                await _persistItemOutbox([
+                  for (final e in queued)
+                    if (!(e['localId'].toString() == localId &&
+                        e['queuedAt'] == entry['queuedAt']))
+                      if (e['encrypted'] is Map &&
+                          (e['encrypted'] as Map)['folderId'] == folderId)
+                        {
+                          ...e,
+                          'encrypted': {
+                            ...(e['encrypted'] as Map),
+                            'folderId': real.id,
+                          },
+                        }
+                      else
+                        e,
+                ]);
+                state = state.copyWith(
+                  folders: [
+                    for (final f in state.folders) f.id == folderId ? real : f,
+                  ],
+                  items: [
+                    for (final i in state.items)
+                      i.folderId == folderId
+                          ? i.copyWith(folderId: real.id)
+                          : i,
+                  ],
+                );
+                syncAutofillSnapshot();
+                continue;
+              } else if (op == 'folderRename') {
+                await auth.api.updateFolder(
+                  folderId,
+                  entry['encryptedName'].toString(),
+                );
+              } else if (op == 'folderDelete') {
+                await auth.api.deleteFolder(folderId);
+              }
+            } on ApiException catch (e) {
+              // Already gone / never landed: goal achieved.
+              if (e.statusCode != 404) rethrow;
+            }
+            entries = [
+              for (final e in await _loadItemOutbox())
+                if (!(e['localId'].toString() == localId &&
+                    e['queuedAt'] == entry['queuedAt']))
+                  e,
+            ];
+            await _persistItemOutbox(entries);
+            continue;
+          }
           if (op != 'upsert') {
             try {
               if (op == 'softDelete') {
@@ -3381,6 +3489,8 @@ class VaultNotifier extends Notifier<VaultState> {
                       ?.toString(),
                 );
           final saved = decryptVaultItem(res, auth.userKeyB64!);
+          _itemServerRevisionDates[saved.id] = saved.revisionDate;
+          _itemServerRevisionDates[localId] = saved.revisionDate;
           if (saved.id != localId) _itemIdAliases[localId] = saved.id;
           entries = await _loadItemOutbox();
           final newerQueued = entries.any(
@@ -3392,7 +3502,16 @@ class VaultNotifier extends Notifier<VaultState> {
             for (final e in entries)
               if (!(e['localId'].toString() == localId &&
                   e['queuedAt'] == entry['queuedAt']))
-                e,
+                // A rapid follow-up edit queued while this request was
+                // in flight is based on this just-saved server version,
+                // not the stale revision it was created with.
+                e['localId'].toString() == localId
+                    ? {
+                        ...e,
+                        'isCreate': false,
+                        'expectedRevisionDate': saved.revisionDate,
+                      }
+                    : e,
           ];
           await _persistItemOutbox(entries);
           if (!newerQueued) {
@@ -3429,10 +3548,12 @@ class VaultNotifier extends Notifier<VaultState> {
               ),
             );
           }
+          _flushItemOutboxAgain = false;
           state = state.copyWith(syncStatus: 'Conflict (409)');
         } catch (e) {
           // Offline / server error: keep the encrypted entry queued,
           // keep the local edit, retry shortly and on next sync.
+          _flushItemOutboxAgain = false;
           state = state.copyWith(syncStatus: 'Pending sync — will retry');
           _itemOutboxRetryTimer?.cancel();
           _itemOutboxRetryTimer = Timer(
@@ -3445,7 +3566,9 @@ class VaultNotifier extends Notifier<VaultState> {
       final remaining = await _loadItemOutbox();
       state = state.copyWith(
         pendingSyncItemIds: {
-          for (final e in remaining) e['localId'].toString(),
+          for (final e in remaining)
+            if (!(e['op']?.toString() ?? '').startsWith('folder'))
+              e['localId'].toString(),
           // Conflicted items stay marked until resolved.
           for (final c in state.pendingConflicts) c.itemId,
         },
@@ -3455,6 +3578,10 @@ class VaultNotifier extends Notifier<VaultState> {
       );
     } finally {
       _flushingItemOutbox = false;
+      if (_flushItemOutboxAgain) {
+        _flushItemOutboxAgain = false;
+        unawaited(flushItemOutbox());
+      }
     }
   }
 
@@ -3465,8 +3592,48 @@ class VaultNotifier extends Notifier<VaultState> {
     final entries = await _loadItemOutbox();
     if (entries.isEmpty) return;
     var list = List<VaultItem>.from(state.items);
+    var folders = List<VaultFolder>.from(state.folders);
     for (final entry in entries) {
       final op = entry['op']?.toString() ?? 'upsert';
+      if (op.startsWith('folder')) {
+        final folderId = entry['folderId'].toString();
+        if (op == 'folderCreate') {
+          if (!folders.any((f) => f.id == folderId)) {
+            folders.add(
+              VaultFolder(
+                id: folderId,
+                name: decryptVaultFolder({
+                  'id': folderId,
+                  'name': entry['encryptedName'],
+                }, userKey).name,
+                revisionDate: entry['queuedAt']?.toString(),
+              ),
+            );
+          }
+        } else if (op == 'folderRename') {
+          final name = decryptVaultFolder({
+            'id': folderId,
+            'name': entry['encryptedName'],
+          }, userKey).name;
+          folders = [
+            for (final f in folders)
+              f.id == folderId
+                  ? VaultFolder(
+                      id: f.id,
+                      name: name,
+                      revisionDate: f.revisionDate,
+                    )
+                  : f,
+          ];
+        } else if (op == 'folderDelete') {
+          folders = folders.where((f) => f.id != folderId).toList();
+          list = [
+            for (final i in list)
+              i.folderId == folderId ? i.copyWith(clearFolder: true) : i,
+          ];
+        }
+        continue;
+      }
       if (op != 'upsert') {
         final id = entry['localId'].toString();
         if (op == 'purge') {
@@ -3499,7 +3666,12 @@ class VaultNotifier extends Notifier<VaultState> {
     }
     state = state.copyWith(
       items: list,
-      pendingSyncItemIds: {for (final e in entries) e['localId'].toString()},
+      folders: folders,
+      pendingSyncItemIds: {
+        for (final e in entries)
+          if (!(e['op']?.toString() ?? '').startsWith('folder'))
+            e['localId'].toString(),
+      },
       syncStatus: 'Pending sync',
     );
     syncAutofillSnapshot();
@@ -3530,6 +3702,7 @@ class VaultNotifier extends Notifier<VaultState> {
         );
       }
       final saved = decryptVaultItem(res, userKey);
+      _itemServerRevisionDates[saved.id] = saved.revisionDate;
       final list = List<VaultItem>.from(state.items);
       final idx = list.indexWhere((i) => i.id == saved.id);
       if (idx >= 0) {
@@ -3565,16 +3738,13 @@ class VaultNotifier extends Notifier<VaultState> {
       syncStatus: 'Pending sync',
     );
     unawaited(() async {
-      final entries = await _loadItemOutbox();
-      await _persistItemOutbox(
-        coalesceItemOutboxEntry(entries, {
-          'localId': id,
-          'op': op,
-          'isCreate': false,
-          'expectedRevisionDate': null,
-          'queuedAt': DateTime.now().toUtc().toIso8601String(),
-        }),
-      );
+      await _enqueueItemOutbox({
+        'localId': id,
+        'op': op,
+        'isCreate': false,
+        'expectedRevisionDate': null,
+        'queuedAt': DateTime.now().toUtc().toIso8601String(),
+      });
       await flushItemOutbox();
     }());
   }
@@ -3602,100 +3772,107 @@ class VaultNotifier extends Notifier<VaultState> {
     return true;
   }
 
+  void _queueFolderOp(String op, String folderId, {String? encryptedName}) {
+    state = state.copyWith(syncStatus: 'Pending sync');
+    unawaited(() async {
+      await _enqueueItemOutbox({
+        'localId': 'folder:$folderId',
+        'op': op,
+        'folderId': folderId,
+        'encryptedName': ?encryptedName,
+        'isCreate': false,
+        'expectedRevisionDate': null,
+        'queuedAt': DateTime.now().toUtc().toIso8601String(),
+      });
+      await flushItemOutbox();
+    }());
+  }
+
+  /// Optimistic: the folder appears immediately under a temporary
+  /// id; the encrypted create queues in the background and the
+  /// real server id is remapped into folders/items/queued saves
+  /// when it lands. Offline or server failure keeps the local
+  /// folder and retries — never blocks, never loses the change.
   Future<VaultFolder?> syncCreateFolder(String name) async {
-    if (_failIfRemoteSessionExpired()) return null;
+    final clean = name.trim();
+    if (clean.isEmpty) return null;
     final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) {
-      return createFolder(name);
+    final authState = ref.read(authStateProvider);
+    if (!isRemoteServerUrl(authState.serverUrl) ||
+        !authState.isAuthenticated ||
+        auth.userKeyB64 == null) {
+      return createFolder(clean);
     }
-    try {
-      final userKey = auth.userKeyB64!;
-      final res = await auth.api.createFolder(encryptFolderName(name, userKey));
-      final folder = decryptVaultFolder(res, userKey);
-      state = state.copyWith(
-        folders: [...state.folders, folder],
-        syncStatus: 'Synced',
-      );
-      return folder;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Sync error: $e');
-      return null;
-    }
+    final folder = VaultFolder(
+      id: 'local-folder-${_newUuid()}',
+      name: clean,
+      revisionDate: DateTime.now().toUtc().toIso8601String(),
+    );
+    state = state.copyWith(folders: [...state.folders, folder]);
+    _queueFolderOp(
+      'folderCreate',
+      folder.id,
+      encryptedName: encryptFolderName(clean, auth.userKeyB64!),
+    );
+    return folder;
   }
 
   Future<bool> syncRenameFolder(String id, String name) async {
     final clean = name.trim();
     if (clean.isEmpty) return false;
-    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
-    if (!auth.isRemoteAuthenticated) {
-      state = state.copyWith(
-        folders: [
-          for (final f in state.folders)
-            f.id == id
-                ? VaultFolder(
-                    id: f.id,
-                    name: clean,
-                    revisionDate: f.revisionDate,
-                  )
-                : f,
-        ],
-      );
-      return true;
-    }
-    try {
-      final userKey = auth.userKeyB64!;
-      final res = await auth.api.updateFolder(
+    final authState = ref.read(authStateProvider);
+    state = state.copyWith(
+      folders: [
+        for (final f in state.folders)
+          f.id == id
+              ? VaultFolder(id: f.id, name: clean, revisionDate: f.revisionDate)
+              : f,
+      ],
+    );
+    if (isRemoteServerUrl(authState.serverUrl) &&
+        authState.isAuthenticated &&
+        auth.userKeyB64 != null) {
+      _queueFolderOp(
+        'folderRename',
         id,
-        encryptFolderName(clean, userKey),
+        encryptedName: encryptFolderName(clean, auth.userKeyB64!),
       );
-      final renamed = decryptVaultFolder(res, userKey);
-      state = state.copyWith(
-        folders: [for (final f in state.folders) f.id == id ? renamed : f],
-        syncStatus: 'Synced',
-      );
-      return true;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Sync error: $e');
-      return false;
     }
+    return true;
   }
 
   Future<bool> syncDeleteFolder(String id) async {
-    if (_failIfRemoteSessionExpired()) return false;
     final auth = ref.read(authStateProvider.notifier);
-    void applyLocal() {
-      state = state.copyWith(
-        folders: state.folders.where((f) => f.id != id).toList(),
-        // Deleting a folder never deletes its items: they become
-        // unfiled, matching the server (folder_id = NULL).
-        items: [
-          for (final i in state.items)
-            i.folderId == id ? i.copyWith(clearFolder: true) : i,
-        ],
-        syncStatus: 'Synced',
-      );
+    final authState = ref.read(authStateProvider);
+    // Deleting a folder never deletes its items: they become
+    // unfiled, matching the server (folder_id = NULL).
+    state = state.copyWith(
+      folders: state.folders.where((f) => f.id != id).toList(),
+      items: [
+        for (final i in state.items)
+          i.folderId == id ? i.copyWith(clearFolder: true) : i,
+      ],
+    );
+    syncAutofillSnapshot();
+    if (isRemoteServerUrl(authState.serverUrl) &&
+        authState.isAuthenticated &&
+        auth.userKeyB64 != null) {
+      _queueFolderOp('folderDelete', id);
     }
-
-    if (!auth.isRemoteAuthenticated) {
-      applyLocal();
-      return true;
-    }
-    try {
-      await auth.api.deleteFolder(id);
-      applyLocal();
-      return true;
-    } catch (e) {
-      state = state.copyWith(syncStatus: 'Sync error: $e');
-      return false;
-    }
+    return true;
   }
 
   Future<bool> syncToggleFavorite(String id) async {
     final item = findById(id);
     if (item == null) return false;
-    final saved = await syncUpsertItem(item.copyWith(favorite: !item.favorite));
-    return saved != null;
+    // Optimistic: star flips immediately, encrypted change coalesces
+    // in the outbox. Rapid taps send only the final state (or a
+    // serialized follow-up based on the just-saved revision), so
+    // they cannot 409 against each other. Offline/server failures
+    // stay queued as pending sync instead of reverting the star.
+    saveItemOptimistic(item.copyWith(favorite: !item.favorite));
+    return true;
   }
 
   Future<bool> refreshDevices({bool reportStatus = true}) async {
@@ -5140,6 +5317,7 @@ class AppSettingsState {
     this.clipboardClearSeconds = 30,
     this.clipboardBannerEnabled = true,
     this.showFavicons = true,
+    this.allowSubdomainAutofill = true,
     this.watchtowerWeakAlerts = true,
     this.watchtowerReuseAlerts = true,
     this.watchtower2faAlerts = true,
@@ -5164,6 +5342,7 @@ class AppSettingsState {
   final int clipboardClearSeconds;
   final bool clipboardBannerEnabled;
   final bool showFavicons;
+  final bool allowSubdomainAutofill;
   final bool watchtowerWeakAlerts;
   final bool watchtowerReuseAlerts;
   final bool watchtower2faAlerts;
@@ -5188,6 +5367,7 @@ class AppSettingsState {
     int? clipboardClearSeconds,
     bool? clipboardBannerEnabled,
     bool? showFavicons,
+    bool? allowSubdomainAutofill,
     bool? watchtowerWeakAlerts,
     bool? watchtowerReuseAlerts,
     bool? watchtower2faAlerts,
@@ -5215,6 +5395,8 @@ class AppSettingsState {
       clipboardBannerEnabled:
           clipboardBannerEnabled ?? this.clipboardBannerEnabled,
       showFavicons: showFavicons ?? this.showFavicons,
+      allowSubdomainAutofill:
+          allowSubdomainAutofill ?? this.allowSubdomainAutofill,
       watchtowerWeakAlerts: watchtowerWeakAlerts ?? this.watchtowerWeakAlerts,
       watchtowerReuseAlerts:
           watchtowerReuseAlerts ?? this.watchtowerReuseAlerts,
@@ -5256,6 +5438,10 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         clipboardClearSeconds: p.getInt('ov_clip_seconds') ?? 30,
         clipboardBannerEnabled: p.getBool('ov_clip_banner') ?? true,
         showFavicons: p.getBool('ov_show_favicons') ?? true,
+        // Default ON (Bùi 2026-12-21); only an explicit global
+        // opt-out in Settings → Bảo mật turns subdomain fill off.
+        allowSubdomainAutofill:
+            p.getBool('ov_allow_subdomain_autofill') ?? true,
         watchtowerWeakAlerts: p.getBool('ov_wt_weak') ?? true,
         watchtowerReuseAlerts: p.getBool('ov_wt_reuse') ?? true,
         watchtower2faAlerts: p.getBool('ov_wt_2fa') ?? true,
@@ -5317,6 +5503,12 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
   void setShowFavicons(bool v) {
     state = state.copyWith(showFavicons: v);
     _save((p) => p.setBool('ov_show_favicons', v));
+  }
+
+  void setAllowSubdomainAutofill(bool v) {
+    state = state.copyWith(allowSubdomainAutofill: v);
+    _save((p) => p.setBool('ov_allow_subdomain_autofill', v));
+    ref.read(vaultStateProvider.notifier).syncAutofillSnapshot();
   }
 
   void setWatchtowerWeakAlerts(bool v) {
@@ -5541,6 +5733,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         'ov_clip_seconds',
         'ov_clip_banner',
         'ov_show_favicons',
+        'ov_allow_subdomain_autofill',
         'ov_wt_weak',
         'ov_wt_reuse',
         'ov_wt_2fa',

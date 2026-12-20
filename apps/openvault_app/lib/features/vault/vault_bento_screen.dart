@@ -3508,8 +3508,6 @@ class VaultTrashScreen extends ConsumerStatefulWidget {
 }
 
 class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
-  int _filter = 0; // 0 = All, 1 = Expiring, 2 = Tech, 3 = Finance
-
   int? _daysRemaining(VaultItem item) {
     final parsed = DateTime.tryParse(item.deletedDate ?? '');
     if (parsed == null) return null;
@@ -3524,23 +3522,21 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
     final trashed = vault.trashedItems;
     final textTheme = Theme.of(context).textTheme;
 
-    bool isExpiring(VaultItem i) => (_daysRemaining(i) ?? 99) <= 7;
-    bool isTech(VaultItem i) => i.kind.group == VaultKindGroup.developer;
-    bool isFinance(VaultItem i) => i.kind.group == VaultKindGroup.financial;
-
-    final filtered = switch (_filter) {
-      1 => trashed.where(isExpiring).toList(),
-      2 => trashed.where(isTech).toList(),
-      3 => trashed.where(isFinance).toList(),
-      _ => trashed,
-    };
-
-    final pills = [
-      context.l10n.vaultCountAll(trashed.length),
-      context.l10n.vaultCountExpiring(trashed.where(isExpiring).length),
-      context.l10n.vaultCountDeveloper(trashed.where(isTech).length),
-      context.l10n.vaultCountFinance(trashed.where(isFinance).length),
-    ];
+    // One list for everything in Trash, soonest permanent deletion
+    // first. Items without a deletion date go last.
+    final sortedTrash = [...trashed]
+      ..sort((a, b) {
+        final aDays = _daysRemaining(a);
+        final bDays = _daysRemaining(b);
+        if (aDays == null && bDays == null) {
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        }
+        if (aDays == null) return 1;
+        if (bDays == null) return -1;
+        final byExpiry = aDays.compareTo(bDays);
+        if (byExpiry != 0) return byExpiry;
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
 
     return Scaffold(
       backgroundColor: ov.surface,
@@ -3567,49 +3563,16 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Flexible(
-                                    child: Text(
-                                      context.l10n.vaultTrashRecentlyDeleted,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: textTheme.headlineMedium?.copyWith(
-                                        color: ov.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ov.errorContainer.withValues(
-                                        alpha: 0.70,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.full,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      context.l10n.favoritesCountItems(
-                                        trashed.length,
-                                      ),
-                                      style: OpenVaultTheme.monoStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                        color: ov.error,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              Text(
+                                context.l10n.vaultTrashRecentlyDeleted,
+                                softWrap: true,
+                                style: textTheme.headlineMedium?.copyWith(
+                                  color: ov.onSurface,
+                                ),
                               ),
                               Text(
                                 context.l10n.vaultPermanentlyPurgedAfter30Days,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
                                 style: textTheme.bodySmall?.copyWith(
                                   color: ov.onSurfaceVariant,
                                 ),
@@ -3660,26 +3623,6 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: OvSpacing.gutterMd),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < pills.length; i++) ...[
-                              if (i > 0)
-                                const SizedBox(width: OvSpacing.gutterSm),
-                              _VaultFilterPill(
-                                label: pills[i],
-                                selected: _filter == i,
-                                onTap: () => setState(() => _filter = i),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -3692,25 +3635,14 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                     OvSpacing.gutterXl,
                   ),
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          context.l10n.vaultPendingRestore,
-                          style: textTheme.titleMedium?.copyWith(
-                            color: ov.onSurface,
-                          ),
-                        ),
-                        Text(
-                          context.l10n.favoritesCountItems(filtered.length),
-                          style: textTheme.bodySmall?.copyWith(
-                            color: ov.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      context.l10n.vaultPendingRestore,
+                      style: textTheme.titleMedium?.copyWith(
+                        color: ov.onSurface,
+                      ),
                     ),
                     const SizedBox(height: OvSpacing.gutterSm),
-                    if (filtered.isEmpty)
+                    if (sortedTrash.isEmpty)
                       Padding(
                         padding: const EdgeInsets.all(OvSpacing.gutterXl),
                         child: Column(
@@ -3750,7 +3682,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                     else
                       _VaultGroupedCard(
                         children: [
-                          for (final item in filtered)
+                          for (final item in sortedTrash)
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: OvSpacing.gutterLg,

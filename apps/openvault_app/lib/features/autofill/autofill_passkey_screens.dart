@@ -97,11 +97,13 @@ String? detectLookalikeDomain(
 
 /// Strict zero-leak credential matching for Android Autofill.
 /// Empty target fails closed; package matches exact `androidapp://<pkg>`;
-/// domain matches normalized host or subdomain only when `item.allowSubdomain == true`.
+/// domain matches normalized host, or a subdomain when the global
+/// Settings → Bảo mật toggle is on (default on).
 List<VaultItem> matchAutofillLogins({
   required List<VaultItem> activeItems,
   String? targetDomain,
   String? targetPackage,
+  bool allowSubdomain = true,
 }) {
   final domain = normalizeAutofillHost(targetDomain ?? '');
   final pkg = targetPackage?.trim().toLowerCase() ?? '';
@@ -123,7 +125,7 @@ List<VaultItem> matchAutofillLogins({
             if (host == domain) {
               return true;
             }
-            if (item.allowSubdomain && domain.endsWith('.$host')) {
+            if (allowSubdomain && domain.endsWith('.$host')) {
               return true;
             }
           }
@@ -254,9 +256,10 @@ class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
           // cached engine keeps Dart alive after the auth activity
           // finishes, so the link still lands. Native explicit-id
           // fill does not require the link to exist yet.
-          linkFuture = ref
+          final linked = ref
               .read(vaultStateProvider.notifier)
-              .syncUpsertItem(item.copyWith(uris: [...item.uris, uri]));
+              .saveItemOptimistic(item.copyWith(uris: [...item.uris, uri]));
+          linkFuture = Future<VaultItem?>.value(linked);
         }
       }
       final token = widget.authToken;
@@ -350,6 +353,9 @@ class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
               activeItems: activeItems,
               targetDomain: targetDomain,
               targetPackage: targetPackage,
+              allowSubdomain: ref
+                  .read(appSettingsProvider)
+                  .allowSubdomainAutofill,
             );
       // Top section: every login in the vault, searchable and
       // selectable even when it does not match this app/domain yet.
@@ -1068,6 +1074,9 @@ class _AutofillUnlockGateScreenState
             activeItems: vault.activeItems,
             targetDomain: widget.targetDomain,
             targetPackage: widget.targetPackage,
+            allowSubdomain: ref
+                .read(appSettingsProvider)
+                .allowSubdomainAutofill,
           );
     final token = widget.authToken;
     if (token != null && token.isNotEmpty && matches.length == 1) {
@@ -1365,16 +1374,12 @@ class _AutofillSavePasswordScreenState
             password: password,
             uris: [domain.contains('://') ? domain : 'https://$displayHost'],
           );
-    final saved = await ref
+    // Optimistic: saved locally at once, encrypted change queues
+    // for background sync (offline-safe, conflict-reported).
+    final saved = ref
         .read(vaultStateProvider.notifier)
-        .syncUpsertItem(item);
+        .saveItemOptimistic(item);
     if (!mounted) return;
-    if (saved == null) {
-      setState(() {
-        _error = ref.read(vaultStateProvider).syncStatus;
-      });
-      return;
-    }
 
     _syncNativeSafetyState(ref);
 

@@ -321,7 +321,7 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
     final card = Container(
       constraints: const BoxConstraints(maxWidth: 300),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.97),
+        color: ov.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(16),
         boxShadow: const [
           BoxShadow(
@@ -498,7 +498,7 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                         child: Container(
                           width: 14,
                           height: 14,
-                          color: Colors.white.withValues(alpha: 0.97),
+                          color: ov.surfaceContainerLowest,
                         ),
                       ),
                     ),

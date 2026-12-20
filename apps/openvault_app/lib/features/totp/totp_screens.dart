@@ -2439,9 +2439,9 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                         final notifier = ref.read(
                                           vaultStateProvider.notifier,
                                         );
-                                        final VaultItem? saved;
+                                        final VaultItem saved;
                                         if (!useNewMode) {
-                                          saved = await notifier.syncUpsertItem(
+                                          saved = notifier.saveItemOptimistic(
                                             effectiveTarget.copyWith(
                                               totp: normalizedUri,
                                             ),
@@ -2450,7 +2450,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                           final title = meta.issuer.isNotEmpty
                                               ? meta.issuer
                                               : 'New 2FA Account';
-                                          saved = await notifier.syncUpsertItem(
+                                          saved = notifier.saveItemOptimistic(
                                             VaultItem(
                                               id: '',
                                               kind: VaultItemKind.login,
@@ -2463,20 +2463,6 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                           );
                                         }
                                         if (!context.mounted) return;
-                                        if (saved == null) {
-                                          ScaffoldMessenger.of(
-                                            context,
-                                          ).showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                ref
-                                                    .read(vaultStateProvider)
-                                                    .syncStatus,
-                                              ),
-                                            ),
-                                          );
-                                          return;
-                                        }
                                         context.go('/items/detail/${saved.id}');
                                       },
                                 style: FilledButton.styleFrom(

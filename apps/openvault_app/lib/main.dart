@@ -12,8 +12,7 @@ Future<void> main() async {
   await SystemChrome.setPreferredOrientations(const [
     DeviceOrientation.portraitUp,
   ]);
-  // App is light-only even when Android is in dark mode: keep the
-  // status/navigation icons dark so they stay visible on #F4F5F7.
+  // Initial overlay only; app.dart resolves light/dark per theme.
   SystemChrome.setSystemUIOverlayStyle(ovLightSurfaceOverlayStyle);
   runApp(const ProviderScope(child: OpenVaultApp()));
 }

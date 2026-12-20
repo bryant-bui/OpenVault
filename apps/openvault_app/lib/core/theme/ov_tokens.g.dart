@@ -233,14 +233,14 @@ class OpenVaultThemeTokens extends ThemeExtension<OpenVaultThemeTokens> {
     );
   }
 
-  /// Wave 2 Dark Mode placeholder tokens (on hold until palette is finalized).
-  factory OpenVaultThemeTokens.darkPlaceholder({
+  /// Dark Mode tokens (Bùi trial 2026-12-21).
+  factory OpenVaultThemeTokens.dark({
     OpenVaultAccentPreset accent = OpenVaultAccentPreset.royalBlue,
   }) {
     return OpenVaultThemeTokens(
       isDark: true,
       royalBlue: accent.primary,
-      accentSoft: accent.soft,
+      accentSoft: accent.primary.withValues(alpha: 0.20),
       primary: accent.onContainer,
       onPrimary: accent.container,
       primaryContainer: accent.primary,
@@ -265,8 +265,8 @@ class OpenVaultThemeTokens extends ThemeExtension<OpenVaultThemeTokens> {
       onBackground: Color(0xFFE2E1EE),
       surface: Color(0xFF11131B),
       surfaceDim: Color(0xFF0C0E16),
-      surfaceBright: Color(0xFF373942),
-      surfaceContainerLowest: Color(0xFF0C0E16),
+      surfaceBright: Color(0xFF2A2C38),
+      surfaceContainerLowest: Color(0xFF1E202B),
       surfaceContainerLow: Color(0xFF191B24),
       surfaceContainer: Color(0xFF1E1F28),
       surfaceContainerHigh: Color(0xFF282933),
@@ -363,13 +363,11 @@ class OpenVaultThemeTokens extends ThemeExtension<OpenVaultThemeTokens> {
       surface: surface ?? this.surface,
       surfaceDim: surfaceDim ?? this.surfaceDim,
       surfaceBright: surfaceBright ?? this.surfaceBright,
-      surfaceContainerLowest:
-          surfaceContainerLowest ?? this.surfaceContainerLowest,
+      surfaceContainerLowest: surfaceContainerLowest ?? this.surfaceContainerLowest,
       surfaceContainerLow: surfaceContainerLow ?? this.surfaceContainerLow,
       surfaceContainer: surfaceContainer ?? this.surfaceContainer,
       surfaceContainerHigh: surfaceContainerHigh ?? this.surfaceContainerHigh,
-      surfaceContainerHighest:
-          surfaceContainerHighest ?? this.surfaceContainerHighest,
+      surfaceContainerHighest: surfaceContainerHighest ?? this.surfaceContainerHighest,
       onSurface: onSurface ?? this.onSurface,
       surfaceVariant: surfaceVariant ?? this.surfaceVariant,
       onSurfaceVariant: onSurfaceVariant ?? this.onSurfaceVariant,
@@ -386,10 +384,7 @@ class OpenVaultThemeTokens extends ThemeExtension<OpenVaultThemeTokens> {
   }
 
   @override
-  OpenVaultThemeTokens lerp(
-    ThemeExtension<OpenVaultThemeTokens>? other,
-    double t,
-  ) {
+  OpenVaultThemeTokens lerp(ThemeExtension<OpenVaultThemeTokens>? other, double t) {
     if (other is! OpenVaultThemeTokens) return this;
     return OpenVaultThemeTokens(
       isDark: t < 0.5 ? isDark : other.isDark,
@@ -397,40 +392,16 @@ class OpenVaultThemeTokens extends ThemeExtension<OpenVaultThemeTokens> {
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       primary: Color.lerp(primary, other.primary, t)!,
       onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
-      primaryContainer: Color.lerp(
-        primaryContainer,
-        other.primaryContainer,
-        t,
-      )!,
-      onPrimaryContainer: Color.lerp(
-        onPrimaryContainer,
-        other.onPrimaryContainer,
-        t,
-      )!,
+      primaryContainer: Color.lerp(primaryContainer, other.primaryContainer, t)!,
+      onPrimaryContainer: Color.lerp(onPrimaryContainer, other.onPrimaryContainer, t)!,
       secondary: Color.lerp(secondary, other.secondary, t)!,
       onSecondary: Color.lerp(onSecondary, other.onSecondary, t)!,
-      secondaryContainer: Color.lerp(
-        secondaryContainer,
-        other.secondaryContainer,
-        t,
-      )!,
-      onSecondaryContainer: Color.lerp(
-        onSecondaryContainer,
-        other.onSecondaryContainer,
-        t,
-      )!,
+      secondaryContainer: Color.lerp(secondaryContainer, other.secondaryContainer, t)!,
+      onSecondaryContainer: Color.lerp(onSecondaryContainer, other.onSecondaryContainer, t)!,
       tertiary: Color.lerp(tertiary, other.tertiary, t)!,
       onTertiary: Color.lerp(onTertiary, other.onTertiary, t)!,
-      tertiaryContainer: Color.lerp(
-        tertiaryContainer,
-        other.tertiaryContainer,
-        t,
-      )!,
-      onTertiaryContainer: Color.lerp(
-        onTertiaryContainer,
-        other.onTertiaryContainer,
-        t,
-      )!,
+      tertiaryContainer: Color.lerp(tertiaryContainer, other.tertiaryContainer, t)!,
+      onTertiaryContainer: Color.lerp(onTertiaryContainer, other.onTertiaryContainer, t)!,
       success: Color.lerp(success, other.success, t)!,
       successSoft: Color.lerp(successSoft, other.successSoft, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
@@ -438,56 +409,24 @@ class OpenVaultThemeTokens extends ThemeExtension<OpenVaultThemeTokens> {
       error: Color.lerp(error, other.error, t)!,
       onError: Color.lerp(onError, other.onError, t)!,
       errorContainer: Color.lerp(errorContainer, other.errorContainer, t)!,
-      onErrorContainer: Color.lerp(
-        onErrorContainer,
-        other.onErrorContainer,
-        t,
-      )!,
+      onErrorContainer: Color.lerp(onErrorContainer, other.onErrorContainer, t)!,
       background: Color.lerp(background, other.background, t)!,
       onBackground: Color.lerp(onBackground, other.onBackground, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceDim: Color.lerp(surfaceDim, other.surfaceDim, t)!,
       surfaceBright: Color.lerp(surfaceBright, other.surfaceBright, t)!,
-      surfaceContainerLowest: Color.lerp(
-        surfaceContainerLowest,
-        other.surfaceContainerLowest,
-        t,
-      )!,
-      surfaceContainerLow: Color.lerp(
-        surfaceContainerLow,
-        other.surfaceContainerLow,
-        t,
-      )!,
-      surfaceContainer: Color.lerp(
-        surfaceContainer,
-        other.surfaceContainer,
-        t,
-      )!,
-      surfaceContainerHigh: Color.lerp(
-        surfaceContainerHigh,
-        other.surfaceContainerHigh,
-        t,
-      )!,
-      surfaceContainerHighest: Color.lerp(
-        surfaceContainerHighest,
-        other.surfaceContainerHighest,
-        t,
-      )!,
+      surfaceContainerLowest: Color.lerp(surfaceContainerLowest, other.surfaceContainerLowest, t)!,
+      surfaceContainerLow: Color.lerp(surfaceContainerLow, other.surfaceContainerLow, t)!,
+      surfaceContainer: Color.lerp(surfaceContainer, other.surfaceContainer, t)!,
+      surfaceContainerHigh: Color.lerp(surfaceContainerHigh, other.surfaceContainerHigh, t)!,
+      surfaceContainerHighest: Color.lerp(surfaceContainerHighest, other.surfaceContainerHighest, t)!,
       onSurface: Color.lerp(onSurface, other.onSurface, t)!,
       surfaceVariant: Color.lerp(surfaceVariant, other.surfaceVariant, t)!,
-      onSurfaceVariant: Color.lerp(
-        onSurfaceVariant,
-        other.onSurfaceVariant,
-        t,
-      )!,
+      onSurfaceVariant: Color.lerp(onSurfaceVariant, other.onSurfaceVariant, t)!,
       outline: Color.lerp(outline, other.outline, t)!,
       outlineVariant: Color.lerp(outlineVariant, other.outlineVariant, t)!,
       inverseSurface: Color.lerp(inverseSurface, other.inverseSurface, t)!,
-      inverseOnSurface: Color.lerp(
-        inverseOnSurface,
-        other.inverseOnSurface,
-        t,
-      )!,
+      inverseOnSurface: Color.lerp(inverseOnSurface, other.inverseOnSurface, t)!,
       inversePrimary: Color.lerp(inversePrimary, other.inversePrimary, t)!,
       passwordDigit: Color.lerp(passwordDigit, other.passwordDigit, t)!,
       passwordSymbol: Color.lerp(passwordSymbol, other.passwordSymbol, t)!,

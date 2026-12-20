@@ -27,6 +27,18 @@ enum _HomeContextTab { overview, work, personal, finance, folder }
 
 enum _ChartPeriod { week, month, quarter, year }
 
+/// Full Monday-Sunday axis for the Week chart. Future days keep their
+/// labels/ticks, but no data point is created for them.
+List<String> homeWatchtowerWeekAxisLabels({required bool vietnamese}) =>
+    vietnamese
+    ? const ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
+    : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/// X position within the full axis, independent of how many real
+/// data points exist so far (for example, only Monday on Monday).
+double homeWatchtowerChartXFraction(int index, int axisSlots) =>
+    axisSlots <= 1 ? 0.5 : 0.04 + index * (0.92 / (axisSlots - 1));
+
 class _HomeContextConfig {
   const _HomeContextConfig({
     required this.subtitle,
@@ -669,10 +681,23 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     };
   }
 
+  List<String> _chartAxisLabels(
+    List<_WavePoint> points,
+    AppLocalizations l10n,
+  ) {
+    if (_chartPeriod == _ChartPeriod.week) {
+      return homeWatchtowerWeekAxisLabels(
+        vietnamese: l10n.localeName.toLowerCase().startsWith('vi'),
+      );
+    }
+    return [for (final point in points) point.axisLabel];
+  }
+
   /// Watchtower timeline for the selected period filter.
   ///
   /// Blue is the total Watchtower score; red is the exact number of
-  /// findings needing action. Week shows Monday through today, month
+  /// findings needing action. Week plots Monday through today on a
+  /// full Monday-Sunday axis, month
   /// January through the current month of the selected year, quarter
   /// the quarters of that year, and year every year with data. Past
   /// points are backfilled from item creation/revision dates, real
@@ -721,12 +746,12 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
 
     switch (_chartPeriod) {
       case _ChartPeriod.week:
-        // Current calendar week, one point per weekday from Monday
-        // through today. Future days are not invented.
+        // Current calendar week, one real point per weekday from
+        // Monday through today. Future days appear only on the axis;
+        // no point or line is invented for them.
         final today = DateTime(now.year, now.month, now.day);
         final monday = today.subtract(Duration(days: now.weekday - 1));
-        const viShort = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-        const enShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        final shortLabels = homeWatchtowerWeekAxisLabels(vietnamese: vi);
         const viLong = [
           'Thứ 2',
           'Thứ 3',
@@ -748,7 +773,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         for (var i = 0; i < now.weekday; i++) {
           final start = monday.add(Duration(days: i));
           final cutoff = start.add(const Duration(days: 1));
-          final badge = vi ? viShort[i] : enShort[i];
+          final badge = shortLabels[i];
           final day = start.day.toString().padLeft(2, '0');
           final month = start.month.toString().padLeft(2, '0');
           specs.add((
@@ -857,8 +882,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     double riskShare(int issues) => issues <= 0
         ? 0
         : 0.18 + 0.62 * (maxIssues <= 0 ? 0 : issues / maxIssues);
-    double xFor(int index) =>
-        specs.length <= 1 ? 0.5 : 0.04 + index * (0.92 / (specs.length - 1));
+    final axisSlots = _chartPeriod == _ChartPeriod.week ? 7 : specs.length;
+    double xFor(int index) => homeWatchtowerChartXFraction(index, axisSlots);
 
     return [
       for (var i = 0; i < specs.length; i++)
@@ -957,7 +982,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: Colors.white,
+      backgroundColor: context.ov.surfaceContainerLowest,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
@@ -2716,11 +2741,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                     ov.surfaceContainerLowest,
                                                 points: wavePoints,
                                                 activePoint: activePoint,
-                                                monthLabels: [
-                                                  for (final point
-                                                      in wavePoints)
-                                                    point.axisLabel,
-                                                ],
+                                                monthLabels: _chartAxisLabels(
+                                                  wavePoints,
+                                                  l10n,
+                                                ),
                                                 labelColor: ov.onSurfaceVariant,
                                                 progress: progress,
                                               ),
@@ -3300,7 +3324,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         ),
                       // Footer Link Row: Xem tất cả
                       Material(
-                        color: Colors.white,
+                        color: ov.surfaceContainerLowest,
                         child: InkWell(
                           onTap: () => context.push('/favorites'),
                           child: Container(

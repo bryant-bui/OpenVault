@@ -70,6 +70,40 @@ final accentPresetProvider =
       AccentPresetNotifier.new,
     );
 
+/// Hệ thống / Sáng / Tối (Bùi trial 2026-12-21). Defaults to
+/// following the system; the choice persists across restarts.
+class AppThemeModeNotifier extends Notifier<ThemeMode> {
+  static const _key = 'ov_theme_mode';
+
+  @override
+  ThemeMode build() {
+    _load();
+    return ThemeMode.system;
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      state = switch (prefs.getString(_key)) {
+        'light' => ThemeMode.light,
+        'dark' => ThemeMode.dark,
+        _ => ThemeMode.system,
+      };
+    } catch (_) {}
+  }
+
+  void select(ThemeMode mode) {
+    state = mode;
+    SharedPreferences.getInstance()
+        .then((p) => p.setString(_key, mode.name))
+        .catchError((_) => false);
+  }
+}
+
+final appThemeModeProvider = NotifierProvider<AppThemeModeNotifier, ThemeMode>(
+  AppThemeModeNotifier.new,
+);
+
 /// The only locales with real translations shipped in `lib/l10n`
 /// (app_vi.arb template + app_en.arb). Settings language pickers must
 /// offer exactly these — adding a row here without an ARB file would
@@ -190,8 +224,8 @@ extension OvShadowTokens on OpenVaultThemeTokens {
 }
 
 abstract final class OpenVaultTheme {
-  static const String displayFontFamily = 'Wix Madefor Display';
-  static const String sansFontFamily = 'Instrument Sans';
+  static const String displayFontFamily = 'Be Vietnam Pro';
+  static const String sansFontFamily = 'Be Vietnam Pro';
   static const String monoFontFamily = 'Red Hat Mono';
 
   static TextStyle monoStyle({
@@ -212,11 +246,15 @@ abstract final class OpenVaultTheme {
 
   static ThemeData light({
     OpenVaultAccentPreset accent = OpenVaultAccentPreset.royalBlue,
-  }) {
-    final tokens = OpenVaultThemeTokens.light(accent: accent);
+  }) => _build(OpenVaultThemeTokens.light(accent: accent), Brightness.light);
 
+  static ThemeData dark({
+    OpenVaultAccentPreset accent = OpenVaultAccentPreset.royalBlue,
+  }) => _build(OpenVaultThemeTokens.dark(accent: accent), Brightness.dark);
+
+  static ThemeData _build(OpenVaultThemeTokens tokens, Brightness brightness) {
     final colorScheme = ColorScheme(
-      brightness: Brightness.light,
+      brightness: brightness,
       primary: tokens.primary,
       onPrimary: tokens.onPrimary,
       primaryContainer: tokens.primaryContainer,
@@ -255,93 +293,93 @@ abstract final class OpenVaultTheme {
         fontFamily: displayFontFamily,
         fontSize: 32,
         fontWeight: FontWeight.w700,
-        height: 36 / 32,
-        letterSpacing: -0.5,
+        height: 1.18,
+        letterSpacing: -0.3,
         color: tokens.onSurface,
       ),
       displayMedium: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 32,
         fontWeight: FontWeight.w700,
-        height: 36 / 32,
-        letterSpacing: -0.5,
+        height: 1.18,
+        letterSpacing: -0.3,
         color: tokens.onSurface,
       ),
       displaySmall: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 28,
         fontWeight: FontWeight.w700,
-        height: 34 / 28,
-        letterSpacing: -0.4,
+        height: 1.25,
+        letterSpacing: -0.2,
         color: tokens.onSurface,
       ),
       headlineLarge: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 28,
         fontWeight: FontWeight.w700,
-        height: 34 / 28,
-        letterSpacing: -0.4,
+        height: 1.25,
+        letterSpacing: -0.2,
         color: tokens.onSurface,
       ),
       headlineMedium: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w600,
-        height: 26 / 20,
-        letterSpacing: -0.2,
+        height: 1.32,
+        letterSpacing: -0.1,
         color: tokens.onSurface,
       ),
       headlineSmall: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w600,
-        height: 26 / 20,
-        letterSpacing: -0.2,
+        height: 1.32,
+        letterSpacing: -0.1,
         color: tokens.onSurface,
       ),
       titleLarge: TextStyle(
         fontFamily: displayFontFamily,
         fontSize: 20,
         fontWeight: FontWeight.w600,
-        height: 26 / 20,
-        letterSpacing: -0.2,
+        height: 1.32,
+        letterSpacing: -0.1,
         color: tokens.onSurface,
       ),
       titleMedium: TextStyle(
         fontFamily: sansFontFamily,
         fontSize: 16,
         fontWeight: FontWeight.w600,
-        height: 22 / 16,
-        letterSpacing: -0.1,
+        height: 1.42,
+        letterSpacing: -0.05,
         color: tokens.onSurface,
       ),
       titleSmall: TextStyle(
         fontFamily: sansFontFamily,
         fontSize: 14,
         fontWeight: FontWeight.w600,
-        height: 20 / 14,
-        letterSpacing: -0.1,
+        height: 1.45,
+        letterSpacing: -0.05,
         color: tokens.onSurface,
       ),
       bodyLarge: TextStyle(
         fontFamily: sansFontFamily,
         fontSize: 16,
         fontWeight: FontWeight.w400,
-        height: 22 / 16,
+        height: 1.45,
         color: tokens.onSurface,
       ),
       bodyMedium: TextStyle(
         fontFamily: sansFontFamily,
         fontSize: 14,
         fontWeight: FontWeight.w400,
-        height: 20 / 14,
+        height: 1.48,
         color: tokens.onSurface,
       ),
       bodySmall: TextStyle(
         fontFamily: sansFontFamily,
         fontSize: 12,
         fontWeight: FontWeight.w400,
-        height: 16 / 12,
+        height: 1.42,
         letterSpacing: 0.1,
         color: tokens.onSurfaceVariant,
       ),
@@ -349,7 +387,7 @@ abstract final class OpenVaultTheme {
         fontFamily: sansFontFamily,
         fontSize: 14,
         fontWeight: FontWeight.w600,
-        height: 18 / 14,
+        height: 1.38,
         letterSpacing: 0.1,
         color: tokens.onSurface,
       ),
@@ -357,23 +395,23 @@ abstract final class OpenVaultTheme {
         fontFamily: sansFontFamily,
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        height: 16 / 12,
-        letterSpacing: 0.3,
+        height: 1.42,
+        letterSpacing: 0.25,
         color: tokens.onSurfaceVariant,
       ),
       labelSmall: TextStyle(
         fontFamily: sansFontFamily,
         fontSize: 12,
         fontWeight: FontWeight.w600,
-        height: 16 / 12,
-        letterSpacing: 0.3,
+        height: 1.42,
+        letterSpacing: 0.25,
         color: tokens.onSurfaceVariant,
       ),
     );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
+      brightness: brightness,
       colorScheme: colorScheme,
       // Background token (#EFF3FB, pale blue-grey) everywhere, incl. canvas.
       scaffoldBackgroundColor: tokens.background,
@@ -390,7 +428,11 @@ abstract final class OpenVaultTheme {
       // Stitch: fields are transparent borderless rows inside one matte
       // card; a filled theme here caused the boxy nested-rectangle look.
       // Standalone inputs opt into their own decoration explicitly.
-      inputDecorationTheme: const InputDecorationTheme(
+      iconTheme: IconThemeData(color: tokens.onSurfaceVariant),
+      inputDecorationTheme: InputDecorationTheme(
+        hintStyle: TextStyle(
+          color: tokens.onSurfaceVariant.withValues(alpha: 0.55),
+        ),
         filled: false,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,

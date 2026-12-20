@@ -1178,6 +1178,32 @@ export function SettingsScreen({
                   </select>
                 </div>
               </div>
+
+              <div className="ov-card p-3.5 flex flex-col gap-3">
+                <div className="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                  {s.isVi ? "Tự Điền" : "Autofill"}
+                </div>
+                <label className="flex items-start justify-between gap-3 cursor-pointer">
+                  <span className="min-w-0">
+                    <span className="block text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      {s.isVi ? "Tự điền trên tên miền phụ" : "Autofill on subdomains"}
+                    </span>
+                    <span className="block text-[12px] text-[var(--text-muted)] mt-0.5">
+                      {s.isVi
+                        ? "Ví dụ: mục lưu cho example.com cũng tự điền trên login.example.com."
+                        : "Example: an item saved for example.com also fills on login.example.com."}
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={settings.allowSubdomainAutofill}
+                    onChange={(e) =>
+                      void onUpdateSettings({ allowSubdomainAutofill: e.target.checked })
+                    }
+                    className="mt-0.5 shrink-0 w-4 h-4 accent-[var(--accent)]"
+                  />
+                </label>
+              </div>
             </>
           ) : null}
 

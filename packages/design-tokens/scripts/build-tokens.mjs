@@ -85,7 +85,7 @@ function generateExtensionCss() {
     lines.push("");
   }
 
-  lines.push("/* Dark Mode Placeholder Tokens (Hold until Wave 2 palette approval) */");
+  lines.push("/* Dark Mode Tokens */");
   lines.push(':root[data-theme="dark"] {');
   for (const [k, v] of Object.entries(d)) {
     if (k !== "status" && typeof v === "string" && v.startsWith("#")) {
@@ -248,14 +248,14 @@ ${lightArgs}
     );
   }
 
-  /// Wave 2 Dark Mode placeholder tokens (on hold until palette is finalized).
-  factory OpenVaultThemeTokens.darkPlaceholder({
+  /// Dark Mode tokens (Bùi trial 2026-12-21).
+  factory OpenVaultThemeTokens.dark({
     OpenVaultAccentPreset accent = OpenVaultAccentPreset.royalBlue,
   }) {
     return OpenVaultThemeTokens(
       isDark: true,
       royalBlue: accent.primary,
-      accentSoft: accent.soft,
+      accentSoft: accent.primary.withValues(alpha: 0.20),
 ${darkArgs}
     );
   }

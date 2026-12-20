@@ -41,11 +41,14 @@ describe("OpenVault Extension — Domain & URI Matching", () => {
     expect(extractDisplayDomain("https://www.cloudflare.com/login")).toBe("cloudflare.com");
   });
 
-  it("scores exact host > www match, and subdomain only with explicit opt-in (H-EX-3)", () => {
+  it("scores exact host > www match, subdomain on by default, off via global setting", () => {
     expect(scoreUriMatch("https://github.com/login", "https://github.com").score).toBe(100);
     expect(scoreUriMatch("https://www.github.com/login", "https://github.com").score).toBe(95);
-    // Subdomain is OFF by default — an item for github.com must not fill on gist.github.com.
-    expect(scoreUriMatch("https://gist.github.com", "https://github.com").score).toBe(0);
+    // Global setting off: github.com must not fill on gist.github.com.
+    expect(
+      scoreUriMatch("https://gist.github.com", "https://github.com", { allowSubdomain: false })
+        .score,
+    ).toBe(0);
     expect(
       scoreUriMatch("https://gist.github.com", "https://github.com", { allowSubdomain: true })
         .score,
@@ -117,14 +120,15 @@ describe("OpenVault Extension — Domain & URI Matching", () => {
       },
     ];
 
-    // By default only the exact-host item matches github.com/session.
+    // Default ON: exact host ranks first, subdomain item also matches.
     const matches = findMatchingLogins(ciphers, "https://github.com/session");
-    expect(matches).toHaveLength(1);
+    expect(matches).toHaveLength(2);
     expect(matches[0]!.id).toBe("2");
     expect(matches[0]!.totp).toBe("JBSWY3DPEHPK3PXP");
+    // Global setting off: only the exact-host item matches.
+    expect(findMatchingLogins(ciphers, "https://github.com/session", false)).toHaveLength(1);
 
-    // With the per-item _ov_allow_subdomain opt-in, an item for github.com
-    // also matches its subdomains.
+    // Legacy per-item field is ignored; the global setting decides.
     const optedIn: CipherPayload[] = [
       {
         id: "4",
@@ -143,6 +147,7 @@ describe("OpenVault Extension — Domain & URI Matching", () => {
     const subMatches = findMatchingLogins(optedIn, "https://gist.github.com/x");
     expect(subMatches).toHaveLength(1);
     expect(subMatches[0]!.id).toBe("4");
+    expect(findMatchingLogins(optedIn, "https://gist.github.com/x", false)).toHaveLength(0);
   });
 });
 

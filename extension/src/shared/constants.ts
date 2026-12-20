@@ -61,6 +61,8 @@ export const DEFAULT_SETTINGS = {
   autoCopyTotp: true,
   autofillCard: true,
   autofillBasicAuth: true,
+  // Default ON: subdomain autofill is a global Security setting.
+  allowSubdomainAutofill: true,
   autosuggestPassword: true,
   autoCopyGeneratedPassword: false,
   passkeySaveEnabled: true,

@@ -34,6 +34,7 @@ export interface ExtensionSettings {
   autoCopyTotp: boolean;
   autofillCard: boolean;
   autofillBasicAuth: boolean;
+  allowSubdomainAutofill: boolean;
 
   // Autosuggest
   autosuggestPassword: boolean;

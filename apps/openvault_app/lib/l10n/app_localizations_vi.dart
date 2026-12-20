@@ -292,7 +292,11 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultNoFolder => 'Không thuộc thư mục';
 
   @override
-  String get vaultAllowSubdomain => 'Cho phép tự điền tên miền phụ';
+  String get vaultAllowSubdomain => 'Tự điền trên tên miền phụ';
+
+  @override
+  String get vaultAllowSubdomainHelper =>
+      'Ví dụ: mục lưu cho example.com cũng tự điền trên login.example.com.';
 
   @override
   String get vaultWifiQrTitle => 'Mã QR chia sẻ Wi-Fi';
@@ -1624,6 +1628,36 @@ class AppLocalizationsVi extends AppLocalizations {
   String get itemExtraProtection => 'Bảo vệ thêm';
 
   @override
+  String get itemHintTitle => 'Nhập tên mục';
+
+  @override
+  String get itemHintUsername => 'Tên đăng nhập hoặc email';
+
+  @override
+  String get itemHintPassword => 'Nhập mật khẩu';
+
+  @override
+  String get itemHintTotp => 'Khóa bí mật hoặc otpauth://...';
+
+  @override
+  String get itemHintWebsite => 'https://example.com';
+
+  @override
+  String get itemHintAndroidApp => 'com.example.app';
+
+  @override
+  String get itemHintNotes => 'Viết ghi chú...';
+
+  @override
+  String get itemHintValue => 'Nhập thông tin...';
+
+  @override
+  String get itemHintSecret => 'Nhập giá trị bí mật...';
+
+  @override
+  String get itemHintCardNumber => '1234 5678 9012 3456';
+
+  @override
   String get itemFieldLabelHint => 'Tên trường';
 
   @override
@@ -1668,6 +1702,12 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get itemMoveToTrashTitle => 'Xóa vào thùng rác?';
+
+  @override
+  String get itemMovedToTrash => 'Đã chuyển vào thùng rác';
+
+  @override
+  String get itemUndo => 'Hoàn tác';
 
   @override
   String get itemNewAccount => 'Thêm tài khoản';

@@ -292,7 +292,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultNoFolder => 'No Folder';
 
   @override
-  String get vaultAllowSubdomain => 'Allow subdomain autofill';
+  String get vaultAllowSubdomain => 'Autofill on subdomains';
+
+  @override
+  String get vaultAllowSubdomainHelper =>
+      'Example: an item saved for example.com also fills on login.example.com.';
 
   @override
   String get vaultWifiQrTitle => 'Wi-Fi Share QR';
@@ -1618,6 +1622,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get itemExtraProtection => 'Extra Protection';
 
   @override
+  String get itemHintTitle => 'Enter item name';
+
+  @override
+  String get itemHintUsername => 'Username or email';
+
+  @override
+  String get itemHintPassword => 'Enter password';
+
+  @override
+  String get itemHintTotp => 'Secret key or otpauth://...';
+
+  @override
+  String get itemHintWebsite => 'https://example.com';
+
+  @override
+  String get itemHintAndroidApp => 'com.example.app';
+
+  @override
+  String get itemHintNotes => 'Write a note...';
+
+  @override
+  String get itemHintValue => 'Enter details...';
+
+  @override
+  String get itemHintSecret => 'Enter secret value...';
+
+  @override
+  String get itemHintCardNumber => '1234 5678 9012 3456';
+
+  @override
   String get itemFieldLabelHint => 'Field label';
 
   @override
@@ -1662,6 +1696,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get itemMoveToTrashTitle => 'Move to Trash?';
+
+  @override
+  String get itemMovedToTrash => 'Moved to Trash';
+
+  @override
+  String get itemUndo => 'Undo';
 
   @override
   String get itemNewAccount => 'New Account';

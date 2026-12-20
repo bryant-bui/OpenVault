@@ -771,6 +771,92 @@ void main() {
     expect(container.read(vaultStateProvider).items, isEmpty);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  test('Favorite rapid toggle is optimistic, coalesced, no self-409', () async {
+    SharedPreferences.setMockInitialValues({});
+    final backend = _FakeBackendState();
+    final container = ProviderContainer(
+      overrides: [httpClientProvider.overrideWithValue(backend.buildClient())],
+    );
+    addTearDown(container.dispose);
+    final auth = container.read(authStateProvider.notifier);
+    final vault = container.read(vaultStateProvider.notifier);
+    expect(
+      await auth.registerAccount(
+        serverUrl: 'http://127.0.0.1:8787',
+        email: 'favorite@example.org',
+        masterPassword: 'StrongPassword!1',
+      ),
+      isTrue,
+    );
+    final created = await vault.syncUpsertItem(
+      const VaultItem(
+        id: '',
+        kind: VaultItemKind.login,
+        name: 'Favorite Rapid',
+        username: 'fav@example.org',
+        password: 'Secret!123',
+      ),
+    );
+    expect(created, isNotNull);
+    final id = created!.id;
+    Future<void> settle() async {
+      for (var i = 0; i < 100; i++) {
+        if (container.read(vaultStateProvider).pendingSyncItemIds.isEmpty) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    }
+
+    bool localFav() => container.read(vaultStateProvider).items.single.favorite;
+    bool serverFav() => backend.ciphers.single['favorite'] == true;
+
+    // Odd rapid taps: immediate UI, final state true, no conflict.
+    final taps = [
+      vault.syncToggleFavorite(id),
+      vault.syncToggleFavorite(id),
+      vault.syncToggleFavorite(id),
+    ];
+    expect(localFav(), isTrue, reason: 'star flips before network settles');
+    expect(await Future.wait(taps), everyElement(isTrue));
+    await settle();
+    expect(localFav(), isTrue);
+    expect(serverFav(), isTrue);
+    expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
+
+    // One more tap makes an even total from the start: back to false.
+    expect(await vault.syncToggleFavorite(id), isTrue);
+    expect(localFav(), isFalse);
+    await settle();
+    expect(serverFav(), isFalse);
+    expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
+
+    // Offline: optimistic state stays, queued, then syncs on reconnect.
+    backend.offline = true;
+    expect(await vault.syncToggleFavorite(id), isTrue);
+    expect(localFav(), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(container.read(vaultStateProvider).pendingSyncItemIds, contains(id));
+    expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
+    backend.offline = false;
+    await vault.flushItemOutbox();
+    await settle();
+    expect(serverFav(), isTrue);
+
+    // Server failure: no revert, no conflict, retry succeeds.
+    backend.returnNonJson502 = true;
+    expect(await vault.syncToggleFavorite(id), isTrue);
+    expect(localFav(), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(localFav(), isFalse);
+    expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
+    backend.returnNonJson502 = false;
+    await vault.flushItemOutbox();
+    await settle();
+    expect(serverFav(), isFalse);
+    expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
   test('Phase 4 honest error handling: offline, 403 signup_disabled, 401 bad login, and sync failure never fake success', () async {
     SharedPreferences.setMockInitialValues({});
     final backend = _FakeBackendState();

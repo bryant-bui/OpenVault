@@ -11,6 +11,7 @@ import '../../core/data/item_avatar_customization.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/brand_avatar.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
@@ -114,7 +115,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   /// in the encrypted `_ov_icon` field on save.
   ItemAvatarCustomization _avatar = const ItemAvatarCustomization();
   late List<VaultPasskeySummary> _passkeys;
-  bool _allowSubdomain = false;
   bool _favorite = false;
   String? _cardBrand;
   int _extraCounter = 0;
@@ -138,7 +138,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     'kind': _kind.name,
     'folderId': _folderId,
     'favorite': _favorite,
-    'allowSubdomain': _allowSubdomain,
     'cardBrand': _cardBrand,
     'avatar': _avatar.encode(),
     'passkeys': [for (final p in _passkeys) p.credentialId],
@@ -233,7 +232,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     _kind = existing?.kind ?? widget.initialKind;
     _folderId = existing?.folderId;
     _passkeys = [...?existing?.passkeys];
-    _allowSubdomain = existing?.allowSubdomain ?? false;
     _favorite = existing?.favorite ?? false;
     _cardBrand = existing?.cardBrand;
     _avatar = ItemAvatarCustomization.parse(existing?.ovIcon);
@@ -295,6 +293,10 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
 
     _initCustomControllers(existing);
     _showCountry = _idCountryCtrl.text.trim().isNotEmpty;
+    if (_totpCtrl.text.trim().isNotEmpty) _shownPickerKeys.add('__totp__');
+    if (_appPackageCtrl.text.trim().isNotEmpty) {
+      _shownPickerKeys.add('__android_app__');
+    }
     for (final spec in _kind.schemaFields) {
       if (!_pickerOnlyKeys.contains(spec.key)) continue;
       final hasValue = spec.isBoolean
@@ -302,7 +304,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           : (_customCtrls[spec.key]?.text.trim().isNotEmpty ?? false);
       if (hasValue) _shownPickerKeys.add(spec.key);
     }
-    _ensurePromotedFields();
+    // Empty promoted optional fields stay hidden; existing values
+    // render, and “Thêm thông tin” re-adds them.
     if (_kind == VaultItemKind.login && existing != null) {
       final stored =
           existing.fieldValue('_ov_recovery_codes') ??
@@ -422,37 +425,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       if (wanted.contains(e.labelCtrl.text.trim().toLowerCase())) return e;
     }
     return null;
-  }
-
-  void _ensurePromotedFields() {
-    if (_promotedLabelsVi.isEmpty) return;
-    // Stored custom-field labels: resolve by locale, no context yet.
-    // _promotedLabelsVi/en stay as the data-matching aliases.
-    final l10n = lookupAppLocalizations(ref.read(appLocaleProvider));
-    const en = {
-      'Ngày sinh': 'Date of Birth',
-      'Công ty · Chức danh': 'Company · Title',
-      'Phân loại': 'Category',
-      'Bảo vệ thêm': 'Extra Protection',
-    };
-    final localized = {
-      'Ngày sinh': l10n.itemDateOfBirth,
-      'Công ty · Chức danh': l10n.itemCompanyTitle,
-      'Phân loại': l10n.itemCategory,
-      'Bảo vệ thêm': l10n.itemExtraProtection,
-    };
-    for (final labelVi in _promotedLabelsVi) {
-      if (_promotedEntry(labelVi, en[labelVi]!) == null) {
-        _extraFields.add(
-          _ExtraFieldEntry(
-            id: 'extra_${_extraCounter++}',
-            label: localized[labelVi]!,
-            value: '',
-            isSecret: false,
-          ),
-        );
-      }
-    }
   }
 
   /// Returns true when [name]/[value] duplicates a native or schema field
@@ -841,7 +813,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 : _idCountryCtrl.text.trim(),
             customFields: customFields,
             ovIcon: _avatar.encode(),
-            allowSubdomain: _allowSubdomain,
+            // Subdomain autofill is a global Security setting now; the
+            // legacy per-item flag is preserved untouched for compatibility.
+            allowSubdomain: _existing?.allowSubdomain ?? false,
             revisionDate: _existing?.revisionDate,
             deletedDate: _existing?.deletedDate,
             rawEncryptedJson: _existing?.rawEncryptedJson,
@@ -962,6 +936,19 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
   List<_FieldPreset> _presetsForKind() {
     final specific = switch (_kind) {
       VaultItemKind.login => const [
+        _FieldPreset(
+          icon: Symbols.timer,
+          labelVi: 'Mã xác thực một lần (2FA)',
+          labelEn: 'One-Time Password (2FA)',
+          isSecret: true,
+          schemaKey: '__totp__',
+        ),
+        _FieldPreset(
+          icon: Symbols.android,
+          labelVi: 'Ứng dụng Android',
+          labelEn: 'Android app',
+          schemaKey: '__android_app__',
+        ),
         _FieldPreset(icon: Symbols.notes, labelVi: 'Văn bản', labelEn: 'Text'),
         _FieldPreset(
           icon: Symbols.language,
@@ -1536,9 +1523,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           foregroundColor: ov.onPrimary,
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterLg,
-                            vertical: OvSpacing.gutterSm,
+                          padding: const EdgeInsets.fromLTRB(
+                            OvSpacing.gutterLg,
+                            OvSpacing.gutterSm,
+                            OvSpacing.gutterSm,
+                            OvSpacing.gutterSm,
                           ),
                           shape: const StadiumBorder(),
                         ),
@@ -1557,11 +1546,12 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                   child: ListView(
                     keyboardDismissBehavior:
                         ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(
+                    padding: EdgeInsets.fromLTRB(
                       OvSpacing.pageMargin,
                       0,
                       OvSpacing.pageMargin,
-                      OvSpacing.gutterXl,
+                      OvSpacing.gutterXl +
+                          MediaQuery.viewInsetsOf(context).bottom,
                     ),
                     children: [
                       // Stitch identity row for every kind: avatar
@@ -1646,17 +1636,18 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                               const SizedBox(height: OvSpacing.gutterXs),
                               TextField(
                                 controller: _notesCtrl,
-                                maxLines: 4,
+                                // Auto-grows with content; the page
+                                // scrolls so long notes stay reachable.
+                                maxLines: null,
+                                minLines: 6,
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: TextInputAction.newline,
                                 style: textTheme.bodyMedium?.copyWith(
                                   color: ov.onSurface,
                                 ),
-                                decoration: const InputDecoration(
-                                  filled: false,
-                                  isDense: true,
-                                  border: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  contentPadding: EdgeInsets.zero,
+                                decoration: _editorHintDecoration(
+                                  context,
+                                  l10n.itemHintNotes,
                                 ),
                               ),
                             ],
@@ -1751,15 +1742,15 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     // Only for model field-spec labels, until cluster E converts label().
     final rows = <Widget>[];
     if (_kind == VaultItemKind.login) {
-      final pw = _passwordCtrl.text;
-      final strength = itemPasswordStrengthMeta(pw, ov, l10n);
       final loginRows = <Widget>[
         _FormInputRow(controller: _usernameCtrl, label: l10n.itemUsername),
         _formDivider(ov),
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.gutterLg,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
           ),
           child: Row(
             children: [
@@ -1778,33 +1769,14 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         fontSize: 13,
                         color: ov.onSurface,
                       ),
-                      decoration: const InputDecoration(
-                        filled: false,
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
+                      decoration: _editorHintDecoration(
+                        context,
+                        l10n.itemHintPassword,
                       ),
                     ),
                   ],
                 ),
               ),
-              if (pw.isNotEmpty && strength.icon == Symbols.verified_user)
-                Container(
-                  width: 20,
-                  height: 20,
-                  decoration: BoxDecoration(
-                    color: strength.color.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    strength.icon,
-                    size: 14,
-                    fill: 1.0,
-                    color: strength.color,
-                  ),
-                ),
               _editorIconButton(
                 icon: _revealedKeys.contains('password')
                     ? Symbols.visibility_off
@@ -1823,9 +1795,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         ),
         _formDivider(ov),
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.gutterLg,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
           ),
           child: Row(
             children: [
@@ -1842,19 +1816,14 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         fontSize: 13,
                         color: ov.onSurface,
                       ),
-                      decoration: const InputDecoration(
-                        filled: false,
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
+                      decoration: _editorHintDecoration(
+                        context,
+                        l10n.itemHintTotp,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: OvSpacing.gutterMd),
               _editorIconButton(
                 icon: Symbols.qr_code_scanner,
                 color: ov.primary,
@@ -1870,6 +1839,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           controller: _uriCtrl,
           label: l10n.itemWebsite,
           keyboardType: TextInputType.url,
+          onChanged: (_) => setState(() {}),
         ),
         _formDivider(ov),
         _FormInputRow(
@@ -1879,13 +1849,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           keyboardType: TextInputType.visiblePassword,
           monospace: true,
           autocorrect: false,
-        ),
-        _formDivider(ov),
-        _switchRow(
-          context,
-          label: l10n.vaultAllowSubdomain,
-          value: _allowSubdomain,
-          onChanged: (v) => setState(() => _allowSubdomain = v),
         ),
       ];
       // Stitch 015: every login field row carries a drag handle and
@@ -1907,25 +1870,34 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           onDelete: () => setState(_passwordCtrl.clear),
           child: loginRows[2],
         ),
-        loginRows[3],
-        _fieldSwipe(
-          keyId: 'totp',
-          label: l10n.itemTotpLabel,
-          hasContent: _totpCtrl.text.trim().isNotEmpty,
-          onDelete: () => setState(_totpCtrl.clear),
-          child: loginRows[4],
-        ),
+        if (_shownPickerKeys.contains('__totp__')) ...[
+          loginRows[3],
+          _fieldSwipe(
+            keyId: 'totp',
+            label: l10n.itemTotpLabel,
+            hasContent: _totpCtrl.text.trim().isNotEmpty,
+            deletable: true,
+            onDelete: () => setState(() {
+              _totpCtrl.clear();
+              _shownPickerKeys.remove('__totp__');
+            }),
+            child: loginRows[4],
+          ),
+        ],
         for (final pk in _passkeys) ...[
           _formDivider(ov),
           _fieldSwipe(
             keyId: 'passkey-${pk.credentialId}',
             label: 'Passkey',
             hasContent: true,
+            deletable: true,
             onDelete: () => setState(() => _passkeys.remove(pk)),
             child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: OvSpacing.gutterLg,
-                vertical: OvSpacing.gutterMd,
+              padding: const EdgeInsets.fromLTRB(
+                OvSpacing.gutterLg,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterSm,
               ),
               child: Row(
                 children: [
@@ -1966,6 +1938,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             keyId: 'website-extra-$i',
             label: l10n.itemWebsite,
             hasContent: _extraUriCtrls[i].text.trim().isNotEmpty,
+            deletable: true,
             onDelete: () => setState(() {
               final removed = _extraUriCtrls.removeAt(i);
               WidgetsBinding.instance.addPostFrameCallback(
@@ -1979,16 +1952,20 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             ),
           ),
         ],
-        loginRows[7],
-        _fieldSwipe(
-          keyId: 'android-app',
-          label: l10n.itemAndroidApp,
-          hasContent: _appPackageCtrl.text.trim().isNotEmpty,
-          onDelete: () => setState(_appPackageCtrl.clear),
-          child: loginRows[8],
-        ),
-        loginRows[9],
-        loginRows[10],
+        if (_shownPickerKeys.contains('__android_app__')) ...[
+          loginRows[7],
+          _fieldSwipe(
+            keyId: 'android-app',
+            label: l10n.itemAndroidApp,
+            hasContent: _appPackageCtrl.text.trim().isNotEmpty,
+            deletable: true,
+            onDelete: () => setState(() {
+              _appPackageCtrl.clear();
+              _shownPickerKeys.remove('__android_app__');
+            }),
+            child: loginRows[8],
+          ),
+        ],
       ]);
     } else if (_kind == VaultItemKind.paymentCard) {
       final detected = _detectCardBrand(_cardNumberCtrl.text) ?? _cardBrand;
@@ -2010,9 +1987,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           hasContent: _cardNumberCtrl.text.trim().isNotEmpty,
           onDelete: () => setState(_cardNumberCtrl.clear),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterLg,
-              vertical: OvSpacing.gutterMd,
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterLg,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
             ),
             child: Row(
               children: [
@@ -2031,13 +2010,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           fontSize: 13,
                           color: ov.onSurface,
                         ),
-                        decoration: const InputDecoration(
-                          filled: false,
-                          isDense: true,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
+                        decoration: _editorHintDecoration(
+                          context,
+                          l10n.itemHintCardNumber,
                         ),
                       ),
                     ],
@@ -2134,9 +2109,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             _idLastCtrl.clear();
           }),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterLg,
-              vertical: OvSpacing.gutterMd,
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterLg,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2273,9 +2250,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           hasContent: _notesCtrl.text.trim().isNotEmpty,
           onDelete: () => setState(_notesCtrl.clear),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterLg,
-              vertical: OvSpacing.gutterMd,
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterLg,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2316,8 +2295,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 const SizedBox(height: OvSpacing.gutterXs),
                 TextField(
                   controller: _notesCtrl,
-                  maxLines: 7,
-                  minLines: 4,
+                  maxLines: null,
+                  minLines: 8,
+                  keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.newline,
                   style: _noteMonospace
                       ? OpenVaultTheme.monoStyle(
@@ -2325,13 +2305,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           color: ov.onSurface,
                         )
                       : textTheme.bodyMedium?.copyWith(color: ov.onSurface),
-                  decoration: const InputDecoration(
-                    filled: false,
-                    isDense: true,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
+                  decoration: _editorHintDecoration(
+                    context,
+                    l10n.itemHintNotes,
                   ),
                 ),
               ],
@@ -2434,9 +2410,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
         row = InkWell(
           onTap: () => _openBarcodeFormatPicker(),
           child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterLg,
-              vertical: OvSpacing.gutterMd,
+            padding: const EdgeInsets.fromLTRB(
+              OvSpacing.gutterLg,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
+              OvSpacing.gutterSm,
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2497,9 +2475,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           _shownPickerKeys.remove(spec.key);
         });
         row = Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
-            vertical: OvSpacing.gutterMd,
+          padding: const EdgeInsets.fromLTRB(
+            OvSpacing.gutterLg,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
           ),
           child: Row(
             children: [
@@ -2524,13 +2504,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                               color: ov.onSurface,
                             )
                           : textTheme.bodyMedium?.copyWith(color: ov.onSurface),
-                      decoration: const InputDecoration(
-                        filled: false,
-                        isDense: true,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
+                      decoration: _editorHintDecoration(
+                        context,
+                        isSecret ? l10n.itemHintSecret : l10n.itemHintValue,
                       ),
                     ),
                   ],
@@ -2582,6 +2558,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           keyId: 'schema-${spec.key}',
           label: label,
           hasContent: hasContent,
+          deletable: !spec.required,
           onDelete: clearField,
           child: row,
         ),
@@ -2812,49 +2789,8 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     );
   }
 
-  /// Identity avatar content: uploaded image > chosen icon >
-  /// name initial > kind icon (while unnamed).
-  Widget _buildAvatarContent(
-    OpenVaultThemeTokens ov,
-    TextTheme textTheme,
-    String name,
-  ) {
-    final image = _avatar.imageBase64;
-    if (image != null && image.isNotEmpty) {
-      try {
-        return Image.memory(
-          base64Decode(image),
-          width: 56,
-          height: 56,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _buildAvatarFallback(ov, textTheme, name),
-        );
-      } catch (_) {
-        return _buildAvatarFallback(ov, textTheme, name);
-      }
-    }
-    return _buildAvatarFallback(ov, textTheme, name);
-  }
-
-  Widget _buildAvatarFallback(
-    OpenVaultThemeTokens ov,
-    TextTheme textTheme,
-    String name,
-  ) {
-    return Center(
-      child: _avatar.icon != null
-          ? Icon(_avatar.icon, size: 24, color: ov.onPrimary)
-          : name.isEmpty
-          ? Icon(_kind.icon, size: 24, color: ov.onPrimary)
-          : Text(
-              name[0].toUpperCase(),
-              style: textTheme.headlineMedium?.copyWith(color: ov.onPrimary),
-            ),
-    );
-  }
-
   /// Stitch identity row (all kinds): avatar initial, editable name,
-  /// folder chip (verified icon + expand) opening the real-folder
+  /// folder chip (folder icon + expand) opening the real-folder
   /// picker. Login rendering is unchanged from the 015 redesign.
   Widget _buildIdentityRow(
     OpenVaultThemeTokens ov,
@@ -2875,15 +2811,22 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             child: Stack(
               clipBehavior: Clip.none,
               children: [
-                Container(
-                  width: 56,
-                  height: 56,
-                  decoration: BoxDecoration(
-                    color: _avatar.color ?? ov.primaryContainer,
-                    shape: BoxShape.circle,
+                // Same avatar as list/detail: custom image/icon first,
+                // then website favicon, letter only as true fallback.
+                ClipOval(
+                  child: BrandAvatar(
+                    title: name,
+                    customIconBase64: _avatar.encode(),
+                    domain:
+                        Uri.tryParse(
+                          _uriCtrl.text.trim().contains('://')
+                              ? _uriCtrl.text.trim()
+                              : 'https://${_uriCtrl.text.trim()}',
+                        )?.host ??
+                        _existing?.primaryDomain,
+                    fallbackIcon: _kind.icon,
+                    size: 56,
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: _buildAvatarContent(ov, textTheme, name),
                 ),
                 Positioned(
                   right: -2,
@@ -2922,9 +2865,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     contentPadding: EdgeInsets.zero,
-                    hintText: '${l10n.vaultItemName} *',
+                    hintText: '${l10n.itemHintTitle} *',
                     hintStyle: textTheme.titleMedium?.copyWith(
-                      color: ov.onSurfaceVariant,
+                      color: ov.onSurfaceVariant.withValues(alpha: 0.55),
                     ),
                   ),
                 ),
@@ -2947,11 +2890,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         Icon(
                           _folderId == null
                               ? Symbols.folder_off
-                              : Symbols.verified_user,
+                              : Symbols.folder,
                           size: 14,
                           color: _folderId == null
                               ? ov.onSurfaceVariant
-                              : ov.success,
+                              : ov.primary,
                         ),
                         const SizedBox(width: 4),
                         Flexible(
@@ -2988,6 +2931,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     required bool hasContent,
     required VoidCallback onDelete,
     required Widget child,
+    bool deletable = false,
   }) {
     final ov = context.ov;
     return _SwipeRevealDelete(
@@ -2996,12 +2940,22 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       child: Row(
         children: [
           Expanded(child: child),
+          if (deletable)
+            _editorIconButton(
+              icon: Symbols.delete_outline,
+              color: ov.error,
+              tooltip: context.l10n.itemDelete,
+              onTap: () => _confirmClearField(label, hasContent, onDelete),
+            ),
           Padding(
-            padding: const EdgeInsets.only(right: OvSpacing.gutterSm),
-            child: Icon(
-              Symbols.drag_indicator,
-              size: 16,
-              color: ov.onSurfaceVariant,
+            padding: const EdgeInsets.only(right: OvSpacing.gutterXs),
+            child: SizedBox(
+              width: 24,
+              child: Icon(
+                Symbols.drag_indicator,
+                size: 16,
+                color: ov.onSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -3061,9 +3015,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OvSpacing.gutterLg,
-        vertical: OvSpacing.gutterMd,
+      padding: const EdgeInsets.fromLTRB(
+        OvSpacing.gutterLg,
+        OvSpacing.gutterSm,
+        OvSpacing.gutterSm,
+        OvSpacing.gutterSm,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3131,11 +3087,19 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                   ),
                 ),
               ),
-              const SizedBox(width: OvSpacing.gutterSm),
-              Icon(
-                Symbols.drag_indicator,
-                size: 16,
-                color: ov.onSurfaceVariant,
+              _editorIconButton(
+                icon: Symbols.delete_outline,
+                color: ov.error,
+                tooltip: l10n.itemDelete,
+                onTap: () => _confirmDeleteExtraField(entry),
+              ),
+              SizedBox(
+                width: 24,
+                child: Icon(
+                  Symbols.drag_indicator,
+                  size: 16,
+                  color: ov.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -3172,13 +3136,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                                     fontSize: 13,
                                     color: ov.onSurface,
                                   ),
-                                  decoration: const InputDecoration(
-                                    filled: false,
-                                    isDense: true,
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    contentPadding: EdgeInsets.zero,
+                                  decoration: _editorHintDecoration(
+                                    context,
+                                    l10n.itemHintValue,
                                   ),
                                 ),
                               ],
@@ -3218,9 +3178,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       key: ValueKey('extra-swipe-${entry.id}'),
       onDelete: () => _confirmDeleteExtraField(entry),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: OvSpacing.gutterLg,
-          vertical: OvSpacing.gutterMd,
+        padding: const EdgeInsets.fromLTRB(
+          OvSpacing.gutterLg,
+          OvSpacing.gutterSm,
+          OvSpacing.gutterSm,
+          OvSpacing.gutterSm,
         ),
         child: Row(
           children: [
@@ -3244,6 +3206,12 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         contentPadding: EdgeInsets.zero,
                         isDense: true,
                         hintText: l10n.itemFieldLabelHint,
+                        hintStyle: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(
+                              color: ov.onSurfaceVariant.withValues(
+                                alpha: 0.55,
+                              ),
+                            ),
                       ),
                     ),
                   const SizedBox(height: OvSpacing.gutterXs),
@@ -3269,7 +3237,13 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                       focusedBorder: InputBorder.none,
                       contentPadding: EdgeInsets.zero,
                       isDense: true,
-                      hintText: l10n.itemFieldValueHint,
+                      hintText: entry.isSecret
+                          ? l10n.itemHintSecret
+                          : l10n.itemHintValue,
+                      hintStyle: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(
+                            color: ov.onSurfaceVariant.withValues(alpha: 0.55),
+                          ),
                     ),
                   ),
                 ],
@@ -3296,7 +3270,20 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 color: ov.onSurfaceVariant,
                 onTap: () => setState(() => entry.revealed = !entry.revealed),
               ),
-            Icon(Symbols.drag_indicator, size: 16, color: ov.onSurfaceVariant),
+            _editorIconButton(
+              icon: Symbols.delete_outline,
+              color: ov.error,
+              tooltip: l10n.itemDelete,
+              onTap: () => _confirmDeleteExtraField(entry),
+            ),
+            SizedBox(
+              width: 24,
+              child: Icon(
+                Symbols.drag_indicator,
+                size: 16,
+                color: ov.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
@@ -3552,17 +3539,21 @@ Widget _editorIconButton({
   required Color color,
   String? tooltip,
   Color? background,
-  double size = 32,
+  double size = 36,
 }) {
   return IconButton(
     onPressed: onTap,
     tooltip: tooltip,
     iconSize: 16,
-    padding: const EdgeInsets.all(4),
+    padding: const EdgeInsets.all(10),
     constraints: BoxConstraints.tightFor(width: size, height: size),
-    style: background == null
-        ? null
-        : IconButton.styleFrom(backgroundColor: background),
+    style: IconButton.styleFrom(
+      backgroundColor: background,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: Size(size, size),
+      fixedSize: Size(size, size),
+      visualDensity: VisualDensity.compact,
+    ),
     icon: Icon(icon, color: color),
   );
 }
@@ -3575,9 +3566,11 @@ Widget _switchRow(
 }) {
   final ov = context.ov;
   return Padding(
-    padding: const EdgeInsets.symmetric(
-      horizontal: OvSpacing.gutterLg,
-      vertical: OvSpacing.gutterSm,
+    padding: const EdgeInsets.fromLTRB(
+      OvSpacing.gutterLg,
+      OvSpacing.gutterSm,
+      OvSpacing.gutterSm,
+      OvSpacing.gutterSm,
     ),
     child: Row(
       children: [
@@ -3592,6 +3585,22 @@ Widget _switchRow(
         Switch(value: value, onChanged: onChanged),
       ],
     ),
+  );
+}
+
+InputDecoration _editorHintDecoration(BuildContext context, String hint) {
+  final ov = context.ov;
+  return InputDecoration(
+    filled: false,
+    isDense: true,
+    border: InputBorder.none,
+    enabledBorder: InputBorder.none,
+    focusedBorder: InputBorder.none,
+    contentPadding: EdgeInsets.zero,
+    hintText: hint,
+    hintMaxLines: 1,
+    hintStyle: Theme.of(context).textTheme.bodyMedium
+        ?.copyWith(color: ov.onSurfaceVariant.withValues(alpha: 0.55)),
   );
 }
 
@@ -3616,6 +3625,7 @@ class _FormInputRow extends StatelessWidget {
     this.monospace = false,
     this.helper,
     this.autocorrect = true,
+    this.onChanged,
   });
 
   final TextEditingController controller;
@@ -3624,14 +3634,27 @@ class _FormInputRow extends StatelessWidget {
   final bool monospace;
   final String? helper;
   final bool autocorrect;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
+    final l10n = context.l10n;
+    final hint = label == l10n.itemUsername
+        ? l10n.itemHintUsername
+        : label == l10n.itemWebsite
+        ? l10n.itemHintWebsite
+        : label == l10n.itemAndroidApp
+        ? l10n.itemHintAndroidApp
+        : monospace
+        ? l10n.itemHintSecret
+        : l10n.itemHintValue;
     return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: OvSpacing.gutterLg,
-        vertical: OvSpacing.gutterMd,
+      padding: const EdgeInsets.fromLTRB(
+        OvSpacing.gutterLg,
+        OvSpacing.gutterSm,
+        OvSpacing.gutterSm,
+        OvSpacing.gutterSm,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -3640,6 +3663,7 @@ class _FormInputRow extends StatelessWidget {
           const SizedBox(height: OvSpacing.gutterXs),
           TextField(
             controller: controller,
+            onChanged: onChanged,
             keyboardType: keyboardType,
             autocorrect: autocorrect,
             enableSuggestions: autocorrect,
@@ -3648,14 +3672,7 @@ class _FormInputRow extends StatelessWidget {
                 ? OpenVaultTheme.monoStyle(fontSize: 13, color: ov.onSurface)
                 : Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(color: ov.onSurface),
-            decoration: const InputDecoration(
-              filled: false,
-              isDense: true,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
-            ),
+            decoration: _editorHintDecoration(context, hint),
           ),
           if (helper != null) ...[
             const SizedBox(height: OvSpacing.gutterXs),

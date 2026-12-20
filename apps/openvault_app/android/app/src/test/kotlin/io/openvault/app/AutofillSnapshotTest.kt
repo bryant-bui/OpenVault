@@ -15,7 +15,7 @@ class AutofillSnapshotTest {
     private fun entry(
         domains: List<String> = listOf("github.com"),
         packages: List<String> = listOf("com.github.android"),
-        allowSubdomain: Boolean = false,
+        allowSubdomain: Boolean = true,
     ) = AutofillSnapshotEntry(
         id = "1",
         title = "GitHub",
@@ -39,8 +39,8 @@ class AutofillSnapshotTest {
     }
 
     @Test
-    fun wwwMatchesSavedApexWithoutSubdomainOptIn() {
-        val e = entry()
+    fun wwwMatchesSavedApexEvenWithSubdomainOff() {
+        val e = entry(allowSubdomain = false)
         assertTrue(AutofillSnapshot.matches(e, "www.github.com", "com.android.chrome"))
         assertTrue(AutofillSnapshot.matches(e, "github.com", "com.android.chrome"))
     }
@@ -62,6 +62,15 @@ class AutofillSnapshotTest {
         assertFalse(
             AutofillSnapshot.matches(savedOnSub, "example.org", null),
         )
+    }
+
+    @Test
+    fun subdomainOffMatchesExactHostOnly() {
+        val e = entry(allowSubdomain = false)
+        assertFalse(
+            AutofillSnapshot.matches(e, "api.github.com", "com.android.chrome"),
+        )
+        assertTrue(AutofillSnapshot.matches(e, "github.com", null))
     }
 
     @Test

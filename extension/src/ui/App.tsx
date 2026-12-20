@@ -267,8 +267,11 @@ export function App() {
   }, [status.hasAccount, status.unlocked, loadVault]);
 
   const matchingLogins = useMemo(
-    () => (currentTabUrl ? findMatchingLogins(ciphers, currentTabUrl) : []),
-    [ciphers, currentTabUrl],
+    () =>
+      currentTabUrl
+        ? findMatchingLogins(ciphers, currentTabUrl, status.settings.allowSubdomainAutofill)
+        : [],
+    [ciphers, currentTabUrl, status.settings.allowSubdomainAutofill],
   );
 
   const phishingMatch = useMemo(() => {

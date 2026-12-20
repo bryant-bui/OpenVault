@@ -733,6 +733,59 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
     return l10n.itemLastUpdated(value);
   }
 
+  Future<void> _confirmMoveToTrash(
+    VaultItem item,
+    AppLocalizations l10n,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    final notifier = ref.read(vaultStateProvider.notifier);
+    final confirmed = await ovShowDialog<bool>(
+      context: context,
+      builder: (ctx) => OvPopupDialog(
+        icon: Symbols.delete_outline,
+        tone: OvPopupTone.destructive,
+        title: l10n.itemMoveToTrashTitle,
+        message: l10n.itemMoveToTrashBody,
+        actions: [
+          OvPopupAction.secondary(
+            label: l10n.vaultCancel,
+            onPressed: () => Navigator.of(ctx).pop(false),
+          ),
+          OvPopupAction.destructive(
+            label: l10n.itemDelete,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final ok = await notifier.syncSoftDelete(item.id);
+    if (!mounted) return;
+    if (!ok) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(ref.read(vaultStateProvider).syncStatus)),
+      );
+      return;
+    }
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/items');
+    }
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.itemMovedToTrash),
+          action: SnackBarAction(
+            label: l10n.itemUndo,
+            onPressed: () => notifier.syncRestore(item.id),
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
@@ -815,10 +868,16 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     Expanded(
-                      child: Text(
-                        l10n.itemDetailTitle,
-                        style: textTheme.headlineMedium?.copyWith(
-                          color: ov.onSurface,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          l10n.itemDetailTitle,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: textTheme.headlineMedium?.copyWith(
+                            color: ov.onSurface,
+                          ),
                         ),
                       ),
                     ),
@@ -841,6 +900,31 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                           );
                         }
                       },
+                    ),
+                    const SizedBox(width: OvSpacing.gutterSm),
+                    Tooltip(
+                      message: l10n.itemMoveToTrash,
+                      child: Semantics(
+                        button: true,
+                        label: l10n.itemMoveToTrash,
+                        child: Material(
+                          color: ov.errorContainer.withValues(alpha: 0.75),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            onTap: () => _confirmMoveToTrash(item, l10n),
+                            customBorder: const CircleBorder(),
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Icon(
+                                Symbols.delete_outline,
+                                size: 18,
+                                color: ov.error,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
                     Material(
@@ -1022,42 +1106,18 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                               _detailDivider(ov),
                               _buildWifiQrCard(item, ov, l10n, textTheme),
                             ],
-
-                            // Notes row inside the card (Stitch Ghi chú).
-                            if (item.kind != VaultItemKind.secureNote &&
-                                (item.notes ?? '').trim().isNotEmpty) ...[
-                              _detailDivider(ov),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  OvSpacing.gutterLg,
-                                  OvSpacing.gutterMd,
-                                  OvSpacing.gutterSm,
-                                  OvSpacing.gutterMd,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      l10n.vaultPlusFilterNotes,
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: ov.onSurfaceVariant,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    SelectableText(
-                                      item.notes!.trim(),
-                                      style: textTheme.bodyMedium?.copyWith(
-                                        color: ov.onSurface,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
                     ),
+
+                    // Notes: plain on the app background below the
+                    // main white card, readable wrapping, no card.
+                    if ((item.notes ?? '').trim().isNotEmpty ||
+                        item.kind == VaultItemKind.secureNote) ...[
+                      const SizedBox(height: OvSpacing.gutterLg),
+                      _buildPlainNotes(item, ov, l10n, textTheme),
+                    ],
 
                     // Recovery Codes: separate card (Stitch 063).
                     if (item.kind == VaultItemKind.login &&
@@ -1080,7 +1140,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       ),
                     ],
 
-                    // Footer Timestamps + Soft Delete Action
+                    // Footer timestamps
                     const SizedBox(height: OvSpacing.gutterLg),
                     Padding(
                       padding: const EdgeInsets.symmetric(
@@ -1142,74 +1202,95 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       ),
                     ],
                     const SizedBox(height: OvSpacing.gutterXs),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: OvSpacing.gutterMd,
-                            vertical: OvSpacing.gutterSm,
-                          ),
-                          shape: const StadiumBorder(),
-                        ),
-                        onPressed: () async {
-                          final confirmed = await ovShowDialog<bool>(
-                            context: context,
-                            builder: (ctx) => OvPopupDialog(
-                              icon: Symbols.delete_outline,
-                              tone: OvPopupTone.destructive,
-                              title: l10n.itemMoveToTrashTitle,
-                              message: l10n.itemMoveToTrashBody,
-                              actions: [
-                                OvPopupAction.secondary(
-                                  label: l10n.vaultCancel,
-                                  onPressed: () => Navigator.of(ctx).pop(false),
-                                ),
-                                OvPopupAction.destructive(
-                                  label: l10n.itemDelete,
-                                  onPressed: () => Navigator.of(ctx).pop(true),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (confirmed != true || !context.mounted) return;
-                          final ok = await ref
-                              .read(vaultStateProvider.notifier)
-                              .syncSoftDelete(item.id);
-                          if (!context.mounted) return;
-                          if (!ok) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  ref.read(vaultStateProvider).syncStatus,
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-                          if (context.canPop()) {
-                            context.pop();
-                          } else {
-                            context.go('/items');
-                          }
-                        },
-                        icon: Icon(Symbols.delete, size: 14, color: ov.error),
-                        label: Text(
-                          l10n.itemMoveToTrash,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ov.error,
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  String _secureNoteBody(VaultItem item) => (item.notes ?? '').trim().isNotEmpty
+      ? item.notes!
+      : (_aliasValue(item, [
+              'content',
+              'note content',
+              'noi dung',
+              'noi dung ma hoa',
+            ]) ??
+            '');
+
+  Widget _buildPlainNotes(
+    VaultItem item,
+    OpenVaultThemeTokens ov,
+    AppLocalizations l10n,
+    TextTheme textTheme,
+  ) {
+    final isSecureNote = item.kind == VaultItemKind.secureNote;
+    final body = isSecureNote ? _secureNoteBody(item) : item.notes!.trim();
+    final revealed = _revealedKeys.contains('secure_note_body');
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isSecureNote
+                      ? l10n.itemEncryptedContent
+                      : l10n.vaultPlusFilterNotes,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.labelSmall?.copyWith(
+                    color: ov.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (isSecureNote) ...[
+                InkWell(
+                  onTap: () => _toggleReveal('secure_note_body'),
+                  borderRadius: BorderRadius.circular(OvRadius.full),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: OvSpacing.gutterSm,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ov.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(OvRadius.full),
+                    ),
+                    child: Text(
+                      revealed ? l10n.itemHideContent : l10n.itemRevealContent,
+                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: OvSpacing.gutterXs),
+                _detailIconButton(
+                  icon: Symbols.content_copy,
+                  color: ov.primary,
+                  onTap: () => _copy(l10n.itemNoteContent, body),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: OvSpacing.gutterXs),
+          SelectableText(
+            isSecureNote && !revealed
+                ? '••••••••••••••••••••••••'
+                : (body.isEmpty ? '—' : body),
+            style: isSecureNote
+                ? OpenVaultTheme.monoStyle(fontSize: 13, color: ov.onSurface)
+                : textTheme.bodyMedium?.copyWith(
+                    color: ov.onSurface,
+                    height: 1.45,
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -1236,9 +1317,6 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
             : [
                 ?_aliasValue(item, ['website', 'url', 'uri', 'trang web']),
               ];
-        final strength = pw.isNotEmpty
-            ? itemPasswordStrengthMeta(pw, ov, l10n)
-            : null;
         return [
           if (username.isNotEmpty) ...[
             _detailDivider(ov),
@@ -1253,41 +1331,20 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 OvSpacing.gutterLg,
-                OvSpacing.gutterMd,
                 OvSpacing.gutterSm,
-                OvSpacing.gutterMd,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterSm,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        l10n.itemPassword,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                        ),
-                      ),
-                      if (strength != null &&
-                          strength.icon == Symbols.verified_user)
-                        Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: strength.color.withValues(alpha: 0.15),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            strength.icon,
-                            size: 14,
-                            fill: 1.0,
-                            color: strength.color,
-                          ),
-                        ),
-                    ],
+                  Text(
+                    l10n.itemPassword,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                   Row(
                     children: [
                       Expanded(
@@ -1298,17 +1355,25 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                           maxLines: 1,
                         ),
                       ),
-                      _detailIconButton(
-                        icon: _revealedKeys.contains('password')
-                            ? Symbols.visibility_off
-                            : Symbols.visibility,
-                        color: ov.onSurfaceVariant,
-                        onTap: () => _toggleReveal('password'),
-                      ),
-                      _detailIconButton(
-                        icon: Symbols.content_copy,
-                        color: ov.primary,
-                        onTap: () => _copy(l10n.itemPassword, pw),
+                      SizedBox(
+                        width: 72,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            _detailIconButton(
+                              icon: _revealedKeys.contains('password')
+                                  ? Symbols.visibility_off
+                                  : Symbols.visibility,
+                              color: ov.onSurfaceVariant,
+                              onTap: () => _toggleReveal('password'),
+                            ),
+                            _detailIconButton(
+                              icon: Symbols.content_copy,
+                              color: ov.primary,
+                              onTap: () => _copy(l10n.itemPassword, pw),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -1321,9 +1386,9 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 OvSpacing.gutterLg,
-                OvSpacing.gutterMd,
                 OvSpacing.gutterSm,
-                OvSpacing.gutterMd,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterSm,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1351,10 +1416,16 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             onCopied: () => _copy('2FA', _totpCodeFor(item)),
                           ),
                         ),
-                        _detailIconButton(
-                          icon: Symbols.content_copy,
-                          color: ov.primary,
-                          onTap: () => _copy('2FA', _totpCodeFor(item)),
+                        SizedBox(
+                          width: 72,
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: _detailIconButton(
+                              icon: Symbols.content_copy,
+                              color: ov.primary,
+                              onTap: () => _copy('2FA', _totpCodeFor(item)),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -1367,9 +1438,9 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 OvSpacing.gutterLg,
-                OvSpacing.gutterMd,
                 OvSpacing.gutterSm,
-                OvSpacing.gutterMd,
+                OvSpacing.gutterSm,
+                OvSpacing.gutterSm,
               ),
               child: Row(
                 children: [
@@ -1396,8 +1467,18 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     ),
                   ),
                   SizedBox(
-                    width: 32,
-                    child: Icon(Symbols.passkey, size: 16, color: ov.primary),
+                    width: 72,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: SizedBox(
+                        width: 36,
+                        child: Icon(
+                          Symbols.passkey,
+                          size: 16,
+                          color: ov.primary,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -1610,15 +1691,6 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         ];
 
       case VaultItemKind.secureNote:
-        final body = (item.notes ?? '').trim().isNotEmpty
-            ? item.notes!
-            : (_aliasValue(item, [
-                    'content',
-                    'note content',
-                    'noi dung',
-                    'noi dung ma hoa',
-                  ]) ??
-                  '');
         final category = _aliasValue(item, [
           'category',
           'phan loai',
@@ -1629,82 +1701,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           'bao ve them',
           'security',
         ]);
-        final revealed = _revealedKeys.contains('secure_note_body');
         return [
-          _detailDivider(ov),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              OvSpacing.gutterLg,
-              OvSpacing.gutterMd,
-              OvSpacing.gutterSm,
-              OvSpacing.gutterMd,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l10n.itemEncryptedContent,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: ov.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    InkWell(
-                      onTap: () => _toggleReveal('secure_note_body'),
-                      borderRadius: BorderRadius.circular(OvRadius.full),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: OvSpacing.gutterSm,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: ov.surfaceContainerLow,
-                          borderRadius: BorderRadius.circular(OvRadius.full),
-                        ),
-                        child: Text(
-                          revealed
-                              ? (l10n.itemHideContent)
-                              : (l10n.itemRevealContent),
-                          style: textTheme.labelSmall?.copyWith(
-                            color: ov.primary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: OvSpacing.gutterXs),
-                    _detailIconButton(
-                      icon: Symbols.content_copy,
-                      color: ov.primary,
-                      onTap: () => _copy(l10n.itemNoteContent, body),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: OvSpacing.gutterSm),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                  decoration: BoxDecoration(
-                    color: ov.surfaceContainerLow.withValues(alpha: 0.80),
-                    borderRadius: BorderRadius.circular(OvRadius.lg),
-                  ),
-                  child: SelectableText(
-                    revealed
-                        ? (body.isEmpty ? '—' : body)
-                        : '••••••••••••••••••••••••',
-                    style: OpenVaultTheme.monoStyle(
-                      fontSize: 13,
-                      color: ov.onSurface,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
           if (category != null && category.isNotEmpty) ...[
             _detailDivider(ov),
             _DetailFieldRow(label: l10n.itemCategory, value: category),
@@ -2101,9 +2098,9 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(
             OvSpacing.gutterLg,
-            OvSpacing.gutterMd,
             OvSpacing.gutterSm,
-            OvSpacing.gutterMd,
+            OvSpacing.gutterSm,
+            OvSpacing.gutterSm,
           ),
           child: Row(
             children: [
@@ -2312,7 +2309,6 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                 background: ov.surfaceContainerLow,
                 onTap: () => _toggleReveal('seed_phrase'),
               ),
-              const SizedBox(width: OvSpacing.gutterXs),
               _detailIconButton(
                 icon: Symbols.content_copy,
                 color: ov.primary,
@@ -2509,7 +2505,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           ),
           const SizedBox(height: OvSpacing.gutterMd),
           Container(
-            padding: const EdgeInsets.all(OvSpacing.gutterSm),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: ov.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(OvRadius.md),
@@ -2538,11 +2534,15 @@ Widget _detailIconButton({
     onPressed: onTap,
     tooltip: tooltip,
     iconSize: 16,
-    padding: const EdgeInsets.all(OvSpacing.gutterSm),
-    constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-    style: background == null
-        ? null
-        : IconButton.styleFrom(backgroundColor: background),
+    padding: const EdgeInsets.all(10),
+    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+    style: IconButton.styleFrom(
+      backgroundColor: background,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      minimumSize: const Size(36, 36),
+      fixedSize: const Size(36, 36),
+      visualDensity: VisualDensity.compact,
+    ),
     icon: Icon(icon, color: color),
   );
 }
@@ -2572,9 +2572,9 @@ class _DetailFieldRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         OvSpacing.gutterLg,
-        OvSpacing.gutterMd,
         OvSpacing.gutterSm,
-        OvSpacing.gutterMd,
+        OvSpacing.gutterSm,
+        OvSpacing.gutterSm,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -2590,7 +2590,7 @@ class _DetailFieldRow extends StatelessWidget {
                   style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: ov.onSurfaceVariant),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 1),
                 // Every detail field value stays on one line: long
                 // values (issuing bank, website URL, ...) truncate
                 // with an ellipsis instead of wrapping. The copy /
@@ -2610,23 +2610,44 @@ class _DetailFieldRow extends StatelessWidget {
               ],
             ),
           ),
-          if (onReveal != null)
-            _detailIconButton(
-              icon: revealed ? Symbols.visibility_off : Symbols.visibility,
-              color: ov.onSurfaceVariant,
-              onTap: onReveal!,
-            ),
-          if (onCopy != null && value.isNotEmpty)
-            _detailIconButton(
-              icon: Symbols.content_copy,
-              color: ov.primary,
-              onTap: onCopy!,
-            ),
-          if (onOpenExternal != null)
-            _detailIconButton(
-              icon: Symbols.open_in_new,
-              color: ov.primary,
-              onTap: onOpenExternal!,
+          if (onReveal != null ||
+              (onCopy != null && value.isNotEmpty) ||
+              onOpenExternal != null)
+            SizedBox(
+              // Fixed right-side action column: copy icons line up
+              // across rows whether or not a reveal icon is present.
+              width:
+                  onReveal != null &&
+                      onCopy != null &&
+                      value.isNotEmpty &&
+                      onOpenExternal != null
+                  ? 108
+                  : 72,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (onReveal != null)
+                    _detailIconButton(
+                      icon: revealed
+                          ? Symbols.visibility_off
+                          : Symbols.visibility,
+                      color: ov.onSurfaceVariant,
+                      onTap: onReveal!,
+                    ),
+                  if (onCopy != null && value.isNotEmpty)
+                    _detailIconButton(
+                      icon: Symbols.content_copy,
+                      color: ov.primary,
+                      onTap: onCopy!,
+                    ),
+                  if (onOpenExternal != null)
+                    _detailIconButton(
+                      icon: Symbols.open_in_new,
+                      color: ov.primary,
+                      onTap: onOpenExternal!,
+                    ),
+                ],
+              ),
             ),
         ],
       ),

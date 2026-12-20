@@ -728,12 +728,12 @@ void main() {
       );
       expect(find.text('MetaMask'), findsOneWidget);
       expect(find.text('12 từ bí mật (BIP-39)'), findsOneWidget);
-      expect(find.text('alpha'), findsNothing);
+      expect(find.text('1. alpha'), findsNothing);
 
       await tester.ensureVisible(find.byIcon(Symbols.visibility).first);
       await tester.tap(find.byIcon(Symbols.visibility).first);
       await tester.pump();
-      expect(find.text('alpha'), findsOneWidget);
+      expect(find.text('1. alpha'), findsOneWidget);
     },
   );
 
@@ -808,8 +808,15 @@ void main() {
         const ItemEditorScreen(initialKind: VaultItemKind.login),
         container: container,
       );
-      expect(find.text('Thêm Đăng nhập'), findsOneWidget);
+      expect(find.text('Thêm đăng nhập'), findsOneWidget);
       expect(find.text('Chưa phân loại'), findsOneWidget);
+      // Empty optional 2FA/Android fields hidden; placeholders shown.
+      expect(find.text('Mã xác thực một lần (2FA)'), findsNothing);
+      expect(find.text('Ứng dụng Android'), findsNothing);
+      expect(find.text('Nhập tên mục *'), findsOneWidget);
+      expect(find.text('Tên đăng nhập hoặc email'), findsOneWidget);
+      expect(find.text('Nhập mật khẩu'), findsOneWidget);
+      expect(find.text('https://example.com'), findsOneWidget);
 
       await tester.tap(find.text('Chưa phân loại'));
       await tester.pump();
@@ -820,16 +827,17 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
 
-      await tester.ensureVisible(find.text('Thêm trường mới'));
-      await tester.tap(find.text('Thêm trường mới'));
+      await tester.ensureVisible(find.text('Thêm thông tin'));
+      await tester.tap(find.text('Thêm thông tin'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Chọn loại thông tin'), findsOneWidget);
 
-      await tester.tap(find.text('Email phụ'));
+      await tester.tap(find.text('Mã xác thực một lần (2FA)'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
-      expect(find.text('Email phụ'), findsOneWidget);
+      expect(find.text('Mã xác thực một lần (2FA)'), findsOneWidget);
+      expect(find.text('Khóa bí mật hoặc otpauth://...'), findsOneWidget);
     },
   );
 
@@ -2524,20 +2532,29 @@ void main() {
     );
     expect(strict.map((i) => i.id), ['1']);
 
-    // Subdomain is rejected when allowSubdomain == false, and parent domain never matches child
+    // Global setting off rejects subdomains; parent never matches child
     expect(
       matchAutofillLogins(
         activeItems: items,
         targetDomain: 'sub.login.example.com',
+        allowSubdomain: false,
       ),
       isEmpty,
+    );
+    // Default on matches the subdomain
+    expect(
+      matchAutofillLogins(
+        activeItems: items,
+        targetDomain: 'sub.login.example.com',
+      ).map((i) => i.id),
+      ['1'],
     );
     expect(
       matchAutofillLogins(activeItems: items, targetDomain: 'example.com'),
       isEmpty,
     );
 
-    // Subdomain is allowed when allowSubdomain == true
+    // Subdomain allowed by default (global setting on)
     final sub = matchAutofillLogins(
       activeItems: items,
       targetDomain: 'sso.corp.org',

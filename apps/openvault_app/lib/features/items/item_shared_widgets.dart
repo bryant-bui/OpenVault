@@ -650,15 +650,13 @@ class _SwipeVaultItemRowState extends ConsumerState<SwipeVaultItemRow> {
     }
     if (!clear && targetId == widget.item.folderId) return;
     if (clear && widget.item.folderId == null) return;
-    final saved = await notifier.syncUpsertItem(
+    // Optimistic: move shows immediately; encrypted save (and a
+    // just-created folder ahead of it) syncs in the background.
+    notifier.saveItemOptimistic(
       widget.item.copyWith(folderId: targetId, clearFolder: clear),
     );
     if (!mounted) return;
-    _snack(
-      saved == null
-          ? ref.read(vaultStateProvider).syncStatus
-          : _t('Đã chuyển thư mục', 'Moved to folder'),
-    );
+    _snack(_t('Đã chuyển thư mục', 'Moved to folder'));
   }
 
   Future<String?> _promptFolderName() {

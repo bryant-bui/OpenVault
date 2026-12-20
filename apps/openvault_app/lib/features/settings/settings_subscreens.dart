@@ -542,6 +542,21 @@ class _SettingsSecurityScreenState
             ),
           ],
         ),
+        SettingsSectionLabel(l10n.settingsAutofill),
+        SettingsGlassGroup(
+          children: [
+            _BSwitchRow(
+              icon: Symbols.language,
+              iconColor: const Color(0xFF2454E8),
+              title: l10n.vaultAllowSubdomain,
+              subtitle: l10n.vaultAllowSubdomainHelper,
+              value: settings.allowSubdomainAutofill,
+              onChanged: (v) => ref
+                  .read(appSettingsProvider.notifier)
+                  .setAllowSubdomainAutofill(v),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -683,23 +698,21 @@ class SettingsGeneralScreen extends ConsumerWidget {
         SettingsSectionLabel(l10n.settingsThemeColors),
         SettingsGlassGroup(
           children: [
-            // Theme (Bui 2026-12-20): sheet picker ordered
-            // System / Light / Dark. Only Light exists in the theme
-            // today, so System/Dark stay honestly disabled as
-            // coming soon instead of pretending to switch.
+            // Theme: Hệ thống / Sáng / Tối, persisted (trial
+            // 2026-12-21). Dark is real token-based theming.
             _BPickerRow<String>(
               icon: Symbols.contrast,
               iconColor: const Color(0xFF2454E8),
               title: l10n.settingsAppearance,
-              selectedValue: 'light',
+              selectedValue: ref.watch(appThemeModeProvider).name,
               options: [
                 (value: 'system', label: l10n.settingsSystemMode),
                 (value: 'light', label: l10n.settingsLight),
                 (value: 'dark', label: l10n.settingsDark),
               ],
-              disabledValues: const {'system', 'dark'},
-              disabledSuffix: isVi ? 'Sắp có' : 'Soon',
-              onSelected: (_) {},
+              onSelected: (v) => ref
+                  .read(appThemeModeProvider.notifier)
+                  .select(ThemeMode.values.byName(v)),
             ),
             // Màu nhấn chủ đạo — Stitch swatches are the preset primary
             // hues, 36px circles, white check, no ring/border.

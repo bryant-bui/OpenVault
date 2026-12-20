@@ -582,7 +582,7 @@ async function updateBadgeForTab(tabId: number, url?: string): Promise<void> {
   try {
     const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
     const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
-    const matches = findMatchingLogins(decrypted.ciphers, url);
+    const matches = findMatchingLogins(decrypted.ciphers, url, (await getSettings()).allowSubdomainAutofill);
     await chrome.action.setBadgeBackgroundColor({ tabId, color: "#0572EC" });
     await chrome.action.setBadgeTextColor({ tabId, color: "#FFFFFF" });
     await chrome.action.setBadgeText({
@@ -854,7 +854,7 @@ async function buildTotpCandidates(
   ciphers: CipherPayload[],
   url: string,
 ): Promise<TotpAutofillCandidate[]> {
-  const loginMatches = findMatchingLogins(ciphers, url).filter((m) => Boolean(m.totp));
+  const loginMatches = findMatchingLogins(ciphers, url, (await getSettings()).allowSubdomainAutofill).filter((m) => Boolean(m.totp));
   const out: TotpAutofillCandidate[] = [];
   for (const m of loginMatches) {
     if (!m.totp) continue;
@@ -902,7 +902,7 @@ async function autofillCandidateInTab(tabId: number, cipherId?: string): Promise
 
   let target = decrypted.ciphers.find((c) => c.id === cipherId && !c.deletedDate);
   if (!target) {
-    const matches = findMatchingLogins(decrypted.ciphers, tab.url);
+    const matches = findMatchingLogins(decrypted.ciphers, tab.url, (await getSettings()).allowSubdomainAutofill);
     const top = matches[0];
     if (!top) return false;
     target = decrypted.ciphers.find((c) => c.id === top.id);
@@ -1869,7 +1869,7 @@ async function handleMessage(
       }
       const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
       const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
-      const matches = findMatchingLogins(decrypted.ciphers, pageUrl);
+      const matches = findMatchingLogins(decrypted.ciphers, pageUrl, settings.allowSubdomainAutofill);
       return { ok: true, data: { unlocked: true, disabled: false, matches } };
     }
 
@@ -1953,10 +1953,10 @@ async function handleMessage(
       const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
 
       if (kind === "login") {
-        baseEmpty.matches = findMatchingLogins(decrypted.ciphers, pageUrl);
+        baseEmpty.matches = findMatchingLogins(decrypted.ciphers, pageUrl, settings.allowSubdomainAutofill);
       } else if (kind === "new-password") {
         baseEmpty.matches = settings.showInlineAutofill
-          ? findMatchingLogins(decrypted.ciphers, pageUrl)
+          ? findMatchingLogins(decrypted.ciphers, pageUrl, settings.allowSubdomainAutofill)
           : [];
       } else if (kind === "totp") {
         baseEmpty.totpMatches = await buildTotpCandidates(decrypted.ciphers, pageUrl);
@@ -2116,7 +2116,7 @@ async function handleMessage(
       // Check if an existing Login matches this domain + username/email/filled cipher
       const key = splitSymmetricKey(base64ToBytes(secrets.userKeyB64));
       const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
-      const existingMatches = findMatchingLogins(decrypted.ciphers, payload.url);
+      const existingMatches = findMatchingLogins(decrypted.ciphers, payload.url, (await getSettings()).allowSubdomainAutofill);
       const alreadySaved = existingMatches.some(
         (m) =>
           m.username.trim().toLowerCase() === payload.username.trim().toLowerCase() &&
@@ -2131,6 +2131,7 @@ async function handleMessage(
         payload.url,
         payload.username,
         payload.preferredCipherId,
+        (await getSettings()).allowSubdomainAutofill,
       );
       if (matchedCipher?.login?.password === payload.password) {
         return { ok: true, data: { prompt: false } };
@@ -2261,6 +2262,7 @@ async function handleMessage(
           request.rpId,
           request.userName,
           request.userDisplayName,
+          settings.allowSubdomainAutofill,
         );
         existingCiphers = targetResult.candidates;
         recommendedCipherId = targetResult.recommendedId;
@@ -2325,6 +2327,7 @@ async function handleMessage(
           request.rpId,
           request.userName,
           request.userDisplayName,
+          (await getSettings()).allowSubdomainAutofill,
         );
         if (targetResult.recommendedId) {
           existingCipher = decrypted.ciphers.find(
@@ -2643,7 +2646,7 @@ if (chrome.webRequest?.onAuthRequired) {
           const decrypted = await decryptVaultCache(cache, key, account.lastSyncAt);
           // Strict domain rules apply here too (exact/www only by default,
           // never https-stored credentials on an http page).
-          const matches = findMatchingLogins(decrypted.ciphers, details.url);
+          const matches = findMatchingLogins(decrypted.ciphers, details.url, settings.allowSubdomainAutofill);
           const top = matches.find((m) => m.username && m.password);
 
           if (!top) {

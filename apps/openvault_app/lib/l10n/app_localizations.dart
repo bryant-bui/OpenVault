@@ -629,8 +629,14 @@ abstract class AppLocalizations {
   /// No description provided for @vaultAllowSubdomain.
   ///
   /// In vi, this message translates to:
-  /// **'Cho phép tự điền tên miền phụ'**
+  /// **'Tự điền trên tên miền phụ'**
   String get vaultAllowSubdomain;
+
+  /// No description provided for @vaultAllowSubdomainHelper.
+  ///
+  /// In vi, this message translates to:
+  /// **'Ví dụ: mục lưu cho example.com cũng tự điền trên login.example.com.'**
+  String get vaultAllowSubdomainHelper;
 
   /// No description provided for @vaultWifiQrTitle.
   ///
@@ -3089,6 +3095,66 @@ abstract class AppLocalizations {
   /// **'Bảo vệ thêm'**
   String get itemExtraProtection;
 
+  /// No description provided for @itemHintTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập tên mục'**
+  String get itemHintTitle;
+
+  /// No description provided for @itemHintUsername.
+  ///
+  /// In vi, this message translates to:
+  /// **'Tên đăng nhập hoặc email'**
+  String get itemHintUsername;
+
+  /// No description provided for @itemHintPassword.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập mật khẩu'**
+  String get itemHintPassword;
+
+  /// No description provided for @itemHintTotp.
+  ///
+  /// In vi, this message translates to:
+  /// **'Khóa bí mật hoặc otpauth://...'**
+  String get itemHintTotp;
+
+  /// No description provided for @itemHintWebsite.
+  ///
+  /// In vi, this message translates to:
+  /// **'https://example.com'**
+  String get itemHintWebsite;
+
+  /// No description provided for @itemHintAndroidApp.
+  ///
+  /// In vi, this message translates to:
+  /// **'com.example.app'**
+  String get itemHintAndroidApp;
+
+  /// No description provided for @itemHintNotes.
+  ///
+  /// In vi, this message translates to:
+  /// **'Viết ghi chú...'**
+  String get itemHintNotes;
+
+  /// No description provided for @itemHintValue.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập thông tin...'**
+  String get itemHintValue;
+
+  /// No description provided for @itemHintSecret.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập giá trị bí mật...'**
+  String get itemHintSecret;
+
+  /// No description provided for @itemHintCardNumber.
+  ///
+  /// In vi, this message translates to:
+  /// **'1234 5678 9012 3456'**
+  String get itemHintCardNumber;
+
   /// No description provided for @itemFieldLabelHint.
   ///
   /// In vi, this message translates to:
@@ -3172,6 +3238,18 @@ abstract class AppLocalizations {
   /// In vi, this message translates to:
   /// **'Xóa vào thùng rác?'**
   String get itemMoveToTrashTitle;
+
+  /// No description provided for @itemMovedToTrash.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đã chuyển vào thùng rác'**
+  String get itemMovedToTrash;
+
+  /// No description provided for @itemUndo.
+  ///
+  /// In vi, this message translates to:
+  /// **'Hoàn tác'**
+  String get itemUndo;
 
   /// No description provided for @itemNewAccount.
   ///
