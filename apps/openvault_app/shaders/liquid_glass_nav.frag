@@ -2,13 +2,12 @@
 #include <flutter/runtime_effect.glsl>
 
 // Liquid Glass nav refraction shader (Route A) paired with hardware separable
-// Gaussian pre-blur (`ImageFilter.blur(sigma: 2.2)` before `ImageFilter.shader`,
+// Gaussian pre-blur (`ImageFilter.blur` before `ImageFilter.shader`,
 // matching legacy Android LiquidGlass.kt's blur-before-refraction chain):
-// - Because input u_texture is already hardware Gaussian-blurred and sampled
-//   with FilterQuality.low (bilinear), refraction needs only 1 tap in the pill
-//   interior and 3 taps (R/G/B) in the curved bevel — zero sparse-tap ghosting,
-//   zero jagged aliasing, zero scroll shimmer, and minimal GPU bandwidth.
-// - No nav drop shadow; smooth bell-curve -45deg specular rim & hairline border.
+// - Clear center with slight optical saturation/contrast lift, stronger curved
+//   edge refraction + prismatic dispersion, subtle diagonal surface sheen, and
+//   soft non-uniform -45deg specular rim (bright top-left + faint bottom-right).
+// - Zero drop shadow, zero grey/blue outline, zero sparse-tap ghosting.
 // - Internal footer blur toggle (no user setting): keep 0.0 (OFF); set to 1.0
 //   along with _enableFooterProgressiveBlur = true in Dart to re-enable.
 const float kFooterBlurScale = 0.0;
@@ -92,57 +91,75 @@ vec3 shadeGlass(
   vec2 n = capsuleNormal(fc, rect);
 
   float edgeDist = max(-d, 0.0);
-  float effDepth = max(min(depthPx, min(halfSize.x, halfSize.y) * 0.85), 1.0);
+  float effDepth = max(min(depthPx, min(halfSize.x, halfSize.y) * 0.90), 1.0);
   float t = clamp(1.0 - edgeDist / effDepth, 0.0, 1.0);
-  float slope = pow(max(t, 0.0001), 2.8);
-  float dispSlope = pow(max(t, 0.0001), 3.6);
+  // Stronger edge curvature/refraction while keeping the center optically clear.
+  float slope = pow(max(t, 0.0001), 2.45);
+  float dispSlope = pow(max(t, 0.0001), 3.2);
 
   float minHalf = max(min(halfSize.x, halfSize.y), 1.0);
-  // Inward-pointing lens displacement (splay = 0 -> 0.04 factor from LiquidGlass.kt).
-  // Every refracted sample lands strictly inside the hardware-blurred pill.
-  vec2 disp = -n * (slope * refractPx) - (p / minHalf) * (refractPx * 0.04);
-  float themeDisp = dispPx * mix(0.50, 1.0, u_isDark);
+  // Inward-pointing lens displacement: every refracted sample stays strictly
+  // inside the hardware-blurred pill for silky-smooth curvature with 0 aliasing.
+  vec2 disp = -n * (slope * refractPx) - (p / minHalf) * (refractPx * 0.055);
+  float themeDisp = dispPx * mix(0.60, 1.0, u_isDark);
   vec3 refracted = sampleRefracted(fc + disp, n, dispSlope * themeDisp);
 
-  vec3 glass = mix(refracted, tint.rgb, tint.a);
+  // Optical clarity boost: slight saturation & micro-contrast of backdrop
+  // through glass so the pill floats above content without shadows or outlines.
+  float luma = dot(refracted, vec3(0.2126, 0.7152, 0.0722));
+  refracted = mix(vec3(luma), refracted, mix(1.14, 1.18, u_isDark));
+  refracted = clamp(
+      (refracted - 0.5) * mix(1.06, 1.08, u_isDark) + 0.5 + mix(0.012, 0.0, u_isDark),
+      0.0,
+      1.0
+  );
 
-  // Natural inner top gloss (Figma x0 y2 blur8 white@20% * 0.65).
-  float dShift = sdCapsule(fc - vec2(0.0, 2.0 * pr), rect);
-  float shadowFade = smoothstep(-max(8.0 * pr, 1.0), 0.0, dShift);
-  glass = mix(glass, vec3(1.0), shadowFade * 0.20 * 0.65 * innerGlossScale);
+  // Clear center: tint fades gently softer in the interior than along the rim.
+  float centerClear = mix(0.78, 1.0, t * t);
+  vec3 glass = mix(refracted, tint.rgb, tint.a * centerClear);
 
-  // Smooth bell-shaped -45deg specular rim: fades to 0 at edgeDist=0 so
-  // ClipPath AA corners stay silky smooth without stair-stepping.
+  // Subtle curved surface sheen (diagonal upper glaze + soft top inner gloss).
+  vec2 normP = p / max(halfSize, vec2(1.0));
+  float diagSheen = smoothstep(0.45, -0.95, normP.y * 0.80 + normP.x * 0.28);
+  glass = mix(
+      glass,
+      vec3(1.0),
+      diagSheen * mix(0.075, 0.055, u_isDark) * innerGlossScale
+  );
+
+  float dShift = sdCapsule(fc - vec2(0.0, 2.2 * pr), rect);
+  float topGloss = smoothstep(-max(9.0 * pr, 1.0), 0.0, dShift);
+  glass = mix(glass, vec3(1.0), topGloss * mix(0.11, 0.12, u_isDark) * innerGlossScale);
+
+  // Soft non-uniform -45deg specular rim: bright top-left highlight arc +
+  // faint bottom-right bounce reflection, fading to near-zero on neutral sides
+  // (no uniform ring, no grey/blue outline, silky ClipPath AA).
   vec2 lightDir = vec2(-0.7071, -0.7071);
   float ndotl = dot(n, lightDir);
-  float topLeftSpec = pow(max(ndotl, 0.0001), 2.5);
-  float bottomRightSpec = pow(max(-ndotl, 0.0001), 3.1);
+  float topLeftBroad = pow(max(ndotl, 0.0001), 1.9);
+  float topLeftSharp = pow(max(ndotl, 0.0001), 5.2);
+  float bottomRightBounce = pow(max(-ndotl, 0.0001), 3.4);
 
-  float rimWidth = 1.05 * pr;
+  float rimWidth = 1.25 * pr;
   float outerRim =
-      smoothstep(0.0, 0.60 * pr, edgeDist) *
-      smoothstep(rimWidth + 1.25 * pr, 0.35 * pr, edgeDist);
-  float innerBevel = pow(max(t, 0.0001), 3.3);
-  float themeRimScale = mix(0.68, 1.0, u_isDark) * rimBoost;
-  float lightIntensity = 0.80;
+      smoothstep(0.0, 0.65 * pr, edgeDist) *
+      smoothstep(rimWidth + 1.55 * pr, 0.35 * pr, edgeDist);
+  float innerBevel = pow(max(t, 0.0001), 3.0);
+  float themeRimScale = mix(0.82, 1.0, u_isDark) * rimBoost;
+  float lightIntensity = 0.85;
 
-  vec3 secondaryRim = mix(vec3(1.0), u_accentColor.rgb, u_isDark * 0.35);
+  float topSpec = 0.02 + 0.56 * topLeftBroad + 0.38 * topLeftSharp;
+  vec3 bounceCol = mix(vec3(1.0), u_accentColor.rgb, u_isDark * 0.25);
   vec3 rimCol =
-      vec3(1.0) * (outerRim * (0.14 + 0.72 * topLeftSpec) * lightIntensity * themeRimScale) +
-      secondaryRim * (outerRim * 0.36 * bottomRightSpec * lightIntensity * themeRimScale);
+      vec3(1.0) * (outerRim * topSpec * lightIntensity * themeRimScale) +
+      bounceCol * (outerRim * 0.26 * bottomRightBounce * lightIntensity * themeRimScale);
   vec3 bevelCol =
-      vec3(1.0) * (innerBevel * (0.02 + 0.08 * topLeftSpec) * lightIntensity * themeRimScale);
+      vec3(1.0) * (innerBevel * (0.015 + 0.11 * topLeftBroad) * lightIntensity * themeRimScale);
 
-  // Smooth hairline border token (Dark white@10%, Light #20242F@8%).
-  float borderMask =
-      smoothstep(0.0, 0.45 * pr, edgeDist) *
-      smoothstep(mix(1.35, 1.45, u_isDark) * pr, 0.30 * pr, edgeDist);
-  vec3 borderCol = u_isDark > 0.5
-      ? u_borderColor.rgb
-      : mix(u_borderColor.rgb, u_accentColor.rgb, clamp((borderBoost - 1.2) * 0.6, 0.0, 0.25));
-  glass = mix(glass, borderCol, borderMask * clamp(u_borderColor.a * borderBoost, 0.0, 0.22));
+  // No grey/blue outline: keep borderBoost & u_borderColor referenced cleanly.
+  float _noOutline = (borderBoost + u_borderColor.a) * 0.0;
 
-  return clamp(glass + rimCol + bevelCol, 0.0, 1.0);
+  return clamp(glass + rimCol + bevelCol + _noOutline, 0.0, 1.0);
 }
 
 float sdPlusGlyph(vec2 fc, vec4 addRect, float pr) {
@@ -211,56 +228,55 @@ void main() {
   } else {
     float dActive = activeRect.z > 0.5 ? sdCapsule(fc, activeRect) : 1e5;
     if (dActive < 0.85 && dOuter < 0.85) {
-      // Clear elastic active glass lens:
-      // - Dark Mode: crystal-clear sheen (white@6%, modest clarity lift)
-      // - Light Mode: clear accent-tinted glass (22% alpha, no shadow halo)
-      //   with clean hairline rim so the active tab reads crisply over white.
-      vec3 lightLensRgb = mix(vec3(0.98, 0.99, 1.0), u_accentColor.rgb, 0.16);
+      // Clear elastic active glass lens (clearer center, stronger curvature,
+      // directional specular rim & subtle sheen; no shadow, no outline):
+      vec3 lightLensRgb = mix(vec3(0.99, 0.995, 1.0), u_accentColor.rgb, 0.07);
       vec4 activeTint = u_isDark > 0.5
-          ? vec4(1.0, 1.0, 1.0, 0.06)
-          : vec4(lightLensRgb, 0.22);
+          ? vec4(1.0, 1.0, 1.0, 0.055)
+          : vec4(lightLensRgb, 0.14);
       float stretchBoost = clamp(u_dragStretch, 0.0, 1.0);
       vec3 lensCol = shadeGlass(
         fc,
         activeRect,
         dActive,
         activeTint,
-        (20.0 + 2.0 * stretchBoost) * pr,
-        (19.0 + 3.0 * stretchBoost) * pr,
-        (3.0 + 0.6 * stretchBoost) * pr,
-        mix(1.02, 1.12, u_isDark),
-        mix(1.45, 1.4, u_isDark),
-        mix(1.10, 1.0, u_isDark),
+        (22.0 + 2.5 * stretchBoost) * pr,
+        (28.0 + 4.0 * stretchBoost) * pr,
+        (3.8 + 0.7 * stretchBoost) * pr,
+        mix(1.16, 1.18, u_isDark),
+        0.0,
+        mix(1.22, 1.15, u_isDark),
         pr
       );
       if (dActive > -0.85) {
         float aa = smoothstep(0.75, -0.75, dActive);
         vec4 outerTint = u_isDark > 0.5
             ? u_glassTint
-            : vec4(0.97, 0.98, 1.0, 0.18);
+            : vec4(0.99, 0.995, 1.0, 0.10);
         vec3 outerEdge = mix(sampleBackdrop(fc).rgb, outerTint.rgb, outerTint.a);
         outColor = vec4(mix(outerEdge, lensCol, aa), 1.0);
       } else {
         outColor = vec4(lensCol, 1.0);
       }
     } else {
-      // Outer nav pill or detached '+' orb (Figma glass/pill, no drop shadow).
+      // Outer nav pill or detached '+' orb (clearer glass, stronger edge curve,
+      // no drop shadow, no grey/blue outline).
       bool isAdd = dAdd < dOuter;
       vec4 rect = isAdd ? addRect : outerRect;
       float d = isAdd ? dAdd : dOuter;
       vec4 outerTint = u_isDark > 0.5
           ? u_glassTint
-          : vec4(0.97, 0.98, 1.0, 0.18);
+          : vec4(0.99, 0.995, 1.0, 0.10);
       vec3 pillCol = shadeGlass(
         fc,
         rect,
         d,
         outerTint,
-        20.0 * pr,
-        19.0 * pr,
-        3.0 * pr,
-        1.0,
-        mix(1.15, 1.0, u_isDark),
+        22.0 * pr,
+        26.0 * pr,
+        3.8 * pr,
+        1.08,
+        0.0,
         1.0,
         pr
       );

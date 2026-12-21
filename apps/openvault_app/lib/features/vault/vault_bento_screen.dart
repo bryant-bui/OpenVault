@@ -576,17 +576,15 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
     final auth = ref.watch(authStateProvider);
     final active = vault.activeItems;
 
+    // Keep transparent so AdaptiveScaffold's single shared DotWaveBackground
+    // stays seamless across Home / Vault+ / Kho slides (no vertical phase seam).
     return Scaffold(
-      backgroundColor: ov.surface,
-      body: DotWaveBackground(
-        mode: ref.watch(dynamicBackgroundProvider),
-        enabled: ref.watch(dynamicBgEnabledProvider),
-        child: SafeArea(
-          bottom: false,
-          child: active.isEmpty
-              ? _buildEmptyState(context, ov, context.l10n)
-              : _buildPopulatedBento(context, ov, vault, auth, active),
-        ),
+      backgroundColor: Colors.transparent,
+      body: SafeArea(
+        bottom: false,
+        child: active.isEmpty
+            ? _buildEmptyState(context, ov, context.l10n)
+            : _buildPopulatedBento(context, ov, vault, auth, active),
       ),
     );
   }

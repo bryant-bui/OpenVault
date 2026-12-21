@@ -25,12 +25,12 @@ enum MainTab {
   };
 }
 
-/// Exact Figma 11:3093 + Semantic/Light tokens for the floating pill nav
-/// (modest clarity lift on Dark glass 18% and Light glass 18% while preserving
-/// Dark slate depth and clear Light readability).
+/// Optical glass tint tokens for the floating pill nav: clearer center
+/// (Dark 11%, Light 10%) so edge refraction, saturation/contrast lift, and
+/// directional specular rim separate the glass without shadows or outlines.
 abstract final class _NavGlassColors {
   static Color glassTint(bool dark) =>
-      dark ? const Color(0x2E20242F) : const Color(0x2EFFFFFF);
+      dark ? const Color(0x1C20242F) : const Color(0x1AFFFFFF);
 
   static Color glassBorder(bool dark) =>
       dark ? const Color(0x1AFFFFFF) : const Color(0x1420242F);
@@ -360,10 +360,10 @@ class _OpenVaultFloatingPillNavBarState
   static const bool _enableFooterProgressiveBlur = false;
 
   /// Hardware separable Gaussian blur applied BEFORE refraction (matching
-  /// legacy LiquidGlass.kt): modest clarity lift in both Dark (1.75dp) and
-  /// Light (1.35dp) while still band-limiting thin 1px edges cleanly.
-  static const double _darkPreBlurSigmaDp = 1.75;
-  static const double _lightPreBlurSigmaDp = 1.35;
+  /// legacy LiquidGlass.kt): clearer center in both Dark (1.35dp) and Light
+  /// (1.05dp) while keeping curved edge refraction smooth and alias-free.
+  static const double _darkPreBlurSigmaDp = 1.35;
+  static const double _lightPreBlurSigmaDp = 1.05;
 
   final GlobalKey _stripKey = GlobalKey();
   Offset? _measuredStripOrigin;

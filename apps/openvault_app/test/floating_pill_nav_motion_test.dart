@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/core/widgets/adaptive_scaffold.dart';
+import 'package:openvault_app/core/widgets/dot_wave_background.dart';
 import 'package:openvault_app/core/widgets/floating_pill_nav_bar.dart';
+import 'package:openvault_app/features/vault/vault_bento_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
 Widget _app({required bool reduceMotion}) {
@@ -296,6 +299,73 @@ void main() {
       await tester.pumpAndSettle();
       expect(current, MainTab.home);
       expect(homeMounts, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Kho shares AdaptiveScaffold single DotWaveBackground without vertical seam',
+    (tester) async {
+      OpenVaultFloatingPillNavBar.resetMotionHandoffForTest();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(OpenVaultFloatingPillNavBar.resetMotionHandoffForTest);
+
+      var current = MainTab.vaultPlus;
+      Widget buildTab(MainTab tab) => switch (tab) {
+        MainTab.home => const SizedBox.expand(),
+        MainTab.vaultPlus => const ColoredBox(
+          color: Colors.transparent,
+          child: Center(child: Text('VP_SLOT')),
+        ),
+        MainTab.items => const VaultBentoScreen(),
+      };
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: OpenVaultTheme.dark(),
+            locale: const Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: StatefulBuilder(
+              builder: (context, setState) => AdaptiveScaffold(
+                selectedTab: current,
+                onSelectTab: (next) => setState(() => current = next),
+                onNewItem: () {},
+                backgroundEnabled: true,
+                body: buildTab(current),
+                tabBodyBuilder: buildTab,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DotWaveBackground), findsOneWidget);
+
+      // Mid-swipe Vault+ -> Kho: Kho mounts beside Vault+, still ONE shared background.
+      final drag = await tester.startGesture(const Offset(300, 400));
+      await drag.moveBy(const Offset(-150, 0));
+      await tester.pump();
+      expect(find.byType(VaultBentoScreen), findsOneWidget);
+      expect(find.byType(DotWaveBackground), findsOneWidget);
+
+      final khoScaffold = tester.widget<Scaffold>(
+        find.descendant(
+          of: find.byType(VaultBentoScreen),
+          matching: find.byType(Scaffold),
+        ),
+      );
+      expect(khoScaffold.backgroundColor, Colors.transparent);
+
+      // Release to settle on Kho: still ONE shared DotWaveBackground.
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(current, MainTab.items);
+      expect(find.byType(DotWaveBackground), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
