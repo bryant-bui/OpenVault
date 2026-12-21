@@ -1,29 +1,30 @@
 #version 460 core
 #include <flutter/runtime_effect.glsl>
 
-// Single-pass Liquid Glass footer strip shader (Route A):
-// - Auto-aligns screen-space vs cropped-clip FlutterFragCoord() using u_stripRect
-// - Progressive footer blur 0 -> 10dp (2-ring 9-tap Gaussian, zero ghosting)
-// - NO nav drop shadow (user override); natural inner gloss + smooth anti-aliased rim
-// - Pre-filtered 9-tap refracted frost + soft chromatic bevel (zero jaggedness/rainbow)
-// - Clear sculpted active lens (distinct in Light Mode, preserved Dark Mode look)
-
-// Internal comparison toggle (no user setting): 0.0 disables footer
-// progressive blur outside the glass pills; set to 1.0 to re-enable 0->10dp blur.
+// Liquid Glass nav refraction shader (Route A) paired with hardware separable
+// Gaussian pre-blur (`ImageFilter.blur(sigma: 2.2)` before `ImageFilter.shader`,
+// matching legacy Android LiquidGlass.kt's blur-before-refraction chain):
+// - Because input u_texture is already hardware Gaussian-blurred and sampled
+//   with FilterQuality.low (bilinear), refraction needs only 1 tap in the pill
+//   interior and 3 taps (R/G/B) in the curved bevel — zero sparse-tap ghosting,
+//   zero jagged aliasing, zero scroll shimmer, and minimal GPU bandwidth.
+// - No nav drop shadow; smooth bell-curve -45deg specular rim & hairline border.
+// - Internal footer blur toggle (no user setting): keep 0.0 (OFF); set to 1.0
+//   along with _enableFooterProgressiveBlur = true in Dart to re-enable.
 const float kFooterBlurScale = 0.0;
 
 uniform vec2 u_size;          // 0..1: engine-injected backdrop texture size (px)
-uniform sampler2D u_texture;  // 0: engine-injected backdrop texture
+uniform sampler2D u_texture;  // 0: engine-injected pre-blurred backdrop texture
 
 // Screen-space physical px rects: (left, top, width, height); width <= 0 disables.
-uniform vec4 u_stripRect;     // 2..5: footer ClipRect bounds in screen px
+uniform vec4 u_stripRect;     // 2..5: footer strip bounds in screen px
 uniform vec4 u_outerRect;     // 6..9: outer nav pill
 uniform vec4 u_activeRect;    // 10..13: elastic sliding active lens
 uniform vec4 u_addRect;       // 14..17: detached '+' orb
 
 uniform vec4 u_glassTint;     // 18..21: Dark #20242F@25%, Light #FFFFFF@45%
 uniform vec4 u_borderColor;   // 22..25: Dark #FFFFFF@10%, Light #20242F@8%
-uniform vec4 u_accentColor;   // 26..29: user accent for active lens tint & subtle rim
+uniform vec4 u_accentColor;   // 26..29: user accent for active lens & subtle rim
 uniform float u_pixelRatio;   // 30
 uniform float u_isDark;       // 31: 1.0 dark, 0.0 light
 uniform float u_dragStretch;  // 32: 0.0..1.0 elastic scrub boost
@@ -57,55 +58,19 @@ vec4 sampleBackdrop(vec2 coord) {
   return texture(u_texture, uv);
 }
 
-// Smooth 2-ring 9-tap Gaussian blur (1 center + 4 inner + 4 outer rotated 45deg).
-vec3 smoothBlur9(vec2 fc, float radius) {
-  vec3 c = sampleBackdrop(fc).rgb;
-  if (radius < 0.35) return c;
-  float rIn = radius * 0.38;
-  float rOut = radius * 0.82;
-  vec3 inner =
-      sampleBackdrop(fc + vec2( rIn,  0.0)).rgb +
-      sampleBackdrop(fc + vec2(-rIn,  0.0)).rgb +
-      sampleBackdrop(fc + vec2( 0.0,  rIn)).rgb +
-      sampleBackdrop(fc + vec2( 0.0, -rIn)).rgb;
-  vec3 outer =
-      sampleBackdrop(fc + vec2( rOut * 0.7071,  rOut * 0.7071)).rgb +
-      sampleBackdrop(fc + vec2(-rOut * 0.7071,  rOut * 0.7071)).rgb +
-      sampleBackdrop(fc + vec2( rOut * 0.7071, -rOut * 0.7071)).rgb +
-      sampleBackdrop(fc + vec2(-rOut * 0.7071, -rOut * 0.7071)).rgb;
-  return c * 0.24 + inner * 0.12 + outer * 0.07;
-}
-
-// Pre-filtered 9-tap refracted frost + soft chromatic dispersion (1 center +
-// 4 diagonal frost + 2 pre-filtered R + 2 pre-filtered B). Every channel is
-// softly filtered so curved edges never alias or split into sharp rainbows.
-vec3 sampleRefractedGlass(vec2 baseCoord, vec2 n, float dispAmt, float frost) {
-  vec3 c0 = sampleBackdrop(baseCoord).rgb;
-  float f = max(frost, 0.75);
-  vec2 ortho = vec2(-n.y, n.x);
-  vec3 h = sampleBackdrop(baseCoord + vec2( f,  f * 0.78)).rgb +
-           sampleBackdrop(baseCoord + vec2(-f,  f * 0.78)).rgb +
-           sampleBackdrop(baseCoord + vec2( f, -f * 0.78)).rgb +
-           sampleBackdrop(baseCoord + vec2(-f, -f * 0.78)).rgb;
-  vec3 frosted = c0 * 0.32 + h * 0.17;
-  if (dispAmt <= 0.20) return frosted;
-
-  float sf = f * 0.62;
-  vec2 rBase = baseCoord - n * dispAmt;
-  vec2 bBase = baseCoord + n * dispAmt;
-  float rSoft = 0.5 * (
-    sampleBackdrop(rBase + ortho * sf).r +
-    sampleBackdrop(rBase - ortho * sf).r
-  );
-  float bSoft = 0.5 * (
-    sampleBackdrop(bBase + ortho * sf).b +
-    sampleBackdrop(bBase - ortho * sf).b
-  );
-  float chromaMix = mix(0.22, 0.42, u_isDark);
+// 1-to-3 tap refraction on the already hardware-blurred backdrop texture.
+// Hardware bilinear (FilterQuality.low) + Gaussian pre-blur yields smooth
+// optical bending and soft prismatic rim dispersion with zero ghosting/aliasing.
+vec3 sampleRefracted(vec2 baseCoord, vec2 n, float dispAmt) {
+  vec3 cG = sampleBackdrop(baseCoord).rgb;
+  if (dispAmt <= 0.15) return cG;
+  float cR = sampleBackdrop(baseCoord - n * dispAmt).r;
+  float cB = sampleBackdrop(baseCoord + n * dispAmt).b;
+  float chromaMix = mix(0.45, 0.78, u_isDark);
   return vec3(
-    mix(frosted.r, rSoft, chromaMix),
-    frosted.g,
-    mix(frosted.b, bSoft, chromaMix)
+    mix(cG.r, cR, chromaMix),
+    cG.g,
+    mix(cG.b, cB, chromaMix)
   );
 }
 
@@ -117,7 +82,6 @@ vec3 shadeGlass(
   float depthPx,
   float refractPx,
   float dispPx,
-  float frostPx,
   float rimBoost,
   float borderBoost,
   float innerGlossScale,
@@ -130,17 +94,15 @@ vec3 shadeGlass(
   float edgeDist = max(-d, 0.0);
   float effDepth = max(min(depthPx, min(halfSize.x, halfSize.y) * 0.85), 1.0);
   float t = clamp(1.0 - edgeDist / effDepth, 0.0, 1.0);
-  // Smooth cubic-quartic bevel profile avoids Nyquist pixel folding at corners.
-  float slope = pow(max(t, 0.0001), 3.3);
-  float dispSlope = pow(max(t, 0.0001), 4.4);
+  float slope = pow(max(t, 0.0001), 2.8);
+  float dispSlope = pow(max(t, 0.0001), 3.6);
 
   float minHalf = max(min(halfSize.x, halfSize.y), 1.0);
-  // Splay = 0 -> exact LiquidGlass.kt factor (0.04).
-  vec2 disp = -n * (slope * refractPx) - (p / minHalf) * (refractPx * 0.035);
-  // Widen frost slightly in high-slope bevel to pre-filter refraction minification.
-  float adaptiveFrost = frostPx + slope * 1.45 * pr;
-  float themeDisp = dispPx * mix(0.35, 0.85, u_isDark);
-  vec3 refracted = sampleRefractedGlass(fc + disp, n, dispSlope * themeDisp, adaptiveFrost);
+  // Inward-pointing lens displacement (splay = 0 -> 0.04 factor from LiquidGlass.kt).
+  // Every refracted sample lands strictly inside the hardware-blurred pill.
+  vec2 disp = -n * (slope * refractPx) - (p / minHalf) * (refractPx * 0.04);
+  float themeDisp = dispPx * mix(0.50, 1.0, u_isDark);
+  vec3 refracted = sampleRefracted(fc + disp, n, dispSlope * themeDisp);
 
   vec3 glass = mix(refracted, tint.rgb, tint.a);
 
@@ -149,8 +111,8 @@ vec3 shadeGlass(
   float shadowFade = smoothstep(-max(8.0 * pr, 1.0), 0.0, dShift);
   glass = mix(glass, vec3(1.0), shadowFade * 0.20 * 0.65 * innerGlossScale);
 
-  // Smooth bell-shaped -45deg specular rim: fades cleanly to 0 at edgeDist=0
-  // so curved corners stay silky anti-aliased instead of stair-stepping.
+  // Smooth bell-shaped -45deg specular rim: fades to 0 at edgeDist=0 so
+  // ClipPath AA corners stay silky smooth without stair-stepping.
   vec2 lightDir = vec2(-0.7071, -0.7071);
   float ndotl = dot(n, lightDir);
   float topLeftSpec = pow(max(ndotl, 0.0001), 2.5);
@@ -158,9 +120,9 @@ vec3 shadeGlass(
 
   float rimWidth = 1.05 * pr;
   float outerRim =
-      smoothstep(0.0, 0.55 * pr, edgeDist) *
+      smoothstep(0.0, 0.60 * pr, edgeDist) *
       smoothstep(rimWidth + 1.25 * pr, 0.35 * pr, edgeDist);
-  float innerBevel = pow(max(t, 0.0001), 3.4);
+  float innerBevel = pow(max(t, 0.0001), 3.3);
   float themeRimScale = mix(0.68, 1.0, u_isDark) * rimBoost;
   float lightIntensity = 0.80;
 
@@ -175,7 +137,7 @@ vec3 shadeGlass(
   float borderMask =
       smoothstep(0.0, 0.45 * pr, edgeDist) *
       smoothstep(1.45 * pr, 0.30 * pr, edgeDist);
-  glass = mix(glass, u_borderColor.rgb, borderMask * clamp(u_borderColor.a * borderBoost, 0.0, 0.32));
+  glass = mix(glass, u_borderColor.rgb, borderMask * clamp(u_borderColor.a * borderBoost, 0.0, 0.34));
 
   return clamp(glass + rimCol + bevelCol, 0.0, 1.0);
 }
@@ -192,37 +154,28 @@ void main() {
   vec4 outerRect = vec4(u_outerRect.xy - originShift, u_outerRect.zw);
   vec4 activeRect = vec4(u_activeRect.xy - originShift, u_activeRect.zw);
   vec4 addRect = vec4(u_addRect.xy - originShift, u_addRect.zw);
-  vec2 localFc = fc - stripRect.xy;
 
   float dOuter = outerRect.z > 0.5 ? sdCapsule(fc, outerRect) : 1e5;
   float dAdd = addRect.z > 0.5 ? sdCapsule(fc, addRect) : 1e5;
   float dGlass = min(dOuter, dAdd);
 
-  float rampH = max(stripRect.w - u_topFeather, 1.0);
-  float tY = clamp((localFc.y - u_topFeather) / rampH, 0.0, 1.0);
-  float footerBlur = 5.2 * pr * (tY * tY) * kFooterBlurScale;
-
   vec4 outColor;
 
-  // Early-out outside all glass surfaces: progressive footer blur 0 -> 10dp,
-  // zero nav drop shadow.
-  if (dGlass > 0.85) {
-    if (footerBlur < 0.35) {
-      outColor = sampleBackdrop(fc);
-    } else {
-      outColor = vec4(smoothBlur9(fc, footerBlur), 1.0);
-    }
+  if (dGlass > 1.25) {
+    // Outside pills: pure 1-tap passthrough (ClipPath already clips to pills
+    // when kFooterBlurScale == 0.0).
+    outColor = sampleBackdrop(fc);
   } else {
     float dActive = activeRect.z > 0.5 ? sdCapsule(fc, activeRect) : 1e5;
     if (dActive < 0.85 && dOuter < 0.85) {
       // Clear elastic active glass lens:
-      // - Dark Mode: preserved clear crystal sheen (white@9%)
-      // - Light Mode: clearly distinguishable luminous clear glass with subtle
-      //   user-accent tint + crisp sculpted border so it never sinks into white cards.
+      // - Dark Mode: preserved clear crystal sheen (white@8%)
+      // - Light Mode: clearly distinguishable clear accent-tinted glass
+      //   (not milky) + crisp sculpted border.
       vec3 lightLensRgb = mix(vec3(1.0), u_accentColor.rgb, 0.16);
       vec4 activeTint = u_isDark > 0.5
-          ? vec4(1.0, 1.0, 1.0, 0.09)
-          : vec4(lightLensRgb, 0.44);
+          ? vec4(1.0, 1.0, 1.0, 0.08)
+          : vec4(lightLensRgb, 0.34);
       float stretchBoost = clamp(u_dragStretch, 0.0, 1.0);
       vec3 lensCol = shadeGlass(
         fc,
@@ -230,17 +183,19 @@ void main() {
         dActive,
         activeTint,
         (20.0 + 2.0 * stretchBoost) * pr,
-        (17.5 + 3.0 * stretchBoost) * pr,
-        (2.8 + 0.6 * stretchBoost) * pr,
-        2.75 * pr,
+        (19.0 + 3.0 * stretchBoost) * pr,
+        (3.0 + 0.6 * stretchBoost) * pr,
         mix(1.22, 1.12, u_isDark),
         mix(2.6, 1.4, u_isDark),
-        mix(1.35, 1.0, u_isDark),
+        mix(1.30, 1.0, u_isDark),
         pr
       );
       if (dActive > -0.85) {
         float aa = smoothstep(0.75, -0.75, dActive);
-        vec3 outerEdge = mix(sampleBackdrop(fc).rgb, u_glassTint.rgb, u_glassTint.a);
+        vec4 outerTint = u_isDark > 0.5
+            ? u_glassTint
+            : vec4(0.95, 0.96, 0.985, 0.44);
+        vec3 outerEdge = mix(sampleBackdrop(fc).rgb, outerTint.rgb, outerTint.a);
         outColor = vec4(mix(outerEdge, lensCol, aa), 1.0);
       } else {
         outColor = vec4(lensCol, 1.0);
@@ -250,44 +205,35 @@ void main() {
       bool isAdd = dAdd < dOuter;
       vec4 rect = isAdd ? addRect : outerRect;
       float d = isAdd ? dAdd : dOuter;
-      // Subtle neutral-cool frost on Light outer pill trough so the lifted
-      // luminous active lens separates cleanly without losing transparency.
       vec4 outerTint = u_isDark > 0.5
           ? u_glassTint
-          : vec4(0.94, 0.955, 0.98, 0.50);
+          : vec4(0.95, 0.96, 0.985, 0.44);
       vec3 pillCol = shadeGlass(
         fc,
         rect,
         d,
         outerTint,
         20.0 * pr,
-        17.5 * pr,
-        2.8 * pr,
-        2.88 * pr,
+        19.0 * pr,
+        3.0 * pr,
         1.0,
         mix(1.45, 1.0, u_isDark),
         1.0,
         pr
       );
 
-      // On Light Mode only, add a tiny 3dp inner ambient lift ring around the
-      // active capsule inside the outer pill trough (never outside the nav bar).
+      // Subtle inner trough lift ring around active capsule in Light Mode only
+      // (strictly inside outer pill; never outside the nav bar).
       if (!isAdd && u_isDark < 0.5 && activeRect.z > 0.5 && dActive > 0.0 && dActive < 4.5 * pr) {
         float liftRing = (1.0 - smoothstep(0.0, 4.5 * pr, dActive)) * 0.09;
         pillCol = mix(pillCol, vec3(0.08, 0.12, 0.24), liftRing);
       }
 
-      if (d > -0.85) {
-        float aa = smoothstep(0.75, -0.75, d);
-        vec3 bg = footerBlur < 0.35
-            ? sampleBackdrop(fc).rgb
-            : smoothBlur9(fc, footerBlur);
-        outColor = vec4(mix(bg, pillCol, aa), 1.0);
-      } else {
-        outColor = vec4(pillCol, 1.0);
-      }
+      outColor = vec4(pillCol, 1.0);
     }
   }
 
-  fragColor = outColor;
+  // Keep u_stripRect / kFooterBlurScale referenced cleanly when blur is off.
+  float _keep = (stripRect.z + u_topFeather) * 0.0 * kFooterBlurScale;
+  fragColor = vec4(outColor.rgb + _keep, outColor.a);
 }

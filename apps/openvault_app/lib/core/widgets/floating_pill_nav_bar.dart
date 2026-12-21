@@ -270,6 +270,15 @@ class OpenVaultFloatingPillNavBar extends StatefulWidget {
 
 class _OpenVaultFloatingPillNavBarState
     extends State<OpenVaultFloatingPillNavBar> {
+  /// Internal comparison toggle (no user setting): false keeps footer blur
+  /// OFF by clipping BackdropFilter strictly to the pill/+ union path.
+  static const bool _enableFooterProgressiveBlur = false;
+
+  /// Hardware separable Gaussian blur applied BEFORE refraction (matching
+  /// legacy LiquidGlass.kt), band-limiting thin 1px strokes/text so curved
+  /// refraction stays silky smooth with 1-3 shader taps and zero milkiness.
+  static const double _preBlurSigmaDp = 2.2;
+
   final GlobalKey _stripKey = GlobalKey();
   Offset? _measuredStripOrigin;
   Size? _lastScreenSize;
@@ -621,36 +630,34 @@ class _OpenVaultFloatingPillNavBarState
                 return Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // Single ClipRect-bounded backdrop pass for the entire
-                    // footer strip: progressive blur + shadows + outer pill +
-                    // clear active lens + '+' orb. IgnorePointer lets touches
-                    // outside pills reach scrolling content underneath.
+                    // Clipped glass backdrop: hardware separable Gaussian pre-blur
+                    // (sigma 2.2dp) followed by 1-3 tap Impeller refraction shader
+                    // (outer pill + clear elastic active lens + '+' orb).
+                    // ClipPath keeps footer outside pills 100% crisp & unshaded
+                    // when _enableFooterProgressiveBlur is false.
                     Positioned.fill(
                       child: IgnorePointer(
-                        child: ClipRect(
-                          child: program != null
-                              ? BackdropFilter(
-                                  filter: _buildStripFilter(
-                                    program: program,
-                                    stripRect: stripRect,
-                                    outerRect: outerRect,
-                                    activeRect: activeRect,
-                                    addRect: addRect,
-                                    topFeather: topFeather,
-                                    ov: ov,
-                                    pr: pr,
-                                    dragStretch: dragStretch,
-                                  ),
-                                  child: const SizedBox.expand(),
-                                )
-                              : _buildFallbackBackdrop(
+                        child: program != null
+                            ? _buildShaderBackdrop(
+                                program: program,
+                                stripRect: stripRect,
+                                outerRect: outerRect,
+                                activeRect: activeRect,
+                                addRect: addRect,
+                                topFeather: topFeather,
+                                ov: ov,
+                                pr: pr,
+                                dragStretch: dragStretch,
+                              )
+                            : ClipRect(
+                                child: _buildFallbackBackdrop(
                                   outerRect: outerRect,
                                   activeRect: activeRect,
                                   addRect: addRect,
                                   isDark: ov.isDark,
                                   accent: accentFg,
                                 ),
-                        ),
+                              ),
                       ),
                     ),
                     Positioned.fromRect(
@@ -672,6 +679,73 @@ class _OpenVaultFloatingPillNavBarState
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildShaderBackdrop({
+    required ui.FragmentProgram program,
+    required Rect stripRect,
+    required Rect outerRect,
+    required Rect activeRect,
+    required Rect addRect,
+    required double topFeather,
+    required OpenVaultThemeTokens ov,
+    required double pr,
+    required double dragStretch,
+  }) {
+    final pillClip = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          outerRect,
+          Radius.circular(outerRect.height * 0.5),
+        ),
+      );
+    if (addRect.width > 0 && addRect.height > 0) {
+      pillClip.addRRect(
+        RRect.fromRectAndRadius(
+          addRect,
+          Radius.circular(addRect.height * 0.5),
+        ),
+      );
+    }
+
+    final layers = Stack(
+      fit: StackFit.expand,
+      children: [
+        // Stage 1: hardware separable Gaussian pre-blur inside pills only.
+        BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: _preBlurSigmaDp,
+            sigmaY: _preBlurSigmaDp,
+            tileMode: TileMode.clamp,
+          ),
+          child: const SizedBox.expand(),
+        ),
+        // Stage 2: 1-3 tap Impeller refraction + active lens + rim + gloss.
+        BackdropFilter(
+          filter: _buildStripFilter(
+            program: program,
+            stripRect: stripRect,
+            outerRect: outerRect,
+            activeRect: activeRect,
+            addRect: addRect,
+            topFeather: topFeather,
+            ov: ov,
+            pr: pr,
+            dragStretch: dragStretch,
+          ),
+          child: const SizedBox.expand(),
+        ),
+      ],
+    );
+
+    if (_enableFooterProgressiveBlur) {
+      return ClipRect(child: layers);
+    }
+    return ClipPath(
+      clipBehavior: Clip.antiAlias,
+      clipper: _StaticPathClipper(pillClip),
+      child: layers,
     );
   }
 
