@@ -18,6 +18,7 @@ class BrandAvatar extends StatelessWidget {
     this.fallbackIcon = Symbols.passkey,
     this.size = 44,
     this.tintColor,
+    this.foregroundColor,
     this.preferKindIcon = false,
     this.avatarColor,
     this.avatarIcon,
@@ -33,6 +34,10 @@ class BrandAvatar extends StatelessWidget {
   final IconData fallbackIcon;
   final double size;
   final Color? tintColor;
+
+  /// Explicit letter/icon colour for neutral tiles. Real favicon
+  /// artwork is never recoloured.
+  final Color? foregroundColor;
 
   /// Non-login kinds (passport, card, note, …): show the kind icon
   /// instead of a favicon/letter avatar.
@@ -164,9 +169,9 @@ class BrandAvatar extends StatelessWidget {
     final initial = cleanTitle.isNotEmpty ? cleanTitle[0].toUpperCase() : null;
     // Saturated tints (e.g. primaryContainer in the frequent grid) need a
     // light foreground, otherwise the letter/icon vanishes into the tile.
-    final fgColor = bgColor.computeLuminance() < 0.35
-        ? ov.onAccentSurface
-        : ov.primary;
+    final fgColor =
+        foregroundColor ??
+        (bgColor.computeLuminance() < 0.35 ? ov.onAccentSurface : ov.primary);
 
     return Container(
       width: size,

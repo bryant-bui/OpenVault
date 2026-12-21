@@ -1307,8 +1307,9 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
       WatchtowerIssueKind.phishingRisk => Symbols.phishing,
       _ => Symbols.password,
     };
-    // Stitch: weak = error-container tile; missing 2FA = rose-500/15 tile.
-    final (tileBg, iconColor, subtitleColor) = switch (finding.kind) {
+    // Avatar tile stays faint neutral grey in both modes; only the
+    // tiny issue badge and subtitle keep semantic colour.
+    final (badgeBg, iconColor, subtitleColor) = switch (finding.kind) {
       WatchtowerIssueKind.missingTotp => (
         const Color(0xFFF43F5E).withValues(alpha: 0.15),
         const Color(0xFFE11D48),
@@ -1372,7 +1373,8 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                     domain: finding.domain,
                     fallbackIcon: iconData,
                     size: 40,
-                    tintColor: tileBg,
+                    tintColor: ov.iconChipBg,
+                    foregroundColor: ov.iconChipFg,
                   ),
                   Positioned(
                     right: -3,
@@ -1381,7 +1383,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                       width: 16,
                       height: 16,
                       decoration: BoxDecoration(
-                        color: tileBg,
+                        color: badgeBg,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(iconData, size: 10, color: iconColor),

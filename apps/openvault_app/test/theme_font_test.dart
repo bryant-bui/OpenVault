@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
+import 'package:openvault_app/core/widgets/brand_avatar.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -98,6 +99,43 @@ void main() {
           lessThan(0.15),
         );
       }
+    }
+  });
+
+  testWidgets('urgent avatar tile is faint grey with readable letter', (
+    tester,
+  ) async {
+    for (final dark in [false, true]) {
+      final tokens = dark
+          ? OpenVaultThemeTokens.dark()
+          : OpenVaultThemeTokens.light();
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: dark ? OpenVaultTheme.dark() : OpenVaultTheme.light(),
+            home: Scaffold(
+              body: BrandAvatar(
+                title: 'Alpha',
+                size: 40,
+                tintColor: tokens.iconChipBg,
+                foregroundColor: tokens.iconChipFg,
+              ),
+            ),
+          ),
+        ),
+      );
+      final tile = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(BrandAvatar),
+          matching: find.byType(Container),
+        ),
+      );
+      expect((tile.decoration! as BoxDecoration).color, tokens.iconChipBg);
+      expect(HSLColor.fromColor(tokens.iconChipBg).saturation, lessThan(0.15));
+      expect(
+        tester.widget<Text>(find.text('A')).style?.color,
+        tokens.iconChipFg,
+      );
     }
   });
 

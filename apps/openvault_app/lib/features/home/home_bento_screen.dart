@@ -4140,7 +4140,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   fallbackIcon: item.kind.icon,
                   preferKindIcon: item.kind != VaultItemKind.login,
                   size: 32,
-                  tintColor: isAlertMode ? ov.errorContainer : null,
+                  tintColor: isAlertMode ? ov.iconChipBg : null,
+                  foregroundColor: isAlertMode ? ov.iconChipFg : null,
                 ),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(
