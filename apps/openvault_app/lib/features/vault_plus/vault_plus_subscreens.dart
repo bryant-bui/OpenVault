@@ -504,9 +504,6 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                       children: [
                         _OvToggleCard(
                           icon: Symbols.gpp_maybe,
-                          iconColor: const Color(0xFFB45309),
-                          iconBackground: const Color(0xFFF59E0B)
-                              .withValues(alpha: 0.15),
                           title: l10n.vaultPlusLockoutOnFailedAttempts,
                           subtitle: l10n.vaultPlus15MinuteCooldownAfter5Wrong,
                           value: safe.lockOnFailedAttempts,
@@ -515,9 +512,6 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         ),
                         _OvToggleCard(
                           icon: Symbols.fingerprint,
-                          iconColor: const Color(0xFF4F46E5),
-                          iconBackground: const Color(0xFF6366F1)
-                              .withValues(alpha: 0.15),
                           title: l10n.vaultPlusBiometricUnlock,
                           subtitle: l10n
                               .vaultPlusUseBiometricsInsteadOfTypingPassphrase,
@@ -536,9 +530,6 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         children: [
                           _OvSettingsNavRow(
                             icon: Symbols.key,
-                            iconColor: const Color(0xFFD97706),
-                            iconBackground: const Color(0xFFF59E0B)
-                                .withValues(alpha: 0.15),
                             title: l10n.vaultPlusChangeMasterPassphrase,
                             subtitle: l10n.vaultPlusReWrapSafeKeyWithANew,
                             onTap: () =>
@@ -551,9 +542,6 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           ),
                           _OvSettingsNavRow(
                             icon: Symbols.vpn_key,
-                            iconColor: const Color(0xFF047857),
-                            iconBackground: const Color(0xFF10B981)
-                                .withValues(alpha: 0.15),
                             title: l10n.vaultPlusEmergencyRecoveryKey,
                             subtitle:
                                 l10n.vaultPlusViewOrRegenerate32CharBackup,
@@ -572,8 +560,6 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                       color: ov.surfaceContainerLowest,
                       child: _OvSettingsNavRow(
                         icon: Symbols.cloud_done,
-                        iconColor: ov.success,
-                        iconBackground: ov.success.withValues(alpha: 0.15),
                         title: l10n.localeName.startsWith('vi')
                             ? 'Bản sao ngoại tuyến (đã mã hoá)'
                             : 'Offline copies (encrypted)',
@@ -720,8 +706,6 @@ class _OvSegmentButton extends StatelessWidget {
 class _OvToggleCard extends StatelessWidget {
   const _OvToggleCard({
     required this.icon,
-    required this.iconColor,
-    required this.iconBackground,
     required this.title,
     required this.subtitle,
     required this.value,
@@ -729,8 +713,6 @@ class _OvToggleCard extends StatelessWidget {
   });
 
   final IconData icon;
-  final Color iconColor;
-  final Color iconBackground;
   final String title;
   final String subtitle;
   final bool value;
@@ -755,10 +737,10 @@ class _OvToggleCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: iconBackground,
+                  color: ov.iconChipBg,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(icon, size: 20, color: iconColor),
+                child: Icon(icon, size: 20, color: ov.iconChipFg),
               ),
               _OvCompactToggle(value: value, onChanged: onChanged),
             ],
@@ -832,16 +814,12 @@ class _OvCompactToggle extends StatelessWidget {
 class _OvSettingsNavRow extends StatelessWidget {
   const _OvSettingsNavRow({
     required this.icon,
-    required this.iconColor,
-    required this.iconBackground,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
   final IconData icon;
-  final Color iconColor;
-  final Color iconBackground;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -863,10 +841,10 @@ class _OvSettingsNavRow extends StatelessWidget {
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: iconBackground,
+                color: ov.iconChipBg,
                 borderRadius: BorderRadius.circular(OvRadius.xl),
               ),
-              child: Icon(icon, size: 16, color: iconColor),
+              child: Icon(icon, size: 16, color: ov.iconChipFg),
             ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(

@@ -2236,9 +2236,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
       final meta = latest.isEmpty
           ? l10n.favoritesCountItems(folderDocs.length)
           : '${l10n.favoritesCountItems(folderDocs.length)} · $latest';
-      const amber = Color(0xFFD97706);
       final thumb = ColoredBox(
-        color: amber.withValues(alpha: 0.10),
+        color: ov.surfaceContainerLow,
         child: Stack(
           children: [
             Center(
@@ -2246,14 +2245,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 width: listTile ? 36 : 44,
                 height: listTile ? 36 : 44,
                 decoration: BoxDecoration(
-                  color: amber.withValues(alpha: 0.20),
+                  color: ov.iconChipBg,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
                 child: Icon(
                   Symbols.folder,
                   size: listTile ? 20 : 26,
                   fill: 1.0,
-                  color: amber,
+                  color: ov.iconChipFg,
                 ),
               ),
             ),
@@ -2310,11 +2309,19 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: categoryChip(vi ? 'Thư mục' : 'Folder', amber),
+                  child: categoryChip(
+                    vi ? 'Thư mục' : 'Folder',
+                    ov.onSurfaceVariant,
+                  ),
                 ),
               )
             else
-              Flexible(child: categoryChip(vi ? 'Thư mục' : 'Folder', amber)),
+              Flexible(
+                child: categoryChip(
+                  vi ? 'Thư mục' : 'Folder',
+                  ov.onSurfaceVariant,
+                ),
+              ),
             Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
           ],
         ),
@@ -3716,24 +3723,24 @@ class _VaultPlusThumbState extends ConsumerState<_VaultPlusThumb> {
       return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
     }
     final doc = widget.doc;
-    final (icon, color) = doc.isPdf
-        ? (Symbols.picture_as_pdf, const Color(0xFFE11D48))
+    final icon = doc.isPdf
+        ? Symbols.picture_as_pdf
         : doc.isImage
-        ? (Symbols.image, const Color(0xFF0284C7))
+        ? Symbols.image
         : doc.isQuickNote
-        ? (Symbols.sticky_note_2, const Color(0xFF2563EB))
-        : (Symbols.description, ov.onSurfaceVariant);
+        ? Symbols.sticky_note_2
+        : Symbols.description;
     return ColoredBox(
-      color: color.withValues(alpha: 0.10),
+      color: ov.surfaceContainerLow,
       child: Center(
         child: Container(
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.16),
+            color: ov.iconChipBg,
             borderRadius: BorderRadius.circular(OvRadius.standard),
           ),
-          child: Icon(icon, size: 24, color: color),
+          child: Icon(icon, size: 24, color: ov.iconChipFg),
         ),
       ),
     );

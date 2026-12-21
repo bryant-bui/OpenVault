@@ -20,7 +20,8 @@ import '../../core/widgets/ov_popup_dialog.dart';
 // Screen 3 — Security (`Cài Đặt · Bảo Mật`, Stitch 005)
 // ---------------------------------------------------------------------------
 
-/// Stitch 005–007 row icon: 36px tinted circle, 20px glyph in the hue.
+/// Row icon: 36px neutral grey circle, white glyph (Bùi
+/// 2026-12-21). Only error-semantic rows keep their colour.
 class _BIconBadge extends StatelessWidget {
   const _BIconBadge({required this.icon, required this.color});
 
@@ -29,15 +30,17 @@ class _BIconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ov = context.ov;
+    final semantic = color == ov.error;
     return Container(
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.15),
+        color: semantic ? color.withValues(alpha: 0.15) : ov.iconChipBg,
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: 20, color: color),
+      child: Icon(icon, size: 20, color: semantic ? color : ov.iconChipFg),
     );
   }
 }
@@ -579,11 +582,11 @@ class SettingsPrivacyScreen extends ConsumerWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(
-                  color: ov.surfaceContainerLow,
+                  color: ov.iconChipBg,
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Icon(Symbols.shield, size: 20, color: ov.success),
+                child: Icon(Symbols.shield, size: 20, color: ov.iconChipFg),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -1120,7 +1123,7 @@ class _BgChoiceRow extends StatelessWidget {
                   child: CustomPaint(
                     painter: _BgPreviewPainter(
                       mode: mode,
-                      color: ov.primaryContainer,
+                      color: ov.onSurfaceVariant,
                     ),
                   ),
                 ),

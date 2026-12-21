@@ -1521,15 +1521,13 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
     final textTheme = Theme.of(context).textTheme;
     final count = active.where((i) => i.folderId == folder.id).length;
     final lower = folder.name.toLowerCase();
-    final (icon, bg, fg) = lower.contains('tài chính') || lower.contains('fin')
-        ? (Symbols.account_balance, ov.successSoft, ov.success)
+    final icon = lower.contains('tài chính') || lower.contains('fin')
+        ? Symbols.account_balance
         : (lower.contains('cá nhân') || lower.contains('person')
-              ? (
-                  Symbols.person,
-                  ov.secondaryContainer.withValues(alpha: 0.60),
-                  ov.primary,
-                )
-              : (Symbols.work, ov.accentSoft, ov.primary));
+              ? Symbols.person
+              : Symbols.work);
+    final bg = ov.iconChipBg;
+    final fg = ov.iconChipFg;
 
     return Material(
       color: Colors.transparent,

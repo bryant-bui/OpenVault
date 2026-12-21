@@ -24,8 +24,9 @@ import '../../core/widgets/ov_popup_dialog.dart';
 const String kOpenVaultAppVersion = '1.0.0';
 const String kOpenVaultBuildNumber = '1';
 
-/// Stitch settings icon chips (003/004/099/011): 36px circle,
-/// `bg-<hue>-500/15` fill with `text-<hue>-600` glyph (slate: -700).
+/// Legacy per-row hues, kept only as call-site data: the row
+/// widgets render every decorative chip neutral grey/white
+/// (Bùi 2026-12-21); only error-semantic rows keep their colour.
 abstract final class OvStitchIcon {
   static const emeraldBg = Color(0x2610B981);
   static const emeraldFg = Color(0xFF059669);
@@ -463,20 +464,30 @@ class SettingsNavRow extends StatelessWidget {
                 if (bareIcon)
                   SizedBox(
                     width: chipSize,
-                    child: Icon(icon, size: 20, color: iconColor ?? ov.primary),
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      color: iconColor == ov.error
+                          ? ov.error
+                          : ov.onSurfaceVariant,
+                    ),
                   )
                 else
                   Container(
                     width: chipSize,
                     height: chipSize,
                     decoration: BoxDecoration(
-                      color:
-                          iconBg ??
-                          ov.secondaryContainer.withValues(alpha: 0.65),
+                      color: iconColor == ov.error
+                          ? (iconBg ?? ov.errorContainer)
+                          : ov.iconChipBg,
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
+                    child: Icon(
+                      icon,
+                      size: 19,
+                      color: iconColor == ov.error ? ov.error : ov.iconChipFg,
+                    ),
                   ),
                 const SizedBox(width: OvSpacing.gutterMd),
                 Expanded(
@@ -595,12 +606,17 @@ class SettingsSwitchRow extends StatelessWidget {
                   width: chipSize,
                   height: chipSize,
                   decoration: BoxDecoration(
-                    color:
-                        iconBg ?? ov.secondaryContainer.withValues(alpha: 0.65),
+                    color: iconColor == ov.error
+                        ? (iconBg ?? ov.errorContainer)
+                        : ov.iconChipBg,
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Icon(icon, size: 19, color: iconColor ?? ov.primary),
+                  child: Icon(
+                    icon,
+                    size: 19,
+                    color: iconColor == ov.error ? ov.error : ov.iconChipFg,
+                  ),
                 ),
                 const SizedBox(width: OvSpacing.gutterMd),
                 Expanded(
@@ -699,17 +715,11 @@ class _SettingsExpandablePickerState<T>
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color:
-                          widget.iconBg ??
-                          ov.secondaryContainer.withValues(alpha: 0.65),
+                      color: ov.iconChipBg,
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(
-                      widget.icon,
-                      size: 19,
-                      color: widget.iconColor ?? ov.primary,
-                    ),
+                    child: Icon(widget.icon, size: 19, color: ov.iconChipFg),
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(

@@ -11,41 +11,13 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
 
-/// Shared semantic category badge palette derived strictly from theme tokens.
+/// Category/type icon chips: neutral grey with a white glyph for
+/// every kind (Bùi 2026-12-21), no per-kind hue.
 ({Color bg, Color fg}) ovKindPalette(
   VaultItemKind kind,
   OpenVaultThemeTokens ov,
 ) {
-  return switch (kind) {
-    VaultItemKind.login => (
-      bg: ov.secondaryContainer.withValues(alpha: 0.60),
-      fg: ov.primary,
-    ),
-    VaultItemKind.paymentCard ||
-    VaultItemKind.membershipCard ||
-    VaultItemKind.idCard ||
-    VaultItemKind.identity => (
-      bg: ov.secondaryContainer.withValues(alpha: 0.60),
-      fg: ov.primary,
-    ),
-    VaultItemKind.bankAccount ||
-    VaultItemKind.wifi ||
-    VaultItemKind.passport => (bg: ov.successSoft, fg: ov.success),
-    VaultItemKind.cryptoWallet ||
-    VaultItemKind.secureNote ||
-    VaultItemKind.driverLicense ||
-    VaultItemKind.sshKey => (bg: ov.warningSoft, fg: ov.warning),
-    VaultItemKind.medicalRecord => (
-      bg: ov.errorContainer.withValues(alpha: 0.70),
-      fg: ov.error,
-    ),
-    VaultItemKind.softwareLicense ||
-    VaultItemKind.apiCredential ||
-    VaultItemKind.server => (
-      bg: ov.tertiaryContainer.withValues(alpha: 0.16),
-      fg: ov.tertiary,
-    ),
-  };
+  return (bg: ov.iconChipBg, fg: ov.iconChipFg);
 }
 
 /// 1:1 Stitch Modal Bottom Sheet (`NEW_ITEM_PICKER.html` / `Thêm Mục Mới — Liquid Glass (Light)`).

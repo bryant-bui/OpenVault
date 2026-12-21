@@ -77,6 +77,23 @@ void main() {
     expect(prefs.getString('ov_theme_mode'), 'dark');
   });
 
+  test('decorative icon chips are neutral grey with white glyph', () {
+    for (final preset in OpenVaultAccentPreset.values) {
+      for (final tokens in [
+        OpenVaultThemeTokens.light(accent: preset),
+        OpenVaultThemeTokens.dark(accent: preset),
+      ]) {
+        expect(tokens.iconChipFg, Colors.white);
+        // Grey: near-zero saturation, dark enough for white glyph.
+        expect(
+          HSLColor.fromColor(tokens.iconChipBg).saturation,
+          lessThan(0.15),
+        );
+        expect(tokens.iconChipBg.computeLuminance(), lessThan(0.35));
+      }
+    }
+  });
+
   test('card colours stay solid in dark mode', () {
     // Pale dark-mode tints deepen to a saturated card face, same hue.
     for (final preset in OpenVaultAccentPreset.values) {

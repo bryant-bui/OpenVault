@@ -121,7 +121,6 @@ Future<void> showVaultPlusAddDocumentSheet(
           const SizedBox(height: OvSpacing.gutterMd),
           _AddDocTile(
             icon: Symbols.picture_as_pdf,
-            iconColor: ov.error,
             title: l10n.vaultPlusPDFDocument,
             subtitle: l10n.vaultPlusChoosePDFDocumentsOrRecords,
             onTap: () {
@@ -132,7 +131,6 @@ Future<void> showVaultPlusAddDocumentSheet(
           const SizedBox(height: OvSpacing.gutterSm),
           _AddDocTile(
             icon: Symbols.photo_library,
-            iconColor: ov.primary,
             title: l10n.vaultPlusPhotoFromLibrary,
             subtitle: l10n.vaultPlusPickPhotosFromBuiltInSecure,
             onTap: () {
@@ -143,7 +141,6 @@ Future<void> showVaultPlusAddDocumentSheet(
           const SizedBox(height: OvSpacing.gutterSm),
           _AddDocTile(
             icon: Symbols.photo_camera,
-            iconColor: ov.success,
             title: l10n.vaultPlusCaptureDocument,
             subtitle: l10n.vaultPlusCaptureDirectlyIntoRAMNeverSaved,
             onTap: () {
@@ -154,7 +151,6 @@ Future<void> showVaultPlusAddDocumentSheet(
           const SizedBox(height: OvSpacing.gutterSm),
           _AddDocTile(
             icon: Symbols.sticky_note_2,
-            iconColor: ov.tertiary,
             title: l10n.vaultPlusEncryptedQuickNote,
             subtitle: l10n.vaultPlusWriteAES256GCMEncryptedPrivate,
             onTap: () {
@@ -165,7 +161,6 @@ Future<void> showVaultPlusAddDocumentSheet(
           const SizedBox(height: OvSpacing.gutterSm),
           _AddDocTile(
             icon: Symbols.create_new_folder,
-            iconColor: ov.warning,
             title: l10n.vaultPlusNewFolder,
             subtitle: l10n.vaultPlusGroupDocumentsIntoAnEncryptedFolder,
             onTap: () {
@@ -182,14 +177,12 @@ Future<void> showVaultPlusAddDocumentSheet(
 class _AddDocTile extends StatelessWidget {
   const _AddDocTile({
     required this.icon,
-    required this.iconColor,
     required this.title,
     required this.subtitle,
     required this.onTap,
   });
 
   final IconData icon;
-  final Color iconColor;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
@@ -214,10 +207,10 @@ class _AddDocTile extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: ov.surfaceContainerLowest,
+                  color: ov.iconChipBg,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(icon, color: iconColor, size: 22),
+                child: Icon(icon, color: ov.iconChipFg, size: 22),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
