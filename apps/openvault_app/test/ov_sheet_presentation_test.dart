@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/core/widgets/ov_animations.dart';
+import 'package:openvault_app/core/widgets/ov_icon.dart';
 
 void main() {
   tearDown(() => ovSheetPresentationProgress.value = 0);
@@ -240,10 +241,12 @@ void main() {
     final cardRect = tester.getRect(find.byType(OvSheetInnerCard));
     expect(titleRect.bottom, lessThanOrEqualTo(cardRect.top));
     expect(titleRect.center.dx, closeTo(180, 1));
-    expect(find.byIcon(Icons.light_mode), findsOneWidget);
-    expect(find.byIcon(Icons.dark_mode), findsOneWidget);
+    expect(find.byIcon(Icons.light_mode), findsNWidgets(2));
+    expect(find.byIcon(Icons.dark_mode), findsNWidgets(2));
     expect(find.byType(OvSheetDivider), findsOneWidget);
-    final checkRect = tester.getRect(find.byIcon(Symbols.check));
+    final checkRect = tester.getRect(
+      find.byWidgetPredicate((w) => w is OvIcon && w.icon == Symbols.check),
+    );
     expect(checkRect.right, greaterThan(cardRect.right - 32));
     expect(
       tester.getRect(find.text('Light')).left,
@@ -289,7 +292,9 @@ void main() {
     final divider = tester.widget<Divider>(find.byType(Divider));
     expect(divider.indent, 16);
     expect(divider.color!.a, greaterThan(0.6));
-    final check = find.byIcon(Symbols.check);
+    final check = find.byWidgetPredicate(
+      (w) => w is OvIcon && w.icon == Symbols.check,
+    );
     expect(check, findsOneWidget);
     expect(tester.getRect(check).right, greaterThan(cardRect.right - 32));
     final circle = tester.widget<Container>(

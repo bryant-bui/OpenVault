@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openvault_app/core/widgets/ov_glyph_registry.dart';
 import 'package:openvault_app/core/widgets/ov_icon.dart';
@@ -25,5 +26,23 @@ void main() {
     );
     expect(find.byType(OvIcon), findsOneWidget);
     expect(tester.getSize(find.byType(OvIcon)), const Size(24, 24));
+  });
+  testWidgets('glyph keeps size inside larger tight box', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: OvIcon(Symbols.lock, size: 24),
+          ),
+        ),
+      ),
+    );
+    expect(tester.getSize(find.byType(SvgPicture)), const Size(24, 24));
+    expect(
+      tester.getCenter(find.byType(SvgPicture)),
+      tester.getCenter(find.byType(OvIcon)),
+    );
   });
 }

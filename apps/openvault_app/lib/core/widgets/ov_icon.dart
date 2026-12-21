@@ -79,17 +79,24 @@ class OvIcon extends StatelessWidget {
 
     // Mapped Twotone SVG wins; srcIn tint preserves the glyph's
     // own .34-opacity accent layer (duotone) in the icon colour.
+    // Align(sizeFactor 1) stops the SVG filling larger tight parent
+    // boxes (buttons/orbs); glyph stays exactly at resolvedSize.
     final twotoneAsset = icon == null ? null : twotoneIconAssets[icon];
     if (twotoneAsset != null && resolvedFill < 1) {
       return Semantics(
         label: semanticLabel,
-        child: SvgPicture.asset(
-          twotoneAsset,
-          width: resolvedSize,
-          height: resolvedSize,
-          colorFilter: ColorFilter.mode(
-            resolvedColor ?? Colors.black,
-            BlendMode.srcIn,
+        child: Align(
+          alignment: Alignment.center,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: SvgPicture.asset(
+            twotoneAsset,
+            width: resolvedSize,
+            height: resolvedSize,
+            colorFilter: ColorFilter.mode(
+              resolvedColor ?? Colors.black,
+              BlendMode.srcIn,
+            ),
           ),
         ),
       );
@@ -100,14 +107,19 @@ class OvIcon extends StatelessWidget {
       final dark = Theme.of(context).brightness == Brightness.dark;
       return Semantics(
         label: semanticLabel,
-        child: SizedBox(
-          width: resolvedSize,
-          height: resolvedSize,
-          child: CustomPaint(
-            painter: OvTwotoneGlyphPainter(
-              glyph: mapped,
-              color: resolvedColor ?? Colors.black,
-              accentAlpha: dark ? 0.38 : 0.28,
+        child: Align(
+          alignment: Alignment.center,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: SizedBox(
+            width: resolvedSize,
+            height: resolvedSize,
+            child: CustomPaint(
+              painter: OvTwotoneGlyphPainter(
+                glyph: mapped,
+                color: resolvedColor ?? Colors.black,
+                accentAlpha: dark ? 0.38 : 0.28,
+              ),
             ),
           ),
         ),
