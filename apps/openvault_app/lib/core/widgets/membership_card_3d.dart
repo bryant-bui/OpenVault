@@ -83,7 +83,8 @@ class _MembershipCard3DState extends State<MembershipCard3D>
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final baseColor = widget.card.brandColor ?? ov.primaryContainer;
+    final rawBase = widget.card.brandColor ?? ov.primaryContainer;
+    final baseColor = ov.isDark ? solidCardColor(rawBase) : rawBase;
 
     return GestureDetector(
       onTap: _toggleFlip,

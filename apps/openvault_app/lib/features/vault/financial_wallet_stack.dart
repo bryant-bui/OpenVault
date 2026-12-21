@@ -435,7 +435,7 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
   }
 
   // Long-press (320ms) reorder, Stitch-style: the card lifts
-  // (scale 1.03 + shadow), follows the finger with offsetY clamped
+  // (scale 1.03), follows the finger with offsetY clamped
   // to ±42 from its slot, and swaps with a neighbour when its
   // anchor (expanded: centre, collapsed: top + 26) crosses theirs.
   void _reorderPointerDown(int index, String id, PointerDownEvent event) {
@@ -550,7 +550,6 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
     final items = _orderedItems(widget.items);
     if (items.isEmpty) return const SizedBox.shrink();
     final expanded = _expanded || items.length == 1;
-    final vi = context.l10n.localeName.startsWith('vi');
 
     return _VerticalSwipeRegion(
       enabled: _dragId == null,
@@ -687,21 +686,6 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
                     ],
                   ),
                 ),
-                if (items.length > 1) ...[
-                  const SizedBox(height: OvSpacing.gutterMd),
-                  Text(
-                    expanded
-                        ? (vi
-                              ? 'Chạm để lật thẻ · Vuốt lên để thu gọn · Nhấn giữ để sắp xếp'
-                              : 'Tap to flip · Swipe up to collapse · Long-press to reorder')
-                        : (vi
-                              ? 'Vuốt xuống mở rộng · Vuốt ngang xoá thẻ · Giữ để sắp xếp'
-                              : 'Swipe down to expand · Swipe sideways to delete · Hold to reorder'),
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: context.ov.onSurfaceVariant),
-                  ),
-                ],
               ],
             ),
           );
@@ -760,21 +744,6 @@ class _FinancialWalletStackState extends ConsumerState<FinancialWalletStack> {
         onCopy: (val, lbl) => _copyValue(context, val, lbl),
       ),
     );
-    if (dragging) {
-      card = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(OvRadius.xl),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.28),
-              blurRadius: 28,
-              offset: const Offset(0, 14),
-            ),
-          ],
-        ),
-        child: card,
-      );
-    }
     return AnimatedContainer(
       duration: dragging ? Duration.zero : const Duration(milliseconds: 420),
       curve: const Cubic(0.22, 1, 0.36, 1),
@@ -1216,15 +1185,18 @@ Color? _customCardColor(
     customization.color ??
     _parseHexColor(item.fieldValue('_ov_card_brand_color'));
 
-({List<Color> colors, Color shadow}) _cardGradient(
+List<Color> _cardGradient(
   String itemId,
   OpenVaultThemeTokens ov, {
   Color? customColor,
 }) {
-  // Stitch applyCardTheme: base is darkened first when light, then
-  // deep = base*0.62, mid = base*0.84, face = deep→mid→base.
-  // No pale container colour and no lightness lift, so rear cards
-  // keep saturated colour instead of a milky wash.
+  // Stitch applyCardTheme: deep = base*0.62, mid = base*0.84,
+  // face = deep->mid->base. Default bases are the card's original
+  // solid colours in both themes: Dark Mode's primary/secondary
+  // are pale text tints, so they must never become a card face
+  // (that washed the front card out to grey/lavender). royalBlue
+  // is the saturated accent in both themes; the deep accent is
+  // primary in Light and secondaryContainer in Dark.
   Color shade(Color color, double factor) => Color.fromARGB(
     255,
     (color.r * 255 * factor).round().clamp(0, 255),
@@ -1235,13 +1207,14 @@ Color? _customCardColor(
   final rawBase =
       customColor ??
       switch (stableWalletColorIndex(itemId)) {
-        0 => ov.primaryContainer,
-        1 => ov.secondary,
         2 => ov.tertiaryContainer,
-        _ => ov.primary,
+        3 => ov.isDark ? ov.secondaryContainer : ov.primary,
+        _ => ov.royalBlue,
       };
-  final base = relLum(rawBase) > 0.34 ? shade(rawBase, 0.78) : rawBase;
-  return (colors: [shade(base, 0.62), shade(base, 0.84), base], shadow: base);
+  final base = ov.isDark
+      ? solidCardColor(rawBase)
+      : (relLum(rawBase) > 0.34 ? shade(rawBase, 0.78) : rawBase);
+  return [shade(base, 0.62), shade(base, 0.84), base];
 }
 
 String _initials(String name) {
@@ -1298,7 +1271,7 @@ class _WalletCardFront extends StatelessWidget {
     // face, custom image/icon replaces the initials tile. Untouched
     // items parse empty and render exactly as before.
     final customization = ItemAvatarCustomization.parse(item.ovIcon);
-    final palette = _cardGradient(
+    final paletteColors = _cardGradient(
       item.id,
       ov,
       customColor: _customCardColor(item, customization),
@@ -1397,256 +1370,201 @@ class _WalletCardFront extends StatelessWidget {
       }(),
     };
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-        boxShadow: [
-          BoxShadow(
-            color: palette.shadow.withValues(alpha: 0.35),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(OvRadius.xl),
+      child: Container(
+        decoration: BoxDecoration(
+          // CSS linear-gradient(155deg, deep, mid, base): the
+          // direction vector is (sin155°, -cos155°) in screen
+          // space, so begin/end sit opposite across the centre.
+          gradient: LinearGradient(
+            begin: const Alignment(-0.42, -0.91),
+            end: const Alignment(0.42, 0.91),
+            colors: paletteColors,
+            stops: const [0, 0.55, 1],
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(OvRadius.xl),
-        child: Container(
-          decoration: BoxDecoration(
-            // CSS linear-gradient(155deg, deep, mid, base): the
-            // direction vector is (sin155°, -cos155°) in screen
-            // space, so begin/end sit opposite across the centre.
-            gradient: LinearGradient(
-              begin: const Alignment(-0.42, -0.91),
-              end: const Alignment(0.42, 0.91),
-              colors: palette.colors,
-              stops: const [0, 0.55, 1],
-            ),
-            borderRadius: BorderRadius.circular(OvRadius.xl),
-            border: Border.all(
-              color: ov.onPrimary.withValues(alpha: 0.14),
-              width: 1.0,
-            ),
-          ),
-          child: Stack(
-            children: [
-              // Gloss: Stitch 125deg highlight, barely visible;
-              // stronger white washed the face pale on device.
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: const Alignment(-0.82, -0.57),
-                      end: const Alignment(0.82, 0.57),
-                      colors: [
-                        ov.onPrimary.withValues(alpha: 0.06),
-                        ov.onPrimary.withValues(alpha: 0.02),
-                        Colors.transparent,
-                        Colors.black.withValues(alpha: 0.10),
-                      ],
-                      stops: const [0, 0.34, 0.58, 1],
-                    ),
-                  ),
-                ),
-              ),
-              // Edge highlight along the top rim.
-              Positioned(
-                left: 16,
-                right: 16,
-                top: 0,
-                height: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        ov.onPrimary.withValues(alpha: 0.0),
-                        ov.onPrimary.withValues(alpha: 0.55),
-                        ov.onPrimary.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              CustomPaint(
-                painter: _CardRingsPainter(color: ov.onPrimary),
-                child: Padding(
-                  padding: const EdgeInsets.all(OvSpacing.gutterLg),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          if (hasCustomImage)
-                            ClipRRect(
+          borderRadius: BorderRadius.circular(OvRadius.xl),
+        ),
+        child: Stack(
+          children: [
+            CustomPaint(
+              painter: _CardRingsPainter(color: ov.onPrimary),
+              child: Padding(
+                padding: const EdgeInsets.all(OvSpacing.gutterLg),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        if (hasCustomImage)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(OvRadius.md),
+                            child: BrandAvatar(
+                              title: item.name,
+                              customIconBase64: item.ovIcon,
+                              fallbackIcon: item.kind.icon,
+                              preferKindIcon: true,
+                              size: 40,
+                            ),
+                          )
+                        else
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: ov.surfaceBright.withValues(alpha: 0.20),
                               borderRadius: BorderRadius.circular(OvRadius.md),
-                              child: BrandAvatar(
-                                title: item.name,
-                                customIconBase64: item.ovIcon,
-                                fallbackIcon: item.kind.icon,
-                                preferKindIcon: true,
-                                size: 40,
-                              ),
-                            )
-                          else
-                            Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: ov.surfaceBright.withValues(alpha: 0.20),
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.md,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: customIcon != null
-                                  ? Icon(
-                                      customIcon,
-                                      size: 20,
+                            ),
+                            alignment: Alignment.center,
+                            child: customIcon != null
+                                ? Icon(
+                                    customIcon,
+                                    size: 20,
+                                    color: ov.onPrimary,
+                                  )
+                                : isCrypto
+                                ? Icon(
+                                    Symbols.account_balance_wallet,
+                                    size: 20,
+                                    color: ov.onPrimary,
+                                  )
+                                : Text(
+                                    _initials(item.name),
+                                    style: textTheme.labelLarge?.copyWith(
+                                      fontFamily:
+                                          OpenVaultTheme.displayFontFamily,
                                       color: ov.onPrimary,
-                                    )
-                                  : isCrypto
-                                  ? Icon(
-                                      Symbols.account_balance_wallet,
-                                      size: 20,
-                                      color: ov.onPrimary,
-                                    )
-                                  : Text(
-                                      _initials(item.name),
-                                      style: textTheme.labelLarge?.copyWith(
-                                        fontFamily:
-                                            OpenVaultTheme.displayFontFamily,
-                                        color: ov.onPrimary,
-                                      ),
                                     ),
+                                  ),
+                          ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.titleMedium?.copyWith(
+                                  color: ov.onPrimary,
+                                ),
+                              ),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: ov.onPrimary.withValues(alpha: 0.90),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        InkWell(
+                          onTap: isCrypto
+                              ? (copyTarget.isEmpty
+                                    ? null
+                                    : () => onCopy(copyTarget, item.name))
+                              : onToggleReveal,
+                          borderRadius: BorderRadius.circular(OvRadius.full),
+                          child: Container(
+                            width: 36,
+                            height: 36,
+                            decoration: BoxDecoration(
+                              color: isCrypto
+                                  ? ov.surfaceBright
+                                  : ov.surfaceBright.withValues(alpha: 0.20),
+                              shape: BoxShape.circle,
                             ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  item.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.titleMedium?.copyWith(
-                                    color: ov.onPrimary,
-                                  ),
-                                ),
-                                Text(
-                                  subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: ov.onPrimary.withValues(alpha: 0.90),
-                                  ),
-                                ),
-                              ],
+                            alignment: Alignment.center,
+                            child: Icon(
+                              isCrypto
+                                  ? Symbols.content_copy
+                                  : (revealed
+                                        ? Symbols.visibility_off
+                                        : Symbols.visibility),
+                              size: 18,
+                              color: isCrypto ? ov.onSurface : ov.onPrimary,
                             ),
                           ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          InkWell(
-                            onTap: isCrypto
-                                ? (copyTarget.isEmpty
-                                      ? null
-                                      : () => onCopy(copyTarget, item.name))
-                                : onToggleReveal,
-                            borderRadius: BorderRadius.circular(OvRadius.full),
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: isCrypto
-                                    ? ov.surfaceBright
-                                    : ov.surfaceBright.withValues(alpha: 0.20),
-                                shape: BoxShape.circle,
-                              ),
-                              alignment: Alignment.center,
-                              child: Icon(
-                                isCrypto
-                                    ? Symbols.content_copy
-                                    : (revealed
-                                          ? Symbols.visibility_off
-                                          : Symbols.visibility),
-                                size: 18,
-                                color: isCrypto ? ov.onSurface : ov.onPrimary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  leftLabel,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: ov.onPrimary.withValues(alpha: 0.88),
-                                  ),
-                                ),
-                                Text(
-                                  leftValue,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: OpenVaultTheme.monoStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    color: ov.onPrimary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: OvSpacing.gutterSm),
-                          if (isCrypto)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterSm,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: ov.surfaceBright,
-                                borderRadius: BorderRadius.circular(
-                                  OvRadius.full,
-                                ),
-                              ),
-                              child: Text(
-                                rightValue,
+                        ),
+                      ],
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                leftLabel,
                                 style: textTheme.labelSmall?.copyWith(
-                                  color: ov.onSurface,
+                                  color: ov.onPrimary.withValues(alpha: 0.88),
                                 ),
                               ),
-                            )
-                          else
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  rightLabel,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: ov.onPrimary.withValues(alpha: 0.88),
-                                  ),
+                              Text(
+                                leftValue,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: OpenVaultTheme.monoStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: ov.onPrimary,
                                 ),
-                                Text(
-                                  rightValue,
-                                  style: OpenVaultTheme.monoStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: ov.onPrimary,
-                                  ),
-                                ),
-                              ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: OvSpacing.gutterSm),
+                        if (isCrypto)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: OvSpacing.gutterSm,
+                              vertical: 3,
                             ),
-                        ],
-                      ),
-                    ],
-                  ),
+                            decoration: BoxDecoration(
+                              color: ov.surfaceBright,
+                              borderRadius: BorderRadius.circular(
+                                OvRadius.full,
+                              ),
+                            ),
+                            child: Text(
+                              rightValue,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: ov.onSurface,
+                              ),
+                            ),
+                          )
+                        else
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                rightLabel,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: ov.onPrimary.withValues(alpha: 0.88),
+                                ),
+                              ),
+                              Text(
+                                rightValue,
+                                style: OpenVaultTheme.monoStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: ov.onPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

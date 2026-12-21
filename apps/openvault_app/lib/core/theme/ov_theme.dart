@@ -255,6 +255,30 @@ extension OvAccentSurfaceTokens on OpenVaultThemeTokens {
         ];
 }
 
+/// Card faces keep their own solid colour in Dark Mode. Pale tints
+/// (meant as text/container colours on dark surfaces) are deepened
+/// in place — same hue, capped lightness, saturation restored — so
+/// a card never washes out to grey/lavender and white text stays
+/// readable. Already-deep colours pass through unchanged.
+Color solidCardColor(Color color) {
+  var hsl = HSLColor.fromColor(color);
+  if (hsl.lightness > 0.46) {
+    hsl = hsl
+        .withLightness(0.46)
+        .withSaturation(
+          hsl.saturation < 0.08
+              ? hsl.saturation
+              : hsl.saturation.clamp(0.45, 1.0),
+        );
+  }
+  // Bright hues (yellow/amber) stay luminous even at capped
+  // lightness; deepen further until white text reads clearly.
+  while (hsl.toColor().computeLuminance() > 0.30 && hsl.lightness > 0.18) {
+    hsl = hsl.withLightness(hsl.lightness - 0.04);
+  }
+  return hsl.toColor();
+}
+
 abstract final class OpenVaultTheme {
   static const String displayFontFamily = 'Be Vietnam Pro';
   static const String sansFontFamily = 'Be Vietnam Pro';

@@ -76,4 +76,26 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('ov_theme_mode'), 'dark');
   });
+
+  test('card colours stay solid in dark mode', () {
+    // Pale dark-mode tints deepen to a saturated card face, same hue.
+    for (final preset in OpenVaultAccentPreset.values) {
+      final solid = solidCardColor(preset.onContainer);
+      expect(solid.computeLuminance(), lessThan(0.35));
+      expect(
+        (HSLColor.fromColor(solid).hue -
+                HSLColor.fromColor(preset.onContainer).hue)
+            .abs(),
+        lessThan(2),
+      );
+    }
+    // Already-deep card colours are untouched.
+    const green = Color(0xFF007A3D);
+    expect(solidCardColor(green), green);
+    // Pale grey still darkens enough for white text.
+    expect(
+      solidCardColor(const Color(0xFFC9CCD4)).computeLuminance(),
+      lessThan(0.35),
+    );
+  });
 }
