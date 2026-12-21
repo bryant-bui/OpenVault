@@ -25,10 +25,12 @@ enum MainTab {
   };
 }
 
-/// Exact Figma 11:3093 + Semantic/Light tokens for the floating pill nav.
+/// Exact Figma 11:3093 + Semantic/Light tokens for the floating pill nav
+/// (modest clarity lift on Dark glass 18% and Light glass 18% while preserving
+/// Dark slate depth and clear Light readability).
 abstract final class _NavGlassColors {
   static Color glassTint(bool dark) =>
-      dark ? const Color(0x4020242F) : const Color(0x73FFFFFF);
+      dark ? const Color(0x2E20242F) : const Color(0x2EFFFFFF);
 
   static Color glassBorder(bool dark) =>
       dark ? const Color(0x1AFFFFFF) : const Color(0x1420242F);
@@ -50,19 +52,26 @@ abstract final class _NavGlassColors {
 }
 
 /// Compose `spring(dampingRatio, stiffness)` equivalent: mass 1,
-/// damping = ratio * 2 * sqrt(stiffness).
+/// damping = ratio * 2 * sqrt(stiffness). Supports handing off live
+/// mid-flight position/velocity across sibling tab GoRoutes.
 class _LegacySpringValue extends StatefulWidget {
   const _LegacySpringValue({
     required this.target,
     required this.dampingRatio,
     required this.stiffness,
     required this.builder,
+    this.initialValue,
+    this.initialVelocity = 0.0,
+    this.onTick,
   });
 
   final double target;
   final double dampingRatio;
   final double stiffness;
   final Widget Function(BuildContext context, double value) builder;
+  final double? initialValue;
+  final double initialVelocity;
+  final void Function(double value, double velocity)? onTick;
 
   @override
   State<_LegacySpringValue> createState() => _LegacySpringValueState();
@@ -72,10 +81,11 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController.unbounded(
     vsync: this,
-    value: widget.target,
+    value: widget.initialValue ?? widget.target,
   );
+  bool _startedInitial = false;
 
-  void _animate() {
+  void _animate({double? velocity}) {
     final simulation = SpringSimulation(
       SpringDescription(
         mass: 1,
@@ -84,9 +94,34 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
       ),
       _controller.value,
       widget.target,
-      _controller.velocity,
+      velocity ?? _controller.velocity,
     );
     _controller.animateWith(simulation);
+  }
+
+  void _handleTick() {
+    widget.onTick?.call(_controller.value, _controller.velocity);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_handleTick);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_startedInitial) return;
+    _startedInitial = true;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = widget.target;
+      return;
+    }
+    if ((_controller.value - widget.target).abs() > 0.001 ||
+        widget.initialVelocity.abs() > 0.01) {
+      _animate(velocity: widget.initialVelocity);
+    }
   }
 
   @override
@@ -105,6 +140,7 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
 
   @override
   void dispose() {
+    _controller.removeListener(_handleTick);
     _controller.dispose();
     super.dispose();
   }
@@ -118,6 +154,46 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
       animation: _controller,
       builder: (context, _) => widget.builder(context, _controller.value),
     );
+  }
+}
+
+/// Carries the active pill's live position & velocity across sibling tab
+/// GoRoute transitions so tapping a tab slides elastically from the exact
+/// current position (interruptible mid-flight) instead of snapping.
+class _NavMotionHandoff {
+  static MainTab? sourceTab;
+  static double? pillLeft;
+  static double pillLeftVel = 0.0;
+  static double? pillWidth;
+  static double pillWidthVel = 0.0;
+  static double? innerWidth;
+  static DateTime? updatedAt;
+
+  static void record({
+    required MainTab tab,
+    required double left,
+    required double leftVel,
+    required double width,
+    required double widthVel,
+    required double innerW,
+  }) {
+    sourceTab = tab;
+    pillLeft = left;
+    pillLeftVel = leftVel;
+    pillWidth = width;
+    pillWidthVel = widthVel;
+    innerWidth = innerW;
+    updatedAt = DateTime.now();
+  }
+
+  static void reset() {
+    sourceTab = null;
+    pillLeft = null;
+    pillLeftVel = 0.0;
+    pillWidth = null;
+    pillWidthVel = 0.0;
+    innerWidth = null;
+    updatedAt = null;
   }
 }
 
@@ -187,7 +263,7 @@ class _FallbackNavGlassPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
         ..color = isActiveLens && !isDark
-            ? const Color(0x2E20242F)
+            ? const Color(0x1F20242F)
             : _NavGlassColors.glassBorder(isDark),
     );
 
@@ -251,6 +327,7 @@ class OpenVaultFloatingPillNavBar extends StatefulWidget {
     required this.onNewItem,
     this.showAddButton = true,
     this.addButtonOnLeft = false,
+    this.externalSwipeProgress,
   });
 
   final MainTab selectedTab;
@@ -259,9 +336,17 @@ class OpenVaultFloatingPillNavBar extends StatefulWidget {
   final bool showAddButton;
   final bool addButtonOnLeft;
 
+  /// Continuous fractional tab index (`0.0..2.0`, with slight rubber-band
+  /// overscroll at ends) driven by mid-screen horizontal swipe in
+  /// `AdaptiveScaffold`. Null when no body swipe is active.
+  final double? externalSwipeProgress;
+
   static Future<ui.FragmentProgram>? _programFuture;
   static Future<ui.FragmentProgram> _loadProgram() => _programFuture ??=
       ui.FragmentProgram.fromAsset('shaders/liquid_glass_nav.frag');
+
+  @visibleForTesting
+  static void resetMotionHandoffForTest() => _NavMotionHandoff.reset();
 
   @override
   State<OpenVaultFloatingPillNavBar> createState() =>
@@ -275,9 +360,10 @@ class _OpenVaultFloatingPillNavBarState
   static const bool _enableFooterProgressiveBlur = false;
 
   /// Hardware separable Gaussian blur applied BEFORE refraction (matching
-  /// legacy LiquidGlass.kt), band-limiting thin 1px strokes/text so curved
-  /// refraction stays silky smooth with 1-3 shader taps and zero milkiness.
-  static const double _preBlurSigmaDp = 2.2;
+  /// legacy LiquidGlass.kt): modest clarity lift in both Dark (1.75dp) and
+  /// Light (1.35dp) while still band-limiting thin 1px edges cleanly.
+  static const double _darkPreBlurSigmaDp = 1.75;
+  static const double _lightPreBlurSigmaDp = 1.35;
 
   final GlobalKey _stripKey = GlobalKey();
   Offset? _measuredStripOrigin;
@@ -286,7 +372,22 @@ class _OpenVaultFloatingPillNavBarState
   bool _isDragging = false;
   double _dragFingerX = 0.0;
   late MainTab _hoveredTab;
+  MainTab? _pendingTapTab;
   bool _isPressingAdd = false;
+
+  // Captured once on mount if arriving from another tab's GoRoute.
+  bool _checkedHandoff = false;
+  double? _handoffLeft;
+  double _handoffLeftVel = 0.0;
+  double? _handoffWidth;
+  double _handoffWidthVel = 0.0;
+  bool _arrivedFromOtherTab = false;
+
+  // Live spring values for immediate interruptible handoff on rapid taps.
+  double _livePillLeft = 0.0;
+  double _livePillLeftVel = 0.0;
+  double _livePillWidth = 0.0;
+  double _livePillWidthVel = 0.0;
 
   @override
   void initState() {
@@ -307,6 +408,7 @@ class _OpenVaultFloatingPillNavBarState
     super.didUpdateWidget(oldWidget);
     if (!_isDragging && oldWidget.selectedTab != widget.selectedTab) {
       _hoveredTab = widget.selectedTab;
+      _pendingTapTab = null;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncStripOrigin());
   }
@@ -432,25 +534,86 @@ class _OpenVaultFloatingPillNavBarState
     final innerH = math.max(0.0, pillHeight - padV * 2);
 
     final tabs = MainTab.values;
-    final activeTab = _isDragging ? _hoveredTab : widget.selectedTab;
+    final extProgress = widget.externalSwipeProgress;
+    final isExternalSwiping = !_isDragging && extProgress != null;
+    final activeTab = _isDragging
+        ? _hoveredTab
+        : (isExternalSwiping
+              ? tabs[extProgress.round().clamp(0, tabs.length - 1)]
+              : (_pendingTapTab ?? widget.selectedTab));
     final activeIndex = tabs.indexOf(activeTab);
-    final targetActiveW = innerW > 0
+
+    double slotWidthFor(MainTab t) => innerW > 0
         ? _activeSlotWidth(
             context: context,
-            label: activeTab.label(l10n),
+            label: t.label(l10n),
             isNarrow: isNarrow,
             innerWidth: innerW,
           )
         : 0.0;
-    final restingLeft =
-        activeIndex * math.max(0.0, innerW - targetActiveW) / 2.0;
-    final targetLeft = innerW > 0
+    double restingLeftFor(int idx, double w) =>
+        idx * math.max(0.0, innerW - w) / 2.0;
+
+    double targetActiveW = slotWidthFor(activeTab);
+    double targetLeft = innerW > 0
         ? (_isDragging
               ? (_dragFingerX - targetActiveW * 0.5)
                     .clamp(0.0, math.max(0.0, innerW - targetActiveW))
                     .toDouble()
-              : restingLeft)
+              : restingLeftFor(activeIndex, targetActiveW))
         : 0.0;
+    double externalStretch = 0.0;
+    if (isExternalSwiping && innerW > 0) {
+      final maxIdx = (tabs.length - 1).toDouble();
+      final clamped = extProgress.clamp(0.0, maxIdx).toDouble();
+      final lo = clamped.floor();
+      final hi = clamped.ceil();
+      final frac = clamped - lo;
+      final wLo = slotWidthFor(tabs[lo]);
+      final wHi = slotWidthFor(tabs[hi]);
+      final lLo = restingLeftFor(lo, wLo);
+      final lHi = restingLeftFor(hi, wHi);
+      final overscroll = extProgress - clamped;
+      targetActiveW = wLo + (wHi - wLo) * frac;
+      targetLeft = (lLo + (lHi - lLo) * frac + overscroll * 18.0)
+          .clamp(0.0, math.max(0.0, innerW - targetActiveW))
+          .toDouble();
+      final distFromBase =
+          (extProgress - tabs.indexOf(widget.selectedTab)).abs();
+      externalStretch = (distFromBase * 0.10).clamp(0.0, 0.10);
+    }
+
+    // On first build of an incoming tab route, pick up the outgoing bar's
+    // live pill position & velocity so tap switches glide elastically instead
+    // of snapping (disabled immediately under reduced motion).
+    if (!_checkedHandoff && innerW > 0) {
+      _checkedHandoff = true;
+      final reduceMotion = MediaQuery.disableAnimationsOf(context);
+      final updatedAt = _NavMotionHandoff.updatedAt;
+      final fresh =
+          updatedAt != null &&
+          DateTime.now().difference(updatedAt).inMilliseconds < 400;
+      final sameWidth =
+          _NavMotionHandoff.innerWidth != null &&
+          (_NavMotionHandoff.innerWidth! - innerW).abs() < 4.0;
+      if (!reduceMotion &&
+          fresh &&
+          sameWidth &&
+          _NavMotionHandoff.sourceTab != widget.selectedTab &&
+          _NavMotionHandoff.pillLeft != null &&
+          _NavMotionHandoff.pillWidth != null) {
+        _handoffLeft = _NavMotionHandoff.pillLeft!.clamp(
+          0.0,
+          math.max(0.0, innerW - targetActiveW),
+        );
+        _handoffLeftVel = _NavMotionHandoff.pillLeftVel;
+        _handoffWidth = _NavMotionHandoff.pillWidth!;
+        _handoffWidthVel = _NavMotionHandoff.pillWidthVel;
+        _arrivedFromOtherTab = true;
+      }
+      _livePillLeft = _handoffLeft ?? targetLeft;
+      _livePillWidth = _handoffWidth ?? targetActiveW;
+    }
 
     final outerLeft = widget.showAddButton
         ? (widget.addButtonOnLeft ? rowLeft + rowMaxW - pillW : rowLeft)
@@ -473,14 +636,38 @@ class _OpenVaultFloatingPillNavBarState
       height: stripH,
       child: _LegacySpringValue(
         target: targetLeft,
-        dampingRatio: _isDragging ? 0.88 : 0.72,
-        stiffness: _isDragging ? 10000 : 400,
+        initialValue: _handoffLeft,
+        initialVelocity: _handoffLeftVel,
+        dampingRatio: (_isDragging || isExternalSwiping) ? 0.88 : 0.68,
+        stiffness: _isDragging
+            ? 10000
+            : (isExternalSwiping ? 4500 : 420),
+        onTick: (v, vel) {
+          _livePillLeft = v;
+          _livePillLeftVel = vel;
+          if (_pendingTapTab == null) {
+            _NavMotionHandoff.record(
+              tab: widget.selectedTab,
+              left: v,
+              leftVel: vel,
+              width: _livePillWidth,
+              widthVel: _livePillWidthVel,
+              innerW: innerW,
+            );
+          }
+        },
         builder: (context, pillLeft) => _LegacySpringValue(
           target: targetActiveW,
-          dampingRatio: 0.78,
-          stiffness: 400,
+          initialValue: _handoffWidth,
+          initialVelocity: _handoffWidthVel,
+          dampingRatio: isExternalSwiping ? 0.88 : 0.74,
+          stiffness: isExternalSwiping ? 4500 : 420,
+          onTick: (v, vel) {
+            _livePillWidth = v;
+            _livePillWidthVel = vel;
+          },
           builder: (context, pillWidth) => _LegacySpringValue(
-            target: _isDragging ? 1.0 : 0.0,
+            target: (_isDragging || isExternalSwiping) ? 1.0 : 0.0,
             dampingRatio: 0.65,
             stiffness: 1500,
             builder: (context, dragT) => _LegacySpringValue(
@@ -489,9 +676,12 @@ class _OpenVaultFloatingPillNavBarState
               stiffness: 1500,
               builder: (context, addScale) {
                 final travel = (targetLeft - pillLeft).abs();
-                final stretch = (travel / 140.0).clamp(0.0, 0.10);
+                final stretch = math.max(
+                  (travel / 120.0).clamp(0.0, 0.12),
+                  externalStretch,
+                );
                 final sx = 1.0 + stretch + 0.03 * dragT;
-                final sy = 1.0 - stretch * 0.5 - 0.03 * dragT;
+                final sy = 1.0 - stretch * 0.45 - 0.03 * dragT;
                 final stretchedW = math.min(pillWidth * sx, innerW + padH);
                 final stretchedH = math.max(1.0, innerH * sy);
                 final rawCx = outerRect.left + padH + pillLeft + pillWidth * 0.5;
@@ -553,6 +743,14 @@ class _OpenVaultFloatingPillNavBarState
                       onHorizontalDragEnd: (_) {
                         if (!_isDragging) return;
                         final committed = _hoveredTab;
+                        _NavMotionHandoff.record(
+                          tab: widget.selectedTab,
+                          left: _livePillLeft,
+                          leftVel: _livePillLeftVel,
+                          width: _livePillWidth,
+                          widthVel: _livePillWidthVel,
+                          innerW: innerW,
+                        );
                         setState(() => _isDragging = false);
                         if (committed != widget.selectedTab) {
                           widget.onSelect(committed);
@@ -709,14 +907,17 @@ class _OpenVaultFloatingPillNavBarState
       );
     }
 
+    final preBlurSigma = ov.isDark
+        ? _darkPreBlurSigmaDp
+        : _lightPreBlurSigmaDp;
     final layers = Stack(
       fit: StackFit.expand,
       children: [
         // Stage 1: hardware separable Gaussian pre-blur inside pills only.
         BackdropFilter(
           filter: ui.ImageFilter.blur(
-            sigmaX: _preBlurSigmaDp,
-            sigmaY: _preBlurSigmaDp,
+            sigmaX: preBlurSigma,
+            sigmaY: preBlurSigma,
             tileMode: TileMode.clamp,
           ),
           child: const SizedBox.expand(),
@@ -853,6 +1054,17 @@ class _OpenVaultFloatingPillNavBarState
         onTap: () {
           if (tab != widget.selectedTab) {
             ovHapticSelection();
+            // Snapshot live pill kinematics before GoRoute swaps tab pages so
+            // the incoming bar slides elastically from the exact current pos.
+            _NavMotionHandoff.record(
+              tab: widget.selectedTab,
+              left: _livePillLeft,
+              leftVel: _livePillLeftVel,
+              width: _livePillWidth,
+              widthVel: _livePillWidthVel,
+              innerW: innerWidth,
+            );
+            setState(() => _pendingTapTab = tab);
             widget.onSelect(tab);
           }
         },
@@ -865,6 +1077,7 @@ class _OpenVaultFloatingPillNavBarState
             children: [
               _LegacySpringValue(
                 target: active ? 1.0 : 0.0,
+                initialValue: (_arrivedFromOtherTab && active) ? 0.0 : null,
                 dampingRatio: 0.52,
                 stiffness: 1500,
                 builder: (context, iconT) => Transform.scale(
@@ -886,6 +1099,7 @@ class _OpenVaultFloatingPillNavBarState
               ),
               _LegacySpringValue(
                 target: active ? 1.0 : 0.0,
+                initialValue: (_arrivedFromOtherTab && active) ? 0.0 : null,
                 dampingRatio: active ? 0.75 : 0.85,
                 stiffness: active ? 400 : 1500,
                 builder: (context, labelT) => ClipRect(

@@ -136,8 +136,11 @@ vec3 shadeGlass(
   // Smooth hairline border token (Dark white@10%, Light #20242F@8%).
   float borderMask =
       smoothstep(0.0, 0.45 * pr, edgeDist) *
-      smoothstep(1.45 * pr, 0.30 * pr, edgeDist);
-  glass = mix(glass, u_borderColor.rgb, borderMask * clamp(u_borderColor.a * borderBoost, 0.0, 0.34));
+      smoothstep(mix(1.35, 1.45, u_isDark) * pr, 0.30 * pr, edgeDist);
+  vec3 borderCol = u_isDark > 0.5
+      ? u_borderColor.rgb
+      : mix(u_borderColor.rgb, u_accentColor.rgb, clamp((borderBoost - 1.2) * 0.6, 0.0, 0.25));
+  glass = mix(glass, borderCol, borderMask * clamp(u_borderColor.a * borderBoost, 0.0, 0.22));
 
   return clamp(glass + rimCol + bevelCol, 0.0, 1.0);
 }
@@ -169,13 +172,13 @@ void main() {
     float dActive = activeRect.z > 0.5 ? sdCapsule(fc, activeRect) : 1e5;
     if (dActive < 0.85 && dOuter < 0.85) {
       // Clear elastic active glass lens:
-      // - Dark Mode: preserved clear crystal sheen (white@8%)
-      // - Light Mode: clearly distinguishable clear accent-tinted glass
-      //   (not milky) + crisp sculpted border.
-      vec3 lightLensRgb = mix(vec3(1.0), u_accentColor.rgb, 0.16);
+      // - Dark Mode: crystal-clear sheen (white@6%, modest clarity lift)
+      // - Light Mode: clear accent-tinted glass (22% alpha, no shadow halo)
+      //   with clean hairline rim so the active tab reads crisply over white.
+      vec3 lightLensRgb = mix(vec3(0.98, 0.99, 1.0), u_accentColor.rgb, 0.16);
       vec4 activeTint = u_isDark > 0.5
-          ? vec4(1.0, 1.0, 1.0, 0.08)
-          : vec4(lightLensRgb, 0.34);
+          ? vec4(1.0, 1.0, 1.0, 0.06)
+          : vec4(lightLensRgb, 0.22);
       float stretchBoost = clamp(u_dragStretch, 0.0, 1.0);
       vec3 lensCol = shadeGlass(
         fc,
@@ -185,16 +188,16 @@ void main() {
         (20.0 + 2.0 * stretchBoost) * pr,
         (19.0 + 3.0 * stretchBoost) * pr,
         (3.0 + 0.6 * stretchBoost) * pr,
-        mix(1.22, 1.12, u_isDark),
-        mix(2.6, 1.4, u_isDark),
-        mix(1.30, 1.0, u_isDark),
+        mix(1.02, 1.12, u_isDark),
+        mix(1.45, 1.4, u_isDark),
+        mix(1.10, 1.0, u_isDark),
         pr
       );
       if (dActive > -0.85) {
         float aa = smoothstep(0.75, -0.75, dActive);
         vec4 outerTint = u_isDark > 0.5
             ? u_glassTint
-            : vec4(0.95, 0.96, 0.985, 0.44);
+            : vec4(0.97, 0.98, 1.0, 0.18);
         vec3 outerEdge = mix(sampleBackdrop(fc).rgb, outerTint.rgb, outerTint.a);
         outColor = vec4(mix(outerEdge, lensCol, aa), 1.0);
       } else {
@@ -207,7 +210,7 @@ void main() {
       float d = isAdd ? dAdd : dOuter;
       vec4 outerTint = u_isDark > 0.5
           ? u_glassTint
-          : vec4(0.95, 0.96, 0.985, 0.44);
+          : vec4(0.97, 0.98, 1.0, 0.18);
       vec3 pillCol = shadeGlass(
         fc,
         rect,
@@ -217,17 +220,10 @@ void main() {
         19.0 * pr,
         3.0 * pr,
         1.0,
-        mix(1.45, 1.0, u_isDark),
+        mix(1.15, 1.0, u_isDark),
         1.0,
         pr
       );
-
-      // Subtle inner trough lift ring around active capsule in Light Mode only
-      // (strictly inside outer pill; never outside the nav bar).
-      if (!isAdd && u_isDark < 0.5 && activeRect.z > 0.5 && dActive > 0.0 && dActive < 4.5 * pr) {
-        float liftRing = (1.0 - smoothstep(0.0, 4.5 * pr, dActive)) * 0.09;
-        pillCol = mix(pillCol, vec3(0.08, 0.12, 0.24), liftRing);
-      }
 
       outColor = vec4(pillCol, 1.0);
     }
