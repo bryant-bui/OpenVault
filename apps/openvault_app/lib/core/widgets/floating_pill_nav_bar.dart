@@ -45,8 +45,14 @@ abstract final class _NavGlassColors {
       dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
 
   /// Matches the system filled-button `accentSurface` token across Light/Dark
-  /// and all accent presets (Royal Blue: Light #003BC3, Dark #2454E8).
+  /// and all accent presets (Royal Blue: Light #003BC3, Dark #2454E8). Passed
+  /// to the shader as the light-backdrop target for selected tab & '+' glyph.
   static Color accentFg(OpenVaultThemeTokens ov) => ov.accentSurface;
+
+  /// Non-shader fallback foreground when Impeller shaders are unavailable:
+  /// white on dark glass, exact system accentSurface on light glass.
+  static Color fallbackActiveFg(OpenVaultThemeTokens ov) =>
+      ov.isDark ? Colors.white : ov.accentSurface;
 }
 
 /// Compose `spring(dampingRatio, stiffness)` equivalent: mass 1,
@@ -791,7 +797,7 @@ class _OpenVaultFloatingPillNavBarState
       pillTop + pillHeight * 0.5,
     );
 
-    final accentFg = _NavGlassColors.accentFg(ov);
+    final fallbackActiveFg = _NavGlassColors.fallbackActiveFg(ov);
     final program = _program;
 
     return SizedBox(
@@ -986,7 +992,7 @@ class _OpenVaultFloatingPillNavBarState
                                 isNarrow: isNarrow,
                                 l10n: l10n,
                                 ov: ov,
-                                accentFg: accentFg,
+                                accentFg: fallbackActiveFg,
                               ),
                           ],
                         ),
@@ -1024,7 +1030,7 @@ class _OpenVaultFloatingPillNavBarState
                                     weight: 700,
                                     grade: 200,
                                     size: isNarrow ? 26.0 : 30.0,
-                                    color: accentFg,
+                                    color: fallbackActiveFg,
                                   ),
                                 ),
                               ),
@@ -1064,7 +1070,7 @@ class _OpenVaultFloatingPillNavBarState
                                   activeRect: activeRect,
                                   addRect: addRect,
                                   isDark: ov.isDark,
-                                  accent: accentFg,
+                                  accent: fallbackActiveFg,
                                 ),
                               ),
                       ),

@@ -1911,8 +1911,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             keyId: 'totp',
             label: l10n.itemTotpLabel,
             hasContent: _totpCtrl.text.trim().isNotEmpty,
-            deletable: true,
-            showDeleteIcon: false,
             onDelete: () => setState(() {
               _totpCtrl.clear();
               _shownPickerKeys.remove('__totp__');
@@ -1926,7 +1924,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             keyId: 'passkey-${pk.credentialId}',
             label: 'Passkey',
             hasContent: true,
-            deletable: true,
             onDelete: () => setState(() => _passkeys.remove(pk)),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -1974,7 +1971,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             keyId: 'website-extra-$i',
             label: l10n.itemWebsite,
             hasContent: _extraUriCtrls[i].text.trim().isNotEmpty,
-            deletable: true,
             onDelete: () => setState(() {
               final removed = _extraUriCtrls.removeAt(i);
               WidgetsBinding.instance.addPostFrameCallback(
@@ -1994,7 +1990,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             keyId: 'android-app',
             label: l10n.itemAndroidApp,
             hasContent: _appPackageCtrl.text.trim().isNotEmpty,
-            deletable: true,
             onDelete: () => setState(() {
               _appPackageCtrl.clear();
               _shownPickerKeys.remove('__android_app__');
@@ -2596,7 +2591,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
           keyId: 'schema-${spec.key}',
           label: label,
           hasContent: hasContent,
-          deletable: !spec.required,
           onDelete: clearField,
           child: row,
         ),
@@ -2969,8 +2963,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
     required bool hasContent,
     required VoidCallback onDelete,
     required Widget child,
-    bool deletable = false,
-    bool showDeleteIcon = true,
   }) {
     final ov = context.ov;
     return _SwipeRevealDelete(
@@ -2979,13 +2971,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
       child: Row(
         children: [
           Expanded(child: child),
-          if (deletable && showDeleteIcon)
-            _editorIconButton(
-              icon: Symbols.delete_outline,
-              color: ov.error,
-              tooltip: context.l10n.itemDelete,
-              onTap: () => _confirmClearField(label, hasContent, onDelete),
-            ),
           // Drag handle in the same 32dp column as every other
           // row's trailing icons, 8dp from the card edge.
           Padding(
@@ -3125,12 +3110,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                     ],
                   ),
                 ),
-              ),
-              _editorIconButton(
-                icon: Symbols.delete_outline,
-                color: ov.error,
-                tooltip: l10n.itemDelete,
-                onTap: () => _confirmDeleteExtraField(entry),
               ),
               SizedBox(
                 width: 32,
@@ -3309,12 +3288,6 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 color: ov.onSurfaceVariant,
                 onTap: () => setState(() => entry.revealed = !entry.revealed),
               ),
-            _editorIconButton(
-              icon: Symbols.delete_outline,
-              color: ov.error,
-              tooltip: l10n.itemDelete,
-              onTap: () => _confirmDeleteExtraField(entry),
-            ),
             SizedBox(
               width: 32,
               child: Icon(

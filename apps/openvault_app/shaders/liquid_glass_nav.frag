@@ -197,54 +197,108 @@ float sdPlusGlyph(vec2 fc, vec4 addRect, float pr) {
   return min(dh, dv);
 }
 
-// Area-averaged backdrop probe on the already Gaussian-blurred u_texture
-// (5 wide taps -> smooth, flicker-free transitions across scrolling cards).
-vec3 sampleZoneAvg(vec2 center, float spreadX, float spreadY) {
-  return (
-    sampleBackdrop(center).rgb +
-    sampleBackdrop(center + vec2( spreadX,  spreadY)).rgb +
-    sampleBackdrop(center + vec2(-spreadX,  spreadY)).rgb +
-    sampleBackdrop(center + vec2( spreadX, -spreadY)).rgb +
-    sampleBackdrop(center + vec2(-spreadX, -spreadY)).rgb
-  ) * 0.2;
+struct ZoneStats {
+  float avgLuma;
+  float minLuma;
+  float darkFrac;
+  float colorFrac;
+  float avgChroma;
+  float accentDist;
+};
+
+// 9-tap 3x3 robust backdrop probe on the already Gaussian-blurred u_texture:
+// tracks mean luma, dark floor, dark-area fraction, and color-area fraction so
+// bright logos/text mixed onto dark cards never fool adaptive foreground into
+// dipping back to submerged blue, and small favicons on white cards never flicker.
+ZoneStats probeZone(vec2 center, float spreadX, float spreadY) {
+  vec3 sumRgb = vec3(0.0);
+  float sumLuma = 0.0;
+  float minLuma = 1.0;
+  float darkFrac = 0.0;
+  float colorFrac = 0.0;
+
+  for (int iy = -1; iy <= 1; iy++) {
+    for (int ix = -1; ix <= 1; ix++) {
+      vec2 off = vec2(float(ix) * spreadX, float(iy) * spreadY);
+      vec3 c = sampleBackdrop(center + off).rgb;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      float ch = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+      sumRgb += c;
+      sumLuma += l;
+      minLuma = min(minLuma, l);
+      darkFrac += smoothstep(0.62, 0.36, l);
+      colorFrac += smoothstep(0.11, 0.24, ch);
+    }
+  }
+
+  vec3 bgAvg = sumRgb / 9.0;
+  float avgChroma = max(bgAvg.r, max(bgAvg.g, bgAvg.b)) - min(bgAvg.r, min(bgAvg.g, bgAvg.b));
+  ZoneStats s;
+  s.avgLuma = sumLuma / 9.0;
+  s.minLuma = minLuma;
+  s.darkFrac = darkFrac / 9.0;
+  s.colorFrac = colorFrac / 9.0;
+  s.avgChroma = avgChroma;
+  s.accentDist = length(bgAvg - u_accentColor.rgb);
+  return s;
 }
 
 // Adaptive color for selected tab icon/label and '+' orb:
-// exact system accentSurface on light/white (and Dark neutral canvas),
-// smoothly shifting to pure white on dark/blue/colored/accent-matched backdrops.
+// - Dark Mode: guaranteed crisp white over dark & mixed dark+bright-logo cards;
+//   only switches to exact system accent over overwhelmingly uniform white docs.
+// - Light Mode: exact system accentSurface on light/white cards (ignoring tiny
+//   favicons), smoothly shifting to pure white on dark/mixed-dark/colored cards.
 vec3 adaptiveAccentColor(vec2 center, float spreadX, float spreadY) {
-  vec3 bgAvg = sampleZoneAvg(center, spreadX, spreadY);
-  float luma = dot(bgAvg, vec3(0.2126, 0.7152, 0.0722));
-  float maxC = max(bgAvg.r, max(bgAvg.g, bgAvg.b));
-  float minC = min(bgAvg.r, min(bgAvg.g, bgAvg.b));
-  float chroma = maxC - minC;
-  float accentDist = length(bgAvg - u_accentColor.rgb);
-
-  float isColored = smoothstep(0.11, 0.24, chroma);
-  float isAccentClose = smoothstep(0.46, 0.24, accentDist);
-  float isDarkBg = u_isDark < 0.5 ? smoothstep(0.66, 0.40, luma) : 0.0;
-  float useWhite = clamp(max(max(isColored, isAccentClose), isDarkBg), 0.0, 1.0);
+  ZoneStats s = probeZone(center, spreadX, spreadY);
+  float useWhite;
+  if (u_isDark > 0.5) {
+    float uniformBright =
+        smoothstep(0.74, 0.86, s.avgLuma) *
+        smoothstep(0.20, 0.05, s.darkFrac) *
+        smoothstep(0.22, 0.08, s.colorFrac) *
+        smoothstep(0.14, 0.06, s.avgChroma);
+    useWhite = 1.0 - uniformBright;
+  } else {
+    float effLuma = mix(s.avgLuma, s.minLuma, 0.30);
+    float isDarkBg = max(
+        smoothstep(0.60, 0.38, effLuma),
+        smoothstep(0.38, 0.62, s.darkFrac)
+    );
+    float isColored = max(
+        smoothstep(0.12, 0.24, s.avgChroma),
+        smoothstep(0.36, 0.60, s.colorFrac)
+    );
+    float isAccentClose = smoothstep(0.44, 0.24, s.accentDist);
+    useWhite = clamp(max(max(isDarkBg, isColored), isAccentClose), 0.0, 1.0);
+  }
   return mix(u_accentColor.rgb, vec3(1.0), useWhite);
 }
 
-// Adaptive color + alpha for inactive tab icons (preserves clear hierarchy
-// against 100% accent/white active tab): dark neutral on light backdrop,
-// light neutral on dark neutral backdrop, soft translucent white on colored.
+// Adaptive color + alpha for inactive tab icons using the same 9-tap probe
+// (preserves clear selected-vs-inactive hierarchy with zero scroll flicker).
 vec4 adaptiveInactiveColor(vec2 center, float spreadX, float spreadY) {
-  vec3 bgAvg = sampleZoneAvg(center, spreadX, spreadY);
-  float luma = dot(bgAvg, vec3(0.2126, 0.7152, 0.0722));
-  float maxC = max(bgAvg.r, max(bgAvg.g, bgAvg.b));
-  float minC = min(bgAvg.r, min(bgAvg.g, bgAvg.b));
-  float chroma = maxC - minC;
-
-  float isDarkBg = smoothstep(0.66, 0.40, luma);
-  float isColored = smoothstep(0.11, 0.24, chroma);
-
-  vec3 darkNeutral = vec3(0.420, 0.467, 0.549);   // #6B778C on light canvas
-  vec3 lightOnDark = u_isDark > 0.5
-      ? vec3(0.557, 0.604, 0.678)                 // #8E9AAD on dark canvas
-      : vec3(0.840, 0.870, 0.920);                // crisp soft light on dark card
-  vec3 baseCol = mix(darkNeutral, lightOnDark, isDarkBg);
+  ZoneStats s = probeZone(center, spreadX, spreadY);
+  float isColored = max(
+      smoothstep(0.12, 0.24, s.avgChroma),
+      smoothstep(0.36, 0.60, s.colorFrac)
+  );
+  vec3 darkNeutral = vec3(0.420, 0.467, 0.549);   // #6B778C on light backdrop
+  vec3 baseCol;
+  if (u_isDark > 0.5) {
+    float uniformBright =
+        smoothstep(0.74, 0.86, s.avgLuma) *
+        smoothstep(0.20, 0.05, s.darkFrac) *
+        smoothstep(0.22, 0.08, s.colorFrac) *
+        smoothstep(0.14, 0.06, s.avgChroma);
+    baseCol = mix(vec3(0.557, 0.604, 0.678), darkNeutral, uniformBright);
+  } else {
+    float effLuma = mix(s.avgLuma, s.minLuma, 0.30);
+    float isDarkBg = max(
+        smoothstep(0.60, 0.38, effLuma),
+        smoothstep(0.38, 0.62, s.darkFrac)
+    );
+    baseCol = mix(darkNeutral, vec3(0.840, 0.870, 0.920), isDarkBg);
+  }
   vec3 rgb = mix(baseCol, vec3(1.0), isColored);
   float alpha = mix(1.0, 0.72, isColored);
   return vec4(rgb, alpha);

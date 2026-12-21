@@ -371,7 +371,7 @@ void main() {
   );
 
   testWidgets(
-    'selected icon, label, and + base color match accentSurface in Light/Dark across presets',
+    'selected icon, label, and + use accentSurface on Light and white on Dark fallback',
     (tester) async {
       OpenVaultFloatingPillNavBar.resetMotionHandoffForTest();
       tester.view.physicalSize = const Size(390, 844);
@@ -380,6 +380,20 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(OpenVaultFloatingPillNavBar.resetMotionHandoffForTest);
 
+      // Verify exact system accentSurface token values for both modes.
+      expect(
+        OpenVaultThemeTokens.light(
+          accent: OpenVaultAccentPreset.royalBlue,
+        ).accentSurface,
+        const Color(0xFF003BC3),
+      );
+      expect(
+        OpenVaultThemeTokens.dark(
+          accent: OpenVaultAccentPreset.royalBlue,
+        ).accentSurface,
+        const Color(0xFF2454E8),
+      );
+
       final cases = <(ThemeData, Color)>[
         (
           OpenVaultTheme.light(accent: OpenVaultAccentPreset.royalBlue),
@@ -387,7 +401,7 @@ void main() {
         ),
         (
           OpenVaultTheme.dark(accent: OpenVaultAccentPreset.royalBlue),
-          const Color(0xFF2454E8),
+          Colors.white,
         ),
         (
           OpenVaultTheme.light(accent: OpenVaultAccentPreset.emerald),
@@ -397,9 +411,7 @@ void main() {
         ),
         (
           OpenVaultTheme.dark(accent: OpenVaultAccentPreset.amber),
-          OpenVaultThemeTokens.dark(
-            accent: OpenVaultAccentPreset.amber,
-          ).accentSurface,
+          Colors.white,
         ),
       ];
 
