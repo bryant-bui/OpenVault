@@ -281,6 +281,9 @@ class OpenVaultFloatingPillNavBar extends StatefulWidget {
 
 class _OpenVaultFloatingPillNavBarState
     extends State<OpenVaultFloatingPillNavBar> {
+  final GlobalKey _stripKey = GlobalKey();
+  Offset? _measuredStripOrigin;
+  Size? _lastScreenSize;
   ui.FragmentProgram? _program;
   bool _isDragging = false;
   double _dragFingerX = 0.0;
@@ -298,6 +301,7 @@ class _OpenVaultFloatingPillNavBarState
           })
           .catchError((_) {});
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncStripOrigin());
   }
 
   @override
@@ -306,13 +310,29 @@ class _OpenVaultFloatingPillNavBarState
     if (!_isDragging && oldWidget.selectedTab != widget.selectedTab) {
       _hoveredTab = widget.selectedTab;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncStripOrigin());
+  }
+
+  void _syncStripOrigin() {
+    if (!mounted) return;
+    final box = _stripKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+    final origin = box.localToGlobal(Offset.zero);
+    final prev = _measuredStripOrigin;
+    if (prev == null ||
+        (prev.dx - origin.dx).abs() > 0.5 ||
+        (prev.dy - origin.dy).abs() > 0.5) {
+      setState(() => _measuredStripOrigin = origin);
+    }
   }
 
   ui.ImageFilter _buildStripFilter({
     required ui.FragmentProgram program,
+    required Rect stripRect,
     required Rect outerRect,
     required Rect activeRect,
     required Rect addRect,
+    required double topFeather,
     required OpenVaultThemeTokens ov,
     required double pr,
     required double dragStretch,
@@ -320,35 +340,44 @@ class _OpenVaultFloatingPillNavBarState
     final tint = _NavGlassColors.glassTint(ov.isDark);
     final border = _NavGlassColors.glassBorder(ov.isDark);
     final accent = _NavGlassColors.accentFg(ov);
+    final ox = stripRect.left;
+    final oy = stripRect.top;
     final shader = program.fragmentShader()
-      // 0..1 are engine-injected u_size (physical px size of ClipRect strip).
-      ..setFloat(2, outerRect.left * pr)
-      ..setFloat(3, outerRect.top * pr)
-      ..setFloat(4, outerRect.width * pr)
-      ..setFloat(5, outerRect.height * pr)
-      ..setFloat(6, activeRect.left * pr)
-      ..setFloat(7, activeRect.top * pr)
-      ..setFloat(8, activeRect.width * pr)
-      ..setFloat(9, activeRect.height * pr)
-      ..setFloat(10, addRect.left * pr)
-      ..setFloat(11, addRect.top * pr)
-      ..setFloat(12, addRect.width * pr)
-      ..setFloat(13, addRect.height * pr)
-      ..setFloat(14, tint.r)
-      ..setFloat(15, tint.g)
-      ..setFloat(16, tint.b)
-      ..setFloat(17, tint.a)
-      ..setFloat(18, border.r)
-      ..setFloat(19, border.g)
-      ..setFloat(20, border.b)
-      ..setFloat(21, border.a)
-      ..setFloat(22, accent.r)
-      ..setFloat(23, accent.g)
-      ..setFloat(24, accent.b)
-      ..setFloat(25, accent.a)
-      ..setFloat(26, pr)
-      ..setFloat(27, ov.isDark ? 1.0 : 0.0)
-      ..setFloat(28, dragStretch);
+      // 0..1 are engine-injected u_size (backdrop texture size in physical px).
+      // Pass all geometry in screen-space physical px; shader shifts to
+      // clip-local automatically if a backend crops u_texture to ClipRect.
+      ..setFloat(2, ox * pr)
+      ..setFloat(3, oy * pr)
+      ..setFloat(4, stripRect.width * pr)
+      ..setFloat(5, stripRect.height * pr)
+      ..setFloat(6, (ox + outerRect.left) * pr)
+      ..setFloat(7, (oy + outerRect.top) * pr)
+      ..setFloat(8, outerRect.width * pr)
+      ..setFloat(9, outerRect.height * pr)
+      ..setFloat(10, (ox + activeRect.left) * pr)
+      ..setFloat(11, (oy + activeRect.top) * pr)
+      ..setFloat(12, activeRect.width * pr)
+      ..setFloat(13, activeRect.height * pr)
+      ..setFloat(14, (ox + addRect.left) * pr)
+      ..setFloat(15, (oy + addRect.top) * pr)
+      ..setFloat(16, addRect.width * pr)
+      ..setFloat(17, addRect.height * pr)
+      ..setFloat(18, tint.r)
+      ..setFloat(19, tint.g)
+      ..setFloat(20, tint.b)
+      ..setFloat(21, tint.a)
+      ..setFloat(22, border.r)
+      ..setFloat(23, border.g)
+      ..setFloat(24, border.b)
+      ..setFloat(25, border.a)
+      ..setFloat(26, accent.r)
+      ..setFloat(27, accent.g)
+      ..setFloat(28, accent.b)
+      ..setFloat(29, accent.a)
+      ..setFloat(30, pr)
+      ..setFloat(31, ov.isDark ? 1.0 : 0.0)
+      ..setFloat(32, dragStretch)
+      ..setFloat(33, topFeather * pr);
     // Hardware bilinear sampling avoids nearest-neighbor shimmer on refraction.
     return ui.ImageFilter.shader(shader, filterQuality: FilterQuality.low);
   }
@@ -357,7 +386,8 @@ class _OpenVaultFloatingPillNavBarState
   Widget build(BuildContext context) {
     final ov = context.ov;
     final l10n = AppLocalizations.of(context);
-    final screenW = MediaQuery.sizeOf(context).width;
+    final screenSize = MediaQuery.sizeOf(context);
+    final screenW = screenSize.width;
     if (screenW <= 0) return const SizedBox.shrink();
 
     final pr = MediaQuery.devicePixelRatioOf(context);
@@ -381,12 +411,20 @@ class _OpenVaultFloatingPillNavBarState
         ? math.max(160.0, rowMaxW - addGap - pillHeight)
         : (isNarrow ? 228.0 : 280.0);
 
-    // Full-width footer strip matching Figma Frame 65 / Footer Blur Scrim:
-    // topFeather gives progressive blur (0 -> 10dp) headroom and real pixels
-    // above the pills for refraction without any overflowing negative margin.
-    final topFeather = isNarrow ? 12.0 : 16.0;
+    // Full-width footer strip matching Figma 11:3093 Frame 65 (390x98):
+    // minimal 4dp top feather for rim AA so cards above the nav stay crisp
+    // while full-screen u_texture supplies real pixels for top-edge refraction.
+    const topFeather = 4.0;
     const bottomGap = 8.0;
     final stripH = topFeather + pillHeight + bottomGap + bottomInset;
+    if (_lastScreenSize != screenSize) {
+      _lastScreenSize = screenSize;
+      _measuredStripOrigin = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncStripOrigin());
+    }
+    final defaultOrigin = Offset(0.0, math.max(0.0, screenSize.height - stripH));
+    final stripOrigin = _measuredStripOrigin ?? defaultOrigin;
+    final stripRect = stripOrigin & Size(screenW, stripH);
     final rowLeft = (screenW - rowMaxW) * 0.5;
     final pillTop = topFeather;
 
@@ -432,6 +470,7 @@ class _OpenVaultFloatingPillNavBarState
     final program = _program;
 
     return SizedBox(
+      key: _stripKey,
       width: screenW,
       height: stripH,
       child: _LegacySpringValue(
@@ -604,9 +643,11 @@ class _OpenVaultFloatingPillNavBarState
                               ? BackdropFilter(
                                   filter: _buildStripFilter(
                                     program: program,
+                                    stripRect: stripRect,
                                     outerRect: outerRect,
                                     activeRect: activeRect,
                                     addRect: addRect,
+                                    topFeather: topFeather,
                                     ov: ov,
                                     pr: pr,
                                     dragStretch: dragStretch,
