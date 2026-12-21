@@ -122,9 +122,9 @@ class _LegacySpringValueState extends State<_LegacySpringValue>
 }
 
 /// Fallback painter used only when Impeller `ImageFilter.shader` is unavailable
-/// (API 28 / Skia / widget tests). Draws Figma nav drop shadow, translucent
-/// nav fill (`#20242F@75%` Dark / `#FFFFFF@85%` Light), clear active capsule,
-/// glass border, and `-45deg` specular rim.
+/// (API 28 / Skia / widget tests). Draws translucent nav fill (`#20242F@75%`
+/// Dark / `#FFFFFF@85%` Light), clear sculpted active capsule, glass border,
+/// and `-45deg` specular rim (no drop shadow).
 class _FallbackNavGlassPainter extends CustomPainter {
   const _FallbackNavGlassPainter({
     required this.outerRect,
@@ -140,23 +140,6 @@ class _FallbackNavGlassPainter extends CustomPainter {
   final bool isDark;
   final Color accent;
 
-  void _drawCapsuleShadow(Canvas canvas, RRect rrect) {
-    // Nav-only drop shadow exception matching Figma glass/pill (y=8, blur=20, #000@25%).
-    final shadowPaint = Paint()
-      ..color = const Color(0x40000000)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-    canvas.save();
-    canvas.clipPath(
-      Path.combine(
-        PathOperation.difference,
-        Path()..addRect(rrect.outerRect.inflate(32)),
-        Path()..addRRect(rrect),
-      ),
-    );
-    canvas.drawRRect(rrect.shift(const Offset(0, 8)), shadowPaint);
-    canvas.restore();
-  }
-
   void _drawCapsuleSurface(
     Canvas canvas,
     Rect rect, {
@@ -168,7 +151,6 @@ class _FallbackNavGlassPainter extends CustomPainter {
       rect,
       Radius.circular(rect.height * 0.5),
     );
-    if (!isActiveLens) _drawCapsuleShadow(canvas, rrect);
 
     canvas.drawRRect(
       rrect,
@@ -179,9 +161,14 @@ class _FallbackNavGlassPainter extends CustomPainter {
           stops: const [0.0, 0.45, 1.0],
           colors: isActiveLens
               ? [
-                  Colors.white.withValues(alpha: isDark ? 0.24 : 0.65),
-                  fill,
-                  Colors.white.withValues(alpha: isDark ? 0.06 : 0.22),
+                  Colors.white.withValues(alpha: isDark ? 0.24 : 0.78),
+                  isDark
+                      ? fill
+                      : Color.alphaBlend(
+                          accent.withValues(alpha: 0.14),
+                          fill,
+                        ),
+                  Colors.white.withValues(alpha: isDark ? 0.06 : 0.36),
                 ]
               : [
                   Color.alphaBlend(
@@ -199,7 +186,9 @@ class _FallbackNavGlassPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.0
-        ..color = _NavGlassColors.glassBorder(isDark),
+        ..color = isActiveLens && !isDark
+            ? const Color(0x2E20242F)
+            : _NavGlassColors.glassBorder(isDark),
     );
 
     canvas.drawRRect(
