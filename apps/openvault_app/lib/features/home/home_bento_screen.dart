@@ -22,6 +22,7 @@ import '../../core/widgets/tour_coachmark_overlay.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import 'home_customize_sheet.dart';
+import '../../core/widgets/ov_icon.dart';
 
 enum _HomeContextTab { overview, work, personal, finance, folder }
 
@@ -946,7 +947,11 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         child: Row(
           children: [
-            Icon(icon, size: 22, color: Theme.of(context).colorScheme.primary),
+            OvIcon(
+              icon,
+              size: 22,
+              color: Theme.of(context).colorScheme.primary,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1281,7 +1286,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   child: SizedBox(
                                     width: 32,
                                     height: 32,
-                                    child: Icon(
+                                    child: OvIcon(
                                       Symbols.close,
                                       size: 18,
                                       color: ov.onSurfaceVariant,
@@ -1346,7 +1351,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         ),
                                         child: Padding(
                                           padding: const EdgeInsets.all(10),
-                                          child: Icon(
+                                          child: OvIcon(
                                             revealed
                                                 ? Symbols.visibility_off
                                                 : Symbols.visibility,
@@ -1425,7 +1430,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
                                         children: [
-                                          Icon(
+                                          OvIcon(
                                             copiedInModal
                                                 ? Symbols.check
                                                 : Symbols.content_copy,
@@ -1494,7 +1499,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                             ),
                                           ),
                                           const SizedBox(width: 6),
-                                          Icon(
+                                          OvIcon(
                                             Symbols.arrow_forward,
                                             size: 16,
                                             color: ov.onPrimary,
@@ -1816,7 +1821,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                             color: ov.primaryContainer,
                                             shape: BoxShape.circle,
                                           ),
-                                          child: Icon(
+                                          child: OvIcon(
                                             Symbols.lock,
                                             size: 9,
                                             color: ov.onPrimary,
@@ -1937,7 +1942,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
+                                  OvIcon(
                                     Symbols.settings,
                                     size: 17,
                                     color: ov.onPrimary,
@@ -1959,7 +1964,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     tooltip: l10n.settingsClose,
                                     visualDensity: VisualDensity.compact,
                                     onPressed: _dismissAvatarSettingsTip,
-                                    icon: Icon(
+                                    icon: OvIcon(
                                       Symbols.close,
                                       size: 17,
                                       color: ov.onPrimary,
@@ -2114,7 +2119,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Symbols.timer, size: 18, color: ov.primary),
+                  OvIcon(Symbols.timer, size: 18, color: ov.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -2146,7 +2151,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               onTap: () => context.push('/conflicts'),
               child: Row(
                 children: [
-                  Icon(Symbols.sync_problem, color: ov.error),
+                  OvIcon(Symbols.sync_problem, color: ov.error),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(
                     child: Text(
@@ -2155,7 +2160,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           ?.copyWith(color: ov.onErrorContainer),
                     ),
                   ),
-                  const Icon(Symbols.chevron_right),
+                  const OvIcon(Symbols.chevron_right),
                 ],
               ),
             ),
@@ -2328,7 +2333,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         child: SizedBox(
                                           width: 32,
                                           height: 32,
-                                          child: Icon(
+                                          child: OvIcon(
                                             Symbols.radar,
                                             size: 18,
                                             color: ov.primary,
@@ -2507,7 +2512,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                             ),
                                             child: Row(
                                               children: [
-                                                Icon(
+                                                OvIcon(
                                                   icon,
                                                   size: 19,
                                                   color: selected
@@ -2592,7 +2597,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                         child: Row(
                                           mainAxisSize: MainAxisSize.min,
                                           children: [
-                                            Icon(
+                                            OvIcon(
                                               _chartPeriodIcon(_chartPeriod),
                                               size: 14,
                                               color: ov.primary,
@@ -2624,7 +2629,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                   ),
                                             ),
                                             const SizedBox(width: 1),
-                                            Icon(
+                                            OvIcon(
                                               Symbols.arrow_drop_down,
                                               size: 15,
                                               color: ov.primary,
@@ -2950,7 +2955,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                               height: 36,
                               decoration: BoxDecoration(shape: BoxShape.circle),
                               alignment: Alignment.center,
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.key,
                                 size: 20,
                                 color: ov.onPrimary,
@@ -2984,7 +2989,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    OvIcon(
                                       Symbols.search,
                                       size: 18,
                                       color: ov.onSurfaceVariant,
@@ -3007,7 +3012,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                       visualDensity: VisualDensity.compact,
                                       onPressed: () =>
                                           context.push('/totp/scan'),
-                                      icon: Icon(
+                                      icon: OvIcon(
                                         Symbols.qr_code_scanner,
                                         size: 18,
                                         color: ov.primary,
@@ -3093,10 +3098,9 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(
+                              OvIcon(
                                 cfg.cardIcon,
                                 size: 18,
-                                fill: 1.0,
                                 color: cfg.cardIconColor,
                               ),
                               const SizedBox(width: OvSpacing.gutterXs),
@@ -3267,7 +3271,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     children: [
                                       if (currentFavPage >=
                                           safePageCount - 1) ...[
-                                        Icon(
+                                        OvIcon(
                                           Symbols.chevron_left,
                                           size: 15,
                                           color: ov.primary,
@@ -3293,7 +3297,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                 color: ov.primary,
                                               ),
                                         ),
-                                        Icon(
+                                        OvIcon(
                                           Symbols.chevron_right,
                                           size: 15,
                                           color: ov.primary,
@@ -3333,7 +3337,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(color: ov.primary),
                                 ),
-                                Icon(
+                                OvIcon(
                                   Symbols.chevron_right,
                                   size: 18,
                                   color: ov.primary,
@@ -3505,7 +3509,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               return Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(icon, size: 26, color: ov.onPrimaryContainer),
+                  OvIcon(icon, size: 26, color: ov.onPrimaryContainer),
                   const SizedBox(height: 8),
                   Text(
                     message,
@@ -3551,7 +3555,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                       OvRadius.lg,
                                     ),
                                   ),
-                                  child: Icon(
+                                  child: OvIcon(
                                     Symbols.cloud,
                                     size: 18,
                                     color: ov.onPrimary,
@@ -3875,7 +3879,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.center,
                                     children: [
-                                      Icon(
+                                      OvIcon(
                                         Symbols.trending_up,
                                         size: 18,
                                         color: ov.primary,
@@ -3974,7 +3978,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.center,
                                       children: [
-                                        Icon(
+                                        OvIcon(
                                           Symbols.schedule,
                                           size: 18,
                                           color: ov.primary,
@@ -4093,7 +4097,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      OvIcon(
                         Symbols.dashboard_customize,
                         size: 18,
                         color: ov.onSurfaceVariant,
@@ -4183,7 +4187,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             child: SizedBox(
               width: 32,
               height: 32,
-              child: Icon(
+              child: OvIcon(
                 isAlertMode
                     ? Symbols.lock_reset
                     : (isCopied ? Symbols.check : Symbols.content_copy),
@@ -4309,7 +4313,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                   ? Duration.zero
                   : const Duration(milliseconds: 320),
               curve: Curves.easeInOutCubic,
-              child: Icon(
+              child: OvIcon(
                 Symbols.keyboard_arrow_down,
                 size: 18,
                 color: ov.onSurfaceVariant,
@@ -4462,7 +4466,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ),
             ),
             const SizedBox(width: OvSpacing.gutterXs),
-            Icon(Symbols.chevron_right, size: 18, color: ov.onSurfaceVariant),
+            OvIcon(Symbols.chevron_right, size: 18, color: ov.onSurfaceVariant),
           ],
         ),
       ),
@@ -4526,7 +4530,7 @@ class _MiniCircleIconBtn extends StatelessWidget {
           child: SizedBox(
             width: 20,
             height: 20,
-            child: Icon(icon, size: 13, color: ov.onSurfaceVariant),
+            child: OvIcon(icon, size: 13, color: ov.onSurfaceVariant),
           ),
         ),
       ),
@@ -4566,7 +4570,7 @@ class _CopyPillButton extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   OvSwitcher(
-                    child: Icon(
+                    child: OvIcon(
                       copied ? Symbols.check : Symbols.content_copy,
                       key: ValueKey(copied),
                       size: 14,
@@ -5099,10 +5103,9 @@ class _SmartAlertTileState extends State<_SmartAlertTile> {
                         child: Row(
                           children: [
                             if (!widget.hideAllClearCheck) ...[
-                              Icon(
+                              OvIcon(
                                 Symbols.check_circle,
                                 size: 16,
-                                fill: 1,
                                 color: ov.success,
                               ),
                               const SizedBox(width: OvSpacing.gutterXs),
@@ -5128,10 +5131,9 @@ class _SmartAlertTileState extends State<_SmartAlertTile> {
                         child: Row(
                           children: [
                             if (!widget.hideAllClearCheck) ...[
-                              Icon(
+                              OvIcon(
                                 Symbols.check_circle,
                                 size: 20,
-                                fill: 1,
                                 color: ov.success,
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
@@ -5196,7 +5198,11 @@ class _SmartAlertTileState extends State<_SmartAlertTile> {
                             height: _labelRowHeight,
                             child: Row(
                               children: [
-                                Icon(slide.icon, size: 16, color: slide.color),
+                                OvIcon(
+                                  slide.icon,
+                                  size: 16,
+                                  color: slide.color,
+                                ),
                                 const SizedBox(width: OvSpacing.gutterXs),
                                 Expanded(
                                   child: Text(

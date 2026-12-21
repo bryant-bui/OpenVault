@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Vault+ KET-3: 1A split arcs, 8 dashed ticks around centre dot.
+       No plus, no triangle. Matches lib/core/widgets/brand_marks.dart -->
+  <path fill="#003BC3" d="M228.8,21.6 A236,236 0 0,0 228.8,490.4 L228.8,389.4 A136.2,136.2 0 0,1 228.8,122.6 Z"/>
+  <path fill="#003BC3" d="M283.2,21.6 A236,236 0 0,1 283.2,490.4 L283.2,389.4 A136.2,136.2 0 0,0 283.2,122.6 Z"/>
+  <g stroke="#003BC3" stroke-width="17.7" stroke-linecap="round">
+  <line x1="308.3" y1="277.7" x2="336.7" y2="289.4"/>
+  <line x1="277.7" y1="308.3" x2="289.4" y2="336.7"/>
+  <line x1="234.3" y1="308.3" x2="222.6" y2="336.7"/>
+  <line x1="203.7" y1="277.7" x2="175.3" y2="289.4"/>
+  <line x1="203.7" y1="234.3" x2="175.3" y2="222.6"/>
+  <line x1="234.3" y1="203.7" x2="222.6" y2="175.3"/>
+  <line x1="277.7" y1="203.7" x2="289.4" y2="175.3"/>
+  <line x1="308.3" y1="234.3" x2="336.7" y2="222.6"/>
+  </g>
+  <circle cx="256" cy="256" r="29.5" fill="#003BC3"/>
+</svg>

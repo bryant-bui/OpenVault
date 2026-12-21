@@ -14,6 +14,7 @@ import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/brand_avatar.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// Normalizes a raw URL or host string to lowercase host without scheme, path, port, or `www.`.
 String normalizeAutofillHost(String raw) {
@@ -411,7 +412,7 @@ class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Symbols.lock, size: 18, color: ov.success),
+                  OvIcon(Symbols.lock, size: 18, color: ov.success),
                   const SizedBox(width: OvSpacing.gutterSm),
                   Expanded(
                     child: Text(
@@ -469,7 +470,7 @@ class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
                   hintStyle: textTheme.bodyMedium?.copyWith(
                     color: ov.onSurfaceVariant,
                   ),
-                  prefixIcon: Icon(
+                  prefixIcon: OvIcon(
                     Symbols.search,
                     size: 20,
                     color: ov.onSurfaceVariant,
@@ -607,7 +608,7 @@ class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
-                      child: Icon(
+                      child: OvIcon(
                         Symbols.shield,
                         size: 13,
                         color: ov.onPrimary,
@@ -688,7 +689,7 @@ class _AutofillPickerScreenState extends ConsumerState<AutofillPickerScreen> {
                           textStyle: textTheme.labelSmall,
                         ),
                         onPressed: () => context.go('/items'),
-                        icon: const Icon(Symbols.open_in_new, size: 16),
+                        icon: const OvIcon(Symbols.open_in_new, size: 16),
                         label: Text(
                           l10n.autofillOpenOpenVault,
                           maxLines: 1,
@@ -775,7 +776,7 @@ class _PickerNotice extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 28, color: isError ? ov.error : ov.primary),
+            OvIcon(icon, size: 28, color: isError ? ov.error : ov.primary),
             const SizedBox(height: OvSpacing.gutterSm),
             Text(
               text,
@@ -789,7 +790,7 @@ class _PickerNotice extends StatelessWidget {
               FilledButton.icon(
                 style: _ovPrimaryButtonStyle(ov),
                 onPressed: onAction,
-                icon: Icon(actionIcon ?? Symbols.arrow_forward, size: 18),
+                icon: OvIcon(actionIcon ?? Symbols.arrow_forward, size: 18),
                 label: Text(
                   actionLabel!,
                   maxLines: 1,
@@ -885,7 +886,7 @@ class _AutofillMatchTile extends StatelessWidget {
                 ),
               ],
               const SizedBox(width: OvSpacing.gutterXs),
-              Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
+              OvIcon(Symbols.arrow_forward, size: 20, color: ov.primary),
             ],
           ),
         ),
@@ -1254,7 +1255,7 @@ class _AutofillUnlockGateScreenState
             FilledButton.icon(
               style: _ovSecondaryButtonStyle(ov),
               onPressed: _busy ? null : _tryBiometric,
-              icon: const Icon(Symbols.fingerprint, size: 18),
+              icon: const OvIcon(Symbols.fingerprint, size: 18),
               label: Text(l10n.autofillUnlockVault),
             ),
           ],
@@ -1515,7 +1516,7 @@ class _AutofillSavePasswordScreenState
                     child: SizedBox(
                       width: 36,
                       height: 36,
-                      child: Icon(
+                      child: OvIcon(
                         Symbols.close,
                         size: 20,
                         color: ov.onSurfaceVariant,
@@ -1587,7 +1588,7 @@ class _AutofillSavePasswordScreenState
                         ? l10n.autofillShowPassword
                         : l10n.autofillHidePassword,
                     onPressed: () => setState(() => _obscurePw = !_obscurePw),
-                    icon: Icon(
+                    icon: OvIcon(
                       _obscurePw ? Symbols.visibility : Symbols.visibility_off,
                       size: 18,
                       color: ov.primary,
@@ -1604,7 +1605,7 @@ class _AutofillSavePasswordScreenState
             padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
             child: Row(
               children: [
-                Icon(Symbols.folder, size: 20, color: ov.primary),
+                OvIcon(Symbols.folder, size: 20, color: ov.primary),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(
                   child: Text(
@@ -1642,7 +1643,7 @@ class _AutofillSavePasswordScreenState
                               ),
                             ),
                             const SizedBox(width: OvSpacing.gutterXs),
-                            Icon(
+                            OvIcon(
                               Symbols.expand_more,
                               size: 18,
                               color: ov.onSurfaceVariant,
@@ -1667,7 +1668,7 @@ class _AutofillSavePasswordScreenState
           FilledButton.icon(
             style: _ovPrimaryButtonStyle(ov),
             onPressed: _saveToVault,
-            icon: const Icon(Symbols.check_circle, size: 20),
+            icon: const OvIcon(Symbols.check_circle, size: 20),
             label: Text(
               isDuplicate
                   ? (l10n.autofillUpdateInOpenVault)
@@ -1861,7 +1862,7 @@ class _PasskeyProviderEntryScreenState
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Symbols.shield, size: 18, color: ov.primary),
+                OvIcon(Symbols.shield, size: 18, color: ov.primary),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(
                   child: Text(
@@ -1885,7 +1886,7 @@ class _PasskeyProviderEntryScreenState
                 ),
                 child: Column(
                   children: [
-                    Icon(Symbols.lock, size: 28, color: ov.primary),
+                    OvIcon(Symbols.lock, size: 28, color: ov.primary),
                     const SizedBox(height: OvSpacing.gutterSm),
                     Text(
                       l10n.autofillVaultIsLockedUnlockToViewSavedPasskeys,
@@ -1899,7 +1900,7 @@ class _PasskeyProviderEntryScreenState
                       style: _ovPrimaryButtonStyle(ov),
                       onPressed: () =>
                           context.push('/autofill/auth?origin=internal'),
-                      icon: const Icon(Symbols.fingerprint, size: 18),
+                      icon: const OvIcon(Symbols.fingerprint, size: 18),
                       label: Text(
                         l10n.autofillUnlockVault,
                         maxLines: 1,
@@ -1918,7 +1919,11 @@ class _PasskeyProviderEntryScreenState
                 ),
                 child: Column(
                   children: [
-                    Icon(Symbols.passkey, size: 28, color: ov.onSurfaceVariant),
+                    OvIcon(
+                      Symbols.passkey,
+                      size: 28,
+                      color: ov.onSurfaceVariant,
+                    ),
                     const SizedBox(height: OvSpacing.gutterSm),
                     Text(
                       l10n.autofillNoSavedPasskeysInYourVaultYet,
@@ -1970,7 +1975,7 @@ class _PasskeyProviderEntryScreenState
                           ],
                         ),
                       ),
-                      Icon(
+                      OvIcon(
                         Symbols.fingerprint,
                         size: 20,
                         color: ov.onSurfaceVariant,
@@ -2027,7 +2032,7 @@ class _PasskeyProviderEntryScreenState
           FilledButton.icon(
             style: _ovPrimaryButtonStyle(ov),
             onPressed: () => _openCredentialSettings(),
-            icon: const Icon(Symbols.settings, size: 18),
+            icon: const OvIcon(Symbols.settings, size: 18),
             label: Text(
               l10n.autofillOpenCredentialManagerSettings,
               maxLines: 1,
@@ -2127,7 +2132,7 @@ class _AntiPhishingWarningScreenState
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
-              child: Icon(
+              child: OvIcon(
                 Symbols.gpp_maybe,
                 size: 32,
                 color: ov.onErrorContainer,
@@ -2232,7 +2237,7 @@ class _AntiPhishingWarningScreenState
                 await Navigator.of(context).maybePop(true);
               }
             },
-            icon: const Icon(Symbols.shield, size: 20),
+            icon: const OvIcon(Symbols.shield, size: 20),
             label: Text(
               _blocked
                   ? (l10n.autofillAutofillBlocked)
@@ -2293,7 +2298,7 @@ class _DomainComparisonCard extends StatelessWidget {
           height: 36,
           decoration: BoxDecoration(color: iconBg, shape: BoxShape.circle),
           alignment: Alignment.center,
-          child: Icon(icon, size: 20, color: iconColor),
+          child: OvIcon(icon, size: 20, color: iconColor),
         ),
         const SizedBox(width: OvSpacing.gutterSm),
         Expanded(
@@ -2385,7 +2390,7 @@ class _OvIconBadge extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: 22, color: ov.onPrimary),
+      child: OvIcon(icon, size: 22, color: ov.onPrimary),
     );
   }
 }
@@ -2575,7 +2580,7 @@ class _OvOverlayHeader extends StatelessWidget {
             child: const SizedBox(
               width: 44,
               height: 44,
-              child: Icon(Symbols.arrow_back, size: 20),
+              child: OvIcon(Symbols.arrow_back, size: 20),
             ),
           ),
         ),
@@ -2648,7 +2653,7 @@ class _OvFlatField extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: ov.primary),
+              OvIcon(icon, size: 20, color: ov.primary),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: TextField(

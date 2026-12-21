@@ -18,6 +18,7 @@ import '../../core/widgets/brand_avatar.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// Stable default colour slot for a card identity. Colour must never
 /// be derived from the card's current index/depth, or reordering would
@@ -994,7 +995,7 @@ class _SwipeDeleteCardState extends State<_SwipeDeleteCard>
                       child: SizedBox(
                         width: 48,
                         height: 48,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.delete,
                           color: ov.onError,
                           size: 24,
@@ -1417,13 +1418,13 @@ class _WalletCardFront extends StatelessWidget {
                             ),
                             alignment: Alignment.center,
                             child: customIcon != null
-                                ? Icon(
+                                ? OvIcon(
                                     customIcon,
                                     size: 20,
                                     color: ov.onPrimary,
                                   )
                                 : isCrypto
-                                ? Icon(
+                                ? OvIcon(
                                     Symbols.account_balance_wallet,
                                     size: 20,
                                     color: ov.onPrimary,
@@ -1479,7 +1480,7 @@ class _WalletCardFront extends StatelessWidget {
                               shape: BoxShape.circle,
                             ),
                             alignment: Alignment.center,
-                            child: Icon(
+                            child: OvIcon(
                               isCrypto
                                   ? Symbols.content_copy
                                   : (revealed
@@ -1664,14 +1665,14 @@ class _WalletCardBack extends StatelessWidget {
                   ),
                   alignment: Alignment.center,
                   child: customIcon != null
-                      ? Icon(
+                      ? OvIcon(
                           customIcon,
                           size: 16,
                           color: customTileFg ?? ov.primary,
                         )
                       : item.kind == VaultItemKind.cryptoWallet &&
                             customColor == null
-                      ? Icon(Symbols.key, size: 16, color: ov.warning)
+                      ? OvIcon(Symbols.key, size: 16, color: ov.warning)
                       : Text(
                           _initials(item.name),
                           style: textTheme.labelSmall?.copyWith(
@@ -1739,7 +1740,7 @@ class _WalletCardBack extends StatelessWidget {
                       style: textTheme.labelSmall?.copyWith(color: ov.primary),
                     ),
                     const SizedBox(width: 2),
-                    Icon(Symbols.arrow_forward, size: 15, color: ov.primary),
+                    OvIcon(Symbols.arrow_forward, size: 15, color: ov.primary),
                   ],
                 ),
               ),
@@ -2069,7 +2070,7 @@ class _BackActionBtn extends StatelessWidget {
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: Icon(icon, size: 16, color: color),
+          child: OvIcon(icon, size: 16, color: color),
         ),
       ),
     );

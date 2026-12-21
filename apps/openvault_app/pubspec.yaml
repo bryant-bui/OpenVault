@@ -51,6 +51,7 @@ dependencies:
   url_launcher: ^6.3.3
   path_provider: ^2.1.6
   ffi: ^2.2.0
+  flutter_svg: ^2.6.0
 
 dev_dependencies:
   flutter_test:
@@ -72,6 +73,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/openvault_logo.png
+    - assets/images/openvault_logo_stealth.png
+    - assets/images/openvault_logo_titan.png
+    - assets/icons/twotone/
   shaders:
     - shaders/liquid_glass_nav.frag
   fonts:

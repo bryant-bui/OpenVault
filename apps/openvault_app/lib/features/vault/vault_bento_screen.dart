@@ -22,6 +22,7 @@ import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 import '../items/new_item_picker_sheet.dart';
 import 'financial_wallet_stack.dart';
+import '../../core/widgets/ov_icon.dart';
 
 void _copyAndNotify(
   BuildContext context,
@@ -228,7 +229,7 @@ class _VaultAddOrb extends StatelessWidget {
               shape: BoxShape.circle,
             ),
             child: Center(
-              child: Icon(Symbols.add, size: 22, color: ov.onPrimary),
+              child: OvIcon(Symbols.add, size: 22, color: ov.onPrimary),
             ),
           ),
         ),
@@ -642,7 +643,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                     ),
                     onTap: () => context.push('/search'),
                     child: Center(
-                      child: Icon(
+                      child: OvIcon(
                         Symbols.search,
                         size: 20,
                         color: ov.onSurface,
@@ -677,7 +678,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
-                          child: Icon(
+                          child: OvIcon(
                             Symbols.shield,
                             size: 36,
                             color: ov.onPrimary,
@@ -723,7 +724,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
-                                  Icon(
+                                  OvIcon(
                                     Symbols.add,
                                     size: 20,
                                     color: ov.onPrimary,
@@ -904,7 +905,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                                   color: ov.primaryContainer,
                                   shape: BoxShape.circle,
                                 ),
-                                child: Icon(
+                                child: OvIcon(
                                   Symbols.lock,
                                   size: 9,
                                   color: ov.onPrimary,
@@ -979,7 +980,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
               height: 44,
               child: Row(
                 children: [
-                  Icon(Symbols.search, size: 20, color: ov.primary),
+                  OvIcon(Symbols.search, size: 20, color: ov.primary),
                   const SizedBox(width: OvSpacing.gutterSm),
                   Expanded(
                     child: Text(
@@ -1004,7 +1005,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
             padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterXs),
             child: Row(
               children: [
-                Icon(Symbols.push_pin, size: 18, fill: 1.0, color: ov.primary),
+                OvIcon(Symbols.push_pin, size: 18, color: ov.primary),
                 const SizedBox(width: OvSpacing.gutterXs),
                 Expanded(
                   child: Text(
@@ -1028,7 +1029,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Symbols.tune, size: 15, color: ov.primary),
+                        OvIcon(Symbols.tune, size: 15, color: ov.primary),
                         const SizedBox(width: OvSpacing.gutterXs),
                         Text(
                           context.l10n.vaultCustomize,
@@ -1094,7 +1095,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                                           ),
                                         ),
                                         alignment: Alignment.center,
-                                        child: Icon(
+                                        child: OvIcon(
                                           mainKind.icon,
                                           size: 20,
                                           color: ov.onPrimary,
@@ -1241,7 +1242,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                         borderRadius: BorderRadius.circular(OvRadius.lg),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(Symbols.apps, size: 20, color: ov.primary),
+                      child: OvIcon(Symbols.apps, size: 20, color: ov.primary),
                     ),
                     const SizedBox(width: OvSpacing.gutterMd),
                     Expanded(
@@ -1269,7 +1270,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                         ],
                       ),
                     ),
-                    Icon(Symbols.chevron_right, size: 22, color: ov.primary),
+                    OvIcon(Symbols.chevron_right, size: 22, color: ov.primary),
                   ],
                 ),
               ),
@@ -1381,7 +1382,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   borderRadius: BorderRadius.circular(OvRadius.standard),
                 ),
                 alignment: Alignment.center,
-                child: Icon(kind.icon, size: 18, color: palette.fg),
+                child: OvIcon(kind.icon, size: 18, color: palette.fg),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -1470,7 +1471,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   borderRadius: BorderRadius.circular(OvRadius.lg),
                 ),
                 alignment: Alignment.center,
-                child: Icon(kind.icon, size: 20, color: palette.fg),
+                child: OvIcon(kind.icon, size: 20, color: palette.fg),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -1499,7 +1500,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   ],
                 ),
               ),
-              Icon(Symbols.chevron_right, size: 22, color: ov.primary),
+              OvIcon(Symbols.chevron_right, size: 22, color: ov.primary),
             ],
           ),
         ),
@@ -1548,7 +1549,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   borderRadius: BorderRadius.circular(OvRadius.lg),
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 18, color: fg),
+                child: OvIcon(icon, size: 18, color: fg),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -1572,14 +1573,18 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                icon: Icon(
+                icon: OvIcon(
                   Symbols.more_vert,
                   size: 20,
                   color: ov.onSurfaceVariant,
                 ),
                 onPressed: () => _showFolderActions(folder, count),
               ),
-              Icon(Symbols.chevron_right, size: 20, color: ov.onSurfaceVariant),
+              OvIcon(
+                Symbols.chevron_right,
+                size: 20,
+                color: ov.onSurfaceVariant,
+              ),
             ],
           ),
         ),
@@ -1673,7 +1678,7 @@ class _MiniCycleBtn extends StatelessWidget {
             shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
-          child: Icon(Symbols.chevron_right, size: 16, color: ov.primary),
+          child: OvIcon(Symbols.chevron_right, size: 16, color: ov.primary),
         ),
       ),
     );
@@ -1832,10 +1837,9 @@ class _CustomizePinnedKindsScreenState
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            OvIcon(
                               Symbols.push_pin,
                               size: 18,
-                              fill: 1.0,
                               color: ov.primary,
                             ),
                             const SizedBox(width: OvSpacing.gutterXs),
@@ -1941,7 +1945,7 @@ class _CustomizePinnedKindsScreenState
                                               width: 36,
                                               height: 44,
                                               alignment: Alignment.center,
-                                              child: Icon(
+                                              child: OvIcon(
                                                 Symbols.drag_indicator,
                                                 size: 22,
                                                 color: ov.outline,
@@ -1963,7 +1967,7 @@ class _CustomizePinnedKindsScreenState
                                                     ),
                                               ),
                                               alignment: Alignment.center,
-                                              child: Icon(
+                                              child: OvIcon(
                                                 kind.icon,
                                                 size: 20,
                                                 color: index == 0
@@ -2070,7 +2074,7 @@ class _CustomizePinnedKindsScreenState
                                           shape: BoxShape.circle,
                                         ),
                                         alignment: Alignment.center,
-                                        child: Icon(
+                                        child: OvIcon(
                                           Symbols.remove,
                                           size: 20,
                                           color: ov.error,
@@ -2128,7 +2132,7 @@ class _CustomizePinnedKindsScreenState
                                     ),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Icon(
+                                  child: OvIcon(
                                     kind.icon,
                                     size: 18,
                                     color: ovKindPalette(kind, ov).fg,
@@ -2174,7 +2178,7 @@ class _CustomizePinnedKindsScreenState
                                       shape: BoxShape.circle,
                                     ),
                                     alignment: Alignment.center,
-                                    child: Icon(
+                                    child: OvIcon(
                                       Symbols.add,
                                       size: 20,
                                       color: ov.primary,
@@ -2364,7 +2368,7 @@ class AllItemTypesScreen extends ConsumerWidget {
                               borderRadius: BorderRadius.circular(OvRadius.md),
                             ),
                             alignment: Alignment.center,
-                            child: Icon(
+                            child: OvIcon(
                               Symbols.delete_outline,
                               size: 20,
                               color: ov.error,
@@ -2414,7 +2418,7 @@ class AllItemTypesScreen extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          Icon(
+                          OvIcon(
                             Symbols.chevron_right,
                             size: 20,
                             color: ov.onSurfaceVariant,
@@ -2485,7 +2489,11 @@ class _PopularGrid extends StatelessWidget {
                                 ),
                               ),
                               alignment: Alignment.center,
-                              child: Icon(k.icon, size: 18, color: palette.fg),
+                              child: OvIcon(
+                                k.icon,
+                                size: 18,
+                                color: palette.fg,
+                              ),
                             ),
                             const SizedBox(width: OvSpacing.gutterSm),
                             Expanded(
@@ -2575,7 +2583,7 @@ class _KindGroupSection extends StatelessWidget {
                           borderRadius: BorderRadius.circular(OvRadius.md),
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
+                        child: OvIcon(
                           kind.icon,
                           size: 18,
                           color: ovKindPalette(kind, ov).fg,
@@ -2601,7 +2609,7 @@ class _KindGroupSection extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: OvSpacing.gutterXs),
-                      Icon(
+                      OvIcon(
                         Symbols.chevron_right,
                         size: 20,
                         color: ov.onSurfaceVariant,
@@ -2759,7 +2767,7 @@ class _VaultFolderDetailScreenState
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              OvIcon(
                                 Symbols.folder_open,
                                 size: 40,
                                 color: ov.primary,
@@ -3241,7 +3249,7 @@ class _VaultCategoryListScreenState
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              OvIcon(
                                 widget.kind.icon,
                                 size: 40,
                                 color: ov.primary,
@@ -3264,7 +3272,7 @@ class _VaultCategoryListScreenState
                                   foregroundColor: ov.onPrimary,
                                   shape: const StadiumBorder(),
                                 ),
-                                icon: const Icon(Symbols.add),
+                                icon: const OvIcon(Symbols.add),
                                 label: Text(context.l10n.vaultAddItem),
                               ),
                             ],
@@ -3343,7 +3351,7 @@ class _VaultCategoryListScreenState
                                         ),
                                       ),
                                       alignment: Alignment.center,
-                                      child: Icon(
+                                      child: OvIcon(
                                         Symbols.verified_user,
                                         size: 18,
                                         color: ov.success,
@@ -3596,7 +3604,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                               shape: BoxShape.circle,
                             ),
                             alignment: Alignment.center,
-                            child: Icon(
+                            child: OvIcon(
                               Symbols.delete_sweep,
                               size: 22,
                               color: ov.error,
@@ -3637,7 +3645,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                 shape: BoxShape.circle,
                               ),
                               alignment: Alignment.center,
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.delete_outline,
                                 size: 24,
                                 color: ov.primary,
@@ -3684,7 +3692,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                       ),
                                     ),
                                     alignment: Alignment.center,
-                                    child: Icon(
+                                    child: OvIcon(
                                       item.kind.icon,
                                       size: 20,
                                       color: ov.error,
@@ -3799,7 +3807,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                         shape: BoxShape.circle,
                                       ),
                                       alignment: Alignment.center,
-                                      child: Icon(
+                                      child: OvIcon(
                                         Symbols.restore,
                                         size: 18,
                                         color: ov.onSecondaryContainer,
@@ -3852,7 +3860,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                         shape: BoxShape.circle,
                                       ),
                                       alignment: Alignment.center,
-                                      child: Icon(
+                                      child: OvIcon(
                                         Symbols.delete_forever,
                                         size: 18,
                                         color: ov.error,
@@ -3879,7 +3887,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                               borderRadius: BorderRadius.circular(OvRadius.lg),
                             ),
                             alignment: Alignment.center,
-                            child: Icon(
+                            child: OvIcon(
                               Symbols.schedule,
                               size: 18,
                               color: ov.error,

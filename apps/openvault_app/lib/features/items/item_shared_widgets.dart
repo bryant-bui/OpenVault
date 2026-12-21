@@ -10,6 +10,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/app_localizations.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_icon.dart';
 
 class ItemGlassCircleButton extends StatelessWidget {
   const ItemGlassCircleButton({
@@ -42,7 +43,7 @@ class ItemGlassCircleButton extends StatelessWidget {
           tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.85),
           onTap: onTap,
           child: Center(
-            child: Icon(
+            child: OvIcon(
               icon,
               size: iconSize,
               fill: fill,
@@ -92,7 +93,7 @@ class ItemAccountFolderStrip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
+          OvIcon(
             isUnfiled ? Symbols.folder_off : Symbols.verified_user,
             size: 14,
             color: isUnfiled ? ov.onSurfaceVariant : ov.success,
@@ -108,7 +109,7 @@ class ItemAccountFolderStrip extends StatelessWidget {
           ),
           if (onTapFolder != null) ...[
             const SizedBox(width: 2),
-            Icon(Symbols.expand_more, size: 14, color: ov.onSurfaceVariant),
+            OvIcon(Symbols.expand_more, size: 14, color: ov.onSurfaceVariant),
           ],
         ],
       ),
@@ -232,7 +233,7 @@ Future<T?> showItemGlassSheet<T>({
                                   tooltip: MaterialLocalizations.of(ctx)
                                       .closeButtonTooltip,
                                   onPressed: () => Navigator.of(ctx).pop(),
-                                  icon: const Icon(Symbols.close),
+                                  icon: const OvIcon(Symbols.close),
                                 )
                               : null),
                     ),
@@ -587,7 +588,7 @@ class _SwipeVaultItemRowState extends ConsumerState<SwipeVaultItemRow> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: Colors.white, size: 20),
+          OvIcon(icon, color: Colors.white, size: 20),
           const SizedBox(width: 6),
           Flexible(
             child: Text(

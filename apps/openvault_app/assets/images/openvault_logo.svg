@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- OpenVault logo 1A: royal blue rounded square, white split-O, centre dot -->
+  <rect width="1024" height="1024" rx="225" fill="#003BC3"/>
+  <path fill="#FFFFFF" d="M477.74,217.02 A296.96,296.96 0 0,0 477.74,806.98 L477.74,679.86 A171.32,171.32 0 0,1 477.74,344.14 Z"/>
+  <path fill="#FFFFFF" d="M546.26,217.02 A296.96,296.96 0 0,1 546.26,806.98 L546.26,679.86 A171.32,171.32 0 0,0 546.26,344.14 Z"/>
+  <path fill="#FFFFFF" d="M512.00,460.60 A51.40,51.40 0 1,1 511.99,460.60 Z"/>
+</svg>

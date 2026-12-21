@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/ov_theme.dart';
+import 'ov_icon.dart';
 
 /// Shared compact popup (dialog) for OpenVault.
 ///
@@ -134,7 +135,7 @@ class OvPopupDialog extends StatelessWidget {
                         borderRadius: BorderRadius.circular(OvRadius.md),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(icon, size: 21, color: chipFg),
+                      child: OvIcon(icon, size: 21, color: chipFg),
                     ),
                     const SizedBox(width: OvSpacing.gutterMd),
                   ],
@@ -281,7 +282,7 @@ class _OvPopupButton extends StatelessWidget {
             ),
             const SizedBox(width: OvSpacing.gutterSm),
           ] else if (action.icon != null) ...[
-            Icon(action.icon, size: 18),
+            OvIcon(action.icon, size: 18),
             const SizedBox(width: OvSpacing.gutterSm),
           ],
           Flexible(

@@ -17,6 +17,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// 1:1 Stitch Login (`LOGIN.html`) & Register (`REGISTER.html` Opt A).
 class LoginRegisterScreen extends ConsumerStatefulWidget {
@@ -286,7 +287,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                               ),
                               child: Row(
                                 children: [
-                                  Icon(
+                                  OvIcon(
                                     Symbols.cloud,
                                     size: 18,
                                     color: ov.primary,
@@ -360,7 +361,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                                 suffix: IconButton(
                                   onPressed: () =>
                                       setState(() => _obscure = !_obscure),
-                                  icon: Icon(
+                                  icon: OvIcon(
                                     _obscure
                                         ? Symbols.visibility
                                         : Symbols.visibility_off,
@@ -683,7 +684,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
                               suffix: IconButton(
                                 onPressed: () =>
                                     setState(() => _obscure = !_obscure),
-                                icon: Icon(
+                                icon: OvIcon(
                                   _obscure
                                       ? Symbols.visibility
                                       : Symbols.visibility_off,
@@ -1092,7 +1093,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                             constraints: const BoxConstraints(minHeight: 56),
                             child: Row(
                               children: [
-                                Icon(
+                                OvIcon(
                                   Symbols.lock,
                                   size: 20,
                                   color: ov.onSurfaceVariant,
@@ -1124,7 +1125,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                 IconButton(
                                   onPressed: () =>
                                       setState(() => _obscure = !_obscure),
-                                  icon: Icon(
+                                  icon: OvIcon(
                                     _obscure
                                         ? Symbols.visibility
                                         : Symbols.visibility_off,
@@ -1183,7 +1184,7 @@ class _UnlockScreenState extends ConsumerState<UnlockScreen> {
                                       .withValues(alpha: 0.90),
                                   onTap: _openBiometricAndAuth,
                                   child: Center(
-                                    child: Icon(
+                                    child: OvIcon(
                                       Symbols.fingerprint,
                                       size: 22,
                                       color: ov.primary,
@@ -1410,7 +1411,7 @@ class _ForgotPasswordRecoveryScreenState
                                   shape: BoxShape.circle,
                                 ),
                                 alignment: Alignment.center,
-                                child: Icon(
+                                child: OvIcon(
                                   Symbols.arrow_back,
                                   size: 20,
                                   color: ov.onPrimary,
@@ -1516,7 +1517,7 @@ class _ForgotPasswordRecoveryScreenState
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
+                                    OvIcon(
                                       Symbols.content_paste,
                                       size: 15,
                                       color: ov.primary,
@@ -1590,7 +1591,7 @@ class _ForgotPasswordRecoveryScreenState
                             suffix: IconButton(
                               onPressed: () =>
                                   setState(() => _obscure = !_obscure),
-                              icon: Icon(
+                              icon: OvIcon(
                                 _obscure
                                     ? Symbols.visibility
                                     : Symbols.visibility_off,
@@ -1624,7 +1625,7 @@ class _ForgotPasswordRecoveryScreenState
                           ),
                           child: Row(
                             children: [
-                              Icon(Symbols.info, size: 16, color: ov.primary),
+                              OvIcon(Symbols.info, size: 16, color: ov.primary),
                               const SizedBox(width: OvSpacing.gutterSm),
                               Expanded(
                                 child: Text(
@@ -1729,7 +1730,7 @@ class _GlassBackOrb extends StatelessWidget {
         tintColor: ov.surfaceContainerLowest.withValues(alpha: 0.80),
         onTap: onTap,
         child: Center(
-          child: Icon(Symbols.arrow_back, size: 20, color: ov.onSurface),
+          child: OvIcon(Symbols.arrow_back, size: 20, color: ov.onSurface),
         ),
       ),
     );
@@ -1806,7 +1807,7 @@ class _StitchInput extends StatelessWidget {
           hintStyle: textTheme.bodyMedium?.copyWith(color: ov.outline),
           prefixIcon: prefixIcon == null
               ? null
-              : Icon(
+              : OvIcon(
                   prefixIcon,
                   size: 20,
                   color: prefixColor ?? ov.onSurfaceVariant,
@@ -1898,7 +1899,7 @@ class _PrimaryActionButton extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             if (iconBefore != null) ...[
-                              Icon(iconBefore, size: 18, color: ov.onPrimary),
+                              OvIcon(iconBefore, size: 18, color: ov.onPrimary),
                               const SizedBox(width: OvSpacing.gutterSm),
                             ],
                             Flexible(
@@ -1911,7 +1912,7 @@ class _PrimaryActionButton extends StatelessWidget {
                             ),
                             if (iconAfter != null) ...[
                               const SizedBox(width: OvSpacing.gutterSm),
-                              Icon(iconAfter, size: 18, color: ov.onPrimary),
+                              OvIcon(iconAfter, size: 18, color: ov.onPrimary),
                             ],
                           ],
                         ),
@@ -1935,7 +1936,7 @@ class _EncryptionFooter extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Icon(Symbols.lock, size: 16, color: ov.success),
+        OvIcon(Symbols.lock, size: 16, color: ov.success),
         const SizedBox(width: OvSpacing.gutterXs),
         Flexible(
           child: Text(

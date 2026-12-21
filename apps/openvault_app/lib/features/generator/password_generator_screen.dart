@@ -15,6 +15,7 @@ import '../../core/widgets/syntax_password_text.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 enum _GeneratorMode { passphrase, random, memorable, pin }
 
@@ -285,7 +286,7 @@ class _PasswordGeneratorScreenState
           backgroundColor: context.ov.inverseSurface,
           content: Row(
             children: [
-              Icon(Symbols.check_circle, size: 18, color: context.ov.success),
+              OvIcon(Symbols.check_circle, size: 18, color: context.ov.success),
               const SizedBox(width: OvSpacing.gutterSm),
               Text(
                 l10n.copied,
@@ -426,7 +427,7 @@ class _PasswordGeneratorScreenState
                           ),
                           shape: const StadiumBorder(),
                         ),
-                        icon: const Icon(Symbols.check_circle, size: 20),
+                        icon: const OvIcon(Symbols.check_circle, size: 20),
                         label: Text(
                           context.l10n.generatorCopyUsePassword,
                           maxLines: 1,
@@ -1162,7 +1163,7 @@ class _InlineCopyButtonState extends State<_InlineCopyButton> {
             child: SizedBox(
               width: 36,
               height: 36,
-              child: Icon(
+              child: OvIcon(
                 Symbols.content_copy,
                 size: 18,
                 color: _hovered ? ov.onPrimary : ov.primary,
@@ -1199,7 +1200,7 @@ class _StepButton extends StatelessWidget {
             child: SizedBox(
               width: 32,
               height: 32,
-              child: Icon(icon, size: 18, color: ov.onSurface),
+              child: OvIcon(icon, size: 18, color: ov.onSurface),
             ),
           ),
         ),

@@ -8,6 +8,8 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../data/item_avatar_customization.dart';
 import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
+import 'brand_marks.dart';
+import 'ov_icon.dart';
 
 class BrandAvatar extends StatelessWidget {
   const BrandAvatar({
@@ -179,7 +181,7 @@ class BrandAvatar extends StatelessWidget {
       decoration: BoxDecoration(color: bgColor, borderRadius: radius),
       alignment: Alignment.center,
       child: (avatarIcon ?? _customization.icon) != null
-          ? Icon(
+          ? OvIcon(
               avatarIcon ?? _customization.icon,
               size: size * 0.52,
               color: fgColor,
@@ -194,7 +196,7 @@ class BrandAvatar extends StatelessWidget {
                 color: fgColor,
               ),
             )
-          : Icon(fallbackIcon, size: size * 0.52, color: fgColor),
+          : OvIcon(fallbackIcon, size: size * 0.52, color: fgColor),
     );
   }
 }
@@ -214,12 +216,8 @@ class OpenVaultBrandCrest extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.28),
         color: ov.accentSurface,
       ),
-      child: Icon(
-        Symbols.shield_lock,
-        size: size * 0.54,
-        fill: 1.0,
-        color: ov.onAccentSurface,
-      ),
+      alignment: Alignment.center,
+      child: OpenVaultMark(size: size * 0.62, color: ov.onAccentSurface),
     );
   }
 }
@@ -252,10 +250,9 @@ class OpenVaultKeyholeDial extends StatelessWidget {
         turns: unlocked ? 0.25 : 0.0,
         duration: OvMotion.surfaceEnter,
         curve: OvMotion.surfaceEnterCurve,
-        child: Icon(
+        child: OvIcon(
           unlocked ? Symbols.lock_open : Symbols.lock,
           size: size * 0.42,
-          fill: 1.0,
           color: ov.primaryContainer,
         ),
       ),
@@ -263,7 +260,9 @@ class OpenVaultKeyholeDial extends StatelessWidget {
   }
 }
 
-/// Exact 64×64 vector OpenVault circular ring + inner disc + keyhole emblem from Stitch.
+/// Logo 1A split-O mark inside its container (unlock emblem,
+/// register tile, vault-door reveal). [keyholeColor] and
+/// [outerRingRadius] are kept for call-site compatibility.
 class OpenVaultVaultEmblem extends StatelessWidget {
   const OpenVaultVaultEmblem({
     super.key,
@@ -281,67 +280,6 @@ class OpenVaultVaultEmblem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ov = context.ov;
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _VaultEmblemPainter(
-          ringColor: ringColor ?? ov.onPrimary,
-          keyholeColor: keyholeColor ?? ov.primaryContainer,
-          outerRingRadius: outerRingRadius,
-        ),
-      ),
-    );
-  }
-}
-
-class _VaultEmblemPainter extends CustomPainter {
-  const _VaultEmblemPainter({
-    required this.ringColor,
-    required this.keyholeColor,
-    required this.outerRingRadius,
-  });
-
-  final Color ringColor;
-  final Color keyholeColor;
-  final double outerRingRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.shortestSide / 64.0;
-    canvas.save();
-    canvas.scale(s);
-
-    final ringPaint = Paint()
-      ..color = ringColor.withValues(alpha: 0.96)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5.0;
-    canvas.drawCircle(const Offset(32, 32), outerRingRadius, ringPaint);
-
-    final discPaint = Paint()..color = ringColor;
-    canvas.drawCircle(const Offset(32, 32), 14.0, discPaint);
-
-    final keyPaint = Paint()..color = keyholeColor;
-    canvas.drawCircle(const Offset(32, 28.5), 3.6, keyPaint);
-
-    // Rounded trapezoid stem matching SVG `M29.6 31.2H34.4L35.4 39.2C35.5 40 34.9 40.7 34.1 40.7H29.9C29.1 40.7 28.5 40 28.6 39.2L29.6 31.2Z`.
-    final path = Path()
-      ..moveTo(29.6, 31.2)
-      ..lineTo(34.4, 31.2)
-      ..lineTo(35.4, 39.2)
-      ..cubicTo(35.5, 40.0, 34.9, 40.7, 34.1, 40.7)
-      ..lineTo(29.9, 40.7)
-      ..cubicTo(29.1, 40.7, 28.5, 40.0, 28.6, 39.2)
-      ..close();
-    canvas.drawPath(path, keyPaint);
-
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _VaultEmblemPainter oldDelegate) {
-    return ringColor != oldDelegate.ringColor ||
-        keyholeColor != oldDelegate.keyholeColor ||
-        outerRingRadius != oldDelegate.outerRingRadius;
+    return OpenVaultMark(size: size * 0.78, color: ringColor ?? ov.onPrimary);
   }
 }

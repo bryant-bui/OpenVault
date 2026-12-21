@@ -20,6 +20,7 @@ import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 import 'vault_plus_doc_viewer.dart';
 import 'vault_plus_document_scan.dart';
+import '../../core/widgets/ov_icon.dart';
 
 String localizeVaultPlusError(
   String code,
@@ -114,7 +115,7 @@ Future<void> showVaultPlusAddDocumentSheet(
               ),
               IconButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Symbols.close),
+                icon: const OvIcon(Symbols.close),
               ),
             ],
           ),
@@ -210,7 +211,7 @@ class _AddDocTile extends StatelessWidget {
                   color: ov.iconChipBg,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(icon, color: ov.iconChipFg, size: 22),
+                child: OvIcon(icon, color: ov.iconChipFg, size: 22),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -229,7 +230,7 @@ class _AddDocTile extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
+              OvIcon(Symbols.chevron_right, color: ov.onSurfaceVariant),
             ],
           ),
         ),
@@ -267,7 +268,7 @@ Future<void> showVaultPlusDocOptionsSheet(
                   color: ov.primaryContainer.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(
+                child: OvIcon(
                   doc.isPdf
                       ? Symbols.picture_as_pdf
                       : (doc.isImage ? Symbols.image : Symbols.description),
@@ -298,7 +299,7 @@ Future<void> showVaultPlusDocOptionsSheet(
               ),
               IconButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Symbols.close),
+                icon: const OvIcon(Symbols.close),
               ),
             ],
           ),
@@ -465,7 +466,7 @@ Future<void> showVaultPlusDocDetailSheet(
         children: [
           Row(
             children: [
-              Icon(Symbols.info, color: ov.primary),
+              OvIcon(Symbols.info, color: ov.primary),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: Column(
@@ -486,7 +487,7 @@ Future<void> showVaultPlusDocDetailSheet(
               ),
               IconButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Symbols.close),
+                icon: const OvIcon(Symbols.close),
               ),
             ],
           ),
@@ -554,7 +555,7 @@ Future<void> showVaultPlusDocDetailSheet(
                 side: BorderSide.none,
                 shape: const StadiumBorder(),
               ),
-              icon: const Icon(Symbols.visibility, size: 18),
+              icon: const OvIcon(Symbols.visibility, size: 18),
               label: Text(
                 _t(
                   context,
@@ -715,7 +716,7 @@ Future<void> showVaultPlusMoveFolderSheet(
               ),
               IconButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Symbols.close),
+                icon: const OvIcon(Symbols.close),
               ),
             ],
           ),
@@ -725,7 +726,7 @@ Future<void> showVaultPlusMoveFolderSheet(
             title: l10n.vaultPlusRootFolderVault,
             subtitle: l10n.vaultPlusTopLevelOfTheSafe,
             trailing: doc.folderId == null
-                ? Icon(Symbols.check, color: ov.primary)
+                ? OvIcon(Symbols.check, color: ov.primary)
                 : null,
             onTap: () {
               ref
@@ -743,7 +744,7 @@ Future<void> showVaultPlusMoveFolderSheet(
               subtitle:
                   '${safe.documents.where((d) => d.folderId == folder).length} ${l10n.vaultPlusItems}',
               trailing: doc.folderId == folder
-                  ? Icon(Symbols.check, color: ov.primary)
+                  ? OvIcon(Symbols.check, color: ov.primary)
                   : null,
               onTap: () {
                 ref
@@ -767,7 +768,7 @@ Future<void> showVaultPlusMoveFolderSheet(
               side: BorderSide.none,
               shape: const StadiumBorder(),
             ),
-            icon: const Icon(Symbols.add),
+            icon: const OvIcon(Symbols.add),
             label: Text(l10n.vaultPlusCreateNewFolderMove),
           ),
         ],
@@ -855,7 +856,7 @@ class _CreateFolderSheetBodyState extends State<_CreateFolderSheetBody> {
       children: [
         Row(
           children: [
-            Icon(Symbols.create_new_folder, color: ov.warning),
+            OvIcon(Symbols.create_new_folder, color: ov.warning),
             const SizedBox(width: OvSpacing.gutterSm),
             Expanded(
               child: Text(
@@ -962,7 +963,7 @@ Future<void> showVaultPlusFolderOptionsSheet(
         children: [
           Row(
             children: [
-              Icon(Symbols.folder, color: ov.warning),
+              OvIcon(Symbols.folder, color: ov.warning),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: Column(
@@ -985,7 +986,7 @@ Future<void> showVaultPlusFolderOptionsSheet(
               ),
               IconButton(
                 onPressed: () => Navigator.of(ctx).pop(),
-                icon: const Icon(Symbols.close),
+                icon: const OvIcon(Symbols.close),
               ),
             ],
           ),
@@ -1134,7 +1135,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
       children: [
         Row(
           children: [
-            Icon(Symbols.sticky_note_2, color: ov.primary),
+            OvIcon(Symbols.sticky_note_2, color: ov.primary),
             const SizedBox(width: OvSpacing.gutterSm),
             Expanded(
               child: Column(
@@ -1161,7 +1162,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
             ),
             IconButton(
               onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Symbols.close),
+              icon: const OvIcon(Symbols.close),
             ),
           ],
         ),
@@ -1184,7 +1185,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
           const SizedBox(height: OvSpacing.gutterSm),
           Row(
             children: [
-              Icon(Symbols.warning, size: 16, color: ov.warning),
+              OvIcon(Symbols.warning, size: 16, color: ov.warning),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -1198,7 +1199,7 @@ class _QuickNoteSheetBodyState extends State<_QuickNoteSheetBody> {
         const SizedBox(height: OvSpacing.gutterSm),
         Row(
           children: [
-            Icon(Symbols.verified_user, size: 16, color: ov.success),
+            OvIcon(Symbols.verified_user, size: 16, color: ov.success),
             const SizedBox(width: 6),
             Expanded(
               child: Text(
@@ -1664,7 +1665,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
           const SizedBox(height: OvSpacing.gutterSm),
           FilledButton.icon(
             onPressed: () => Navigator.of(ctx).pop('__new__'),
-            icon: const Icon(Symbols.add),
+            icon: const OvIcon(Symbols.add),
             label: Text(_t(ctx, 'Tạo thư mục mới', 'Create new folder')),
           ),
         ],
@@ -1746,7 +1747,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                             : null,
                       ),
                       child: color == c
-                          ? const Icon(
+                          ? const OvIcon(
                               Symbols.check,
                               size: 18,
                               color: Colors.white,
@@ -1840,7 +1841,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                   side: BorderSide.none,
                   shape: const StadiumBorder(),
                 ),
-                icon: const Icon(Symbols.add),
+                icon: const OvIcon(Symbols.add),
                 label: Text(_t(ctx, 'Tạo nhãn mới', 'Create new label')),
               ),
               const SizedBox(height: OvSpacing.gutterSm),
@@ -1924,7 +1925,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                 onPressed: _uploading
                     ? null
                     : () => Navigator.of(context).pop(),
-                icon: const Icon(Symbols.close),
+                icon: const OvIcon(Symbols.close),
               ),
             ],
           ),
@@ -2011,7 +2012,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Symbols.save, size: 18),
+                      : const OvIcon(Symbols.save, size: 18),
                   label: Text(
                     _uploading
                         ? _t(context, 'Đang lưu…', 'Saving…')
@@ -2034,7 +2035,7 @@ class _ImportConfirmBodyState extends State<_ImportConfirmBody> {
       height: 160,
       color: ov.surface,
       child: Center(
-        child: Icon(
+        child: OvIcon(
           widget.mimeType == 'application/pdf'
               ? Symbols.picture_as_pdf
               : Symbols.description,
@@ -2331,7 +2332,7 @@ class _RamCameraPageState extends State<_RamCameraPage>
         children: [
           IconButton(
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Symbols.close, color: Colors.white),
+            icon: const OvIcon(Symbols.close, color: Colors.white),
           ),
           const SizedBox(width: 4),
           Flexible(
@@ -2352,7 +2353,7 @@ class _RamCameraPageState extends State<_RamCameraPage>
           if (showFlash)
             IconButton(
               onPressed: _ready ? _toggleFlash : null,
-              icon: Icon(
+              icon: OvIcon(
                 _flashOn ? Symbols.flash_on : Symbols.flash_off,
                 color: Colors.white,
               ),
@@ -2385,7 +2386,7 @@ class _RamCameraPageState extends State<_RamCameraPage>
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(
+                              const OvIcon(
                                 Symbols.photo_camera,
                                 size: 48,
                                 color: Colors.white54,
@@ -2519,7 +2520,10 @@ class _RamCameraPageState extends State<_RamCameraPage>
                 onPressed: _cameras.length > 1 && !_busy
                     ? () => _startCamera((_cameraIndex + 1) % _cameras.length)
                     : null,
-                icon: const Icon(Symbols.flip_camera_ios, color: Colors.white),
+                icon: const OvIcon(
+                  Symbols.flip_camera_ios,
+                  color: Colors.white,
+                ),
               ),
             ],
           ),
@@ -2645,7 +2649,7 @@ class _RamCameraPageState extends State<_RamCameraPage>
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
           child: Row(
             children: [
-              Icon(Symbols.verified_user, size: 16, color: ov.success),
+              OvIcon(Symbols.verified_user, size: 16, color: ov.success),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
@@ -2823,7 +2827,7 @@ class _OvSheetRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(icon, color: iconColor ?? ov.primary, fill: iconFill),
+            OvIcon(icon, color: iconColor ?? ov.primary, fill: iconFill),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
               child: Column(
@@ -2849,7 +2853,7 @@ class _OvSheetRow extends StatelessWidget {
             ),
             ?trailing,
             if (showChevron)
-              Icon(Symbols.chevron_right, color: ov.onSurfaceVariant),
+              OvIcon(Symbols.chevron_right, color: ov.onSurfaceVariant),
           ],
         ),
       ),
@@ -2903,7 +2907,7 @@ class _OvFlatField extends StatelessWidget {
             children: [
               Padding(
                 padding: EdgeInsets.only(top: maxLines > 1 ? 12 : 0),
-                child: Icon(icon, size: 20, color: ov.primary),
+                child: OvIcon(icon, size: 20, color: ov.primary),
               ),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
@@ -3001,7 +3005,7 @@ Future<(String, int)?> _showLabelEditDialog(
                             : null,
                       ),
                       child: color == c
-                          ? const Icon(
+                          ? const OvIcon(
                               Symbols.check,
                               size: 18,
                               color: Colors.white,
@@ -3130,7 +3134,7 @@ Future<void> showVaultPlusLabelSheet(
                       trailing: IconButton(
                         visualDensity: VisualDensity.compact,
                         tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
-                        icon: const Icon(Symbols.edit, size: 18),
+                        icon: const OvIcon(Symbols.edit, size: 18),
                         onPressed: () async {
                           final edited = await _showLabelEditDialog(
                             ctx,
@@ -3175,7 +3179,7 @@ Future<void> showVaultPlusLabelSheet(
                 final ok = await notifier.toggleDocumentLabel(doc.id, label);
                 if (!ok && ctx.mounted) _labelErrorSnack(ctx, ref);
               },
-              icon: const Icon(Symbols.add),
+              icon: const OvIcon(Symbols.add),
               label: Text(_t(ctx, 'Tạo nhãn', 'Create label')),
             ),
           ],
@@ -3248,7 +3252,7 @@ Future<void> showVaultPlusManageLabelsSheet(
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 tooltip: _t(ctx, 'Sửa nhãn', 'Edit label'),
-                                icon: const Icon(Symbols.edit, size: 18),
+                                icon: const OvIcon(Symbols.edit, size: 18),
                                 onPressed: () async {
                                   final edited = await _showLabelEditDialog(
                                     ctx,
@@ -3268,7 +3272,7 @@ Future<void> showVaultPlusManageLabelsSheet(
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 tooltip: _t(ctx, 'Xoá nhãn', 'Delete label'),
-                                icon: Icon(
+                                icon: OvIcon(
                                   Symbols.delete_outline,
                                   size: 18,
                                   color: ov.error,
@@ -3288,7 +3292,7 @@ Future<void> showVaultPlusManageLabelsSheet(
                               ),
                               ReorderableDragStartListener(
                                 index: i,
-                                child: Icon(
+                                child: OvIcon(
                                   Symbols.drag_handle,
                                   color: ov.onSurfaceVariant,
                                 ),
@@ -3315,7 +3319,7 @@ Future<void> showVaultPlusManageLabelsSheet(
                   _labelErrorSnack(ctx, ref);
                 }
               },
-              icon: const Icon(Symbols.add),
+              icon: const OvIcon(Symbols.add),
               label: Text(_t(ctx, 'Tạo nhãn', 'Create label')),
             ),
           ],

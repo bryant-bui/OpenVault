@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../platform/native_android_bridge.dart';
 import '../theme/ov_theme.dart';
+import 'ov_icon.dart';
 
 /// Shared motion tokens + helpers for OpenVault.
 ///
@@ -757,7 +758,8 @@ class OvSheetOptionRow extends StatelessWidget {
                   SizedBox(
                     width: 24,
                     child: Center(
-                      child: leading ?? Icon(icon, size: 22, color: foreground),
+                      child:
+                          leading ?? OvIcon(icon, size: 22, color: foreground),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -804,7 +806,7 @@ class OvSheetOptionRow extends StatelessWidget {
                                 color: ov.accentSurface,
                                 shape: BoxShape.circle,
                               ),
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.check,
                                 size: 16,
                                 color: ov.onAccentSurface,
@@ -893,7 +895,7 @@ Future<T?> ovShowModalBottomSheet<T>({
                           tooltip: MaterialLocalizations.of(sheetContext)
                               .closeButtonTooltip,
                           onPressed: () => Navigator.of(sheetContext).pop(),
-                          icon: const Icon(Symbols.close),
+                          icon: const OvIcon(Symbols.close),
                         )
                       : null),
             ),

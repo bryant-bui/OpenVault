@@ -497,7 +497,16 @@ abstract final class OpenVaultTheme {
       // Stitch: fields are transparent borderless rows inside one matte
       // card; a filled theme here caused the boxy nested-rectangle look.
       // Standalone inputs opt into their own decoration explicitly.
-      iconTheme: IconThemeData(color: tokens.onSurfaceVariant),
+      // Navy rounded-outline icons app-wide: consistent medium
+      // stroke, large corner radius (Rounded symbol font), duotone
+      // solid accent inside via OvIcon. Light near-black/navy,
+      // Dark white (iconChipFg); selected states use accent colour.
+      iconTheme: IconThemeData(color: tokens.iconChipFg, fill: 0, weight: 450),
+      primaryIconTheme: IconThemeData(
+        color: tokens.iconChipFg,
+        fill: 0,
+        weight: 450,
+      ),
       inputDecorationTheme: InputDecorationTheme(
         hintStyle: TextStyle(
           color: tokens.onSurfaceVariant.withValues(alpha: 0.55),

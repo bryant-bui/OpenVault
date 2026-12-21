@@ -7,6 +7,7 @@ import '../theme/ov_theme.dart';
 import 'dot_wave_background.dart';
 import 'floating_pill_nav_bar.dart';
 import 'ov_animations.dart';
+import 'ov_icon.dart';
 
 class AdaptiveScaffold extends StatefulWidget {
   const AdaptiveScaffold({
@@ -209,7 +210,8 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
       // Skip if _onBodyHorizontalDragEnd already launched the spring toward
       // targetIdx with the user's fling velocity.
       if (_pageTargetIdx != targetIdx ||
-          (!_pageCtrl.isAnimating && (_pageCtrl.value - targetIdx).abs() > 0.01)) {
+          (!_pageCtrl.isAnimating &&
+              (_pageCtrl.value - targetIdx).abs() > 0.01)) {
         if ((targetIdx - _pageCtrl.value).abs() > 1.05) {
           // Non-adjacent tap jump (Home <-> Kho): switch page body directly
           // so Vault+ does not flash past while the pill glides elastically.
@@ -303,16 +305,15 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                           onPressed: widget.onNewItem,
                           backgroundColor: ov.primaryContainer,
                           foregroundColor: ov.onPrimary,
-                          child: const Icon(Symbols.add),
+                          child: const OvIcon(Symbols.add),
                         ),
                       ),
                       destinations: [
                         for (final tab in MainTab.values)
                           NavigationRailDestination(
-                            icon: Icon(tab.icon, fill: 0.0),
-                            selectedIcon: Icon(
+                            icon: OvIcon(tab.icon, fill: 0.0),
+                            selectedIcon: OvIcon(
                               tab.icon,
-                              fill: 1.0,
                               color: ov.navActiveFg,
                             ),
                             label: Text(tab.label(l10n)),
@@ -369,8 +370,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
                     _onBodyHorizontalDragStart(d, width),
                 onHorizontalDragUpdate: (d) =>
                     _onBodyHorizontalDragUpdate(d, width),
-                onHorizontalDragEnd: (d) =>
-                    _onBodyHorizontalDragEnd(d, width),
+                onHorizontalDragEnd: (d) => _onBodyHorizontalDragEnd(d, width),
                 onHorizontalDragCancel: _onBodyHorizontalDragCancel,
                 child: _buildSlidingBody(width),
               ),

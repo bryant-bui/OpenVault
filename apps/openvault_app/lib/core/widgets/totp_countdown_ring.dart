@@ -10,6 +10,7 @@ import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
 
 import '../../l10n/app_localizations.dart';
+import 'ov_icon.dart';
 
 /// How [TotpCountdownRing] arranges the code and the countdown.
 ///
@@ -258,7 +259,7 @@ class _TotpCountdownRingState extends State<TotpCountdownRing> {
             const SizedBox(width: OvSpacing.gutterSm),
             Tooltip(
               message: l10n.copyCode,
-              child: Icon(
+              child: OvIcon(
                 Symbols.content_copy,
                 size: 18,
                 color: ov.onSurfaceVariant,

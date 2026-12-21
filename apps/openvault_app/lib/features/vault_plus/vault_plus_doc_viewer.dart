@@ -14,6 +14,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 import 'vault_plus_sheets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// Immersive RAM-only viewer for Vault+ documents (gallery style).
 ///
@@ -597,7 +598,7 @@ class _VaultPlusDocViewerPageState
           children: [
             Row(
               children: [
-                Icon(Symbols.info, color: ov.primary),
+                OvIcon(Symbols.info, color: ov.primary),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(
                   child: Text(
@@ -607,7 +608,7 @@ class _VaultPlusDocViewerPageState
                 ),
                 IconButton(
                   onPressed: () => Navigator.of(ctx).pop(),
-                  icon: const Icon(Symbols.close),
+                  icon: const OvIcon(Symbols.close),
                 ),
               ],
             ),
@@ -754,7 +755,7 @@ class _VaultPlusDocViewerPageState
                           IconButton(
                             tooltip: _t(context, 'Quay lại', 'Back'),
                             onPressed: () => Navigator.of(context).pop(),
-                            icon: const Icon(
+                            icon: const OvIcon(
                               Symbols.arrow_back,
                               color: Colors.white,
                             ),
@@ -774,7 +775,7 @@ class _VaultPlusDocViewerPageState
                                 ),
                                 Row(
                                   children: [
-                                    const Icon(
+                                    const OvIcon(
                                       Symbols.lock,
                                       size: 13,
                                       color: Colors.white70,
@@ -798,7 +799,7 @@ class _VaultPlusDocViewerPageState
                           if (doc.isOfflineReady)
                             const Padding(
                               padding: EdgeInsets.symmetric(horizontal: 4),
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.cloud_done,
                                 color: Colors.white,
                                 size: 20,
@@ -807,7 +808,7 @@ class _VaultPlusDocViewerPageState
                           IconButton(
                             tooltip: _t(context, 'Yêu thích', 'Favourite'),
                             onPressed: () => unawaited(_toggleFavorite(doc)),
-                            icon: Icon(
+                            icon: OvIcon(
                               Symbols.star,
                               fill: doc.isFavorite ? 1.0 : 0.0,
                               color: doc.isFavorite
@@ -818,11 +819,14 @@ class _VaultPlusDocViewerPageState
                           IconButton(
                             tooltip: _t(context, 'Thông tin', 'Info'),
                             onPressed: () => _showInfo(doc),
-                            icon: const Icon(Symbols.info, color: Colors.white),
+                            icon: const OvIcon(
+                              Symbols.info,
+                              color: Colors.white,
+                            ),
                           ),
                           PopupMenuButton<String>(
                             tooltip: _t(context, 'Thêm', 'More'),
-                            icon: const Icon(
+                            icon: const OvIcon(
                               Symbols.more_vert,
                               color: Colors.white,
                             ),
@@ -902,7 +906,7 @@ class _VaultPlusDocViewerPageState
                                 enabled: _currentReady,
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    OvIcon(
                                       Symbols.share,
                                       size: 20,
                                       color: _currentReady
@@ -919,7 +923,7 @@ class _VaultPlusDocViewerPageState
                                 enabled: _canPrint,
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    OvIcon(
                                       Symbols.print,
                                       size: 20,
                                       color: _canPrint
@@ -993,7 +997,7 @@ class _VaultPlusDocViewerPageState
                                           _pdfIndex - 1,
                                         )
                                       : null,
-                                  icon: const Icon(
+                                  icon: const OvIcon(
                                     Symbols.chevron_left,
                                     color: Colors.white,
                                   ),
@@ -1016,7 +1020,7 @@ class _VaultPlusDocViewerPageState
                                           _pdfIndex + 1,
                                         )
                                       : null,
-                                  icon: const Icon(
+                                  icon: const OvIcon(
                                     Symbols.chevron_right,
                                     color: Colors.white,
                                   ),
@@ -1224,7 +1228,7 @@ class _BottomAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
+              OvIcon(
                 icon,
                 size: 22,
                 fill: iconFill,
@@ -1301,7 +1305,7 @@ class _FilmstripThumbState extends ConsumerState<_FilmstripThumb> {
         : Symbols.description;
     return ColoredBox(
       color: Colors.white12,
-      child: Icon(icon, size: 22, color: Colors.white70),
+      child: OvIcon(icon, size: 22, color: Colors.white70),
     );
   }
 }
@@ -1667,7 +1671,7 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(Symbols.lock, size: 40, color: Colors.white70),
+              const OvIcon(Symbols.lock, size: 40, color: Colors.white70),
               const SizedBox(height: OvSpacing.gutterMd),
               Text(
                 _error!,
@@ -1778,7 +1782,7 @@ class _ViewerPageState extends ConsumerState<_ViewerPage> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  const OvIcon(
                     Symbols.description,
                     size: 40,
                     color: Colors.white70,

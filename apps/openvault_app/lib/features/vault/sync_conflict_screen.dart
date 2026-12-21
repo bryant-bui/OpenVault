@@ -9,6 +9,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// 1:1 Stitch Sync Conflict Resolution Screen (`SYNC_CONFLICT.html`).
 class SyncConflictScreen extends ConsumerStatefulWidget {
@@ -75,7 +76,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                                 width: 40,
                                 height: 40,
                                 child: Center(
-                                  child: Icon(
+                                  child: OvIcon(
                                     Symbols.arrow_back,
                                     size: 20,
                                     color: ov.onSurface,
@@ -136,7 +137,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                             padding: const EdgeInsets.all(OvSpacing.gutterXl),
                             child: Column(
                               children: [
-                                Icon(
+                                OvIcon(
                                   Symbols.check_circle,
                                   size: 48,
                                   color: ov.success,
@@ -214,7 +215,7 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Icon(
+                child: OvIcon(
                   Symbols.sync_problem,
                   size: 22,
                   color: ov.onPrimary,
@@ -309,7 +310,11 @@ class _SyncConflictScreenState extends ConsumerState<SyncConflictScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Symbols.check_circle, size: 20, color: ov.onPrimary),
+                      OvIcon(
+                        Symbols.check_circle,
+                        size: 20,
+                        color: ov.onPrimary,
+                      ),
                       const SizedBox(width: OvSpacing.gutterSm),
                       Flexible(
                         child: Text(
@@ -412,7 +417,7 @@ class _VersionCard extends StatelessWidget {
                   Expanded(
                     child: Row(
                       children: [
-                        Icon(
+                        OvIcon(
                           icon,
                           size: 20,
                           color: selected

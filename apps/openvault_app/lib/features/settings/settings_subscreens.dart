@@ -15,6 +15,7 @@ import '../../l10n/l10n_ext.dart';
 import 'settings_screens.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/ov_icon.dart';
 
 // ---------------------------------------------------------------------------
 // Screen 3 — Security (`Cài Đặt · Bảo Mật`, Stitch 005)
@@ -40,7 +41,7 @@ class _BIconBadge extends StatelessWidget {
         shape: BoxShape.circle,
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: 20, color: semantic ? color : ov.iconChipFg),
+      child: OvIcon(icon, size: 20, color: semantic ? color : ov.iconChipFg),
     );
   }
 }
@@ -282,7 +283,7 @@ class _BPickerRowState<T> extends State<_BPickerRow<T>> {
                         turns: _menuOpen ? 0.5 : 0,
                         duration: OvMotion.stateChange,
                         curve: OvMotion.stateChangeCurve,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.expand_more,
                           size: 18,
                           color: ov.primary,
@@ -586,7 +587,7 @@ class SettingsPrivacyScreen extends ConsumerWidget {
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
-                child: Icon(Symbols.shield, size: 20, color: ov.iconChipFg),
+                child: OvIcon(Symbols.shield, size: 20, color: ov.iconChipFg),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -732,7 +733,7 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                 ),
                                 alignment: Alignment.center,
                                 child: active
-                                    ? Icon(
+                                    ? OvIcon(
                                         Symbols.check,
                                         size: 18,
                                         color: ov.onPrimary,
@@ -949,71 +950,22 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      // Correct app icon: the real legacy
-                                      // OpenVault logo asset, not a generic
-                                      // shield glyph. Each launcher alias
-                                      // has its own tile artwork (classic
-                                      // royal, stealth slate, Titan
-                                      // silver); stealth renders the dial
-                                      // monochrome to match its alias.
-                                      // Rounded-square tile like the
-                                      // launcher icon, dial inside.
-                                      Container(
-                                        width: 44,
-                                        height: 44,
-                                        padding: const EdgeInsets.all(4),
-                                        decoration: BoxDecoration(
-                                          // Tile colors match each
-                                          // launcher alias artwork:
-                                          // classic royal, stealth
-                                          // slate, Titan silver.
-                                          color: switch (ic) {
+                                      // Real 1A artwork per launcher
+                                      // alias: Default royal blue,
+                                      // Toi gian slate, Titan silver.
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Image.asset(
+                                          switch (ic) {
                                             OpenVaultAppIcon
                                                 .stealthMonochrome =>
-                                              const Color(0xFF334155),
-                                            OpenVaultAppIcon.auroraGlass =>
-                                              const Color(0xFF94A3B8),
-                                            OpenVaultAppIcon.classicRoyal =>
-                                              const Color(0xFF1A56DB),
+                                              'assets/images/openvault_logo_stealth.png',
+                                            OpenVaultAppIcon.auroraGlass => 'assets/images/openvault_logo_titan.png',
+                                            OpenVaultAppIcon.classicRoyal => 'assets/images/openvault_logo.png',
                                           },
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                        child: ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            9,
-                                          ),
-                                          child:
-                                              ic ==
-                                                  OpenVaultAppIcon
-                                                      .stealthMonochrome
-                                              ? ColorFiltered(
-                                                  colorFilter:
-                                                      const ColorFilter.matrix(
-                                                        <double>[
-                                                          0.2126, 0.7152,
-                                                          0.0722, 0, 0, //
-                                                          0.2126, 0.7152,
-                                                          0.0722, 0, 0, //
-                                                          0.2126, 0.7152,
-                                                          0.0722, 0, 0, //
-                                                          0, 0, 0, 1, 0,
-                                                        ],
-                                                      ),
-                                                  child: Image.asset(
-                                                    'assets/images/openvault_logo.png',
-                                                    width: 32,
-                                                    height: 32,
-                                                    fit: BoxFit.contain,
-                                                  ),
-                                                )
-                                              : Image.asset(
-                                                  'assets/images/openvault_logo.png',
-                                                  width: 32,
-                                                  height: 32,
-                                                  fit: BoxFit.contain,
-                                                ),
+                                          width: 44,
+                                          height: 44,
+                                          fit: BoxFit.cover,
                                         ),
                                       ),
                                       const SizedBox(
@@ -1161,7 +1113,7 @@ class _BgChoiceRow extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
+                  child: OvIcon(
                     Symbols.check,
                     size: 14,
                     color: selected ? ov.onPrimary : Colors.transparent,
@@ -1326,7 +1278,7 @@ class _CNavRow extends StatelessWidget {
                 ),
                 const SizedBox(width: OvSpacing.gutterSm),
                 trailing ??
-                    Icon(
+                    OvIcon(
                       Symbols.chevron_right,
                       size: 20,
                       color: ov.onSurfaceVariant,
@@ -1376,7 +1328,7 @@ class _CTextRow extends StatelessWidget {
                     style: textTheme.titleMedium?.copyWith(color: ov.onSurface),
                   ),
                 ),
-                Icon(
+                OvIcon(
                   Symbols.chevron_right,
                   size: 20,
                   color: chevronColor ?? ov.onSurfaceVariant,
@@ -1431,7 +1383,7 @@ class SettingsAutofillScreen extends ConsumerWidget {
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(
+                    child: OvIcon(
                       Symbols.password,
                       size: 28,
                       color: ov.onPrimary,
@@ -1511,7 +1463,7 @@ class SettingsAutofillScreen extends ConsumerWidget {
                     _showVerificationGuide(context);
                   }
                 },
-                icon: const Icon(Symbols.settings, size: 20),
+                icon: const OvIcon(Symbols.settings, size: 20),
                 label: Text(l10n.settingsOpenSettings),
               ),
             ],
@@ -1748,7 +1700,7 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
                             .refreshLocalBackups();
                         _refreshServerBackups();
                       },
-                      icon: const Icon(Symbols.sync, size: 16),
+                      icon: const OvIcon(Symbols.sync, size: 16),
                       label: Text(
                         l10n.settingsSync2,
                         maxLines: 1,
@@ -1947,7 +1899,11 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
               ),
             ),
             if (key.isNotEmpty)
-              Icon(Symbols.chevron_left, size: 20, color: ov.onSurfaceVariant),
+              OvIcon(
+                Symbols.chevron_left,
+                size: 20,
+                color: ov.onSurfaceVariant,
+              ),
           ],
         ),
       ),
@@ -2103,7 +2059,7 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
                     SnackBar(content: Text(l10n.settingsCopied(bk.fileName))),
                   );
                 },
-                icon: Icon(Symbols.content_copy, size: 20, color: ov.primary),
+                icon: OvIcon(Symbols.content_copy, size: 20, color: ov.primary),
               ),
               if (index == 0)
                 Container(
@@ -2121,7 +2077,7 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
                   ),
                 )
               else
-                Icon(
+                OvIcon(
                   Symbols.chevron_left,
                   size: 20,
                   color: ov.onSurfaceVariant,
@@ -2143,7 +2099,7 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Symbols.restore, size: 20, color: Colors.white),
+          const OvIcon(Symbols.restore, size: 20, color: Colors.white),
           Text(
             l10n.vaultRestore,
             style: Theme.of(context).textTheme.labelSmall
@@ -2164,7 +2120,7 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Symbols.delete, size: 20, color: Colors.white),
+          const OvIcon(Symbols.delete, size: 20, color: Colors.white),
           Text(
             l10n.settingsDelete,
             style: Theme.of(context).textTheme.labelSmall
@@ -2770,7 +2726,7 @@ class _SettingsAdvancedScreenState
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Symbols.restart_alt, size: 20, color: ov.error),
+                  OvIcon(Symbols.restart_alt, size: 20, color: ov.error),
                   const SizedBox(width: OvSpacing.gutterSm),
                   Flexible(
                     child: Text(
@@ -2873,7 +2829,7 @@ class SettingsAboutScreen extends ConsumerWidget {
               iconColor: const Color(0xFF0284C7),
               title: l10n.settingsContactSupport,
               subtitle: 'GitHub Issues',
-              trailing: Icon(
+              trailing: OvIcon(
                 Symbols.open_in_new,
                 size: 20,
                 color: ov.onSurfaceVariant,
@@ -2887,7 +2843,7 @@ class SettingsAboutScreen extends ConsumerWidget {
               iconColor: const Color(0xFF4F46E5),
               title: l10n.settingsSourceCode,
               subtitle: 'github.com/bryant-bui/OpenVault',
-              trailing: Icon(
+              trailing: OvIcon(
                 Symbols.open_in_new,
                 size: 20,
                 color: ov.onSurfaceVariant,
@@ -2900,7 +2856,7 @@ class SettingsAboutScreen extends ConsumerWidget {
               iconColor: const Color(0xFFD97706),
               title: l10n.settingsBuyMeCoffee,
               subtitle: 'ko-fi.com/bryantbui',
-              trailing: Icon(
+              trailing: OvIcon(
                 Symbols.open_in_new,
                 size: 20,
                 color: ov.onSurfaceVariant,

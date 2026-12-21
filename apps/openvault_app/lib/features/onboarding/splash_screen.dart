@@ -10,6 +10,7 @@ import '../../core/router/app_router.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/app_localizations.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// 1:1 Stitch Splash Screen (`SPLASH.html` / `Splash Screen — Liquid Glass (Light)`).
 class SplashScreen extends ConsumerStatefulWidget {
@@ -97,10 +98,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          OvIcon(
                             Symbols.verified_user,
                             size: 14,
-                            fill: 1.0,
                             color: ov.primary,
                           ),
                           const SizedBox(width: OvSpacing.gutterXs),

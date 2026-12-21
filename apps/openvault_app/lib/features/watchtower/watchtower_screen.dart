@@ -17,6 +17,7 @@ import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_detail_screen.dart' show parseLaunchableHttpUri;
 import '../items/item_shared_widgets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 // Stitch 018 + 133, redrawn 1:1 within Bùi's 17/12 constraints:
 // white flat cards/buttons, no grey borders, no gradient fills,
@@ -251,10 +252,9 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                             child: SizedBox(
                               width: 40,
                               height: 40,
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.shield,
                                 size: 20,
-                                fill: 1,
                                 color: ov.onPrimary,
                               ),
                             ),
@@ -329,7 +329,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                               color: ov.primary,
                                             ),
                                           )
-                                        : Icon(
+                                        : OvIcon(
                                             Symbols.refresh,
                                             key: const ValueKey('idle'),
                                             size: 16,
@@ -420,12 +420,11 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    OvIcon(
                                       hasLogins
                                           ? Symbols.verified
                                           : Symbols.shield_lock,
                                       size: 20,
-                                      fill: 1,
                                       color: hasLogins
                                           ? ov.success
                                           : ov.onSurfaceVariant,
@@ -706,10 +705,9 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                           ),
                                         ),
                                         alignment: Alignment.center,
-                                        child: Icon(
+                                        child: OvIcon(
                                           Symbols.info,
                                           size: 19,
-                                          fill: 1,
                                           color: ov.primary,
                                         ),
                                       ),
@@ -722,7 +720,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                                           style: textTheme.titleMedium,
                                         ),
                                       ),
-                                      Icon(
+                                      OvIcon(
                                         Symbols.chevron_right,
                                         size: 20,
                                         color: ov.onSurfaceVariant,
@@ -871,7 +869,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
           borderRadius: BorderRadius.circular(OvRadius.standard),
         ),
         alignment: Alignment.center,
-        child: Icon(Symbols.info, size: 19, fill: 1, color: ov.primary),
+        child: OvIcon(Symbols.info, size: 19, color: ov.primary),
       ),
       isScrollControlled: true,
       useSafeArea: false,
@@ -993,7 +991,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
+                      OvIcon(
                         Symbols.shield_lock,
                         size: 24,
                         color: ov.onSurfaceVariant,
@@ -1212,7 +1210,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            OvIcon(
                               segments[i].icon,
                               size: 16,
                               fill: i == selected ? 1 : 0,
@@ -1386,7 +1384,7 @@ class _WatchtowerScreenState extends ConsumerState<WatchtowerScreen> {
                         color: badgeBg,
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(iconData, size: 10, color: iconColor),
+                      child: OvIcon(iconData, size: 10, color: iconColor),
                     ),
                   ),
                 ],
@@ -1590,7 +1588,7 @@ class _HowScanSection extends StatelessWidget {
             borderRadius: BorderRadius.circular(OvRadius.standard),
           ),
           alignment: Alignment.center,
-          child: Icon(icon, size: 19, fill: 1, color: ov.primary),
+          child: OvIcon(icon, size: 19, color: ov.primary),
         ),
         const SizedBox(width: OvSpacing.gutterMd),
         Expanded(
@@ -1652,7 +1650,7 @@ class _AuditCategoryRow extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(icon, size: 20, fill: 1, color: iconColor),
+          OvIcon(icon, size: 20, color: iconColor),
           const SizedBox(width: OvSpacing.gutterMd),
           Expanded(
             child: Text(
@@ -1683,7 +1681,7 @@ class _AuditCategoryRow extends StatelessWidget {
             ),
           if (onTap != null) ...[
             const SizedBox(width: OvSpacing.gutterXs),
-            Icon(Symbols.chevron_right, size: 18, color: ov.onSurfaceVariant),
+            OvIcon(Symbols.chevron_right, size: 18, color: ov.onSurfaceVariant),
           ],
         ],
       ),
@@ -1820,7 +1818,7 @@ class _WatchtowerRemediateScreenState
           child: SizedBox(
             width: 36,
             height: 36,
-            child: Icon(icon, size: 20, color: foreground),
+            child: OvIcon(icon, size: 20, color: foreground),
           ),
         ),
       ),
@@ -1910,7 +1908,7 @@ class _WatchtowerRemediateScreenState
                                     color: ov.errorContainer,
                                     shape: BoxShape.circle,
                                   ),
-                                  child: Icon(
+                                  child: OvIcon(
                                     Symbols.gpp_bad,
                                     size: 28,
                                     color: ov.error,
@@ -2152,7 +2150,7 @@ class _WatchtowerRemediateScreenState
                             shape: const StadiumBorder(),
                             textStyle: textTheme.labelLarge,
                           ),
-                          icon: const Icon(Symbols.open_in_new, size: 20),
+                          icon: const OvIcon(Symbols.open_in_new, size: 20),
                           label: Text(
                             context.l10n.watchtowerOpenToChangePassword(
                               item.name,

@@ -20,6 +20,7 @@ import 'item_shared_widgets.dart';
 import 'recovery_code_cells.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/ov_icon.dart';
 
 class ItemEditorScreen extends ConsumerStatefulWidget {
   const ItemEditorScreen({
@@ -1563,7 +1564,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                                 child: SizedBox(
                                   width: 40,
                                   height: 40,
-                                  child: Icon(
+                                  child: OvIcon(
                                     Symbols.delete_outline,
                                     size: 18,
                                     color: ov.error,
@@ -1661,7 +1662,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Symbols.add, size: 14, color: ov.primary),
+                                OvIcon(
+                                  Symbols.add,
+                                  size: 14,
+                                  color: ov.primary,
+                                ),
                                 const SizedBox(width: OvSpacing.gutterXs),
                                 Text(
                                   _kind == VaultItemKind.login
@@ -1730,7 +1735,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
+                        OvIcon(
                           Symbols.history,
                           size: 14,
                           color: ov.onSurfaceVariant,
@@ -1949,7 +1954,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                       ],
                     ),
                   ),
-                  Icon(Symbols.passkey, size: 16, color: ov.primary),
+                  OvIcon(Symbols.passkey, size: 16, color: ov.primary),
                 ],
               ),
             ),
@@ -2454,7 +2459,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                 const SizedBox(height: OvSpacing.gutterXs),
                 Row(
                   children: [
-                    Icon(Symbols.barcode, size: 14, color: ov.primary),
+                    OvIcon(Symbols.barcode, size: 14, color: ov.primary),
                     const SizedBox(width: OvSpacing.gutterXs),
                     Expanded(
                       child: Text(
@@ -2467,7 +2472,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                         ),
                       ),
                     ),
-                    Icon(
+                    OvIcon(
                       Symbols.expand_more,
                       size: 14,
                       color: ov.onSurfaceVariant,
@@ -2551,7 +2556,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                   customBorder: const CircleBorder(),
                   child: Padding(
                     padding: const EdgeInsets.all(OvSpacing.gutterXs),
-                    child: Icon(
+                    child: OvIcon(
                       Symbols.photo_camera,
                       size: 16,
                       color: ov.onSurfaceVariant,
@@ -2868,7 +2873,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                       color: ov.surfaceContainerLowest,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
+                    child: OvIcon(
                       Symbols.photo_camera,
                       size: 12,
                       color: ov.onSurfaceVariant,
@@ -2917,7 +2922,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
+                        OvIcon(
                           _folderId == null
                               ? Symbols.folder_off
                               : Symbols.folder,
@@ -2938,7 +2943,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           ),
                         ),
                         const SizedBox(width: 2),
-                        Icon(
+                        OvIcon(
                           Symbols.expand_more,
                           size: 14,
                           color: ov.onSurfaceVariant,
@@ -2975,7 +2980,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
             padding: const EdgeInsets.only(right: OvSpacing.gutterSm),
             child: SizedBox(
               width: 32,
-              child: Icon(
+              child: OvIcon(
                 Symbols.drag_indicator,
                 size: 16,
                 color: ov.onSurfaceVariant,
@@ -3097,7 +3102,11 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Symbols.content_paste, size: 14, color: ov.primary),
+                      OvIcon(
+                        Symbols.content_paste,
+                        size: 14,
+                        color: ov.primary,
+                      ),
                       const SizedBox(width: OvSpacing.gutterXs),
                       Text(
                         l10n.itemPasteCodes,
@@ -3111,7 +3120,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               ),
               SizedBox(
                 width: 32,
-                child: Icon(
+                child: OvIcon(
                   Symbols.drag_indicator,
                   size: 16,
                   color: ov.onSurfaceVariant,
@@ -3288,7 +3297,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
               ),
             SizedBox(
               width: 32,
-              child: Icon(
+              child: OvIcon(
                 Symbols.drag_indicator,
                 size: 16,
                 color: ov.onSurfaceVariant,
@@ -3392,7 +3401,7 @@ class _SwipeRevealDeleteState extends State<_SwipeRevealDelete> {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Symbols.delete, size: 20, color: ov.onError),
+                        OvIcon(Symbols.delete, size: 20, color: ov.onError),
                         const SizedBox(height: 2),
                         Text(
                           context.l10n.itemDelete,
@@ -3471,7 +3480,7 @@ Widget _sheetOptionRow(
     title: label,
     selected: selected,
     trailing: showLock
-        ? Icon(Symbols.lock, size: 16, color: ov.onSurfaceVariant)
+        ? OvIcon(Symbols.lock, size: 16, color: ov.onSurfaceVariant)
         : null,
     onTap: onTap,
   );
@@ -3501,7 +3510,7 @@ Widget _editorIconButton({
       fixedSize: Size(size, size),
       visualDensity: VisualDensity.compact,
     ),
-    icon: Icon(icon, color: color),
+    icon: OvIcon(icon, color: color),
   );
 }
 

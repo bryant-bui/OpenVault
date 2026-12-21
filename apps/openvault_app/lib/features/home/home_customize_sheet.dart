@@ -8,6 +8,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_icon.dart';
 
 enum HomeWidgetId {
   securityScore,
@@ -320,7 +321,7 @@ class _CustomizeHomeSheetBodyState
                         width: 40,
                         height: 40,
                         decoration: BoxDecoration(shape: BoxShape.circle),
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.close,
                           size: 18,
                           color: ov.onSurface,
@@ -503,7 +504,7 @@ class _CustomizeHomeSheetBodyState
                                           ),
                                           alignment: Alignment.center,
                                           child: checked
-                                              ? Icon(
+                                              ? OvIcon(
                                                   Symbols.check,
                                                   size: 16,
                                                   color: ov.onPrimary,
@@ -523,7 +524,7 @@ class _CustomizeHomeSheetBodyState
                                             ),
                                           ),
                                           alignment: Alignment.center,
-                                          child: Icon(
+                                          child: OvIcon(
                                             meta.icon,
                                             size: 18,
                                             fill: meta.fill ? 1.0 : 0.0,
@@ -570,7 +571,7 @@ class _CustomizeHomeSheetBodyState
                                   child: SizedBox(
                                     width: 36,
                                     height: 36,
-                                    child: Icon(
+                                    child: OvIcon(
                                       Symbols.drag_indicator,
                                       size: 20,
                                       color: ov.onSurfaceVariant,

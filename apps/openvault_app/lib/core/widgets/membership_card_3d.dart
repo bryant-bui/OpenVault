@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
+import 'ov_icon.dart';
 
 class MembershipCardData {
   const MembershipCardData({
@@ -188,7 +189,7 @@ class _MembershipCard3DState extends State<MembershipCard3D>
                   ),
                 ),
               ),
-              Icon(
+              OvIcon(
                 Symbols.flip,
                 size: 18,
                 color: ov.onPrimary.withValues(alpha: 0.85),
@@ -285,7 +286,7 @@ class _MembershipCard3DState extends State<MembershipCard3D>
                 const Spacer(),
                 Row(
                   children: [
-                    Icon(Symbols.flip, size: 16, color: ov.primaryContainer),
+                    OvIcon(Symbols.flip, size: 16, color: ov.primaryContainer),
                     const SizedBox(width: OvSpacing.gutterXs),
                     Text(
                       l10n.flipCard,
@@ -335,12 +336,12 @@ class _MembershipWalletStackState extends State<MembershipWalletStack> {
             segments: [
               ButtonSegment<bool>(
                 value: true,
-                icon: const Icon(Symbols.style, size: 18),
+                icon: const OvIcon(Symbols.style, size: 18),
                 label: Text(l10n.walletStack),
               ),
               ButtonSegment<bool>(
                 value: false,
-                icon: const Icon(Symbols.view_list, size: 18),
+                icon: const OvIcon(Symbols.view_list, size: 18),
                 label: Text(l10n.listView),
               ),
             ],

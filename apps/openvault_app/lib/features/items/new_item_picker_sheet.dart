@@ -10,6 +10,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// Category/type icon chips: neutral grey with a white glyph for
 /// every kind (Bùi 2026-12-21), no per-kind hue.
@@ -192,7 +193,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
-                          child: Icon(
+                          child: OvIcon(
                             Symbols.close,
                             size: 16,
                             color: ov.onSurface,
@@ -246,7 +247,7 @@ class _NewItemPickerSheetState extends ConsumerState<NewItemPickerSheet> {
                                 minWidth: 44,
                                 minHeight: 44,
                               ),
-                              prefixIcon: Icon(
+                              prefixIcon: OvIcon(
                                 Symbols.search,
                                 size: 16,
                                 color: ov.onSurfaceVariant,
@@ -348,7 +349,7 @@ class _PickerRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
                 alignment: Alignment.center,
-                child: Icon(kind.icon, size: 16, color: palette.fg),
+                child: OvIcon(kind.icon, size: 16, color: palette.fg),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -359,7 +360,11 @@ class _PickerRow extends StatelessWidget {
                   style: textTheme.labelLarge?.copyWith(color: ov.onSurface),
                 ),
               ),
-              Icon(Symbols.chevron_right, size: 16, color: ov.onSurfaceVariant),
+              OvIcon(
+                Symbols.chevron_right,
+                size: 16,
+                color: ov.onSurfaceVariant,
+              ),
             ],
           ),
         ),

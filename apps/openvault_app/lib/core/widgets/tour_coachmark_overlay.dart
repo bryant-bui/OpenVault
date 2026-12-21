@@ -5,6 +5,8 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
+import 'brand_marks.dart';
+import 'ov_icon.dart';
 
 /// Registry of live tour targets. Attach with
 /// `key: TourTargets.key('step-id')` on the real widget, or wrap it
@@ -347,7 +349,10 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                     color: ov.accentSoft,
                     borderRadius: BorderRadius.circular(OvRadius.sm),
                   ),
-                  child: Icon(step.icon, size: 17, color: ov.primary),
+                  alignment: Alignment.center,
+                  child: step.id == 'items-vault-plus'
+                      ? VaultPlusIcon(size: 18, color: ov.primary)
+                      : OvIcon(step.icon, size: 17, color: ov.primary),
                 ),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(

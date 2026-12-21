@@ -20,6 +20,7 @@ import 'item_shared_widgets.dart';
 import 'recovery_code_cells.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/ov_icon.dart';
 
 Uri? parseLaunchableHttpUri(String raw) {
   final parsed = Uri.tryParse(raw.trim());
@@ -679,7 +680,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
           content: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Symbols.check_circle, size: 14, color: ov.success),
+              OvIcon(Symbols.check_circle, size: 14, color: ov.success),
               const SizedBox(width: OvSpacing.gutterXs),
               Flexible(
                 child: Text(
@@ -932,7 +933,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                             child: SizedBox(
                               width: 40,
                               height: 40,
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.delete_outline,
                                 size: 18,
                                 color: ov.error,
@@ -952,7 +953,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                         child: SizedBox(
                           width: 40,
                           height: 40,
-                          child: Icon(
+                          child: OvIcon(
                             Symbols.edit,
                             size: 16,
                             color: ov.onPrimary,
@@ -1177,7 +1178,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
+                        OvIcon(
                           Symbols.history,
                           size: 14,
                           color: ov.onSurfaceVariant,
@@ -1206,7 +1207,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
+                          OvIcon(
                             Symbols.calendar_today,
                             size: 14,
                             color: ov.onSurfaceVariant,
@@ -1534,7 +1535,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                       alignment: Alignment.centerRight,
                       child: SizedBox(
                         width: 36,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.passkey,
                           size: 16,
                           color: ov.primary,
@@ -2201,7 +2202,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   color: ov.warning.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(Symbols.key, size: 16, color: ov.warning),
+                child: OvIcon(Symbols.key, size: 16, color: ov.warning),
               ),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
@@ -2227,7 +2228,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                 tooltip: revealed
                     ? l10n.itemHideContent
                     : l10n.itemRevealContent,
-                icon: Icon(
+                icon: OvIcon(
                   revealed ? Symbols.visibility_off : Symbols.visibility,
                   size: 20,
                   color: ov.onSurfaceVariant,
@@ -2385,7 +2386,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   color: ov.warning.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(Symbols.key, size: 16, color: ov.warning),
+                child: OvIcon(Symbols.key, size: 16, color: ov.warning),
               ),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
@@ -2494,7 +2495,7 @@ class _ItemDetailScreenState extends ConsumerState<ItemDetailScreen> {
                   color: ov.secondaryContainer.withValues(alpha: 0.60),
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(Symbols.barcode, size: 16, color: ov.primary),
+                child: OvIcon(Symbols.barcode, size: 16, color: ov.primary),
               ),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
@@ -2647,7 +2648,7 @@ Widget _detailIconButton({
       fixedSize: const Size(36, 36),
       visualDensity: VisualDensity.compact,
     ),
-    icon: Icon(icon, color: color),
+    icon: OvIcon(icon, color: color),
   );
 }
 

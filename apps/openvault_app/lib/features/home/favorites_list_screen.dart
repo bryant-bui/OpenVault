@@ -14,6 +14,7 @@ import '../../core/widgets/list_sort.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 enum _FavFilter { all, login, twoFa, card }
 
@@ -151,7 +152,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               width: 40,
                               height: 40,
                               decoration: BoxDecoration(shape: BoxShape.circle),
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.arrow_back,
                                 size: 20,
                                 color: ov.onSurface,
@@ -193,7 +194,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               width: 40,
                               height: 40,
                               decoration: BoxDecoration(shape: BoxShape.circle),
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.add,
                                 size: 20,
                                 color: ov.onPrimary,
@@ -225,7 +226,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                         ),
                         child: Row(
                           children: [
-                            Icon(
+                            OvIcon(
                               Symbols.search,
                               size: 18,
                               color: ov.onSurfaceVariant,
@@ -261,7 +262,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                                   _searchCtrl.clear();
                                   setState(() => _query = '');
                                 },
-                                child: Icon(
+                                child: OvIcon(
                                   Symbols.close,
                                   size: 16,
                                   color: ov.onSurfaceVariant,
@@ -336,7 +337,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              OvIcon(
                                 Symbols.star,
                                 size: 40,
                                 color: ov.onSurfaceVariant,
@@ -378,9 +379,8 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                               Expanded(
                                 child: Row(
                                   children: [
-                                    Icon(
+                                    OvIcon(
                                       Symbols.star,
-                                      fill: 1.0,
                                       size: 17,
                                       color: ov.warning,
                                     ),
@@ -555,7 +555,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                   child: SizedBox(
                     width: 36,
                     height: 36,
-                    child: Icon(
+                    child: OvIcon(
                       isCopied ? Symbols.check : Symbols.content_copy,
                       size: 18,
                       color: isCopied ? ov.success : ov.primary,
@@ -587,7 +587,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
                   child: SizedBox(
                     width: 36,
                     height: 36,
-                    child: Icon(
+                    child: OvIcon(
                       Symbols.star,
                       fill: item.favorite ? 1.0 : 0.0,
                       size: 20,

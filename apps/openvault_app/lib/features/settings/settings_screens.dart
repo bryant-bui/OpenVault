@@ -20,6 +20,7 @@ import '../items/item_shared_widgets.dart';
 import 'settings_subscreens.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
+import '../../core/widgets/ov_icon.dart';
 
 const String kOpenVaultAppVersion = '1.0.0';
 const String kOpenVaultBuildNumber = '1';
@@ -464,7 +465,7 @@ class SettingsNavRow extends StatelessWidget {
                 if (bareIcon)
                   SizedBox(
                     width: chipSize,
-                    child: Icon(
+                    child: OvIcon(
                       icon,
                       size: 20,
                       color: iconColor == ov.error
@@ -483,7 +484,7 @@ class SettingsNavRow extends StatelessWidget {
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(
+                    child: OvIcon(
                       icon,
                       size: 19,
                       color: iconColor == ov.error ? ov.error : ov.iconChipFg,
@@ -550,7 +551,7 @@ class SettingsNavRow extends StatelessWidget {
                 ],
                 if (showChevron) ...[
                   const SizedBox(width: OvSpacing.gutterXs),
-                  Icon(chevronIcon, size: 20, color: ov.onSurfaceVariant),
+                  OvIcon(chevronIcon, size: 20, color: ov.onSurfaceVariant),
                 ],
               ],
             ),
@@ -612,7 +613,7 @@ class SettingsSwitchRow extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
+                  child: OvIcon(
                     icon,
                     size: 19,
                     color: iconColor == ov.error ? ov.error : ov.iconChipFg,
@@ -719,7 +720,7 @@ class _SettingsExpandablePickerState<T>
                       shape: BoxShape.circle,
                     ),
                     alignment: Alignment.center,
-                    child: Icon(widget.icon, size: 19, color: ov.iconChipFg),
+                    child: OvIcon(widget.icon, size: 19, color: ov.iconChipFg),
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(
@@ -762,7 +763,7 @@ class _SettingsExpandablePickerState<T>
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(
+                  OvIcon(
                     _expanded ? Symbols.expand_less : Symbols.expand_more,
                     size: 20,
                     color: ov.onSurfaceVariant,
@@ -822,7 +823,7 @@ class _SettingsExpandablePickerState<T>
                                 ),
                               ),
                               if (opt.value == widget.selectedValue)
-                                Icon(
+                                OvIcon(
                                   Symbols.check,
                                   size: 18,
                                   color: ov.primary,
@@ -887,7 +888,7 @@ class SettingsHubScreen extends ConsumerWidget {
                           shape: BoxShape.circle,
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.shield_lock,
                           size: 24,
                           color: ov.onPrimary,
@@ -917,7 +918,7 @@ class SettingsHubScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
-                    Icon(
+                    OvIcon(
                       Symbols.chevron_right,
                       size: 20,
                       color: ov.onSurfaceVariant,
@@ -1125,7 +1126,7 @@ class _HeroCircleButton extends StatelessWidget {
         child: SizedBox(
           width: 40,
           height: 40,
-          child: Icon(icon, size: 20, color: ov.onPrimary),
+          child: OvIcon(icon, size: 20, color: ov.onPrimary),
         ),
       ),
     );
@@ -1279,7 +1280,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
                     child: SizedBox(
                       width: 32,
                       height: 32,
-                      child: Icon(
+                      child: OvIcon(
                         Symbols.photo_camera,
                         size: 18,
                         color: ov.primary,
@@ -1343,7 +1344,7 @@ class _SettingsAccountScreenState extends ConsumerState<SettingsAccountScreen> {
                       ),
                     ),
                     const SizedBox(width: OvSpacing.gutterSm),
-                    Icon(Symbols.sync, size: 18, color: ov.primary),
+                    OvIcon(Symbols.sync, size: 18, color: ov.primary),
                   ],
                 ),
               ),
@@ -1614,7 +1615,7 @@ class _AccountActionButton extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 20, color: iconColor),
+              OvIcon(icon, size: 20, color: iconColor),
               const SizedBox(width: OvSpacing.gutterSm),
               Flexible(
                 child: Text(
@@ -1836,7 +1837,7 @@ class _ChangeMasterPasswordSheetState
                 ?.copyWith(color: ov.onSurfaceVariant),
             suffixIcon: IconButton(
               tooltip: visible ? l10n.settingsHide : l10n.settingsReveal,
-              icon: Icon(
+              icon: OvIcon(
                 visible ? Symbols.visibility_off : Symbols.visibility,
                 size: 20,
                 color: ov.onSurfaceVariant,
@@ -1885,7 +1886,7 @@ class _ChangeMasterPasswordSheetState
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Icon(strength.icon, size: 15, color: strength.color),
+                  OvIcon(strength.icon, size: 15, color: strength.color),
                   const SizedBox(width: 6),
                   Text(
                     strength.label,
@@ -1976,7 +1977,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
             const SizedBox(height: OvSpacing.gutterMd),
             Row(
               children: [
-                Icon(
+                OvIcon(
                   hasKey ? Symbols.verified_user : Symbols.gpp_maybe,
                   size: 18,
                   color: hasKey ? ov.success : ov.onSurfaceVariant,
@@ -2032,7 +2033,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                       backgroundColor: ov.surfaceContainerLowest,
                     ),
                     onPressed: () => setState(() => _revealed = !_revealed),
-                    icon: Icon(
+                    icon: OvIcon(
                       _revealed ? Symbols.visibility_off : Symbols.visibility,
                       size: 18,
                     ),
@@ -2052,7 +2053,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                           );
                       setState(() => _copied = true);
                     },
-                    icon: Icon(
+                    icon: OvIcon(
                       _copied ? Symbols.check : Symbols.content_copy,
                       size: 18,
                     ),
@@ -2128,7 +2129,7 @@ class _RecoveryKeySheetState extends ConsumerState<_RecoveryKeySheet> {
                   });
                 }
               },
-              icon: const Icon(Symbols.refresh, size: 18),
+              icon: const OvIcon(Symbols.refresh, size: 18),
               label: Text(l10n.settingsGenerateNewKey),
             ),
           ],
@@ -2266,7 +2267,7 @@ class _DevicesSheetState extends ConsumerState<_DevicesSheet> {
                           ),
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
+                        child: OvIcon(
                           dev.isCurrent
                               ? Symbols.smartphone
                               : Symbols.laptop_windows,
@@ -2816,7 +2817,7 @@ class _AboutTextRow extends StatelessWidget {
                     ?.copyWith(color: color),
               ),
             ),
-            Icon(
+            OvIcon(
               Symbols.chevron_right,
               size: 20,
               color: primary ? ov.primary : ov.onSurfaceVariant,

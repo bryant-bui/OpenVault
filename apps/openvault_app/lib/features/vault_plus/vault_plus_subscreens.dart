@@ -14,6 +14,7 @@ import '../../core/widgets/dot_wave_background.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
 import 'vault_plus_sheets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// 038 + 039 | Vault+ · Camera RAM Bảo Mật & Xem Trước Ảnh RAM (Light)
 /// Route entry point: launches the real in-app RAM camera + preview +
@@ -167,7 +168,7 @@ class _VaultPlusFlowLauncher extends StatelessWidget {
                 ),
                 child: Column(
                   children: [
-                    Icon(icon, size: 40, color: ov.primaryContainer),
+                    OvIcon(icon, size: 40, color: ov.primaryContainer),
                     const SizedBox(height: OvSpacing.gutterMd),
                     CircularProgressIndicator(color: ov.primaryContainer),
                     const SizedBox(height: OvSpacing.gutterMd),
@@ -337,11 +338,10 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                                     OvRadius.md,
                                   ),
                                 ),
-                                child: const Icon(
+                                child: const OvIcon(
                                   Symbols.cloud_done,
                                   size: 20,
                                   color: Colors.white,
-                                  fill: 1,
                                 ),
                               ),
                               const SizedBox(width: OvSpacing.gutterSm),
@@ -442,7 +442,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                                     OvRadius.sm,
                                   ),
                                 ),
-                                child: Icon(
+                                child: OvIcon(
                                   Symbols.timer,
                                   size: 20,
                                   color: ov.primary,
@@ -617,7 +617,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                               color: ov.errorContainer,
                               borderRadius: BorderRadius.circular(OvRadius.xl),
                             ),
-                            child: Icon(
+                            child: OvIcon(
                               Symbols.warning,
                               size: 16,
                               color: ov.error,
@@ -643,7 +643,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                               ],
                             ),
                           ),
-                          Icon(
+                          OvIcon(
                             Symbols.chevron_right,
                             size: 16,
                             color: ov.error,
@@ -740,7 +740,7 @@ class _OvToggleCard extends StatelessWidget {
                   color: ov.iconChipBg,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(icon, size: 20, color: ov.iconChipFg),
+                child: OvIcon(icon, size: 20, color: ov.iconChipFg),
               ),
               _OvCompactToggle(value: value, onChanged: onChanged),
             ],
@@ -844,7 +844,7 @@ class _OvSettingsNavRow extends StatelessWidget {
                 color: ov.iconChipBg,
                 borderRadius: BorderRadius.circular(OvRadius.xl),
               ),
-              child: Icon(icon, size: 16, color: ov.iconChipFg),
+              child: OvIcon(icon, size: 16, color: ov.iconChipFg),
             ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
@@ -861,7 +861,7 @@ class _OvSettingsNavRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Symbols.chevron_right, size: 16, color: ov.onSurfaceVariant),
+            OvIcon(Symbols.chevron_right, size: 16, color: ov.onSurfaceVariant),
           ],
         ),
       ),
@@ -1031,7 +1031,7 @@ class _VaultPlusChangePassphraseScreenState
                                       fixedSize: const Size(36, 36),
                                       padding: EdgeInsets.zero,
                                     ),
-                                    icon: const Icon(
+                                    icon: const OvIcon(
                                       Symbols.arrow_back,
                                       size: 20,
                                     ),
@@ -1098,10 +1098,9 @@ class _VaultPlusChangePassphraseScreenState
                                         OvRadius.md,
                                       ),
                                     ),
-                                    child: const Icon(
+                                    child: const OvIcon(
                                       Symbols.lock_reset,
                                       size: 20,
-                                      fill: 1,
                                       color: Color(0xFFFCD34D),
                                     ),
                                   ),
@@ -1156,7 +1155,7 @@ class _VaultPlusChangePassphraseScreenState
                             height: 36,
                           ),
                           padding: EdgeInsets.zero,
-                          icon: Icon(
+                          icon: OvIcon(
                             _obscure
                                 ? Symbols.visibility
                                 : Symbols.visibility_off,
@@ -1221,7 +1220,7 @@ class _VaultPlusChangePassphraseScreenState
                                 ),
                               )
                             else
-                              const Icon(Symbols.arrow_forward, size: 20),
+                              const OvIcon(Symbols.arrow_forward, size: 20),
                           ],
                         ),
                       ),
@@ -1338,7 +1337,7 @@ class _VaultPlusSubHero extends StatelessWidget {
                           fixedSize: const Size(36, 36),
                           padding: EdgeInsets.zero,
                         ),
-                        icon: const Icon(Symbols.arrow_back, size: 20),
+                        icon: const OvIcon(Symbols.arrow_back, size: 20),
                       ),
                       const SizedBox(width: OvSpacing.gutterSm),
                       Flexible(
@@ -1398,7 +1397,7 @@ class _VaultPlusSubHero extends StatelessWidget {
                               .withValues(alpha: 0.25),
                           borderRadius: BorderRadius.circular(OvRadius.md),
                         ),
-                        child: Icon(icon, size: 20, fill: 1, color: iconColor),
+                        child: OvIcon(icon, size: 20, color: iconColor),
                       ),
                       const SizedBox(width: OvSpacing.gutterMd),
                       Expanded(
@@ -1557,7 +1556,7 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                               elevation: 0,
                               shape: const StadiumBorder(),
                             ),
-                            icon: const Icon(Symbols.content_copy, size: 20),
+                            icon: const OvIcon(Symbols.content_copy, size: 20),
                             label: Text(
                               l10n.vaultPlusCopyKey,
                               maxLines: 1,
@@ -1591,7 +1590,7 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                               elevation: 0,
                               shape: const StadiumBorder(),
                             ),
-                            icon: const Icon(Symbols.print, size: 20),
+                            icon: const OvIcon(Symbols.print, size: 20),
                             label: Text(
                               l10n.vaultPlusSavePrintPDF,
                               maxLines: 1,
@@ -1682,13 +1681,13 @@ class VaultPlusEmergencyKeyScreen extends ConsumerWidget {
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                          : const Icon(Symbols.refresh, size: 20),
+                          : const OvIcon(Symbols.refresh, size: 20),
                       label: Text(l10n.vaultPlusRegenerateKey),
                     ),
                     const SizedBox(height: OvSpacing.gutterLg),
                     Row(
                       children: [
-                        Icon(Symbols.warning, color: ov.warning, size: 18),
+                        OvIcon(Symbols.warning, color: ov.warning, size: 18),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -1800,7 +1799,7 @@ class _VaultPlusRecoverScreenState
           ),
           child: Row(
             children: [
-              Icon(Symbols.key, size: 20, color: ov.primary),
+              OvIcon(Symbols.key, size: 20, color: ov.primary),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: TextField(
@@ -1831,7 +1830,7 @@ class _VaultPlusRecoverScreenState
                   height: 36,
                 ),
                 padding: EdgeInsets.zero,
-                icon: Icon(
+                icon: OvIcon(
                   obscure ? Symbols.visibility : Symbols.visibility_off,
                   size: 20,
                   color: ov.onSurfaceVariant,
@@ -1947,7 +1946,7 @@ class _VaultPlusRecoverScreenState
                                       fixedSize: const Size(36, 36),
                                       padding: EdgeInsets.zero,
                                     ),
-                                    icon: const Icon(
+                                    icon: const OvIcon(
                                       Symbols.arrow_back,
                                       size: 20,
                                     ),
@@ -2014,10 +2013,9 @@ class _VaultPlusRecoverScreenState
                                         OvRadius.md,
                                       ),
                                     ),
-                                    child: const Icon(
+                                    child: const OvIcon(
                                       Symbols.history,
                                       size: 20,
-                                      fill: 1,
                                       color: Color(0xFFFCD34D),
                                     ),
                                   ),
@@ -2158,7 +2156,7 @@ class _VaultPlusRecoverScreenState
                                   ),
                                 ),
                                 child: _regenerate
-                                    ? Icon(
+                                    ? OvIcon(
                                         Symbols.check,
                                         size: 16,
                                         color: ov.onPrimary,
@@ -2213,7 +2211,7 @@ class _VaultPlusRecoverScreenState
                                 ),
                               )
                             else
-                              const Icon(Symbols.arrow_forward, size: 20),
+                              const OvIcon(Symbols.arrow_forward, size: 20),
                           ],
                         ),
                       ),
@@ -2360,7 +2358,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                             height: 36,
                           ),
                           padding: EdgeInsets.zero,
-                          icon: Icon(
+                          icon: OvIcon(
                             _obscure
                                 ? Symbols.visibility
                                 : Symbols.visibility_off,
@@ -2408,7 +2406,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                                 minimumSize: const Size.fromHeight(48),
                                 shape: const StadiumBorder(),
                               ),
-                              icon: const Icon(
+                              icon: const OvIcon(
                                 Symbols.delete_forever,
                                 size: 20,
                               ),
@@ -2516,7 +2514,7 @@ class _OvFlatField extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: ov.primary),
+              OvIcon(icon, size: 20, color: ov.primary),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: TextField(
@@ -2595,7 +2593,7 @@ class _OvRecoveryKeyStrip extends StatelessWidget {
           ? hasExistingKey
                 ? Column(
                     children: [
-                      Icon(
+                      OvIcon(
                         Symbols.check_circle,
                         color: ov.surfaceContainerLowest,
                         size: 20,

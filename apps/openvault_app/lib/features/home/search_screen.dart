@@ -16,6 +16,7 @@ import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/list_sort.dart';
 import '../../l10n/app_localizations.dart';
 import '../items/item_shared_widgets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 class VaultSearchScreen extends ConsumerStatefulWidget {
   const VaultSearchScreen({super.key});
@@ -219,7 +220,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           child: SizedBox(
                             width: 36,
                             height: 36,
-                            child: Icon(
+                            child: OvIcon(
                               Symbols.arrow_back,
                               size: 20,
                               color: ov.onSurface,
@@ -270,7 +271,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                             child: SizedBox(
                               width: 32,
                               height: 32,
-                              child: Icon(
+                              child: OvIcon(
                                 Symbols.close,
                                 size: 17,
                                 color: ov.onSurfaceVariant,
@@ -332,7 +333,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
             Expanded(
               child: Row(
                 children: [
-                  Icon(Symbols.history, size: 18, color: ov.primary),
+                  OvIcon(Symbols.history, size: 18, color: ov.primary),
                   const SizedBox(width: OvSpacing.gutterXs),
                   Flexible(
                     child: Text(
@@ -399,7 +400,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            OvIcon(
                               Symbols.search,
                               size: 14,
                               color: ov.onSurfaceVariant,
@@ -457,9 +458,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           ),
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.gpp_maybe,
-                          fill: 1.0,
                           size: 20,
                           color: ov.warning,
                         ),
@@ -489,7 +489,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           ],
                         ),
                       ),
-                      Icon(
+                      OvIcon(
                         Symbols.chevron_right,
                         size: 20,
                         color: ov.onSurfaceVariant,
@@ -521,9 +521,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           ),
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.star,
-                          fill: 1.0,
                           size: 20,
                           color: ov.warning,
                         ),
@@ -553,7 +552,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           ],
                         ),
                       ),
-                      Icon(
+                      OvIcon(
                         Symbols.chevron_right,
                         size: 20,
                         color: ov.onSurfaceVariant,
@@ -586,7 +585,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Symbols.search_off, size: 42, color: ov.onSurfaceVariant),
+              OvIcon(Symbols.search_off, size: 42, color: ov.onSurfaceVariant),
               const SizedBox(height: OvSpacing.gutterSm),
               Text(
                 l10n.searchNoResults,
@@ -667,9 +666,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(
+                            OvIcon(
                               Symbols.auto_awesome,
-                              fill: 1.0,
                               size: 13,
                               color: ov.onSecondaryContainer,
                             ),
@@ -700,9 +698,8 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           return Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              OvIcon(
                                 strength.icon,
-                                fill: 1.0,
                                 size: 14,
                                 color: strength.color,
                               ),
@@ -795,7 +792,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                           ],
                         ),
                       ),
-                      Icon(
+                      OvIcon(
                         Symbols.chevron_right,
                         size: 20,
                         color: ov.onSurfaceVariant,
@@ -880,7 +877,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                 child: SizedBox(
                                   width: 32,
                                   height: 32,
-                                  child: Icon(
+                                  child: OvIcon(
                                     _copiedKey == 'hero_totp'
                                         ? Symbols.check
                                         : Symbols.content_copy,
@@ -922,7 +919,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
+                                OvIcon(
                                   _copiedKey == 'hero_pw'
                                       ? Symbols.check
                                       : Symbols.key,
@@ -993,7 +990,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 6),
-                                Icon(
+                                OvIcon(
                                   Symbols.arrow_forward,
                                   size: 16,
                                   color: ov.onPrimary,
@@ -1089,7 +1086,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               ),
                             ),
                             alignment: Alignment.center,
-                            child: Icon(
+                            child: OvIcon(
                               Symbols.description,
                               size: 20,
                               color: ov.warning,
@@ -1118,7 +1115,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               ],
                             ),
                           ),
-                          Icon(
+                          OvIcon(
                             Symbols.chevron_right,
                             size: 20,
                             color: ov.onSurfaceVariant,
@@ -1192,7 +1189,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                   child: SizedBox(
                     width: 36,
                     height: 36,
-                    child: Icon(
+                    child: OvIcon(
                       copied ? Symbols.check : Symbols.content_copy,
                       size: 18,
                       color: copied ? ov.success : ov.primary,

@@ -8,6 +8,7 @@ import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
 import '../../core/widgets/liquid_glass_surface.dart';
 import '../../l10n/l10n_ext.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// 1:1 Stitch Onboarding Flow (`ONBOARDING_1..5.html` / `Onboarding 1–5 (Light)`).
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -208,7 +209,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   ),
                                   if (_page > 0) ...[
                                     const SizedBox(width: OvSpacing.gutterSm),
-                                    Icon(
+                                    OvIcon(
                                       Symbols.arrow_forward,
                                       size: 16,
                                       color: ov.onPrimary,
@@ -406,12 +407,7 @@ class _SlideFastLogin extends StatelessWidget {
                           ),
                         ),
                       ),
-                      Icon(
-                        Symbols.check_circle,
-                        size: 16,
-                        fill: 1.0,
-                        color: ov.success,
-                      ),
+                      OvIcon(Symbols.check_circle, size: 16, color: ov.success),
                     ],
                   ),
                 ),
@@ -434,10 +430,9 @@ class _SlideFastLogin extends StatelessWidget {
                           ),
                         ),
                         alignment: Alignment.center,
-                        child: Icon(
+                        child: OvIcon(
                           Symbols.bolt,
                           size: 16,
-                          fill: 1.0,
                           color: ov.onPrimary,
                         ),
                       ),
@@ -465,7 +460,7 @@ class _SlideFastLogin extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Icon(Symbols.touch_app, size: 18, color: ov.primary),
+                      OvIcon(Symbols.touch_app, size: 18, color: ov.primary),
                     ],
                   ),
                 ),
@@ -530,10 +525,9 @@ class _SlideAccessAnywhere extends StatelessWidget {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Icon(
+                  child: OvIcon(
                     Symbols.cloud_sync,
                     size: 28,
-                    fill: 1.0,
                     color: ov.onPrimary,
                   ),
                 ),
@@ -551,7 +545,7 @@ class _SlideAccessAnywhere extends StatelessWidget {
                           ),
                           child: Column(
                             children: [
-                              Icon(
+                              OvIcon(
                                 devices[i].icon,
                                 size: 18,
                                 color: ov.primary,
@@ -646,7 +640,7 @@ class _SlideMoreThanPasswords extends StatelessWidget {
                 borderRadius: BorderRadius.circular(OvRadius.standard),
               ),
               alignment: Alignment.center,
-              child: Icon(t.icon, size: 18, color: ov.primary),
+              child: OvIcon(t.icon, size: 18, color: ov.primary),
             ),
             const SizedBox(height: OvSpacing.gutterXs),
             Text(
@@ -733,10 +727,9 @@ class _SlideSecureByDesign extends StatelessWidget {
                   borderRadius: BorderRadius.circular(OvRadius.xl),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
+                child: OvIcon(
                   Symbols.shield_lock,
                   size: 36,
-                  fill: 1.0,
                   color: ov.onPrimary,
                 ),
               ),

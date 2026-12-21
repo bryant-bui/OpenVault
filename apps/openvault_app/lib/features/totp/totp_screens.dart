@@ -18,6 +18,7 @@ import '../../core/widgets/totp_countdown_ring.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
 import '../items/item_shared_widgets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 String _normalizeTotpInput(String raw) {
   final trimmed = raw.trim();
@@ -63,7 +64,7 @@ void _copyTotpCode(
         backgroundColor: ov.inverseSurface,
         content: Row(
           children: [
-            Icon(Symbols.check_circle, size: 18, color: ov.success),
+            OvIcon(Symbols.check_circle, size: 18, color: ov.success),
             const SizedBox(width: OvSpacing.gutterSm),
             Expanded(
               child: Text(
@@ -193,7 +194,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                         child: SizedBox(
                           width: 40,
                           height: 40,
-                          child: Icon(
+                          child: OvIcon(
                             Symbols.qr_code_scanner,
                             size: 20,
                             color: ov.onPrimary,
@@ -233,7 +234,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                         ),
                         child: Row(
                           children: [
-                            Icon(
+                            OvIcon(
                               Symbols.search,
                               size: 20,
                               color: ov.onSurfaceVariant,
@@ -273,7 +274,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                                   _searchCtrl.clear();
                                   setState(() => _query = '');
                                 },
-                                icon: Icon(
+                                icon: OvIcon(
                                   Symbols.close,
                                   size: 20,
                                   color: ov.onSurfaceVariant,
@@ -293,7 +294,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                           padding: const EdgeInsets.all(OvSpacing.gutterXl),
                           child: Column(
                             children: [
-                              Icon(
+                              OvIcon(
                                 Symbols.qr_code_2,
                                 size: 48,
                                 color: ov.primaryContainer,
@@ -330,7 +331,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                                     ),
                                     shape: const StadiumBorder(),
                                   ),
-                                  icon: const Icon(
+                                  icon: const OvIcon(
                                     Symbols.qr_code_scanner,
                                     size: 20,
                                   ),
@@ -495,10 +496,9 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                                 ),
                               ),
                               const SizedBox(width: OvSpacing.gutterXs),
-                              Icon(
+                              OvIcon(
                                 Symbols.push_pin,
                                 size: 12,
-                                fill: 1.0,
                                 color: ov.onPrimaryContainer,
                               ),
                             ],
@@ -559,7 +559,7 @@ class _TotpHubScreenState extends ConsumerState<TotpHubScreen> {
                         shape: const StadiumBorder(),
                       ),
                       onPressed: copy,
-                      icon: Icon(
+                      icon: OvIcon(
                         Symbols.content_copy,
                         size: 14,
                         color: ov.primary,
@@ -988,7 +988,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                             mainAxisAlignment:
                                                 MainAxisAlignment.center,
                                             children: [
-                                              Icon(
+                                              OvIcon(
                                                 Symbols.photo_camera,
                                                 size: 40,
                                                 color:
@@ -1075,7 +1075,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                             ),
                                             shape: const StadiumBorder(),
                                           ),
-                                          icon: const Icon(
+                                          icon: const OvIcon(
                                             Symbols.qr_code_scanner,
                                             size: 18,
                                           ),
@@ -1125,7 +1125,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                           mainAxisAlignment:
                                               MainAxisAlignment.center,
                                           children: [
-                                            Icon(
+                                            OvIcon(
                                               Symbols.keyboard,
                                               size: 20,
                                               color: ov.primary,
@@ -1165,7 +1165,7 @@ class _QrTotpScanScreenState extends ConsumerState<QrTotpScanScreen>
                                       child: SizedBox(
                                         width: 52,
                                         height: 52,
-                                        child: Icon(
+                                        child: OvIcon(
                                           Symbols.content_paste,
                                           size: 20,
                                           color: ov.primaryContainer,
@@ -1287,7 +1287,7 @@ class _ManualSecretSheetState extends State<_ManualSecretSheet> {
             ),
             IconButton(
               onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Symbols.close),
+              icon: const OvIcon(Symbols.close),
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 40, height: 40),
@@ -1312,7 +1312,7 @@ class _ManualSecretSheetState extends State<_ManualSecretSheet> {
           ),
           child: Row(
             children: [
-              Icon(Symbols.key, size: 20, color: ov.onSurfaceVariant),
+              OvIcon(Symbols.key, size: 20, color: ov.onSurfaceVariant),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: TextField(
@@ -1772,7 +1772,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                         child: SizedBox(
                           width: 40,
                           height: 40,
-                          child: Icon(
+                          child: OvIcon(
                             Symbols.arrow_back,
                             size: 20,
                             color: ov.inverseOnSurface,
@@ -1794,10 +1794,9 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
+                              OvIcon(
                                 Symbols.check_circle,
                                 size: 14,
-                                fill: 1.0,
                                 color: ov.onPrimary,
                               ),
                               const SizedBox(width: 6),
@@ -1834,7 +1833,11 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                       color: Colors.black.withValues(alpha: 0.4),
                       borderRadius: BorderRadius.circular(OvRadius.xl),
                     ),
-                    child: Icon(Symbols.qr_code_2, size: 32, color: ov.success),
+                    child: OvIcon(
+                      Symbols.qr_code_2,
+                      size: 32,
+                      color: ov.success,
+                    ),
                   ),
                 ),
               ),
@@ -1999,7 +2002,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                           ),
                           child: Row(
                             children: [
-                              Icon(
+                              OvIcon(
                                 Symbols.link,
                                 size: 20,
                                 color: ov.onSurfaceVariant,
@@ -2170,7 +2173,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                           ),
                                           child: Row(
                                             children: [
-                                              Icon(
+                                              OvIcon(
                                                 Symbols.passkey,
                                                 size: 20,
                                                 color: ov.primary,
@@ -2310,7 +2313,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                           ],
                                         ),
                                       ),
-                                      Icon(
+                                      OvIcon(
                                         _showAccountPicker
                                             ? Symbols.expand_less
                                             : Symbols.expand_more,
@@ -2415,7 +2418,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                   ),
                                   shape: const StadiumBorder(),
                                 ),
-                                icon: const Icon(
+                                icon: const OvIcon(
                                   Symbols.qr_code_scanner,
                                   size: 18,
                                 ),
@@ -2478,7 +2481,7 @@ class _QrTotpLinkScreenState extends ConsumerState<QrTotpLinkScreen> {
                                   ),
                                   shape: const StadiumBorder(),
                                 ),
-                                icon: const Icon(Symbols.link, size: 18),
+                                icon: const OvIcon(Symbols.link, size: 18),
                                 label: FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Text(

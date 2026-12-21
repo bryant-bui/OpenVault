@@ -10,6 +10,7 @@ import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
+import '../../core/widgets/brand_marks.dart';
 import '../../core/widgets/list_sort.dart';
 import '../../core/widgets/tour_coachmark_overlay.dart';
 import '../../l10n/app_localizations.dart';
@@ -17,6 +18,7 @@ import '../../l10n/l10n_ext.dart';
 import '../tour/tour_specs.dart';
 import 'vault_plus_doc_viewer.dart';
 import 'vault_plus_sheets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 class VaultPlusScreen extends ConsumerStatefulWidget {
   const VaultPlusScreen({super.key, this.biometricAuthenticator});
@@ -358,7 +360,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         child: SizedBox(
           width: 38,
           height: 38,
-          child: Icon(icon, size: 20, color: ov.onPrimary),
+          child: OvIcon(icon, size: 20, color: ov.onPrimary),
         ),
       ),
     );
@@ -383,7 +385,10 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 color: Colors.black.withValues(alpha: 0.25),
                 borderRadius: BorderRadius.circular(OvRadius.lg),
               ),
-              child: Icon(icon, size: 26, color: ov.warningSoft),
+              alignment: Alignment.center,
+              child: icon == Symbols.shield_lock
+                  ? VaultPlusIcon(size: 30, color: ov.warningSoft)
+                  : OvIcon(icon, size: 26, color: ov.warningSoft),
             ),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
@@ -458,7 +463,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 ),
               )
             else
-              Icon(icon, size: 20),
+              OvIcon(icon, size: 20),
           ],
         ),
       ),
@@ -477,7 +482,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
       ),
       child: Row(
         children: [
-          Icon(Symbols.warning, size: 18, color: ov.error),
+          OvIcon(Symbols.warning, size: 18, color: ov.error),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -611,12 +616,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Symbols.shield_lock,
-                          size: 18,
-                          fill: 1.0,
-                          color: ov.primaryContainer,
-                        ),
+                        VaultPlusIcon(size: 19, color: ov.primaryContainer),
                         const SizedBox(width: 6),
                         Text(
                           l10n.tabVaultPlus,
@@ -755,7 +755,10 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               color: ov.primaryContainer,
               borderRadius: BorderRadius.circular(36),
             ),
-            child: Icon(icon, size: 62, fill: 1.0, color: ov.onPrimary),
+            alignment: Alignment.center,
+            child: icon == Symbols.shield_lock
+                ? VaultPlusIcon(size: 68, color: ov.onPrimary)
+                : OvIcon(icon, size: 62, color: ov.onPrimary),
           ),
         ],
       ),
@@ -1009,7 +1012,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                             elevation: 0,
                             shape: const StadiumBorder(),
                           ),
-                          icon: const Icon(Symbols.content_copy, size: 19),
+                          icon: const OvIcon(Symbols.content_copy, size: 19),
                           label: Text(
                             context.l10n.vaultPlusCopyKey,
                             maxLines: 1,
@@ -1032,7 +1035,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                             elevation: 0,
                             shape: const StadiumBorder(),
                           ),
-                          icon: const Icon(Symbols.print, size: 19),
+                          icon: const OvIcon(Symbols.print, size: 19),
                           label: Text(
                             context.l10n.vaultPlusSavePrintPDF,
                             maxLines: 1,
@@ -1052,7 +1055,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(Symbols.warning, color: ov.warning, size: 20),
+                        OvIcon(Symbols.warning, color: ov.warning, size: 20),
                         const SizedBox(width: OvSpacing.gutterSm),
                         Expanded(
                           child: Text(
@@ -1151,10 +1154,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                         color: const Color(0xFF0F172A).withValues(alpha: 0.25),
                         borderRadius: BorderRadius.circular(OvRadius.md),
                       ),
-                      child: const Icon(
+                      child: const OvIcon(
                         Symbols.timer,
                         size: 28,
-                        fill: 1,
                         color: Color(0xFFFDE68A),
                       ),
                     ),
@@ -1219,7 +1221,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Symbols.key, size: 20),
+                          const OvIcon(Symbols.key, size: 20),
                           const SizedBox(width: OvSpacing.gutterSm),
                           Text(
                             l10n.vaultPlusRecoverWithRecoveryKey,
@@ -1250,7 +1252,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   OvRadius.md,
                                 ),
                               ),
-                              child: const Icon(
+                              child: const OvIcon(
                                 Symbols.delete_forever,
                                 color: Color(0xFFBE123C),
                                 size: 20,
@@ -1276,7 +1278,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 ],
                               ),
                             ),
-                            const Icon(
+                            const OvIcon(
                               Symbols.chevron_right,
                               color: Color(0xFFBE123C),
                               size: 20,
@@ -1505,7 +1507,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                     ),
                                               ),
                                             )
-                                          : Icon(
+                                          : OvIcon(
                                               Symbols.fingerprint,
                                               size: 46,
                                               color: ov.isDark
@@ -1562,7 +1564,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 _passFocusNode.unfocus();
                               }
                             },
-                            icon: const Icon(Symbols.key, size: 18),
+                            icon: const OvIcon(Symbols.key, size: 18),
                             label: Text(l10n.vaultPlusUnlockWithPassword),
                             style: TextButton.styleFrom(
                               foregroundColor: ov.primaryContainer,
@@ -1640,7 +1642,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                               onPressed: () => setState(
                                                 () => _obscure = !_obscure,
                                               ),
-                                              icon: Icon(
+                                              icon: OvIcon(
                                                 _obscure
                                                     ? Symbols.visibility
                                                     : Symbols.visibility_off,
@@ -1675,7 +1677,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                                 ),
                                                           ),
                                                         )
-                                                      : Icon(
+                                                      : OvIcon(
                                                           Symbols.arrow_forward,
                                                           size: 20,
                                                           color: ov.onPrimary,
@@ -1979,7 +1981,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   child: SizedBox(
                     width: 28,
                     height: 28,
-                    child: Icon(
+                    child: OvIcon(
                       Symbols.star,
                       size: 17,
                       fill: doc.isFavorite ? 1.0 : 0.0,
@@ -2142,7 +2144,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               Flexible(child: categoryChip(catLabel, catColor)),
             if (doc.isOfflineReady) ...[
               const SizedBox(width: 4),
-              Icon(Symbols.cloud_done, size: 16, color: ov.success),
+              OvIcon(Symbols.cloud_done, size: 16, color: ov.success),
             ],
             IconButton(
               visualDensity: VisualDensity.compact,
@@ -2150,7 +2152,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               constraints: const BoxConstraints.tightFor(width: 28, height: 28),
               onPressed: () =>
                   showVaultPlusDocOptionsSheet(context, ref: ref, doc: doc),
-              icon: Icon(
+              icon: OvIcon(
                 Symbols.more_horiz,
                 size: 20,
                 color: ov.onSurfaceVariant,
@@ -2248,10 +2250,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   color: ov.iconChipBg,
                   borderRadius: BorderRadius.circular(OvRadius.md),
                 ),
-                child: Icon(
+                child: OvIcon(
                   Symbols.folder,
                   size: listTile ? 20 : 26,
-                  fill: 1.0,
                   color: ov.iconChipFg,
                 ),
               ),
@@ -2269,7 +2270,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     child: SizedBox(
                       width: 28,
                       height: 28,
-                      child: Icon(
+                      child: OvIcon(
                         Symbols.more_horiz,
                         size: 17,
                         color: ov.onSurfaceVariant,
@@ -2322,7 +2323,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                   ov.onSurfaceVariant,
                 ),
               ),
-            Icon(Symbols.arrow_forward, size: 20, color: ov.primary),
+            OvIcon(Symbols.arrow_forward, size: 20, color: ov.primary),
           ],
         ),
       );
@@ -2471,7 +2472,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                             ),
                                             child: Row(
                                               children: [
-                                                Icon(
+                                                OvIcon(
                                                   Symbols.search,
                                                   size: 20,
                                                   color: Colors.white
@@ -2533,7 +2534,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                             _searchMode = false,
                                                       );
                                                     },
-                                                    child: Icon(
+                                                    child: OvIcon(
                                                       Symbols.close,
                                                       size: 18,
                                                       color: Colors.white
@@ -2575,10 +2576,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                       child: const SizedBox(
                                                         width: 40,
                                                         height: 40,
-                                                        child: Icon(
+                                                        child: OvIcon(
                                                           Symbols.settings,
                                                           size: 24,
-                                                          fill: 1.0,
                                                           color: Colors.white,
                                                         ),
                                                       ),
@@ -2809,7 +2809,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                       child: const SizedBox(
                                         width: 52,
                                         height: 52,
-                                        child: Icon(
+                                        child: OvIcon(
                                           Symbols.document_scanner,
                                           size: 24,
                                           color: Colors.white,
@@ -2833,10 +2833,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                       child: const SizedBox(
                                         width: 52,
                                         height: 52,
-                                        child: Icon(
+                                        child: OvIcon(
                                           Symbols.lock,
                                           size: 24,
-                                          fill: 1.0,
                                           color: Colors.white,
                                         ),
                                       ),
@@ -2884,7 +2883,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                     ),
                     child: Row(
                       children: [
-                        Icon(
+                        OvIcon(
                           safe.metadataConflict
                               ? Symbols.warning
                               : Symbols.sync,
@@ -3017,7 +3016,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                   context,
                                                   ref: ref,
                                                 ),
-                                            icon: Icon(
+                                            icon: OvIcon(
                                               Symbols.tune,
                                               size: 18,
                                               color: ov.onSurfaceVariant,
@@ -3065,7 +3064,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   n.setSelectedLabel(null);
                                 }
                               },
-                              icon: Icon(
+                              icon: OvIcon(
                                 Symbols.arrow_back,
                                 size: 20,
                                 color: ov.onSurface,
@@ -3192,7 +3191,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                         horizontal: 10,
                                         vertical: 6,
                                       ),
-                                      child: Icon(
+                                      child: OvIcon(
                                         icon,
                                         size: 18,
                                         color: safe.isGridView == isGrid
@@ -3227,13 +3226,17 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                             color: ov.primaryContainer.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
                           ),
-                          child: Icon(
-                            hasActiveFilter
-                                ? Symbols.search_off
-                                : Symbols.shield_lock,
-                            size: 26,
-                            color: ov.primaryContainer,
-                          ),
+                          alignment: Alignment.center,
+                          child: hasActiveFilter
+                              ? OvIcon(
+                                  Symbols.search_off,
+                                  size: 26,
+                                  color: ov.primaryContainer,
+                                )
+                              : VaultPlusIcon(
+                                  size: 28,
+                                  color: ov.primaryContainer,
+                                ),
                         ),
                         const SizedBox(height: OvSpacing.gutterSm),
                         Text(
@@ -3339,7 +3342,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(
+                    const OvIcon(
                       Symbols.verified_user,
                       size: 19,
                       color: Color(0xFF059669),
@@ -3740,7 +3743,7 @@ class _VaultPlusThumbState extends ConsumerState<_VaultPlusThumb> {
             color: ov.iconChipBg,
             borderRadius: BorderRadius.circular(OvRadius.standard),
           ),
-          child: Icon(icon, size: 24, color: ov.iconChipFg),
+          child: OvIcon(icon, size: 24, color: ov.iconChipFg),
         ),
       ),
     );
@@ -3840,7 +3843,7 @@ class _LabelCreateChip extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Symbols.add, size: 16, color: ov.primary),
+                OvIcon(Symbols.add, size: 16, color: ov.primary),
                 if (label != null) ...[
                   const SizedBox(width: 4),
                   Text(
@@ -3974,7 +3977,7 @@ class _OvFlatField extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Icon(icon, size: 20, color: ov.primary),
+              OvIcon(icon, size: 20, color: ov.primary),
               const SizedBox(width: OvSpacing.gutterSm),
               Expanded(
                 child: TextField(
@@ -4044,7 +4047,7 @@ class _OvSwitchRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
         child: Row(
           children: [
-            Icon(icon, color: ov.primary),
+            OvIcon(icon, color: ov.primary),
             const SizedBox(width: OvSpacing.gutterMd),
             Expanded(
               child: Column(
@@ -4136,7 +4139,7 @@ class _OvCheckRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(OvRadius.sm),
               ),
               child: value
-                  ? Icon(Symbols.check, size: 16, color: ov.onPrimary)
+                  ? OvIcon(Symbols.check, size: 16, color: ov.onPrimary)
                   : null,
             ),
             const SizedBox(width: OvSpacing.gutterMd),

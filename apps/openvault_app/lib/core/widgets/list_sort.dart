@@ -12,6 +12,7 @@ import '../data/vault_repository.dart';
 import '../theme/ov_theme.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n_ext.dart';
+import 'ov_icon.dart';
 
 /// Shared list sorting for vault item lists and Vault+ documents.
 ///
@@ -414,7 +415,7 @@ class OvSortButton extends ConsumerWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Symbols.sort, size: 19, color: ov.primary),
+                  OvIcon(Symbols.sort, size: 19, color: ov.primary),
                   if (!iconOnly) ...[
                     const SizedBox(width: 5),
                     Flexible(
@@ -429,7 +430,7 @@ class OvSortButton extends ConsumerWidget {
                             ),
                       ),
                     ),
-                    Icon(
+                    OvIcon(
                       choice.direction == OvSortDirection.ascending
                           ? Symbols.arrow_upward
                           : Symbols.arrow_downward,

@@ -9,6 +9,7 @@ import '../../core/data/vault_item_models.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../l10n/l10n_ext.dart';
 import 'item_shared_widgets.dart';
+import '../../core/widgets/ov_icon.dart';
 
 /// Stitch 028 avatar picker sheet ("Ảnh đại diện"): upload pill +
 /// reset in the header, two-column bento with quick colors (3x4,
@@ -123,7 +124,7 @@ Future<void> showItemAvatarSheet({
               height: 40,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               child: selected
-                  ? Icon(Symbols.check, size: 18, color: ov.onPrimary)
+                  ? OvIcon(Symbols.check, size: 18, color: ov.onPrimary)
                   : null,
             ),
           );
@@ -159,7 +160,7 @@ Future<void> showItemAvatarSheet({
                   color: isCustom ? selectedColor : ov.surfaceContainerLowest,
                   shape: BoxShape.circle,
                 ),
-                child: Icon(
+                child: OvIcon(
                   Symbols.palette,
                   size: 16,
                   color: isCustom ? ov.onPrimary : ov.onSurface,
@@ -188,7 +189,7 @@ Future<void> showItemAvatarSheet({
                     : ov.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(OvRadius.md),
               ),
-              child: Icon(
+              child: OvIcon(
                 itemAvatarIcons[name],
                 size: 20,
                 color: selected ? ov.onPrimary : ov.onSurfaceVariant,
@@ -227,7 +228,7 @@ Future<void> showItemAvatarSheet({
                         color: ov.errorContainer,
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(Symbols.delete, size: 18, color: ov.error),
+                      child: OvIcon(Symbols.delete, size: 18, color: ov.error),
                     ),
                   ),
                   const SizedBox(width: OvSpacing.gutterSm),
@@ -247,7 +248,7 @@ Future<void> showItemAvatarSheet({
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
+                        OvIcon(
                           Symbols.add_photo_alternate,
                           size: 18,
                           color: ov.primary,
@@ -276,7 +277,7 @@ Future<void> showItemAvatarSheet({
                       color: ov.surfaceContainerLow,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
+                    child: OvIcon(
                       Symbols.close,
                       size: 18,
                       color: ov.onSurfaceVariant,
@@ -337,7 +338,7 @@ Future<void> showItemAvatarSheet({
                       color: selectedColor ?? ov.accentSurface,
                       shape: BoxShape.circle,
                     ),
-                    child: Icon(
+                    child: OvIcon(
                       current.icon ?? Symbols.palette,
                       size: 18,
                       color: ov.onPrimary,

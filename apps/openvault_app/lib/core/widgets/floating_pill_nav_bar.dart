@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
+import 'brand_marks.dart';
 import 'ov_animations.dart';
 import 'tour_coachmark_overlay.dart';
 
@@ -244,10 +245,7 @@ class _FallbackNavGlassPainter extends CustomPainter {
                   Colors.white.withValues(alpha: isDark ? 0.24 : 0.78),
                   isDark
                       ? fill
-                      : Color.alphaBlend(
-                          accent.withValues(alpha: 0.14),
-                          fill,
-                        ),
+                      : Color.alphaBlend(accent.withValues(alpha: 0.14), fill),
                   Colors.white.withValues(alpha: isDark ? 0.06 : 0.36),
                 ]
               : [
@@ -496,7 +494,8 @@ class _OpenVaultFloatingPillNavBarState
     for (var i = 0; i < tabs.length; i++) {
       final tab = tabs[i];
       final isActive = i == activeIndex;
-      final slotLeft = padH +
+      final slotLeft =
+          padH +
           (i < activeIndex
               ? i * inactiveW
               : (i == activeIndex
@@ -522,18 +521,34 @@ class _OpenVaultFloatingPillNavBarState
             fontFamily: tab.icon.fontFamily,
             package: tab.icon.fontPackage,
             fontFamilyFallback: tab.icon.fontFamilyFallback,
-            fontVariations: [ui.FontVariation('FILL', isActive ? 1.0 : 0.0)],
+            fontVariations: [
+              ui.FontVariation('FILL', isActive ? 1.0 : 0.0),
+              ui.FontVariation('WGHT', isActive ? 550 : 450),
+            ],
             height: 1.0,
             leadingDistribution: TextLeadingDistribution.even,
           ),
         ),
         textDirection: textDir,
       )..layout();
+      // Vault+ tab draws the KET-3 brand mark, not a font glyph.
+      final isVaultPlus = tab == MainTab.vaultPlus;
+      final iconW = isVaultPlus ? iconSize : iconPainter.width;
+      final iconH = isVaultPlus ? iconSize : iconPainter.height;
 
       if (!isActive) {
-        final dx = slotLeft + (slotW - iconPainter.width) * 0.5;
-        final dy = padV + (innerH - iconPainter.height) * 0.5;
-        iconPainter.paint(canvas, Offset(dx, dy));
+        final dx = slotLeft + (slotW - iconW) * 0.5;
+        final dy = padV + (innerH - iconH) * 0.5;
+        if (isVaultPlus) {
+          paintBrandMark(
+            canvas,
+            Rect.fromLTWH(dx, dy, iconW, iconH),
+            channelColor,
+            ticks: true,
+          );
+        } else {
+          iconPainter.paint(canvas, Offset(dx, dy));
+        }
         iconPainter.dispose();
         continue;
       }
@@ -555,8 +570,8 @@ class _OpenVaultFloatingPillNavBarState
         textScaler: textScaler,
       )..layout();
 
-      final contentW = iconPainter.width + gap + labelPainter.width;
-      final contentH = math.max(iconPainter.height, labelPainter.height);
+      final contentW = iconW + gap + labelPainter.width;
+      final contentH = math.max(iconH, labelPainter.height);
       final fitScale = contentW > availW ? (availW / contentW) : 1.0;
 
       canvas.save();
@@ -565,16 +580,19 @@ class _OpenVaultFloatingPillNavBarState
       canvas.translate(centerX, centerY);
       if (fitScale < 1.0) canvas.scale(fitScale, fitScale);
       canvas.translate(-contentW * 0.5, -contentH * 0.5);
-      iconPainter.paint(
-        canvas,
-        Offset(0, (contentH - iconPainter.height) * 0.5),
-      );
+      if (isVaultPlus) {
+        paintBrandMark(
+          canvas,
+          Rect.fromLTWH(0, (contentH - iconH) * 0.5, iconW, iconH),
+          channelColor,
+          ticks: true,
+        );
+      } else {
+        iconPainter.paint(canvas, Offset(0, (contentH - iconH) * 0.5));
+      }
       labelPainter.paint(
         canvas,
-        Offset(
-          iconPainter.width + gap,
-          (contentH - labelPainter.height) * 0.5,
-        ),
+        Offset(iconW + gap, (contentH - labelPainter.height) * 0.5),
       );
       canvas.restore();
       iconPainter.dispose();
@@ -692,7 +710,10 @@ class _OpenVaultFloatingPillNavBarState
       _measuredStripOrigin = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => _syncStripOrigin());
     }
-    final defaultOrigin = Offset(0.0, math.max(0.0, screenSize.height - stripH));
+    final defaultOrigin = Offset(
+      0.0,
+      math.max(0.0, screenSize.height - stripH),
+    );
     final stripOrigin = _measuredStripOrigin ?? defaultOrigin;
     final stripRect = stripOrigin & Size(screenW, stripH);
     final rowLeft = (screenW - rowMaxW) * 0.5;
@@ -748,8 +769,8 @@ class _OpenVaultFloatingPillNavBarState
       targetLeft = (lLo + (lHi - lLo) * frac + overscroll * 18.0)
           .clamp(0.0, math.max(0.0, innerW - targetActiveW))
           .toDouble();
-      final distFromBase =
-          (extProgress - tabs.indexOf(widget.selectedTab)).abs();
+      final distFromBase = (extProgress - tabs.indexOf(widget.selectedTab))
+          .abs();
       externalStretch = (distFromBase * 0.10).clamp(0.0, 0.10);
     }
 
@@ -809,9 +830,7 @@ class _OpenVaultFloatingPillNavBarState
         initialValue: _handoffLeft,
         initialVelocity: _handoffLeftVel,
         dampingRatio: (_isDragging || isExternalSwiping) ? 0.88 : 0.68,
-        stiffness: _isDragging
-            ? 10000
-            : (isExternalSwiping ? 4500 : 420),
+        stiffness: _isDragging ? 10000 : (isExternalSwiping ? 4500 : 420),
         onTick: (v, vel) {
           _livePillLeft = v;
           _livePillLeftVel = vel;
@@ -854,7 +873,8 @@ class _OpenVaultFloatingPillNavBarState
                 final sy = 1.0 - stretch * 0.45 - 0.03 * dragT;
                 final stretchedW = math.min(pillWidth * sx, innerW + padH);
                 final stretchedH = math.max(1.0, innerH * sy);
-                final rawCx = outerRect.left + padH + pillLeft + pillWidth * 0.5;
+                final rawCx =
+                    outerRect.left + padH + pillLeft + pillWidth * 0.5;
                 final minCx = outerRect.left + 2.0 + stretchedW * 0.5;
                 final maxCx = outerRect.right - 2.0 - stretchedW * 0.5;
                 final clampedCx = maxCx >= minCx
@@ -916,9 +936,10 @@ class _OpenVaultFloatingPillNavBarState
                       behavior: HitTestBehavior.opaque,
                       onHorizontalDragStart: (d) {
                         if (innerW <= 0) return;
-                        final idx = ((d.localPosition.dx / innerW) * tabs.length)
-                            .floor()
-                            .clamp(0, tabs.length - 1);
+                        final idx =
+                            ((d.localPosition.dx / innerW) * tabs.length)
+                                .floor()
+                                .clamp(0, tabs.length - 1);
                         setState(() {
                           _isDragging = true;
                           _dragFingerX = d.localPosition.dx;
@@ -928,9 +949,10 @@ class _OpenVaultFloatingPillNavBarState
                       },
                       onHorizontalDragUpdate: (d) {
                         if (!_isDragging || innerW <= 0) return;
-                        final idx = ((d.localPosition.dx / innerW) * tabs.length)
-                            .floor()
-                            .clamp(0, tabs.length - 1);
+                        final idx =
+                            ((d.localPosition.dx / innerW) * tabs.length)
+                                .floor()
+                                .clamp(0, tabs.length - 1);
                         setState(() {
                           _dragFingerX = d.localPosition.dx;
                           if (tabs[idx] != _hoveredTab) {
@@ -1120,16 +1142,11 @@ class _OpenVaultFloatingPillNavBarState
       );
     if (addRect.width > 0 && addRect.height > 0) {
       pillClip.addRRect(
-        RRect.fromRectAndRadius(
-          addRect,
-          Radius.circular(addRect.height * 0.5),
-        ),
+        RRect.fromRectAndRadius(addRect, Radius.circular(addRect.height * 0.5)),
       );
     }
 
-    final preBlurSigma = ov.isDark
-        ? _darkPreBlurSigmaDp
-        : _lightPreBlurSigmaDp;
+    final preBlurSigma = ov.isDark ? _darkPreBlurSigmaDp : _lightPreBlurSigmaDp;
     final layers = Stack(
       fit: StackFit.expand,
       children: [
@@ -1189,10 +1206,7 @@ class _OpenVaultFloatingPillNavBarState
       );
     if (addRect.width > 0 && addRect.height > 0) {
       pillClip.addRRect(
-        RRect.fromRectAndRadius(
-          addRect,
-          Radius.circular(addRect.height * 0.5),
-        ),
+        RRect.fromRectAndRadius(addRect, Radius.circular(addRect.height * 0.5)),
       );
     }
     return Stack(
@@ -1305,19 +1319,32 @@ class _OpenVaultFloatingPillNavBarState
                 stiffness: 1500,
                 builder: (context, iconT) => Transform.scale(
                   scale: 0.94 + 0.14 * iconT,
-                  child: Icon(
-                    tab.icon,
-                    size:
-                        20.0 +
-                        ((isNarrow ? 24.0 : 30.0) - 20.0) *
+                  child: tab == MainTab.vaultPlus
+                      ? VaultPlusIcon(
+                          size:
+                              20.0 +
+                              ((isNarrow ? 24.0 : 30.0) - 20.0) *
+                                  iconT.clamp(0.0, 1.0),
+                          color: Color.lerp(
+                            inactiveFg,
+                            accentFg,
                             iconT.clamp(0.0, 1.0),
-                    fill: iconT.clamp(0.0, 1.0),
-                    color: Color.lerp(
-                      inactiveFg,
-                      accentFg,
-                      iconT.clamp(0.0, 1.0),
-                    ),
-                  ),
+                          )!,
+                        )
+                      : Icon(
+                          tab.icon,
+                          size:
+                              20.0 +
+                              ((isNarrow ? 24.0 : 30.0) - 20.0) *
+                                  iconT.clamp(0.0, 1.0),
+                          fill: iconT.clamp(0.0, 1.0),
+                          weight: 450 + 100 * iconT.clamp(0.0, 1.0),
+                          color: Color.lerp(
+                            inactiveFg,
+                            accentFg,
+                            iconT.clamp(0.0, 1.0),
+                          ),
+                        ),
                 ),
               ),
               _LegacySpringValue(
