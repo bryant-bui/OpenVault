@@ -11,7 +11,7 @@ import java.util.Base64
 /**
  * Unit tests for the pure certificate-pinning helpers (audit M-AN-1).
  * These do NOT test the live TLS handshake — that needs a real server and the
- * pins from `android/docs/certificate-pinning.md`.
+ * real deployment pins.
  */
 class CertificatePinningTest {
 

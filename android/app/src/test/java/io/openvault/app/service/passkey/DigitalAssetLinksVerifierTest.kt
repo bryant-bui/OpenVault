@@ -11,7 +11,7 @@ import org.junit.Test
  * given an assetlinks.json body, does the RP list this app + fingerprint for the
  * login-creds relation? They do NOT cover the network fetch ([verify]) and they do
  * NOT prove what Android's Credential Manager does at the system layer — that
- * still needs the on-device PoC in `android/docs/poc-passkey-autofill-verification.md`.
+ * still needs on-device verification.
  */
 class DigitalAssetLinksVerifierTest {
 

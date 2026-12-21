@@ -18,8 +18,7 @@ import java.util.Base64
  *   (with a warning in Settings) instead of being locked out by a rotation they did not
  *   expect.
  * - Rotation needs TWO pins per host (current + backup): the Settings dialog warns
- *   when a host has only one pin. See `android/docs/certificate-pinning.md` for the
- *   openssl commands to obtain real pins and the rotation procedure.
+ *   when a host has only one pin.
  *
  * HONEST LIMITATION — read before claiming this "pins the server":
  * - No real pin values are shipped in this codebase. The default server URL is a
