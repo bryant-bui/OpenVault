@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -14,6 +15,7 @@ class AdaptiveScaffold extends StatefulWidget {
     required this.onSelectTab,
     required this.onNewItem,
     required this.body,
+    this.tabBodyBuilder,
     this.secondaryPane,
     this.showNavBar = true,
     this.backgroundMode = DynamicBackgroundMode.wave,
@@ -25,6 +27,11 @@ class AdaptiveScaffold extends StatefulWidget {
   final ValueChanged<MainTab> onSelectTab;
   final VoidCallback onNewItem;
   final Widget body;
+
+  /// Optional builder for all 3 root tabs so mid-screen horizontal swipe can
+  /// slide live outgoing and incoming pages pixel-for-pixel while preserving
+  /// each tab's state (scroll offsets, filters, Vault+ unlock).
+  final Widget Function(MainTab tab)? tabBodyBuilder;
   final Widget? secondaryPane;
 
   final bool showNavBar;
@@ -36,18 +43,52 @@ class AdaptiveScaffold extends StatefulWidget {
   State<AdaptiveScaffold> createState() => _AdaptiveScaffoldState();
 }
 
-class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
+class _AdaptiveScaffoldState extends State<AdaptiveScaffold>
+    with SingleTickerProviderStateMixin {
   /// Generous inset guarding Android system edge-back gestures on both sides.
   static const double _edgeBackExclusionDp = 36.0;
 
+  late final AnimationController _pageCtrl = AnimationController.unbounded(
+    vsync: this,
+    value: MainTab.values.indexOf(widget.selectedTab).toDouble(),
+  );
+  late int _pageTargetIdx = MainTab.values.indexOf(widget.selectedTab);
+
+  /// Lazy-mounted persistent tab widgets so adjacent pages slide in live and
+  /// keep state/scroll/Vault+ unlock without mounting unvisited tabs on launch.
+  final Map<MainTab, Widget> _cachedTabs = {};
+
   bool _swipeActive = false;
+  double _swipeStartPage = 0.0;
   double _swipeDx = 0.0;
-  double? _swipeProgress;
   MainTab? _swipeHapticTab;
 
-  bool _canStartBodyTabSwipe(BuildContext context, double globalX, double width) {
+  @override
+  void initState() {
+    super.initState();
+    _ensureTabMounted(widget.selectedTab);
+  }
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  void _ensureTabMounted(MainTab tab) {
+    final builder = widget.tabBodyBuilder;
+    if (builder == null) return;
+    _cachedTabs.putIfAbsent(tab, () => builder(tab));
+  }
+
+  bool _canStartBodyTabSwipe(
+    BuildContext context,
+    double globalX,
+    double width,
+  ) {
     if (!widget.showNavBar || widget.tourOverlay != null) return false;
-    if (globalX < _edgeBackExclusionDp || globalX > width - _edgeBackExclusionDp) {
+    if (globalX < _edgeBackExclusionDp ||
+        globalX > width - _edgeBackExclusionDp) {
       return false;
     }
     if (MediaQuery.viewInsetsOf(context).bottom > 0) return false;
@@ -56,61 +97,91 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
     return true;
   }
 
+  void _animatePageTo(int targetIdx, {double velocityPagesPerSec = 0.0}) {
+    _pageTargetIdx = targetIdx;
+    final target = targetIdx.toDouble();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _pageCtrl.value = target;
+      return;
+    }
+    final sim = SpringSimulation(
+      const SpringDescription(mass: 1, stiffness: 460, damping: 40),
+      _pageCtrl.value,
+      target,
+      velocityPagesPerSec.clamp(-6.0, 6.0),
+    );
+    _pageCtrl.animateWith(sim);
+  }
+
   void _onBodyHorizontalDragStart(DragStartDetails d, double width) {
     if (!_canStartBodyTabSwipe(context, d.globalPosition.dx, width)) {
       _swipeActive = false;
       return;
     }
+    _pageCtrl.stop();
     _swipeActive = true;
+    _swipeStartPage = _pageCtrl.value;
     _swipeDx = 0.0;
-    _swipeHapticTab = widget.selectedTab;
-    setState(() {
-      _swipeProgress = MainTab.values.indexOf(widget.selectedTab).toDouble();
-    });
+    final tabs = MainTab.values;
+    _swipeHapticTab = tabs[_pageCtrl.value.round().clamp(0, tabs.length - 1)];
+    setState(() {});
   }
 
   void _onBodyHorizontalDragUpdate(DragUpdateDetails d, double width) {
     if (!_swipeActive || width <= 0) return;
     _swipeDx += d.delta.dx;
     final tabs = MainTab.values;
-    final baseIdx = tabs.indexOf(widget.selectedTab).toDouble();
-    // Swipe left (dx < 0) advances Home -> Vault+ -> Kho; swipe right reverses.
-    final rawDelta = (-_swipeDx / (width * 0.62)).clamp(-1.0, 1.0);
-    var nextProgress = baseIdx + rawDelta;
     final maxIdx = (tabs.length - 1).toDouble();
-    if (nextProgress < 0.0) {
-      nextProgress *= 0.22;
-    } else if (nextProgress > maxIdx) {
-      nextProgress = maxIdx + (nextProgress - maxIdx) * 0.22;
+    // Swipe left (dx < 0) moves 0 -> 1 -> 2 (Home -> Vault+ -> Kho), revealing
+    // the incoming page from the right 1:1 with the finger.
+    var nextPos = _swipeStartPage - (_swipeDx / width);
+    if (nextPos < 0.0) {
+      nextPos *= 0.22;
+    } else if (nextPos > maxIdx) {
+      nextPos = maxIdx + (nextPos - maxIdx) * 0.22;
     }
-    final hovered = tabs[nextProgress.round().clamp(0, tabs.length - 1)];
+    final clamped = nextPos.clamp(0.0, maxIdx).toDouble();
+    final lo = clamped.floor();
+    final hi = clamped.ceil();
+    final mountedBefore = _cachedTabs.length;
+    _ensureTabMounted(tabs[lo]);
+    _ensureTabMounted(tabs[hi]);
+    _pageCtrl.value = nextPos;
+
+    final hovered = tabs[nextPos.round().clamp(0, tabs.length - 1)];
     if (hovered != _swipeHapticTab) {
       _swipeHapticTab = hovered;
       ovHapticSelection();
     }
-    setState(() => _swipeProgress = nextProgress);
+    if (_cachedTabs.length != mountedBefore) {
+      setState(() {});
+    }
   }
 
   void _onBodyHorizontalDragEnd(DragEndDetails d, double width) {
-    if (!_swipeActive) return;
-    final dx = _swipeDx;
+    if (!_swipeActive || width <= 0) return;
     final vx = d.velocity.pixelsPerSecond.dx;
+    final pagePos = _pageCtrl.value;
     _swipeActive = false;
     _swipeDx = 0.0;
     _swipeHapticTab = null;
 
     final tabs = MainTab.values;
     final curIdx = tabs.indexOf(widget.selectedTab);
-    final triggerDist = width * 0.20;
-    const triggerVel = 420.0;
-    var step = 0;
-    if (dx <= -triggerDist || (vx <= -triggerVel && dx < -24.0)) {
-      step = 1;
-    } else if (dx >= triggerDist || (vx >= triggerVel && dx > 24.0)) {
-      step = -1;
+    final baseIdx = _swipeStartPage.round().clamp(0, tabs.length - 1);
+    const commitFraction = 0.22;
+    const flingVel = 420.0;
+    var nextIdx = baseIdx;
+    if (pagePos >= baseIdx + commitFraction ||
+        (vx <= -flingVel && pagePos > baseIdx + 0.05)) {
+      nextIdx = (baseIdx + 1).clamp(0, tabs.length - 1);
+    } else if (pagePos <= baseIdx - commitFraction ||
+        (vx >= flingVel && pagePos < baseIdx - 0.05)) {
+      nextIdx = (baseIdx - 1).clamp(0, tabs.length - 1);
     }
-    final nextIdx = (curIdx + step).clamp(0, tabs.length - 1);
-    setState(() => _swipeProgress = null);
+    _ensureTabMounted(tabs[nextIdx]);
+    _animatePageTo(nextIdx, velocityPagesPerSec: -vx / width);
+    setState(() {});
     if (nextIdx != curIdx) {
       ovHapticSelection();
       widget.onSelectTab(tabs[nextIdx]);
@@ -118,22 +189,80 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
   }
 
   void _onBodyHorizontalDragCancel() {
-    if (!_swipeActive && _swipeProgress == null) return;
+    if (!_swipeActive) return;
     _swipeActive = false;
     _swipeDx = 0.0;
     _swipeHapticTab = null;
-    setState(() => _swipeProgress = null);
+    _animatePageTo(MainTab.values.indexOf(widget.selectedTab));
+    setState(() {});
   }
 
   @override
   void didUpdateWidget(covariant AdaptiveScaffold oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedTab != widget.selectedTab) {
-      _swipeActive = false;
-      _swipeDx = 0.0;
-      _swipeProgress = null;
-      _swipeHapticTab = null;
+    if (widget.tabBodyBuilder == null) {
+      _cachedTabs.clear();
     }
+    _ensureTabMounted(widget.selectedTab);
+    if (oldWidget.selectedTab != widget.selectedTab && !_swipeActive) {
+      final targetIdx = MainTab.values.indexOf(widget.selectedTab);
+      // Skip if _onBodyHorizontalDragEnd already launched the spring toward
+      // targetIdx with the user's fling velocity.
+      if (_pageTargetIdx != targetIdx ||
+          (!_pageCtrl.isAnimating && (_pageCtrl.value - targetIdx).abs() > 0.01)) {
+        if ((targetIdx - _pageCtrl.value).abs() > 1.05) {
+          // Non-adjacent tap jump (Home <-> Kho): switch page body directly
+          // so Vault+ does not flash past while the pill glides elastically.
+          _pageTargetIdx = targetIdx;
+          _pageCtrl.value = targetIdx.toDouble();
+        } else {
+          _animatePageTo(targetIdx);
+        }
+      }
+    }
+  }
+
+  Widget _buildSlidingBody(double width) {
+    if (widget.tabBodyBuilder == null) {
+      return widget.body;
+    }
+    final tabs = MainTab.values;
+    final activeIdx = tabs.indexOf(widget.selectedTab);
+    return AnimatedBuilder(
+      animation: _pageCtrl,
+      builder: (context, _) {
+        final pos = _pageCtrl.value;
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              for (var i = 0; i < tabs.length; i++)
+                if (_cachedTabs.containsKey(tabs[i]))
+                  () {
+                    final dxPages = i - pos;
+                    final isVisible = dxPages.abs() < 1.001;
+                    final interactive =
+                        !_swipeActive && i == activeIdx && dxPages.abs() < 0.02;
+                    return Offstage(
+                      key: ValueKey('tab-slot-${tabs[i].name}'),
+                      offstage: !isVisible,
+                      child: TickerMode(
+                        enabled: isVisible,
+                        child: IgnorePointer(
+                          ignoring: !interactive,
+                          child: Transform.translate(
+                            offset: Offset(dxPages * width, 0),
+                            child: RepaintBoundary(child: _cachedTabs[tabs[i]]),
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -193,7 +322,23 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                   ),
                   Expanded(
                     flex: widget.secondaryPane == null ? 1 : 4,
-                    child: widget.body,
+                    child: widget.tabBodyBuilder == null
+                        ? widget.body
+                        : Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              for (final tab in MainTab.values)
+                                if (_cachedTabs.containsKey(tab))
+                                  Offstage(
+                                    key: ValueKey('tab-slot-${tab.name}'),
+                                    offstage: tab != widget.selectedTab,
+                                    child: TickerMode(
+                                      enabled: tab == widget.selectedTab,
+                                      child: _cachedTabs[tab]!,
+                                    ),
+                                  ),
+                            ],
+                          ),
                   ),
                   if (widget.secondaryPane != null)
                     Expanded(flex: 5, child: widget.secondaryPane!),
@@ -227,7 +372,7 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                 onHorizontalDragEnd: (d) =>
                     _onBodyHorizontalDragEnd(d, width),
                 onHorizontalDragCancel: _onBodyHorizontalDragCancel,
-                child: widget.body,
+                child: _buildSlidingBody(width),
               ),
             ),
             if (widget.tourOverlay != null) widget.tourOverlay!,
@@ -242,11 +387,16 @@ class _AdaptiveScaffoldState extends State<AdaptiveScaffold> {
                 child: IgnorePointer(
                   ignoring: widget.tourOverlay != null,
                   child: Center(
-                    child: OpenVaultFloatingPillNavBar(
-                      selectedTab: widget.selectedTab,
-                      onSelect: widget.onSelectTab,
-                      onNewItem: widget.onNewItem,
-                      externalSwipeProgress: _swipeProgress,
+                    child: AnimatedBuilder(
+                      animation: _pageCtrl,
+                      builder: (context, _) => OpenVaultFloatingPillNavBar(
+                        selectedTab: widget.selectedTab,
+                        onSelect: widget.onSelectTab,
+                        onNewItem: widget.onNewItem,
+                        externalSwipeProgress: _swipeActive
+                            ? _pageCtrl.value
+                            : null,
+                      ),
                     ),
                   ),
                 ),

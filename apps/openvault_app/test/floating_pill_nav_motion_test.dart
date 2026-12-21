@@ -206,4 +206,122 @@ void main() {
     expect(current, MainTab.home);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'mid-screen swipe slides live pages, preserves tab state, cancels short drag, and keeps bold +',
+    (tester) async {
+      OpenVaultFloatingPillNavBar.resetMotionHandoffForTest();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(OpenVaultFloatingPillNavBar.resetMotionHandoffForTest);
+
+      var current = MainTab.home;
+      var homeMounts = 0;
+
+      Widget buildTab(MainTab tab) => switch (tab) {
+        MainTab.home => _MountCounterPage(
+          key: const ValueKey('page-home'),
+          label: 'HOME_PAGE',
+          onMount: () => homeMounts++,
+        ),
+        MainTab.vaultPlus => const ColoredBox(
+          key: ValueKey('page-vault'),
+          color: Colors.transparent,
+          child: Center(child: Text('VAULT_PAGE')),
+        ),
+        MainTab.items => const ColoredBox(
+          key: ValueKey('page-items'),
+          color: Colors.transparent,
+          child: Center(child: Text('ITEMS_PAGE')),
+        ),
+      };
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OpenVaultTheme.light(),
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: StatefulBuilder(
+            builder: (context, setState) => AdaptiveScaffold(
+              selectedTab: current,
+              onSelectTab: (next) => setState(() => current = next),
+              onNewItem: () {},
+              backgroundEnabled: false,
+              body: buildTab(current),
+              tabBodyBuilder: buildTab,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(homeMounts, 1);
+
+      // Verify fallback '+' icon uses bold stroke weight when shader unavailable.
+      final addIcon = tester.widget<Icon>(
+        find.descendant(
+          of: find.bySemanticsLabel('New Item'),
+          matching: find.byType(Icon),
+        ),
+      );
+      expect(addIcon.weight, greaterThanOrEqualTo(700));
+
+      // Short drag (< 22% threshold) cancels cleanly back to Home.
+      await tester.dragFrom(const Offset(260, 400), const Offset(-45, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.home);
+
+      // Live mid-drag from Home left reveals Vault+ from the right following finger.
+      final gesture = await tester.startGesture(const Offset(300, 400));
+      await gesture.moveBy(const Offset(-140, 0));
+      await tester.pump();
+
+      final homeRect = tester.getRect(find.byKey(const ValueKey('page-home')));
+      final vaultRect = tester.getRect(find.byKey(const ValueKey('page-vault')));
+      expect(homeRect.left, lessThan(0));
+      expect(vaultRect.left, greaterThan(0));
+      expect(vaultRect.left, lessThan(390));
+      // Pages stay edge-to-edge contiguous during drag.
+      expect(vaultRect.left - homeRect.right, closeTo(0, 1.0));
+
+      // Releasing past 22% commits to Vault+ and preserves Home mount state.
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(current, MainTab.vaultPlus);
+
+      // Swipe back right to Home: Home must still be mounted (not rebuilt).
+      await tester.dragFrom(const Offset(100, 400), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.home);
+      expect(homeMounts, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _MountCounterPage extends StatefulWidget {
+  const _MountCounterPage({
+    super.key,
+    required this.label,
+    required this.onMount,
+  });
+
+  final String label;
+  final VoidCallback onMount;
+
+  @override
+  State<_MountCounterPage> createState() => _MountCounterPageState();
+}
+
+class _MountCounterPageState extends State<_MountCounterPage> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMount();
+  }
+
+  @override
+  Widget build(BuildContext context) => Center(child: Text(widget.label));
 }

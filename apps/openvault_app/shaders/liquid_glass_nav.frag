@@ -145,6 +145,46 @@ vec3 shadeGlass(
   return clamp(glass + rimCol + bevelCol, 0.0, 1.0);
 }
 
+float sdPlusGlyph(vec2 fc, vec4 addRect, float pr) {
+  vec2 c = addRect.xy + addRect.zw * 0.5;
+  float orbScale = max(addRect.w / (66.0 * pr), 0.5);
+  float halfLen = 11.2 * pr * orbScale;
+  float halfThick = 1.70 * pr * orbScale;
+  vec2 lp = fc - c;
+  vec2 qh = abs(lp) - vec2(max(halfLen - halfThick, 0.5), 0.0);
+  float dh = length(max(qh, 0.0)) + min(max(qh.x, qh.y), 0.0) - halfThick;
+  vec2 qv = abs(lp) - vec2(0.0, max(halfLen - halfThick, 0.5));
+  float dv = length(max(qv, 0.0)) + min(max(qv.x, qv.y), 0.0) - halfThick;
+  return min(dh, dv);
+}
+
+// Area-averaged backdrop behind '+' orb (5 wide taps on already Gaussian-blurred
+// u_texture) -> smooth, flicker-free adaptive color: accent on light/white &
+// neutral dark canvas, pure white on dark/blue/colored/accent-matched widgets.
+vec3 adaptivePlusColor(vec4 addRect, float pr) {
+  vec2 c = addRect.xy + addRect.zw * 0.5;
+  float spread = 8.5 * pr * max(addRect.w / (66.0 * pr), 0.5);
+  vec3 bgAvg = (
+    sampleBackdrop(c).rgb +
+    sampleBackdrop(c + vec2( spread,  spread)).rgb +
+    sampleBackdrop(c + vec2(-spread,  spread)).rgb +
+    sampleBackdrop(c + vec2( spread, -spread)).rgb +
+    sampleBackdrop(c + vec2(-spread, -spread)).rgb
+  ) * 0.2;
+
+  float luma = dot(bgAvg, vec3(0.2126, 0.7152, 0.0722));
+  float maxC = max(bgAvg.r, max(bgAvg.g, bgAvg.b));
+  float minC = min(bgAvg.r, min(bgAvg.g, bgAvg.b));
+  float chroma = maxC - minC;
+  float accentDist = length(bgAvg - u_accentColor.rgb);
+
+  float chromaWhite = smoothstep(0.12, 0.25, chroma);
+  float accentMatchWhite = smoothstep(0.46, 0.24, accentDist);
+  float darkBgWhite = u_isDark < 0.5 ? smoothstep(0.68, 0.44, luma) : 0.0;
+  float useWhite = clamp(max(max(chromaWhite, accentMatchWhite), darkBgWhite), 0.0, 1.0);
+  return mix(u_accentColor.rgb, vec3(1.0), useWhite);
+}
+
 void main() {
   float pr = max(u_pixelRatio, 1.0);
   vec2 fc = FlutterFragCoord().xy;
@@ -224,6 +264,17 @@ void main() {
         1.0,
         pr
       );
+
+      // Bold rounded '+' glyph drawn directly in shader so its color smoothly
+      // adapts to the live pre-blurred backdrop behind the orb (0 CPU readback).
+      if (isAdd) {
+        float dPlus = sdPlusGlyph(fc, addRect, pr);
+        if (dPlus < 1.0) {
+          float plusAlpha = smoothstep(0.75, -0.75, dPlus);
+          vec3 plusCol = adaptivePlusColor(addRect, pr);
+          pillCol = mix(pillCol, plusCol, plusAlpha);
+        }
+      }
 
       outColor = vec4(pillCol, 1.0);
     }

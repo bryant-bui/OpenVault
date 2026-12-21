@@ -189,42 +189,41 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) =>
             _ovFadePage(state, const ForgotPasswordRecoveryScreen()),
       ),
-      GoRoute(
-        path: '/home',
-        // Tab switch: short fade + barely-there scale (dock included,
-        // no slide). Reduce-motion is honoured in buildTab.
-        pageBuilder: (context, state) => CustomTransitionPage<void>(
-          key: const ValueKey('tab-home'),
-          transitionDuration: OvPageTransition.tabFadeDuration,
-          reverseTransitionDuration: OvPageTransition.tabFadeDuration,
-          transitionsBuilder: OvPageTransition.buildTab,
-          child: const _ShellTabScaffold(tab: MainTab.home),
-        ),
-      ),
-      GoRoute(
-        path: '/vault-plus',
-        // Vault+ entry wave (no logo) rises over the fingerprint
-        // view inside VaultPlusScreen; the config check runs in
-        // the background. Plain tab fade.
-        pageBuilder: (context, state) => CustomTransitionPage<void>(
-          key: const ValueKey('tab-vaultPlus'),
-          transitionDuration: OvPageTransition.tabFadeDuration,
-          reverseTransitionDuration: OvPageTransition.tabFadeDuration,
-          transitionsBuilder: OvPageTransition.buildTab,
-          child: const _ShellTabScaffold(tab: MainTab.vaultPlus),
-        ),
-      ),
-      GoRoute(
-        path: '/items',
-        // Tab switch: short fade + barely-there scale (dock included,
-        // no slide). Reduce-motion is honoured in buildTab.
-        pageBuilder: (context, state) => CustomTransitionPage<void>(
-          key: const ValueKey('tab-items'),
-          transitionDuration: OvPageTransition.tabFadeDuration,
-          reverseTransitionDuration: OvPageTransition.tabFadeDuration,
-          transitionsBuilder: OvPageTransition.buildTab,
-          child: const _ShellTabScaffold(tab: MainTab.items),
-        ),
+      // Persistent shell for the 3 root tabs so mid-screen horizontal swipe
+      // slides live pages pixel-for-pixel while preserving scroll, filters,
+      // Vault+ unlock state, and one continuous Liquid Glass nav bar.
+      ShellRoute(
+        builder: (context, state, child) {
+          final tab = switch (state.uri.path) {
+            '/vault-plus' => MainTab.vaultPlus,
+            '/items' => MainTab.items,
+            _ => MainTab.home,
+          };
+          return _ShellTabScaffold(tab: tab);
+        },
+        routes: [
+          GoRoute(
+            path: '/home',
+            pageBuilder: (context, state) => const NoTransitionPage<void>(
+              key: ValueKey('tab-home'),
+              child: SizedBox.shrink(),
+            ),
+          ),
+          GoRoute(
+            path: '/vault-plus',
+            pageBuilder: (context, state) => const NoTransitionPage<void>(
+              key: ValueKey('tab-vaultPlus'),
+              child: SizedBox.shrink(),
+            ),
+          ),
+          GoRoute(
+            path: '/items',
+            pageBuilder: (context, state) => const NoTransitionPage<void>(
+              key: ValueKey('tab-items'),
+              child: SizedBox.shrink(),
+            ),
+          ),
+        ],
       ),
       GoRoute(
         path: '/items/types',
@@ -480,6 +479,14 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
     TabBackStack.visit(widget.tab, freshUnlock: _showDoorReveal);
   }
 
+  @override
+  void didUpdateWidget(covariant _ShellTabScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab != widget.tab) {
+      TabBackStack.visit(widget.tab);
+    }
+  }
+
   static String _tabRoute(MainTab tab) => switch (tab) {
     MainTab.home => '/home',
     MainTab.vaultPlus => '/vault-plus',
@@ -528,18 +535,18 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
     context.go(_tabRoute(target));
   }
 
+  static Widget _buildTabBody(MainTab t) => switch (t) {
+    MainTab.home => const HomeBentoScreen(),
+    MainTab.vaultPlus => const VaultPlusScreen(),
+    MainTab.items => const VaultBentoScreen(),
+  };
+
   @override
   Widget build(BuildContext context) {
     final tab = widget.tab;
     final bgMode = ref.watch(dynamicBackgroundProvider);
     final bgEnabled = ref.watch(dynamicBgEnabledProvider);
     final auth = ref.watch(authStateProvider);
-
-    final body = switch (tab) {
-      MainTab.home => const HomeBentoScreen(),
-      MainTab.vaultPlus => const VaultPlusScreen(),
-      MainTab.items => const VaultBentoScreen(),
-    };
 
     final showMobileTour = auth.isAuthenticated && !auth.mobileTourSeen;
 
@@ -562,7 +569,8 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
         }
         showNewItemPickerSheet(context);
       },
-      body: body,
+      body: _buildTabBody(tab),
+      tabBodyBuilder: _buildTabBody,
       tourOverlay: showMobileTour
           ? TourCoachmarkOverlay(
               steps: OpenVaultTourSpecs.mobileTour(context.l10n),

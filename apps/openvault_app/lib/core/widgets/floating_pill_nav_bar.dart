@@ -810,16 +810,23 @@ class _OpenVaultFloatingPillNavBarState
                       child: Semantics(
                         button: true,
                         label: l10n.newItem,
-                        child: Transform.scale(
-                          scale: addScale,
-                          child: Center(
-                            child: Icon(
-                              Symbols.add,
-                              size: isNarrow ? 26.0 : 30.0,
-                              color: accentFg,
-                            ),
-                          ),
-                        ),
+                        // When Impeller shader is active, liquid_glass_nav.frag
+                        // renders the bold '+' glyph so it adapts smoothly to the
+                        // live backdrop luminance/color without CPU readbacks.
+                        child: program != null
+                            ? const SizedBox.expand()
+                            : Transform.scale(
+                                scale: addScale,
+                                child: Center(
+                                  child: Icon(
+                                    Symbols.add,
+                                    weight: 700,
+                                    grade: 200,
+                                    size: isNarrow ? 26.0 : 30.0,
+                                    color: accentFg,
+                                  ),
+                                ),
+                              ),
                       ),
                     ),
                   ),
