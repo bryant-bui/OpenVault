@@ -23,12 +23,15 @@ coverage/
 *.jks
 *.keystore
 keystore.properties
+key.properties
 
-# Android / Gradle
-android/.gradle/
-android/local.properties
-android/**/build/
-android/.idea/
+# Flutter Android / Gradle
+apps/openvault_app/android/.gradle/
+apps/openvault_app/android/local.properties
+apps/openvault_app/android/**/build/
+apps/openvault_app/android/key.properties
+apps/openvault_app/.dart_tool/
+apps/openvault_app/build/
 *.apk
 *.aab
 *.zip

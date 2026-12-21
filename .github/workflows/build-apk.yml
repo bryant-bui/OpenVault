@@ -1,5 +1,4 @@
 name: Build & Release
-
 on:
   pull_request:
     branches: [main]
@@ -9,98 +8,89 @@ on:
         description: "Release tag (e.g. v0.0.1-alpha, v1.0.0)"
         required: true
         type: string
-
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Run Android unit tests
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest
-
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install Flutter dependencies
+        working-directory: apps/openvault_app
+        run: flutter pub get
+      - name: Analyze Flutter app
+        working-directory: apps/openvault_app
+        run: flutter analyze
+      - name: Run Flutter tests
+        working-directory: apps/openvault_app
+        run: flutter test
       - name: Build release split APKs
-        working-directory: android
-        run: ./gradlew :app:assembleRelease
-
+        working-directory: apps/openvault_app
+        run: flutter build apk --release --split-per-abi
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: openvault-apks
-          path: android/app/build/outputs/apk/release/OpenVault-*.apk
+          path: apps/openvault_app/build/app/outputs/flutter-apk/app-*-release.apk
           if-no-files-found: error
-
   build-extension:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "npm"
-
       - name: Install dependencies
         run: npm ci
-
       - name: Typecheck extension
         run: npm --workspace=@openvault/extension run typecheck
-
       - name: Run extension tests
         run: npm run test:extension
-
       - name: Build extension
         run: npm run build:extension
-
       - name: Package extension zip
         run: (cd extension/dist && zip -r ../../OpenVault-extension.zip .)
-
       - name: Upload extension artifact
         uses: actions/upload-artifact@v4
         with:
           name: openvault-extension
           path: OpenVault-extension.zip
           if-no-files-found: error
-
   release:
     if: github.event_name == 'workflow_dispatch'
     needs: [build, build-extension]
     runs-on: ubuntu-latest
     permissions:
       contents: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
       - name: Configure release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -112,18 +102,15 @@ jobs:
           import base64
           import os
           import sys
-
           required = ("KEYSTORE_BASE64", "KEYSTORE_PASSWORD", "KEY_PASSWORD", "KEY_ALIAS")
           missing = [name for name in required if not os.environ.get(name)]
           if missing:
               print(f"Missing required signing secret(s): {', '.join(missing)}", file=sys.stderr)
               sys.exit(1)
-
           b64_clean = "".join(os.environ["KEYSTORE_BASE64"].split())
           keystore_bytes = base64.b64decode(b64_clean, validate=True)
-          with open("android/openvault.jks", "wb") as f:
+          with open("apps/openvault_app/android/openvault.jks", "wb") as f:
               f.write(keystore_bytes)
-
           def escape_prop(val: str) -> str:
               if "\n" in val or "\r" in val:
                   raise ValueError("Secret value must not contain newline characters")
@@ -131,28 +118,26 @@ jobs:
               if escaped.startswith((" ", "\t", "#", "!")):
                   escaped = "\\" + escaped
               return escaped
-
           lines = [
-              f"storeFile=openvault.jks",
+              "storeFile=openvault.jks",
               f"storePassword={escape_prop(os.environ['KEYSTORE_PASSWORD'])}",
               f"keyAlias={escape_prop(os.environ['KEY_ALIAS'].strip())}",
               f"keyPassword={escape_prop(os.environ['KEY_PASSWORD'])}",
           ]
-          with open("android/keystore.properties", "w", encoding="utf-8") as f:
+          with open("apps/openvault_app/android/key.properties", "w", encoding="utf-8") as f:
               f.write("\n".join(lines) + "\n")
           print("Release signing configured.")
           PY
-
       - name: Build signed release split APKs
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew :app:assembleRelease
-
+        working-directory: apps/openvault_app
+        run: |
+          flutter pub get
+          flutter build apk --release --split-per-abi
       - name: Download extension artifact
         uses: actions/download-artifact@v4
         with:
           name: openvault-extension
           path: release-artifacts
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -160,11 +145,10 @@ jobs:
           name: OpenVault ${{ inputs.tag }}
           generate_release_notes: true
           files: |
-            android/app/build/outputs/apk/release/OpenVault-arm64-v8a.apk
-            android/app/build/outputs/apk/release/OpenVault-armeabi-v7a.apk
-            android/app/build/outputs/apk/release/OpenVault-x86_64.apk
+            apps/openvault_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            apps/openvault_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            apps/openvault_app/build/app/outputs/flutter-apk/app-x86_64-release.apk
             release-artifacts/OpenVault-extension.zip
-
       - name: Clean up signing materials
         if: always()
-        run: rm -f android/openvault.jks android/keystore.properties
+        run: rm -f apps/openvault_app/android/openvault.jks apps/openvault_app/android/key.properties

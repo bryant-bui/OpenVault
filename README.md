@@ -156,11 +156,12 @@ npm run build:extension
 
 ### Android app
 
-Open `android/` in Android Studio or build a release APK directly with Gradle (JDK 17+):
+Open `apps/openvault_app/` in Android Studio or build the Flutter Android app (Flutter stable, JDK 17+):
 
 ```bash
-cd android
-./gradlew :app:assembleRelease
+cd apps/openvault_app
+flutter pub get
+flutter build apk --release --split-per-abi
 ```
 
 ## What it does
@@ -197,7 +198,7 @@ cd android
 
 ### Zero-knowledge crypto
 
-- Built around the **Bitwarden Official API &amp; Cryptographic Protocol** with shared test vectors in [`spec/test-vectors.json`](spec/test-vectors.json) verified in TypeScript and Kotlin
+- Built around the **Bitwarden Official API &amp; Cryptographic Protocol** with shared test vectors in [`spec/test-vectors.json`](spec/test-vectors.json) verified across the TypeScript and Flutter clients
 - Client-side **Argon2id** (64 MiB, 3 iterations, parallelism 4) or **PBKDF2-SHA256** (600,000 iterations)
 - Type 2 **AES-256-CBC + HMAC-SHA256** constant-time Encrypt-then-MAC and raw RFC 5869 **HKDF-Expand** (`"enc"` / `"mac"`)
 - ES256 **P-256 Passkeys**, 5-attempt **PIN self-destruct**, and AES-256-GCM **Vault+** file envelopes (`OVSF:v1`)
@@ -224,14 +225,14 @@ OpenVault/
 ├── packages/crypto-core/    # Shared TypeScript crypto engine (Argon2id/PBKDF2, Type 2, TOTP, Passkey, Importers)
 ├── backend/                 # Cloudflare Workers (Hono) + D1 (SQLite) + R2 Daily Cron Backups
 ├── extension/               # Chrome Extension (Manifest V3, React 19 + Tailwind CSS v4)
-└── android/                 # Android App (Kotlin + Jetpack Compose + Room + Autofill + Passkeys)
+└── apps/openvault_app/      # Flutter app (Android reference; Autofill + Passkeys)
 ```
 
 ## Security &amp; Privacy
 
 Your master password, master key, and decrypted vault items **never leave your device**. Everything is encrypted client-side before sync, and `backend/src/services/backup.ts` excludes password hashes and active refresh tokens from daily R2 snapshots. Clipboards automatically clear after your chosen timeout, and PIN unlock wipes local PIN material after failed attempts.
 
-On Android, `allowBackup="false"` blocks cloud backup extraction, `FLAG_SECURE` blocks screenshots and screen recordings by default, `USE_BIOMETRIC` binds vault unlocking to hardware-backed Android Keystore keys, `CAMERA` is requested solely when scanning 2FA QR codes, and `INTERNET` is used only to talk to your self-hosted Cloudflare Worker (plus optional website favicons, which can be disabled in Settings). See [`spec/crypto-spec.md`](spec/crypto-spec.md) for the full threat model and wire specification.
+On Android, `allowBackup="false"` blocks cloud backup extraction, `FLAG_SECURE` blocks screenshots and screen recordings by default, `USE_BIOMETRIC` binds vault unlocking to hardware-backed Android Keystore keys, `CAMERA` is requested solely when scanning 2FA QR codes, and `INTERNET` is used only to talk to your self-hosted Cloudflare Worker (plus optional website favicons, which can be disabled in Settings). See [`docs/crypto-spec.md`](docs/crypto-spec.md) for the full threat model and wire specification.
 
 ## Contributing
 
@@ -250,8 +251,9 @@ npx cf d1 migrations apply openvault-db --local
 npx cf dev
 
 # Run Android unit & crypto-vector tests
-cd android
-./gradlew :app:testDebugUnitTest
+cd apps/openvault_app
+flutter analyze
+flutter test
 ```
 
 ## License

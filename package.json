@@ -2,7 +2,7 @@
   "name": "openvault",
   "private": true,
   "version": "0.0.1",
-  "description": "OpenVault — Open-source zero-knowledge password manager (Bitwarden-compatible Cloudflare Workers + D1 + R2 backend, Chrome Extension MV3, Android Jetpack Compose).",
+  "description": "OpenVault — Open-source zero-knowledge password manager (Bitwarden-compatible Cloudflare Workers + D1 + R2 backend, Chrome Extension MV3, Flutter Android app).",
   "workspaces": [
     "packages/*",
     "backend",
