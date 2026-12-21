@@ -953,19 +953,41 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                       // Real 1A artwork per launcher
                                       // alias: Default royal blue,
                                       // Dark slate, Light white/blue.
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: Image.asset(
-                                          switch (ic) {
-                                            OpenVaultAppIcon
-                                                .stealthMonochrome =>
-                                              'assets/images/openvault_logo_stealth.png',
-                                            OpenVaultAppIcon.lightWhite => 'assets/images/openvault_logo_light.png',
-                                            OpenVaultAppIcon.classicRoyal => 'assets/images/openvault_logo.png',
-                                          },
-                                          width: 44,
-                                          height: 44,
-                                          fit: BoxFit.cover,
+                                      Container(
+                                        width: 44,
+                                        height: 44,
+                                        decoration: BoxDecoration(
+                                          color:
+                                              ic == OpenVaultAppIcon.lightWhite
+                                              ? Colors.white
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border:
+                                              ic == OpenVaultAppIcon.lightWhite
+                                              ? Border.all(
+                                                  color: ov.outlineVariant
+                                                      .withValues(alpha: 0.45),
+                                                )
+                                              : null,
+                                        ),
+                                        child: ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          child: Image.asset(
+                                            switch (ic) {
+                                              OpenVaultAppIcon
+                                                  .stealthMonochrome =>
+                                                'assets/images/openvault_logo_stealth.png',
+                                              OpenVaultAppIcon.lightWhite => 'assets/images/openvault_logo_light.png',
+                                              OpenVaultAppIcon.classicRoyal => 'assets/images/openvault_logo.png',
+                                            },
+                                            width: 44,
+                                            height: 44,
+                                            fit: BoxFit.cover,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(
@@ -1073,7 +1095,8 @@ class _BgChoiceRow extends StatelessWidget {
                   child: CustomPaint(
                     painter: _BgPreviewPainter(
                       mode: mode,
-                      color: ov.onSurfaceVariant,
+                      color: ov.iconChipFg,
+                      strength: selected ? 1.0 : 0.5,
                     ),
                   ),
                 ),
@@ -1129,10 +1152,15 @@ class _BgChoiceRow extends StatelessWidget {
 /// Static dot preview matching the Stitch SVG thumbnails (no animation,
 /// the real background pattern is static too).
 class _BgPreviewPainter extends CustomPainter {
-  const _BgPreviewPainter({required this.mode, required this.color});
+  const _BgPreviewPainter({
+    required this.mode,
+    required this.color,
+    this.strength = 1.0,
+  });
 
   final DynamicBackgroundMode mode;
   final Color color;
+  final double strength;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1147,7 +1175,7 @@ class _BgPreviewPainter extends CustomPainter {
           final x = size.width * (c + 0.5) / cols;
           final y =
               size.height * (0.3 + 0.2 * r) + offsets[c] * (2.0 + r * 1.5);
-          paint.color = color.withValues(alpha: 0.25 + 0.2 * r);
+          paint.color = color.withValues(alpha: (0.35 + 0.25 * r) * strength);
           canvas.drawCircle(
             Offset(x, y.clamp(3.0, size.height - 3)),
             1.8,
@@ -1165,7 +1193,7 @@ class _BgPreviewPainter extends CustomPainter {
           final dx = (c - (cols - 1) / 2).abs();
           final dy = (r - (rows - 1) / 2).abs();
           final glow = dx + dy < 1.5;
-          paint.color = color.withValues(alpha: glow ? 0.85 : 0.3);
+          paint.color = color.withValues(alpha: (glow ? 0.95 : 0.4) * strength);
           canvas.drawCircle(Offset(x, y), glow ? 2.6 : 1.6, paint);
         }
       }
@@ -1174,7 +1202,7 @@ class _BgPreviewPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BgPreviewPainter old) =>
-      old.mode != mode || old.color != color;
+      old.mode != mode || old.color != color || old.strength != strength;
 }
 
 // ---------------------------------------------------------------------------
