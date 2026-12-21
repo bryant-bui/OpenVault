@@ -9,17 +9,30 @@ import 'package:flutter/material.dart';
 /// exactly 8 short dashed ticks close around the centre dot, like a
 /// safe combination-dial handle. No plus, no triangle pointer.
 class VaultPlusIcon extends StatelessWidget {
-  const VaultPlusIcon({super.key, required this.size, required this.color});
+  const VaultPlusIcon({
+    super.key,
+    required this.size,
+    required this.color,
+    this.outline = false,
+  });
 
   final double size;
   final Color color;
+
+  /// Twotone outline variant for inactive/nav use: the two side arcs
+  /// are stroked (not solid) over a faint fill, and the 8-tick dial
+  /// plus centre dot are outlines, matching Home/Kho nav weight.
+  /// Selected/hero surfaces keep the solid mark.
+  final bool outline;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(painter: _BrandMarkPainter(color, ticks: true)),
+      child: CustomPaint(
+        painter: _BrandMarkPainter(color, ticks: true, outline: outline),
+      ),
     );
   }
 }
@@ -42,10 +55,15 @@ class OpenVaultMark extends StatelessWidget {
 }
 
 class _BrandMarkPainter extends CustomPainter {
-  const _BrandMarkPainter(this.color, {required this.ticks});
+  const _BrandMarkPainter(
+    this.color, {
+    required this.ticks,
+    this.outline = false,
+  });
 
   final Color color;
   final bool ticks;
+  final bool outline;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -54,12 +72,13 @@ class _BrandMarkPainter extends CustomPainter {
       Rect.fromLTWH(0, 0, size.width, size.height),
       color,
       ticks: ticks,
+      outline: outline,
     );
   }
 
   @override
   bool shouldRepaint(covariant _BrandMarkPainter old) =>
-      old.color != color || old.ticks != ticks;
+      old.color != color || old.ticks != ticks || old.outline != outline;
 }
 
 /// Paints the split-O mark into [rect]. Shared by the widgets above
@@ -69,6 +88,7 @@ void paintBrandMark(
   Rect rect,
   Color color, {
   required bool ticks,
+  bool outline = false,
 }) {
   final c = rect.center;
   final rOut = rect.shortestSide * 0.46;
@@ -101,14 +121,31 @@ void paintBrandMark(
     return path;
   }
 
-  canvas.drawPath(arc(left: true), paint);
-  canvas.drawPath(arc(left: false), paint);
+  if (!outline) {
+    canvas.drawPath(arc(left: true), paint);
+    canvas.drawPath(arc(left: false), paint);
+  } else {
+    // Twotone outline: faint fill layer + 1.8-on-24-grid stroke,
+    // the same weight as the Home/Kho nav glyphs.
+    final strokeW = rect.shortestSide * 1.8 / 24;
+    final faint = Paint()..color = color.withValues(alpha: 0.16);
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..strokeJoin = StrokeJoin.round;
+    for (final left in [true, false]) {
+      final path = arc(left: left);
+      canvas.drawPath(path, faint);
+      canvas.drawPath(path, stroke);
+    }
+  }
 
   if (ticks) {
     final tickPaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = rOut * 0.075
+      ..strokeWidth = outline ? rect.shortestSide * 1.8 / 24 : rOut * 0.075
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 8; i++) {
       final a = (22.5 + i * 45) * math.pi / 180;
@@ -121,5 +158,16 @@ void paintBrandMark(
     }
   }
 
-  canvas.drawCircle(c, rOut * (ticks ? 0.125 : 4.5 / 26), paint);
+  if (outline) {
+    canvas.drawCircle(
+      c,
+      rOut * 0.125,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = rect.shortestSide * 1.8 / 24,
+    );
+  } else {
+    canvas.drawCircle(c, rOut * (ticks ? 0.125 : 4.5 / 26), paint);
+  }
 }

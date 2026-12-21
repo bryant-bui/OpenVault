@@ -52,6 +52,7 @@ class AuthState {
     this.displayName = '',
     this.avatarBase64,
     this.isAuthenticated = false,
+    this.sessionExpired = false,
     this.isUnlocked = false,
     this.biometricEnabled = false,
     this.onboardingCompleted = false,
@@ -76,6 +77,11 @@ class AuthState {
   final String displayName;
   final String? avatarBase64;
   final bool isAuthenticated;
+
+  /// Server rejected the refresh token (revoked/expired/replayed):
+  /// local data stays readable offline, but sync/Vault+/storage need
+  /// a fresh master-password sign-in. Distinct from being offline.
+  final bool sessionExpired;
   final bool isUnlocked;
   final bool biometricEnabled;
   final bool onboardingCompleted;
@@ -95,6 +101,7 @@ class AuthState {
     String? avatarBase64,
     bool clearAvatar = false,
     bool? isAuthenticated,
+    bool? sessionExpired,
     bool? isUnlocked,
     bool? biometricEnabled,
     bool? onboardingCompleted,
@@ -115,6 +122,7 @@ class AuthState {
       displayName: displayName ?? this.displayName,
       avatarBase64: clearAvatar ? null : (avatarBase64 ?? this.avatarBase64),
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      sessionExpired: sessionExpired ?? this.sessionExpired,
       isUnlocked: isUnlocked ?? this.isUnlocked,
       biometricEnabled: biometricEnabled ?? this.biometricEnabled,
       onboardingCompleted: onboardingCompleted ?? this.onboardingCompleted,
@@ -397,10 +405,31 @@ class AuthNotifier extends Notifier<AuthState> {
     return AuthState(serverUrl: kDefaultServerUrl);
   }
 
-  OpenVaultApiClient get api => _api ??= OpenVaultApiClient(
-    baseUrl: state.serverUrl,
-    httpClient: ref.read(httpClientProvider),
-  );
+  OpenVaultApiClient get api {
+    final existing = _api;
+    if (existing != null) return existing;
+    final client = OpenVaultApiClient(
+      baseUrl: state.serverUrl,
+      httpClient: ref.read(httpClientProvider),
+    );
+    // Persist rotated tokens immediately after every refresh, from
+    // any caller (sync, Home storage, Vault+, Watchtower): replaying
+    // a rotated-out refresh token revokes the whole session family.
+    client.onTokensRotated = () async {
+      if (state.sessionExpired) {
+        state = state.copyWith(sessionExpired: false);
+      }
+      await _persistBiometricBlob();
+      await _persistOfflineUnlockBlob();
+    };
+    client.onSessionRejected = () {
+      if (!state.sessionExpired) {
+        state = state.copyWith(sessionExpired: true);
+      }
+    };
+    return _api = client;
+  }
+
   String? get userKeyB64 => _userKeyB64;
   Future<void> get prefsReady => _loadPrefsFuture ?? Future<void>.value();
   bool get isRemoteAuthenticated =>
@@ -717,6 +746,7 @@ class AuthNotifier extends Notifier<AuthState> {
         username: username?.trim() ?? state.username,
         displayName: displayName?.trim() ?? state.displayName,
         isAuthenticated: true,
+        sessionExpired: false,
         isUnlocked: true,
         onboardingCompleted: true,
         recoveryKitCode: formattedKey,
@@ -833,6 +863,7 @@ class AuthNotifier extends Notifier<AuthState> {
             ? canonicalUsername
             : state.username,
         isAuthenticated: true,
+        sessionExpired: false,
         isUnlocked: true,
         onboardingCompleted: true,
         isBusy: false,
@@ -954,6 +985,16 @@ class AuthNotifier extends Notifier<AuthState> {
     if (masterPassword.isEmpty || state.isBusy) return false;
     await (_loadPrefsFuture ?? Future<void>.value());
     final remote = isRemoteServerUrl(state.serverUrl);
+    if (remote && state.sessionExpired && state.email.trim().isNotEmpty) {
+      // Dead refresh token: a local verifier check + offline cache
+      // would reopen the vault with the same dead session forever.
+      // Full master-password sign-in mints a fresh session family.
+      return signIn(
+        serverUrl: state.serverUrl,
+        email: state.email,
+        masterPassword: masterPassword,
+      );
+    }
     if (remote &&
         (_localMasterVerifier == null ||
             api.accessToken == null ||
@@ -1753,6 +1794,7 @@ class AuthNotifier extends Notifier<AuthState> {
       clearAvatar: true,
       clearRecoveryKit: true,
       isAuthenticated: false,
+      sessionExpired: false,
       isUnlocked: false,
       clearError: true,
     );

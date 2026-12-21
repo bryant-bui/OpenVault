@@ -506,6 +506,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final checking = safe.isCheckingConfig || safe.lastError == null;
+    final sessionExpired = ref.watch(
+      authStateProvider.select((s) => s.sessionExpired),
+    );
     return ColoredBox(
       color: _vpBg,
       child: SafeArea(
@@ -530,7 +533,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
               ),
               const SizedBox(height: OvSpacing.gutterMd),
               Text(
-                checking
+                sessionExpired
+                    ? 'Phiên đăng nhập đã hết hạn. Đăng nhập lại bằng mật khẩu chính để kiểm tra két Vault+ — két hiện có vẫn an toàn, đừng khởi tạo két mới.'
+                    : checking
                     ? l10n.vaultPlusCheckingSafeBody
                     : l10n.vaultPlusCheckingSafeFailed,
                 textAlign: TextAlign.center,
@@ -540,9 +545,17 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 ),
               ),
               const SizedBox(height: OvSpacing.gutterLg),
-              if (checking)
+              if (checking && !sessionExpired)
                 Center(
                   child: CircularProgressIndicator(color: ov.primaryContainer),
+                )
+              else if (sessionExpired)
+                _vpCta(
+                  ov,
+                  'Đăng nhập lại',
+                  icon: Symbols.key,
+                  onPressed: () =>
+                      ref.read(authStateProvider.notifier).lockVault(),
                 )
               else
                 _vpCta(

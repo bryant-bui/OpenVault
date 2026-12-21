@@ -528,6 +528,7 @@ class _OpenVaultFloatingPillNavBarState
             Rect.fromLTWH(dx, dy, iconW, iconH),
             channelColor,
             ticks: true,
+            outline: true,
           );
         } else {
           _paintNavTwotoneGlyph(
@@ -1312,6 +1313,7 @@ class _OpenVaultFloatingPillNavBarState
                   scale: 0.94 + 0.14 * iconT,
                   child: tab == MainTab.vaultPlus
                       ? VaultPlusIcon(
+                          outline: !active,
                           size:
                               20.0 +
                               ((isNarrow ? 24.0 : 30.0) - 20.0) *

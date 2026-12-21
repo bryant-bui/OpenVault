@@ -171,6 +171,17 @@ class OpenVaultApiClient {
   String? _refreshToken;
   Future<bool>? _refreshInFlight;
 
+  /// Called (and awaited) after a refresh rotates the tokens, so the
+  /// owner can persist them before anything else runs. Refresh tokens
+  /// are single-use: if the process dies with the old token still in
+  /// the biometric/offline blob, the next unlock replays it and the
+  /// server revokes the whole session family.
+  Future<void> Function()? onTokensRotated;
+
+  /// Called when the server definitively rejects the refresh token
+  /// (revoked/expired/replayed), as opposed to a network failure.
+  void Function()? onSessionRejected;
+
   String get baseUrl => _baseUrl;
   String? get accessToken => _accessToken;
   String? get refreshToken => _refreshToken;
@@ -416,12 +427,20 @@ class OpenVaultApiClient {
           )
           .timeout(timeout);
       if (response.statusCode < 200 || response.statusCode >= 300) {
+        // 400/401 = token revoked, expired or replayed: the session
+        // is dead and only a fresh master-password sign-in revives
+        // it. 429/5xx are transient and must not sign the user out.
+        if (response.statusCode == 400 || response.statusCode == 401) {
+          onSessionRejected?.call();
+        }
         return false;
       }
       final payload = _safeDecodeJson(response.body);
       _accessToken = payload['access_token']?.toString();
       _refreshToken = payload['refresh_token']?.toString() ?? rt;
-      return _accessToken != null && _accessToken!.isNotEmpty;
+      if (_accessToken == null || _accessToken!.isEmpty) return false;
+      await onTokensRotated?.call();
+      return true;
     } catch (_) {
       return false;
     }
