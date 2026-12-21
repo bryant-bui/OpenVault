@@ -263,7 +263,7 @@ extension OvAccentSurfaceTokens on OpenVaultThemeTokens {
 /// colours and selected accent states keep their own colour.
 extension OvIconChipTokens on OpenVaultThemeTokens {
   Color get iconChipBg =>
-      isDark ? const Color(0xFF3B4049) : const Color(0xFFE8E9EA);
+      isDark ? const Color(0xFF2A2E35) : const Color(0xFFF0F1F2);
 
   Color get iconChipFg => isDark ? Colors.white : const Color(0xFF16181D);
 }

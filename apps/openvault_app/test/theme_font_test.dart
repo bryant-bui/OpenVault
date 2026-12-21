@@ -85,12 +85,12 @@ void main() {
       // Light: pale grey chip with a near-black glyph, still clearly
       // distinct from the white cards it sits on.
       expect(light.iconChipFg, const Color(0xFF16181D));
-      expect(light.iconChipBg.computeLuminance(), greaterThan(0.65));
+      expect(light.iconChipBg.computeLuminance(), greaterThan(0.82));
       expect(light.iconChipBg.computeLuminance(), lessThan(0.92));
 
       // Dark: mid grey chip with a white glyph.
       expect(dark.iconChipFg, Colors.white);
-      expect(dark.iconChipBg.computeLuminance(), lessThan(0.35));
+      expect(dark.iconChipBg.computeLuminance(), lessThan(0.06));
 
       for (final tokens in [light, dark]) {
         expect(
