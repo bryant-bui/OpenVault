@@ -43,6 +43,25 @@ Widget _wrapTestApp(
   );
 }
 
+/// Splash holds ~550ms before routing to Home; pump past it and the
+/// route fade so tab content (and the nav bar) is in the tree.
+Future<void> _pumpPastSplash(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 600));
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+/// Nav labels stay in the tree for semantics; only the active tab's
+/// label is visible (opacity 1), inactive labels are opacity 0.
+double _navLabelOpacity(WidgetTester tester, String label) {
+  final finder = find.ancestor(
+    of: find.text(label),
+    matching: find.byType(AnimatedOpacity),
+  );
+  return tester.widget<AnimatedOpacity>(finder.last).opacity;
+}
+
 void main() {
   test('Theme tokens define 6 accent presets and zero pure #000000', () {
     expect(OpenVaultAccentPreset.values.length, 6);
@@ -55,7 +74,7 @@ void main() {
     }
   });
 
-  testWidgets('OpenVaultApp boots in VI Light mode with Stitch Bento & Figma nav tabs', (tester) async {
+  testWidgets('OpenVaultApp boots in VI Light mode with Home title and nav tabs', (tester) async {
     tester.view.physicalSize = const Size(390, 884);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -69,24 +88,28 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(container: container, child: const OpenVaultApp()),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await _pumpPastSplash(tester);
 
-    expect(find.text('Kho Bảo Mật'), findsOneWidget);
+    expect(find.text('Kho bảo mật'), findsOneWidget);
     expect(find.text('Trang chủ'), findsOneWidget);
-    // Inactive tabs are icon-only (no stacked label below icon).
-    expect(find.text('Kho'), findsNothing);
+    // Inactive tabs are icon-only: label stays for semantics, hidden visually.
+    expect(_navLabelOpacity(tester, 'Trang chủ'), 1);
+    expect(_navLabelOpacity(tester, 'Kho'), 0);
 
     await tester.tap(find.bySemanticsLabel('Kho'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Kho Lưu Trữ'), findsOneWidget);
     expect(find.text('Loại mục đã ghim'), findsOneWidget);
+    expect(_navLabelOpacity(tester, 'Kho'), 1);
 
     await tester.tap(find.bySemanticsLabel('Vault+'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Két sắt Vault+ Tách Biệt'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    // No safe configured in tests: Vault+ onboarding, not the storage view.
+    expect(find.text('Két Cá Nhân Tách Biệt'), findsOneWidget);
   });
 
   testWidgets('OpenVaultFloatingPillNavBar displays expanding EN pill and triggers callbacks', (tester) async {
@@ -113,12 +136,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Items'), findsNothing);
+    // Inactive label is in the tree for semantics but visually hidden.
+    expect(_navLabelOpacity(tester, 'Home'), 1);
+    expect(_navLabelOpacity(tester, 'Items'), 0);
 
     await tester.tap(find.bySemanticsLabel('Items'));
     await tester.pumpAndSettle();
     expect(current, MainTab.items);
-    expect(find.text('Items'), findsOneWidget);
+    expect(_navLabelOpacity(tester, 'Items'), 1);
+    expect(_navLabelOpacity(tester, 'Home'), 0);
 
     await tester.tap(find.bySemanticsLabel('New Item'));
     await tester.pump(const Duration(milliseconds: 50));
@@ -197,7 +223,9 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // One frame only: the ring ticks to wall-clock remaining on the next
+    // second boundary, so settling would make '18' timing-dependent.
+    await tester.pump();
 
     expect(find.text('482 916'), findsOneWidget);
     expect(find.text('18'), findsOneWidget);
@@ -234,7 +262,7 @@ void main() {
     expect(phish!['reason'], 'typosquatting');
   });
 
-  testWidgets('HomeBentoScreen supports 5 context tabs, hides Frequent on Alerts, and opens Recent Quick Modal', (tester) async {
+  testWidgets('HomeScreen supports 4 context tabs, shows Frequent and Recent, opens Recent Quick Modal', (tester) async {
     tester.view.physicalSize = const Size(390, 884);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -248,10 +276,9 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(container: container, child: const OpenVaultApp()),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await _pumpPastSplash(tester);
 
-    expect(find.text('Kho Bảo Mật'), findsOneWidget);
+    expect(find.text('Kho bảo mật'), findsOneWidget);
     expect(find.text('Tổng quan'), findsOneWidget);
     expect(find.text('Công việc'), findsOneWidget);
 
@@ -259,37 +286,51 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Cá nhân'), findsOneWidget);
     expect(find.text('Tài chính'), findsOneWidget);
-    expect(find.text('Cần xử lý'), findsWidgets);
 
     await tester.drag(find.byKey(const Key('home-context-tabs')), const Offset(260, 0));
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Frequent (2x2) & Recent Activity sections appear on Overview
-    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    // Frequent & Recent sections appear on Overview; customize link below.
+    await tester.scrollUntilVisible(
+      find.text('Thường dùng'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Thường dùng'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Mới tạo & Cập nhật'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Mới tạo & Cập nhật'), findsOneWidget);
-    expect(find.text('Tùy biến giao diện Home'), findsOneWidget);
 
-    // Open Recent Quick Detail Modal from Recent row and close it
-    await tester.tap(find.text('Mới sửa').first);
+    // Open Recent Quick Detail Modal from a Recent row and close it.
+    final recentRow = find.textContaining('Cập nhật ·').first;
+    await tester.ensureVisible(recentRow);
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(recentRow);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Xem chi tiết'), findsOneWidget);
+    expect(find.text('Mới sửa'), findsOneWidget);
     await tester.tapAt(const Offset(10, 10));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Xem chi tiết'), findsNothing);
 
-    // Switch back up and tap 'Cần xử lý' tab -> Thường dùng hides
-    await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+    // Customize link sits below Recent.
+    await tester.scrollUntilVisible(
+      find.text('Tùy biến giao diện Home'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.tap(find.text('Cần xử lý').first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('Thường dùng'), findsNothing);
+    expect(find.text('Tùy biến giao diện Home'), findsOneWidget);
   });
 
-  testWidgets('OpenVaultFloatingPillNavBar opens 4-action Radial Menu on 500ms hold', (tester) async {
+  testWidgets('Nav + tap opens New Item picker (no hold radial menu)', (tester) async {
     tester.view.physicalSize = const Size(390, 884);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -300,25 +341,31 @@ void main() {
         child: const OpenVaultApp(),
       ),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await _pumpPastSplash(tester);
 
+    // Hold does nothing now: radial quick menu was removed.
     final addCenter = tester.getCenter(find.bySemanticsLabel('Thêm mục mới'));
     final gesture = await tester.startGesture(addCenter);
     await tester.pump(const Duration(milliseconds: 560));
     await gesture.up();
-    await tester.pump(const Duration(milliseconds: 350));
-
-    expect(find.bySemanticsLabel('Khóa kho'), findsOneWidget);
-    expect(find.bySemanticsLabel('Tạo mật khẩu'), findsOneWidget);
-    expect(find.bySemanticsLabel('Quét mã QR 2FA'), findsOneWidget);
-    expect(find.bySemanticsLabel('Cài đặt'), findsOneWidget);
-
-    await tester.tap(find.bySemanticsLabel('Hủy'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // The hold released as a tap, opening the picker sheet instead.
+    expect(find.text('Bạn muốn thêm loại thông tin nào?'), findsOneWidget);
     expect(find.bySemanticsLabel('Khóa kho'), findsNothing);
+    expect(find.bySemanticsLabel('Quét mã QR 2FA'), findsNothing);
+
+    // Picker lists item kinds by section.
+    expect(find.text('Đăng nhập'), findsWidgets);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Bạn muốn thêm loại thông tin nào?'), findsNothing);
+
+    // Plain tap also opens the picker.
+    await tester.tap(find.bySemanticsLabel('Thêm mục mới'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Bạn muốn thêm loại thông tin nào?'), findsOneWidget);
   });
 
   testWidgets('CustomizeHomeSheet opens with 7 widgets and saves toggled state', (tester) async {
@@ -335,31 +382,38 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(container: container, child: const OpenVaultApp()),
     );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    await _pumpPastSplash(tester);
 
-    await tester.drag(find.byType(ListView).first, const Offset(0, -450));
+    await tester.scrollUntilVisible(
+      find.text('Tùy biến giao diện Home'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump(const Duration(milliseconds: 100));
-    expect(find.text('Thường dùng'), findsOneWidget);
+    await tester.ensureVisible(find.text('Tùy biến giao diện Home'));
+    await tester.pump(const Duration(milliseconds: 100));
 
     await tester.tap(find.text('Tùy biến giao diện Home'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Tùy chỉnh trang chủ'), findsOneWidget);
     expect(find.text('7 / 7 bật'), findsOneWidget);
 
-    // Toggle last widget ('Thường dùng') off inside sheet
+    // Toggle last widget ('Thường dùng') off inside sheet.
+    await tester.ensureVisible(find.text('Thường dùng').last);
+    await tester.pump(const Duration(milliseconds: 100));
     await tester.tap(find.text('Thường dùng').last);
     await tester.pump();
-    // Save button
+    expect(find.text('6 / 7 bật'), findsOneWidget);
+    // Save button (sheet header).
     await tester.tap(find.text('Lưu'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('Tùy chỉnh trang chủ'), findsNothing);
   });
 
-  testWidgets('VaultSearchScreen transitions between Idle and Active Stitch states cleanly', (tester) async {
+  testWidgets('VaultSearchScreen transitions between Idle and Active states cleanly', (tester) async {
     tester.view.physicalSize = const Size(390, 884);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -385,10 +439,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
 
-    // Idle state: recent searches + 6 category tiles + smart suggestions
+    // Idle state: recent searches + smart suggestions (category tiles removed).
     expect(find.text('Tìm kiếm gần đây'), findsOneWidget);
-    expect(find.text('Tìm nhanh theo loại mục'), findsOneWidget);
     expect(find.text('Gợi ý thông minh'), findsOneWidget);
+    expect(find.text('Mật khẩu yếu & trùng lặp'), findsOneWidget);
+    expect(find.text('Mục hay truy cập & Yêu thích'), findsOneWidget);
 
     // Enter query -> Active state shows Best Match + 2FA strip
     await tester.enterText(find.byType(TextField), 'github');

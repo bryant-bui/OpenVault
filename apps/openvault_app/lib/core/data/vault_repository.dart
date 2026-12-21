@@ -2198,6 +2198,7 @@ class VaultNotifier extends Notifier<VaultState> {
 
   @override
   VaultState build() {
+    ref.onDispose(() => _itemOutboxRetryTimer?.cancel());
     _loadPinnedKinds();
     return const VaultState();
   }
@@ -3785,6 +3786,11 @@ class VaultNotifier extends Notifier<VaultState> {
   /// Sends queued encrypted item changes. Safe to call repeatedly;
   /// failures keep the entry queued and schedule a retry.
   Future<void> flushItemOutbox() async {
+    // Queued/retry flushes can fire after the provider is disposed
+    // (sign-out teardown, container dispose in tests): the durable
+    // outbox entry stays queued for the next session instead of
+    // touching a dead Ref.
+    if (!ref.mounted) return;
     if (_flushingItemOutbox) {
       _flushItemOutboxAgain = true;
       return;
@@ -3796,7 +3802,7 @@ class VaultNotifier extends Notifier<VaultState> {
     _flushingItemOutbox = true;
     try {
       var entries = await _loadItemOutbox();
-      if (entries.isEmpty) return;
+      if (!ref.mounted || entries.isEmpty) return;
       state = state.copyWith(
         pendingSyncItemIds: {
           for (final e in entries)
@@ -4014,6 +4020,7 @@ class VaultNotifier extends Notifier<VaultState> {
           _flushItemOutboxAgain = false;
           state = state.copyWith(syncStatus: 'Conflict (409)');
         } catch (e) {
+          if (!ref.mounted) return;
           // Offline / server error: keep the encrypted entry queued,
           // keep the local edit, retry shortly and on next sync.
           _flushItemOutboxAgain = false;
@@ -4041,7 +4048,7 @@ class VaultNotifier extends Notifier<VaultState> {
       );
     } finally {
       _flushingItemOutbox = false;
-      if (_flushItemOutboxAgain) {
+      if (_flushItemOutboxAgain && ref.mounted) {
         _flushItemOutboxAgain = false;
         unawaited(flushItemOutbox());
       }
@@ -7070,7 +7077,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     );
   }
 
-  Future<bool> _persistMetadataOutbox() async {
+  Future<void> _metadataOutboxWriteChain = Future<void>.value();
+
+  Future<bool> _persistMetadataOutbox() {
+    final run = _metadataOutboxWriteChain.then(
+      (_) => _persistMetadataOutboxOnce(),
+    );
+    _metadataOutboxWriteChain = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<bool> _persistMetadataOutboxOnce() async {
     final safeKey = _safeKeyB64;
     final base = _metadataOutboxBase;
     final desired = _metadataOutboxDesired;
@@ -7109,7 +7126,15 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
-  Future<void> _deleteMetadataOutboxFile() async {
+  Future<void> _deleteMetadataOutboxFile() {
+    final run = _metadataOutboxWriteChain.then(
+      (_) => _deleteMetadataOutboxFileOnce(),
+    );
+    _metadataOutboxWriteChain = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<void> _deleteMetadataOutboxFileOnce() async {
     try {
       final file = await _metadataOutboxFile();
       if (await file.exists()) await file.delete();
@@ -7565,6 +7590,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   }
 
   Future<bool> _flushMetadataOutboxOnce() async {
+    if (!ref.mounted) return false;
     final base0 = _metadataOutboxBase;
     final desired0 = _metadataOutboxDesired;
     final safeKey = _safeKeyB64;
@@ -8033,7 +8059,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // retry in the background while Vault+ stays unlocked.
       _metadataOutboxAttempts++;
       await _persistMetadataOutbox();
-      if (_safeKeyB64 == safeKey && state.isUnlocked) {
+      if (ref.mounted && _safeKeyB64 == safeKey && state.isUnlocked) {
         state = state.copyWith(
           pendingMetadataSync: true,
           metadataConflict: _metadataOutboxConflict,
@@ -9026,6 +9052,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
   @override
   VaultPlusState build() {
+    ref.onDispose(() => _metadataRetryTimer?.cancel());
     unawaited(_loadBiometricPref());
     return const VaultPlusState();
   }

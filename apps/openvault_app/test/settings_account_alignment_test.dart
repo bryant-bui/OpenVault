@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
 import 'package:openvault_app/core/widgets/ov_animations.dart';
+import 'package:openvault_app/core/widgets/ov_icon.dart';
 import 'package:openvault_app/features/settings/settings_screens.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
@@ -67,11 +68,19 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 1));
 
-    await tester.ensureVisible(find.byIcon(Symbols.key).first);
-    await tester.tap(find.byIcon(Symbols.key).first);
+    // Row icons render through OvIcon (Twotone), not Material Icon.
+    final changePasswordIcon = find.byWidgetPredicate(
+      (w) => w is OvIcon && w.icon == Symbols.key,
+    );
+    await tester.ensureVisible(changePasswordIcon.first);
+    await tester.tap(changePasswordIcon.first);
     await tester.pumpAndSettle();
 
     expect(find.byType(OvSheetTitle), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is OvIcon && w.icon == Symbols.close),
+      findsNothing,
+    );
     expect(find.byIcon(Symbols.close), findsNothing);
     final titleRect = tester.getRect(find.byType(OvSheetTitle));
     final cardRect = tester.getRect(find.byType(OvSheetInnerCard));

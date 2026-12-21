@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -13,6 +14,7 @@ import 'package:openvault_app/core/crypto/rust_crypto_bridge.dart';
 import 'package:openvault_app/core/data/vault_item_models.dart';
 import 'package:openvault_app/core/data/vault_repository.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
+import 'package:openvault_app/core/widgets/ov_icon.dart';
 import 'package:openvault_app/core/widgets/syntax_password_text.dart';
 import 'package:openvault_app/features/auth/auth_screens.dart';
 import 'package:openvault_app/features/autofill/autofill_passkey_screens.dart';
@@ -36,7 +38,36 @@ import 'package:openvault_app/features/vault_plus/vault_plus_subscreens.dart';
 import 'package:openvault_app/features/watchtower/watchtower_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
+/// Icons render through OvIcon (Twotone SVG when mapped), so there is
+/// no Material [Icon] widget for find.byIcon to match. Match the
+/// semantic glyph on OvIcon instead; plain Icon is accepted too.
+Finder ovIcon(IconData icon) => find.byWidgetPredicate(
+  (w) => (w is OvIcon && w.icon == icon) || (w is Icon && w.icon == icon),
+);
+
 void main() {
+  setUp(() {
+    // Isolate SharedPreferences per test: several notifiers now
+    // persist prefs during setup/unlock and must not leak state (or
+    // hit the missing platform channel) across tests.
+    SharedPreferences.setMockInitialValues({});
+    // Same for path_provider: Vault+ metadata cache/outbox and the
+    // offline cache live under the app-support dir and must start
+    // empty for every test.
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final supportDir = Directory.systemTemp.createTempSync('ov_phase4_');
+    addTearDown(() {
+      try {
+        supportDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => supportDir.path,
+        );
+  });
+
   setUpAll(() {
     final debugDll = File(
       '../../crates/openvault-core/target/debug/openvault_core.dll',
@@ -99,7 +130,7 @@ void main() {
 
   test(
     'VaultNotifier resolves 409 conflicts and computes Watchtower score',
-    () {
+    () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
@@ -107,8 +138,21 @@ void main() {
       vault.seedDefaultDemoIfEmpty();
       expect(container.read(vaultStateProvider).activeItems.length, 7);
 
+      // Demo logins are strong/unique now; add two weak logins sharing
+      // one password so weak + reused detection is really exercised.
+      for (final id in ['wt-weak-a', 'wt-weak-b']) {
+        vault.upsertItem(
+          VaultItem(
+            id: id,
+            kind: VaultItemKind.login,
+            name: id,
+            username: '$id@example.com',
+            password: '123456',
+          ),
+        );
+      }
       final summary = vault.computeWatchtower();
-      expect(summary.totalLogins, 3);
+      expect(summary.totalLogins, 5);
       expect(summary.weakCount, greaterThanOrEqualTo(2));
       expect(summary.reusedCount, greaterThanOrEqualTo(2));
 
@@ -119,7 +163,7 @@ void main() {
           .pendingConflicts
           .first
           .itemId;
-      vault.resolveConflict(conflictItemId, keepLocal: false);
+      await vault.resolveConflict(conflictItemId, keepLocal: false);
       expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
     },
   );
@@ -165,12 +209,32 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
+    // Default mode is Random; EFF is a tab and regenerate is the
+    // header refresh icon (no text button anymore).
     expect(find.text('EFF Passphrase'), findsOneWidget);
-    expect(find.text('Regenerate'), findsOneWidget);
+    expect(find.text('Random Password'), findsOneWidget);
+    expect(ovIcon(Symbols.refresh), findsOneWidget);
 
-    await tester.tap(find.text('Random Password'));
+    await tester.tap(find.text('EFF Passphrase'));
     await tester.pump();
-    expect(find.text('Length'), findsOneWidget);
+    expect(find.text('WORDS'), findsOneWidget);
+    expect(find.text('4 words'), findsWidgets);
+
+    // Regenerate produces a new passphrase output.
+    final before = tester
+        .widget<SyntaxColoredPasswordText>(
+          find.byType(SyntaxColoredPasswordText).first,
+        )
+        .password;
+    await tester.tap(ovIcon(Symbols.refresh));
+    await tester.pump();
+    final after = tester
+        .widget<SyntaxColoredPasswordText>(
+          find.byType(SyntaxColoredPasswordText).first,
+        )
+        .password;
+    expect(after, isNot(before));
+    expect(after.split('-').length, greaterThanOrEqualTo(4));
   });
 
   testWidgets(
@@ -188,7 +252,8 @@ void main() {
         ),
       );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      // Staggered entrance timers run to ~270ms.
+      await tester.pump(const Duration(milliseconds: 600));
 
       expect(find.text('Cài đặt'), findsOneWidget);
       expect(find.text('Chưa đăng nhập'), findsOneWidget);
@@ -196,10 +261,10 @@ void main() {
       expect(find.text('Pro'), findsNothing);
       expect(find.text('Bảo mật'), findsOneWidget);
       expect(find.text('Quyền riêng tư'), findsOneWidget);
-      expect(find.text('Tự động điền & Passkey'), findsOneWidget);
-      expect(find.text('Nhắc nhở & Thông báo'), findsOneWidget);
-      expect(find.text('Chung & Giao diện'), findsOneWidget);
-      expect(find.text('Sao lưu & Nhập/Xuất'), findsOneWidget);
+      expect(find.text('Tự động điền'), findsOneWidget);
+      expect(find.text('Thông báo'), findsOneWidget);
+      expect(find.text('Giao diện'), findsOneWidget);
+      expect(find.text('Sao lưu & Khôi phục'), findsOneWidget);
       expect(find.text('Nâng cao'), findsOneWidget);
       expect(find.text('Giới thiệu'), findsOneWidget);
     },
@@ -226,12 +291,67 @@ void main() {
     await tester.pump(const Duration(milliseconds: 80));
   }
 
+  /// Same as [pumpViScreen] but inside a GoRouter, for screens that
+  /// call context.canPop()/go()/push() during build or on entry
+  /// (QR scan, Vault+ camera launcher). Unknown destinations land on
+  /// a placeholder so navigation never throws in the harness.
+  Future<void> pumpViRouterScreen(
+    WidgetTester tester,
+    Widget home, {
+    ProviderContainer? container,
+  }) async {
+    Widget placeholder(String label) =>
+        Scaffold(body: Center(child: Text(label)));
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(path: '/', builder: (_, _) => home),
+        GoRoute(
+          path: '/totp/link',
+          builder: (_, state) => QrTotpLinkScreen(
+            initialUri: state.uri.queryParameters['uri'] ?? '',
+          ),
+        ),
+        for (final path in [
+          '/home',
+          '/items',
+          '/settings',
+          '/vault-plus',
+          '/auth/login',
+          '/auth/unlock',
+        ])
+          GoRoute(path: path, builder: (_, _) => placeholder(path)),
+      ],
+      errorBuilder: (_, state) => placeholder(state.uri.path),
+    );
+    addTearDown(router.dispose);
+    final app = MaterialApp.router(
+      theme: OpenVaultTheme.light(),
+      locale: const Locale('vi'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      routerConfig: router,
+    );
+    await tester.pumpWidget(
+      container != null
+          ? UncontrolledProviderScope(container: container, child: app)
+          : ProviderScope(child: app),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+  }
+
   testWidgets('SplashScreen renders OpenVault emblem and encryption footer', (
     tester,
   ) async {
     await pumpViScreen(tester, const SplashScreen());
     expect(find.text('OpenVault'), findsOneWidget);
-    expect(find.text('Zero-Knowledge · AES-256'), findsOneWidget);
+    // Footer copy is plain-language now; the old jargon line is gone.
+    expect(find.text('Riêng tư & an toàn'), findsOneWidget);
+    expect(find.text('Zero-Knowledge · AES-256'), findsNothing);
+    // Dispose before the splash routing timer fires (no GoRouter here).
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 700));
   });
 
   testWidgets('OnboardingScreen advances slides and skips to step 5', (
@@ -283,17 +403,29 @@ void main() {
     addTearDown(container.dispose);
     container.read(authStateProvider.notifier).setBiometricEnabled(true);
 
-    await pumpViScreen(tester, const UnlockScreen(), container: container);
+    await pumpViScreen(
+      tester,
+      UnlockScreen(biometricAuthenticator: (_) async => false),
+      container: container,
+    );
     expect(find.text('Xin Chào,'), findsOneWidget);
     expect(find.text('Quên mật khẩu?'), findsOneWidget);
+    expect(ovIcon(Symbols.fingerprint), findsOneWidget);
 
-    await tester.tap(find.byIcon(Symbols.fingerprint));
+    // No custom biometric modal anymore: only the Android system
+    // prompt, and failure falls back to the master-password field.
+    await tester.tap(ovIcon(Symbols.fingerprint));
     await tester.pump();
-    expect(find.text('Vui lòng quét vân tay để tiếp tục'), findsOneWidget);
-
-    await tester.tap(find.text('Dùng mật khẩu'));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Vui lòng quét vân tay để tiếp tục'), findsNothing);
+    expect(
+      find.text(
+        'Xác thực sinh trắc học không thành công hoặc thiết bị không hỗ trợ.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byType(TextField), findsOneWidget);
+    expect(container.read(authStateProvider).isUnlocked, isFalse);
   });
 
   testWidgets(
@@ -352,7 +484,7 @@ void main() {
       );
       expect(find.text('Kho Lưu Trữ'), findsOneWidget);
       expect(find.text('Loại mục đã ghim'), findsOneWidget);
-      expect(find.text('Tất cả loại mục (16)'), findsOneWidget);
+      expect(find.text('Tất cả loại mục'), findsOneWidget);
 
       container.read(vaultStateProvider.notifier).clearVault();
       await tester.pump();
@@ -373,10 +505,11 @@ void main() {
       const CustomizePinnedKindsScreen(),
       container: container,
     );
-    expect(find.text('Tùy chỉnh mục ghim'), findsOneWidget);
+    expect(find.text('Tùy chỉnh'), findsOneWidget);
+    expect(find.text('Chọn tối đa 4 mục hiển thị'), findsOneWidget);
     expect(find.text('4 / 4'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Symbols.remove).first);
+    await tester.tap(ovIcon(Symbols.remove).first);
     await tester.pump();
     expect(find.text('3 / 4'), findsOneWidget);
   });
@@ -386,12 +519,23 @@ void main() {
   ) async {
     await pumpViScreen(tester, const AllItemTypesScreen());
     expect(find.text('Tất cả loại mục'), findsOneWidget);
+    expect(find.textContaining('16 loại mục'), findsOneWidget);
+    // No search field anymore: kinds are grouped in sections, and a
+    // kind legitimately appears in both Popular and its group.
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Phổ biến'), findsOneWidget);
+    expect(find.text('Tài chính & Thành viên'), findsOneWidget);
     expect(find.text('Thẻ thành viên'), findsOneWidget);
+    expect(find.text('Thẻ thanh toán'), findsWidgets);
 
-    await tester.enterText(find.byType(TextField), 'SSH');
+    await tester.scrollUntilVisible(
+      find.text('SSH Key'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump();
+    expect(find.text('Kỹ thuật & Mạng'), findsOneWidget);
     expect(find.text('SSH Key'), findsOneWidget);
-    expect(find.text('Thẻ thành viên'), findsNothing);
   });
 
   testWidgets('VaultTrashScreen restores deleted items and empties trash', (
@@ -405,11 +549,17 @@ void main() {
 
     await pumpViScreen(tester, const VaultTrashScreen(), container: container);
     expect(find.text('Đã xóa gần đây'), findsOneWidget);
-    expect(find.byIcon(Symbols.restore), findsOneWidget);
-
-    await tester.tap(find.byIcon(Symbols.restore));
+    // No restore/delete icon buttons on rows anymore: swipe right
+    // restores, swipe left deletes (with confirmation).
+    final row = find.byKey(ValueKey('trash-$firstId'));
+    expect(row, findsOneWidget);
+    await tester.drag(row, const Offset(420, 0));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(container.read(vaultStateProvider).trashedItems, isEmpty);
     expect(find.text('Không có mục nào đã xóa'), findsOneWidget);
+    // Let the Undo snackbar expire.
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets(
@@ -426,7 +576,7 @@ void main() {
         const SyncConflictScreen(),
         container: container,
       );
-      expect(find.text('Xung đột đồng bộ'), findsOneWidget);
+      expect(find.text('Có hai bản khác nhau'), findsOneWidget);
       expect(find.text('Bản trên thiết bị này'), findsOneWidget);
       expect(find.text('Bản từ Đám mây'), findsOneWidget);
 
@@ -436,6 +586,7 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Giữ cả hai thành 2 mục riêng'));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
       expect(container.read(vaultStateProvider).pendingConflicts, isEmpty);
       expect(
         container.read(vaultStateProvider).activeItems.length,
@@ -485,7 +636,7 @@ void main() {
       const VaultCategoryListScreen(kind: VaultItemKind.paymentCard),
       container: container,
     );
-    expect(find.text('Thẻ thanh toán'), findsOneWidget);
+    expect(find.text('Thẻ thanh toán'), findsWidgets);
     expect(find.text('Số thẻ, hạn dùng & mã CVV'), findsOneWidget);
 
     final cardName = container
@@ -533,7 +684,7 @@ void main() {
       const VaultCategoryListScreen(kind: VaultItemKind.cryptoWallet),
       container: container,
     );
-    expect(find.text('Ví tiền điện tử'), findsOneWidget);
+    expect(find.text('Ví tiền điện tử'), findsWidgets);
     expect(find.text('Ledger Nano X'), findsOneWidget);
 
     await tester.tap(find.text('Ledger Nano X'));
@@ -642,7 +793,10 @@ void main() {
       );
       expect(find.text('Bản quyền đang dùng'), findsOneWidget);
       expect(find.text('JetBrains All Products'), findsOneWidget);
-      expect(find.text('Kích hoạt'), findsOneWidget);
+      expect(find.text('JetBrains'), findsOneWidget);
+      // No invented activation badge in the category list.
+      expect(find.text('Kích hoạt'), findsNothing);
+      expect(find.text('Đang kích hoạt'), findsNothing);
       expect(find.text('Pro'), findsNothing);
 
       await pumpViScreen(
@@ -719,7 +873,14 @@ void main() {
       expect(find.text('GitHub'), findsOneWidget);
       expect(find.text('alex@openvault.dev'), findsWidgets);
       expect(find.text('Mã khôi phục'), findsOneWidget);
-      expect(find.text('8492-a1f4'), findsOneWidget);
+      // Codes are masked XXXX XXXX cells until revealed.
+      expect(find.text('8492 a1f4'), findsNothing);
+      expect(find.text('•••• ••••'), findsWidgets);
+      await tester.ensureVisible(find.byTooltip('Hiện nội dung'));
+      await tester.tap(find.byTooltip('Hiện nội dung'));
+      await tester.pump();
+      expect(find.text('8492 a1f4'), findsOneWidget);
+      expect(find.text('3910 c8e2'), findsOneWidget);
 
       await pumpViScreen(
         tester,
@@ -727,11 +888,13 @@ void main() {
         container: container,
       );
       expect(find.text('MetaMask'), findsOneWidget);
+      expect(find.text('Cụm từ khôi phục'), findsWidgets);
       expect(find.text('12 từ bí mật (BIP-39)'), findsOneWidget);
       expect(find.text('1. alpha'), findsNothing);
+      expect(find.text('1. •••••'), findsOneWidget);
 
-      await tester.ensureVisible(find.byIcon(Symbols.visibility).first);
-      await tester.tap(find.byIcon(Symbols.visibility).first);
+      await tester.ensureVisible(ovIcon(Symbols.visibility).first);
+      await tester.tap(ovIcon(Symbols.visibility).first);
       await tester.pump();
       expect(find.text('1. alpha'), findsOneWidget);
     },
@@ -867,7 +1030,7 @@ void main() {
       expect(find.text('Mật khẩu'), findsOneWidget);
       expect(find.text('Mật khẩu chính'), findsNothing);
       // 1 copy icon on Username + 1 on Password + 1 inside TotpCountdownRing = 3 total (not 4).
-      expect(find.byIcon(Symbols.content_copy), findsNWidgets(3));
+      expect(ovIcon(Symbols.content_copy), findsNWidgets(3));
 
       await pumpViScreen(
         tester,
@@ -1025,7 +1188,9 @@ void main() {
       );
       await tester.pump();
       expect(find.text('alex@openvault.dev'), findsNothing);
-      expect(find.text('8492-a1f4'), findsOneWidget);
+      // Recovery cells stay masked (XXXX XXXX) until revealed.
+      expect(find.text('8492 a1f4'), findsNothing);
+      expect(find.text('•••• ••••'), findsWidgets);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(
@@ -1056,11 +1221,12 @@ void main() {
         const ItemDetailScreen(key: ValueKey('d-note'), itemId: 'detail-note'),
         container: container,
       );
-      expect(find.byIcon(Symbols.visibility), findsOneWidget);
-      expect(find.byIcon(Symbols.visibility_off), findsNothing);
+      // Secure-note reveal is a text pill now, not an eye icon.
+      expect(find.text('Hiện nội dung'), findsOneWidget);
+      expect(find.text('482910#'), findsNothing);
       await tester.tap(find.text('Hiện nội dung'));
       await tester.pump();
-      expect(find.byIcon(Symbols.visibility_off), findsOneWidget);
+      expect(find.text('Ẩn nội dung'), findsOneWidget);
       expect(find.text('482910#'), findsOneWidget);
     },
   );
@@ -1107,14 +1273,14 @@ void main() {
         const ItemDetailScreen(key: ValueKey('f11-https'), itemId: 'f11-https'),
         container: container,
       );
-      expect(find.byIcon(Symbols.open_in_new), findsOneWidget);
+      expect(ovIcon(Symbols.open_in_new), findsOneWidget);
 
       await pumpViScreen(
         tester,
         const ItemDetailScreen(key: ValueKey('f11-js'), itemId: 'f11-js'),
         container: container,
       );
-      expect(find.byIcon(Symbols.open_in_new), findsNothing);
+      expect(ovIcon(Symbols.open_in_new), findsNothing);
     },
   );
 
@@ -1135,7 +1301,7 @@ void main() {
       expect(find.text('Google Workspace'), findsOneWidget);
       expect(find.text('GitHub'), findsNothing);
 
-      await pumpViScreen(
+      await pumpViRouterScreen(
         tester,
         const QrTotpScanScreen(),
         container: container,
@@ -1150,7 +1316,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
-      await pumpViScreen(
+      await pumpViRouterScreen(
         tester,
         const QrTotpLinkScreen(
           initialUri: 'otpauth://totp/Cloudflare:ops@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Cloudflare',
@@ -1159,6 +1325,12 @@ void main() {
       );
       expect(find.text('Đã nhận diện mã QR 2FA'), findsOneWidget);
       expect(find.text('Khớp tự động'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Gắn vào Cloudflare'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(find.text('Gắn vào Cloudflare'), findsOneWidget);
     },
   );
@@ -1186,8 +1358,10 @@ void main() {
         const WatchtowerScreen(),
         container: container,
       );
-      expect(find.text('Sức khỏe kho lưu trữ'), findsOneWidget);
-      expect(find.text('/ 1000'), findsOneWidget);
+      // Eyebrow is upper-case; score is uncapped points, not /1000.
+      expect(find.text('SỨC KHỎE KHO LƯU TRỮ'), findsOneWidget);
+      expect(find.text('ĐIỂM'), findsOneWidget);
+      expect(find.text('/ 1000'), findsNothing);
       expect(find.text('Shopee Test'), findsWidgets);
 
       await pumpViScreen(
@@ -1199,8 +1373,11 @@ void main() {
       expect(find.text('Mật khẩu mạnh đề xuất'), findsOneWidget);
       expect(find.text('Mở Shopee Test để đổi mật khẩu'), findsOneWidget);
 
-      // Tap "Đánh dấu đã cập nhật" in a GoRouter-backed or Navigator-safe check
-      expect(find.text('Đánh dấu đã cập nhật'), findsOneWidget);
+      // "Mark as updated" is gone: the flow is copy the suggested
+      // password, then open the site to change it there.
+      expect(find.text('Đánh dấu đã cập nhật'), findsNothing);
+      expect(find.byTooltip('Sao chép mật khẩu mới'), findsOneWidget);
+      expect(find.byTooltip('Tạo mật khẩu khác'), findsOneWidget);
     },
   );
 
@@ -1208,22 +1385,39 @@ void main() {
     'Group 6: PasswordGeneratorScreen switches 4 modes cleanly with zero overflow',
     (tester) async {
       await pumpViScreen(tester, const PasswordGeneratorScreen());
-      expect(find.text('Cụm từ EFF'), findsOneWidget);
+      // Short tab labels; default mode is Random.
+      expect(find.text('Ngẫu nhiên'), findsOneWidget);
+      expect(find.text('Cụm từ'), findsOneWidget);
       expect(find.text('Sao chép & Dùng mật khẩu'), findsOneWidget);
-
-      await tester.tap(find.text('Mật khẩu ngẫu nhiên'));
-      await tester.pump();
       expect(find.text('Chữ hoa'), findsOneWidget);
+
+      await tester.tap(find.text('Cụm từ'));
+      await tester.pump();
+      expect(find.text('SỐ TỪ'), findsOneWidget);
+      expect(find.text('Viết hoa chữ cái đầu'), findsOneWidget);
+
+      await tester.tap(find.text('Ngẫu nhiên'));
+      await tester.pump();
+      await tester.scrollUntilVisible(
+        find.text('Tránh ký tự dễ nhầm'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
       expect(find.text('Tránh ký tự dễ nhầm'), findsOneWidget);
 
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pump();
       await tester.tap(find.text('Dễ đọc'));
       await tester.pump();
-      expect(find.text('Chuẩn 20'), findsOneWidget);
+      // Preset chip is label + value as separate texts.
+      expect(find.text('Chuẩn'), findsOneWidget);
+      expect(find.text('20'), findsWidgets);
 
       await tester.tap(find.text('Mã PIN'));
       await tester.pump();
-      expect(find.text('Độ dài mã PIN'), findsOneWidget);
-      expect(find.text('PIN 6 số'), findsOneWidget);
+      expect(find.text('ĐỘ DÀI'), findsOneWidget);
+      expect(find.text('6 số'), findsWidgets);
     },
   );
 
@@ -1255,13 +1449,23 @@ void main() {
         ),
       );
 
+      // Same weak password on a second login: weak + reused findings
+      // (2 findings per affected login). Missing-2FA/passkey only
+      // count once a remote scan knows the domain supports them.
+      notifier.upsertItem(
+        const VaultItem(
+          id: 'wt-weak-3',
+          kind: VaultItemKind.login,
+          name: 'Weak Reused',
+          username: 'weak2@example.com',
+          password: '123',
+        ),
+      );
+
       final summary = notifier.computeWatchtower();
       final affected = summary.findings.map((f) => f.itemId).toSet().length;
-      final expectedSafe = (summary.totalLogins - affected).clamp(
-        0,
-        summary.totalLogins,
-      );
-      expect(summary.totalLogins, 2);
+      expect(summary.totalLogins, 3);
+      expect(affected, 2);
       expect(summary.findings.length, greaterThan(affected));
 
       await pumpViScreen(
@@ -1269,16 +1473,27 @@ void main() {
         const WatchtowerScreen(),
         container: container,
       );
+      // Header pill counts findings; audit row counts total issues.
       expect(
-        find.text('$expectedSafe an toàn · $affected cần sửa'),
+        find.text('${summary.findings.length} mục'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('${summary.findings.length} cần sửa'),
         findsOneWidget,
       );
 
       await tester.tap(find.text('Quét lại'));
       await tester.pump();
-      expect(container.read(vaultStateProvider).activeItems.length, 2);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(container.read(vaultStateProvider).activeItems.length, 3);
+      // Header pill counts findings; audit row counts total issues.
       expect(
-        find.text('$expectedSafe an toàn · $affected cần sửa'),
+        find.text('${summary.findings.length} mục'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('${summary.findings.length} cần sửa'),
         findsOneWidget,
       );
       expect(find.text('Weak No2FA'), findsWidgets);
@@ -1308,21 +1523,29 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
 
-      await tester.tap(find.text('Mật khẩu ngẫu nhiên'));
+      await tester.tap(find.text('Ngẫu nhiên'));
       await tester.pump();
 
-      await tester.ensureVisible(find.text('Chữ hoa'));
-      await tester.tap(find.text('Chữ hoa'));
-      await tester.pump();
-      await tester.tap(find.text('Chữ thường'));
-      await tester.pump();
-      await tester.tap(find.text('Ký tự'));
-      await tester.pump();
+      // Settle scroll before each tap: at 1.5x scale stale tap
+      // coordinates land on a neighbouring charset chip.
+      for (final label in ['Chữ hoa', 'Chữ thường', 'Ký tự']) {
+        await tester.ensureVisible(find.text(label));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(find.text(label));
+        await tester.pump();
+      }
       // Attempt to turn off the last remaining charset (Digits) -> must be ignored.
+      await tester.ensureVisible(find.text('Chữ số'));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Chữ số'));
       await tester.pump();
 
+      await tester.ensureVisible(find.text('Tránh ký tự dễ nhầm'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Tránh ký tự dễ nhầm'));
+      await tester.pump();
       await tester.ensureVisible(find.text('Không lặp ký tự liền kề'));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Không lặp ký tự liền kề'));
       await tester.pump();
 
@@ -1365,17 +1588,32 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
 
-      await tester.pumpWidget(wrapScaled(const QrTotpScanScreen()));
-      await tester.pump();
+      await pumpViRouterScreen(
+        tester,
+        const QrTotpScanScreen(),
+        container: container,
+      );
+      expect(find.text('Quét mã QR 2FA'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await pumpViScreen(
+      await pumpViRouterScreen(
         tester,
         const QrTotpLinkScreen(initialUri: '!!!invalid!!!'),
         container: container,
       );
       expect(find.text('Khóa 2FA hoặc URI không hợp lệ'), findsOneWidget);
-      final attachBtn = tester.widget<FilledButton>(find.byType(FilledButton));
+      await tester.scrollUntilVisible(
+        find.text('Tạo mục mới'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      final attachBtn = tester.widget<FilledButton>(
+        find.ancestor(
+          of: find.text('Tạo mục mới'),
+          matching: find.byType(FilledButton),
+        ),
+      );
       expect(attachBtn.onPressed, isNull);
     },
   );
@@ -1438,10 +1676,11 @@ void main() {
         newPassphrase: 'Recovered-Pass-2026',
       ),
       isTrue,
+      reason: 'lastError=${container.read(vaultPlusStateProvider).lastError}',
     );
     expect(container.read(vaultPlusStateProvider).isUnlocked, isTrue);
     expect(
-      notifier.resetVaultPlus(confirmPassphrase: 'Recovered-Pass-2026'),
+      await notifier.resetVaultPlus(confirmPassphrase: 'Recovered-Pass-2026'),
       isTrue,
     );
     expect(container.read(vaultPlusStateProvider).isConfigured, isFalse);
@@ -1472,12 +1711,25 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Két sắt Vault+ Tách Biệt'), findsOneWidget);
+      // Config check runs first (fail-closed unlock view while
+      // unknown); local sandbox then resolves to onboarding.
+      for (
+        var i = 0;
+        i < 50 && find.text('Két Cá Nhân Tách Biệt').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('Két Cá Nhân Tách Biệt'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.tap(find.text('Bỏ qua'));
       await tester.pump();
       expect(find.text('Khởi tạo SafeKey'), findsOneWidget);
+      expect(find.text('Thiết lập Két Vault+'), findsOneWidget);
 
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), 'Strong-VaultPlus-2026');
@@ -1498,14 +1750,21 @@ void main() {
       }
 
       expect(find.text('Khóa Khôi Phục Khẩn Cấp'), findsOneWidget);
-      await tester.ensureVisible(find.byType(CheckboxListTile));
-      await tester.tap(find.byType(CheckboxListTile));
+      // Acknowledgement is a custom check row, not CheckboxListTile.
+      await tester.ensureVisible(
+        find.text('Tôi đã sao lưu Khóa Khôi Phục ở nơi an toàn'),
+      );
+      await tester.tap(
+        find.text('Tôi đã sao lưu Khóa Khôi Phục ở nơi an toàn'),
+      );
       await tester.pump();
       await tester.ensureVisible(find.text('Tiếp tục vào Vault+'));
       await tester.tap(find.text('Tiếp tục vào Vault+'));
       await tester.pump();
 
-      expect(find.text('Không gian tài liệu bảo mật'), findsOneWidget);
+      // Storage hero has no title anymore (search + usage only).
+      expect(find.text('Vault+'), findsWidgets);
+      expect(find.text('0%'), findsOneWidget);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -250));
       await tester.pump();
       expect(find.text('Chưa có tài liệu trong Vault+'), findsOneWidget);
@@ -1524,15 +1783,28 @@ void main() {
             .setupPassphrase('VaultPlus-Pass-2026');
       });
 
-      await pumpViScreen(
+      // Camera route is a launcher: it pushes the real RAM camera
+      // page (no camera on the test host -> honest error + retry).
+      await pumpViRouterScreen(
         tester,
         const VaultPlusCameraScreen(),
         container: container,
       );
-      expect(find.text('Không ghi đĩa · Chỉ lưu RAM'), findsOneWidget);
-      await tester.tap(find.text('Chụp vào RAM'));
-      await tester.pump();
-      expect(find.text('Xem trước RAM'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Không lưu tạm'), findsOneWidget);
+      // No camera on the test host: init fails and offers retry.
+      for (
+        var i = 0;
+        i < 50 && find.text('Thử lại').evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
+      expect(find.text('Thử lại'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
       await pumpViScreen(
         tester,
@@ -1540,7 +1812,17 @@ void main() {
         container: container,
       );
       expect(find.text('Cài đặt Vault+'), findsOneWidget);
-      expect(find.text('Chống chụp màn hình'), findsOneWidget);
+      // Anti-screenshot toggle is gone from Settings; the security
+      // toggles are biometric unlock + lockout on failed attempts.
+      expect(find.text('Chống chụp màn hình'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.text('Tạm khóa khi nhập sai'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.text('Tạm khóa khi nhập sai'), findsOneWidget);
+      expect(find.text('Mở khóa bằng vân tay'), findsWidgets);
 
       await pumpViScreen(
         tester,
@@ -1567,7 +1849,7 @@ void main() {
         const Scaffold(body: VaultPlusScreen()),
         container: container,
       );
-      expect(find.text('Tạm khóa 15 phút'), findsOneWidget);
+      expect(find.text('Tạm khóa 15 phút'), findsWidgets);
       expect(find.text('Thử quá nhiều lần'), findsOneWidget);
     },
   );
@@ -1607,16 +1889,19 @@ void main() {
 
     // Biometric fails closed when unauthenticated
     notifier.lockSafe();
-    expect(notifier.unlockWithBiometrics(), isFalse);
+    expect(await notifier.unlockWithBiometrics(), isFalse);
     expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
 
     // Biometric succeeds only when authenticated & not in cooldown
-    expect(notifier.unlockWithBiometrics(authenticated: true), isTrue);
+    expect(await notifier.unlockWithBiometrics(authenticated: true), isTrue);
     expect(container.read(vaultPlusStateProvider).isUnlocked, isTrue);
 
     // Permanent delete rejects empty/wrong passphrase while unlocked
-    expect(notifier.resetVaultPlus(confirmPassphrase: ''), isFalse);
-    expect(notifier.resetVaultPlus(confirmPassphrase: 'wrong-pass'), isFalse);
+    expect(await notifier.resetVaultPlus(confirmPassphrase: ''), isFalse);
+    expect(
+      await notifier.resetVaultPlus(confirmPassphrase: 'wrong-pass'),
+      isFalse,
+    );
     expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
 
     // Cooldown blocks biometric even if authenticated == true, and delete still requires passphrase
@@ -1625,16 +1910,20 @@ void main() {
       await notifier.unlockWithPassphrase('wrong-pass');
     }
     expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
-    expect(notifier.unlockWithBiometrics(authenticated: true), isFalse);
+    expect(await notifier.unlockWithBiometrics(authenticated: true), isFalse);
     expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
-    expect(notifier.resetVaultPlus(confirmPassphrase: ''), isFalse);
-    expect(notifier.resetVaultPlus(confirmPassphrase: 'wrong-pass'), isFalse);
+    expect(await notifier.resetVaultPlus(confirmPassphrase: ''), isFalse);
+    expect(
+      await notifier.resetVaultPlus(confirmPassphrase: 'wrong-pass'),
+      isFalse,
+    );
     expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
 
     // Real passphrase deletes Vault+ cleanly
     expect(
-      notifier.resetVaultPlus(confirmPassphrase: 'VaultPlus-Pass-2026'),
+      await notifier.resetVaultPlus(confirmPassphrase: 'VaultPlus-Pass-2026'),
       isTrue,
+      reason: 'lastError=${container.read(vaultPlusStateProvider).lastError}',
     );
     expect(container.read(vaultPlusStateProvider).isConfigured, isFalse);
   }, timeout: const Timeout(Duration(minutes: 2)));
@@ -1679,7 +1968,7 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('<1%'), findsOneWidget);
+      expect(find.text('< 0.1%'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // Lock and verify biometric exception fails closed
@@ -1693,8 +1982,9 @@ void main() {
         ),
         container: container,
       );
-      await tester.ensureVisible(find.byIcon(Symbols.fingerprint));
-      await tester.tap(find.byIcon(Symbols.fingerprint));
+      await tester.ensureVisible(ovIcon(Symbols.fingerprint).first);
+      await tester.tap(ovIcon(Symbols.fingerprint).first);
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pump();
       expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
 
@@ -1790,24 +2080,41 @@ void main() {
         const VaultTrashScreen(),
         container: container,
       );
+      // Let staggered row entrance finish before swiping.
+      await tester.pump(const Duration(milliseconds: 600));
 
-      // Per-item delete_forever -> Cancel keeps item
-      await tester.tap(find.byIcon(Symbols.delete_forever));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      Future<void> swipeTrashRowLeft() async {
+        final rect = tester.getRect(
+          find.byKey(const ValueKey('trash-trash-reg-1')),
+        );
+        await tester.timedDragFrom(
+          Offset(rect.left + 60, rect.center.dy),
+          const Offset(-520, 0),
+          const Duration(milliseconds: 300),
+        );
+        for (
+          var i = 0;
+          i < 30 &&
+              find.text('Xóa vĩnh viễn mục này?').evaluate().isEmpty;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      // Swipe left -> confirmation; Cancel keeps item.
+      await swipeTrashRowLeft();
       expect(find.text('Xóa vĩnh viễn mục này?'), findsOneWidget);
       await tester.tap(find.text('Hủy'));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(container.read(vaultStateProvider).trashedItems.length, 1);
 
-      // Per-item delete_forever -> Confirm purges item
-      await tester.tap(find.byIcon(Symbols.delete_forever));
+      // Swipe left -> Confirm purges item.
+      await swipeTrashRowLeft();
+      await tester.tap(find.text('Xóa vĩnh viễn').last);
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
-      await tester.tap(find.text('Xóa vĩnh viễn'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 400));
       expect(container.read(vaultStateProvider).trashedItems, isEmpty);
 
       // Re-add trashed item -> Empty Trash requires confirmation
@@ -1821,7 +2128,7 @@ void main() {
       notifier.softDelete('trash-reg-2');
       await tester.pump();
 
-      await tester.tap(find.byIcon(Symbols.delete_sweep));
+      await tester.tap(ovIcon(Symbols.delete_sweep));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('Dọn sạch thùng rác?'), findsOneWidget);
@@ -1830,7 +2137,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 250));
       expect(container.read(vaultStateProvider).trashedItems.length, 1);
 
-      await tester.tap(find.byIcon(Symbols.delete_sweep));
+      await tester.tap(ovIcon(Symbols.delete_sweep));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       await tester.tap(find.text('Xóa tất cả'));
@@ -1856,8 +2163,9 @@ void main() {
         UnlockScreen(biometricAuthenticator: (_) async => false),
         container: container,
       );
-      await tester.tap(find.byIcon(Symbols.fingerprint));
+      await tester.tap(ovIcon(Symbols.fingerprint));
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
       expect(container.read(authStateProvider).isUnlocked, isFalse);
       expect(
         find.text(
@@ -1872,8 +2180,9 @@ void main() {
         const UnlockScreen(key: ValueKey('default-unlock')),
         container: container,
       );
-      await tester.tap(find.byIcon(Symbols.fingerprint).first);
+      await tester.tap(ovIcon(Symbols.fingerprint).first);
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(container.read(authStateProvider).isUnlocked, isFalse);
     },
   );
@@ -1984,6 +2293,8 @@ void main() {
           ),
         );
         await tester.pump();
+        // Let staggered entrance timers finish before next screen.
+        await tester.pump(const Duration(milliseconds: 500));
         expect(tester.takeException(), isNull);
         expect(find.text('user@example.com'), findsNothing);
         expect(find.text('OVRK-UNIFIED-KIT-READY'), findsNothing);
@@ -2024,13 +2335,18 @@ void main() {
       );
       expect(container.read(authStateProvider).isAuthenticated, isTrue);
 
-      // 1. Sign-out requires confirmation on SettingsHubScreen
+      // 1. Sign-out lives on the Account screen now and requires
+      // confirmation.
       await pumpViScreen(
         tester,
-        const SettingsHubScreen(),
+        const SettingsAccountScreen(),
         container: container,
       );
-      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.scrollUntilVisible(
+        find.text('Đăng xuất'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
       await tester.pump();
       await tester.tap(find.text('Đăng xuất'));
       await tester.pump();
@@ -2042,12 +2358,11 @@ void main() {
       expect(container.read(authStateProvider).isAuthenticated, isTrue);
 
       // 2. Account recovery key: empty state when null; auto-clear clipboard when generated
-      await pumpViScreen(
-        tester,
-        const SettingsAccountScreen(),
-        container: container,
+      await tester.scrollUntilVisible(
+        find.text('Khóa khôi phục'),
+        -300,
+        scrollable: find.byType(Scrollable).first,
       );
-      await tester.drag(find.byType(ListView), const Offset(0, -400));
       await tester.pump();
       await tester.tap(find.text('Khóa khôi phục'));
       await tester.pump();
@@ -2057,15 +2372,29 @@ void main() {
         findsOneWidget,
       );
       await tester.tap(find.text('Tạo khóa mới'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      for (
+        var i = 0;
+        i < 100 &&
+            container.read(authStateProvider).recoveryKitCode == null;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
       expect(container.read(authStateProvider).recoveryKitCode, isNotNull);
 
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.ensureVisible(find.text('Sao chép'));
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Sao chép'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(container.read(clipboardCountdownProvider).isActive, isTrue);
-      await container.read(clipboardCountdownProvider.notifier).clearNow();
+      await tester.runAsync(
+        () => container.read(clipboardCountdownProvider.notifier).clearNow(),
+      );
       Navigator.of(tester.element(find.text('Tạo khóa mới'))).pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
@@ -2084,7 +2413,7 @@ void main() {
       await tester.tap(find.text('Xác nhận'));
       for (
         var i = 0;
-        i < 40 && find.text('Xuất OVBK').evaluate().isEmpty;
+        i < 300 && find.text('Xuất OVBK').evaluate().isEmpty;
         i++
       ) {
         await tester.runAsync(
@@ -2108,7 +2437,7 @@ void main() {
       await tester.tap(find.text('Xuất OVBK'));
       for (
         var i = 0;
-        i < 40 && container.read(appSettingsProvider).localBackups.isEmpty;
+        i < 300 && container.read(appSettingsProvider).localBackups.isEmpty;
         i++
       ) {
         await tester.runAsync(
@@ -2118,13 +2447,39 @@ void main() {
       }
       await tester.pump(const Duration(milliseconds: 250));
       expect(container.read(appSettingsProvider).localBackups.length, 1);
+      // Export dialog pops once the backup is persisted; wait for it
+      // so the swipe below reaches the backup row, not the barrier.
+      for (
+        var i = 0;
+        i < 100 && find.text('Xuất OVBK').evaluate().isNotEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Xuất OVBK'), findsNothing);
 
-      // Delete backup requires confirmation
-      await tester.drag(find.byType(ListView), const Offset(0, -400));
+      // Delete backup is swipe-left now and requires confirmation.
+      final backupId =
+          container.read(appSettingsProvider).localBackups.single.id;
+      await tester.scrollUntilVisible(
+        find.byKey(ValueKey(backupId)),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.ensureVisible(find.byKey(ValueKey(backupId)));
+      await tester.pump(const Duration(milliseconds: 300));
+      final rowRect = tester.getRect(find.byKey(ValueKey(backupId)));
+      await tester.timedDragFrom(
+        Offset(rowRect.left + 60, rowRect.center.dy),
+        const Offset(-520, 0),
+        const Duration(milliseconds: 300),
+      );
       await tester.pump();
-      await tester.tap(find.byIcon(Symbols.delete));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Xóa bản sao lưu?'), findsOneWidget);
       await tester.tap(find.text('Hủy'));
       await tester.pump();
@@ -2397,6 +2752,13 @@ void main() {
         await tester.pump();
       }
       expect(container.read(authStateProvider).isUnlocked, isTrue);
+      // onUnlocked fires after the autofill snapshot sync completes.
+      for (var i = 0; i < 50 && unlockedCallbackCount == 0; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
       expect(unlockedCallbackCount, 1);
     },
     timeout: const Timeout(Duration(minutes: 2)),
@@ -2623,13 +2985,47 @@ void main() {
       expect(find.text('Real Portal'), findsNothing);
       expect(find.textContaining('Kho đang khóa'), findsOneWidget);
 
-      // Unlock vault, then test lookalike phishing block on AutofillPicker
+      // Biometric alone must not unlock a vault with no cached key:
+      // enabling the toggle without a signed-in session fails closed.
       final auth = container.read(authStateProvider.notifier);
-      await tester.runAsync(() => auth.unlockWithBiometrics());
-      // unlockWithBiometrics requires biometricEnabled=true
       await auth.setBiometricEnabled(true);
-      await tester.runAsync(() => auth.unlockWithBiometrics());
+      final noKeyUnlock = await tester.runAsync(
+        () => auth.unlockWithBiometrics(skipPromptForTest: true),
+      );
+      expect(noKeyUnlock, isFalse);
+      expect(container.read(authStateProvider).isUnlocked, isFalse);
+
+      // Real unlock path: sign in (caches the biometric key), lock,
+      // then biometric-unlock with the prompt stubbed for the test.
+      final signedIn = await tester.runAsync(
+        () => auth.signIn(
+          serverUrl: 'local',
+          email: 'picker.user@openvault.org',
+          masterPassword: 'PickerMaster!2026',
+        ),
+      );
+      expect(signedIn, isTrue);
+      await auth.setBiometricEnabled(true);
+      auth.lockVault();
+      expect(container.read(authStateProvider).isUnlocked, isFalse);
+      final unlocked = await tester.runAsync(
+        () => auth.unlockWithBiometrics(skipPromptForTest: true),
+      );
+      expect(unlocked, isTrue);
       expect(container.read(authStateProvider).isUnlocked, isTrue);
+
+      // Locking wipes items from RAM; re-seed as the post-unlock sync
+      // would, then test the lookalike phishing block.
+      vault.upsertItem(
+        const VaultItem(
+          id: 'real-portal-1',
+          kind: VaultItemKind.login,
+          name: 'Real Portal',
+          username: 'u@portal.org',
+          password: 'PortalPass!2026',
+          uris: ['https://portal.org/login'],
+        ),
+      );
 
       await pumpViScreen(
         tester,

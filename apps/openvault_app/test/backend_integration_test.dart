@@ -15,6 +15,8 @@ import 'package:openvault_app/core/data/api_client.dart';
 import 'package:openvault_app/core/data/vault_item_models.dart';
 import 'package:openvault_app/core/data/vault_repository.dart';
 import 'package:openvault_app/core/router/app_router.dart';
+import 'package:openvault_app/core/theme/ov_theme.dart';
+import 'package:openvault_app/l10n/app_localizations.dart';
 
 final _cipherStringRe = RegExp(
   r'^[27]\.[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+$',
@@ -68,6 +70,7 @@ class _FakeBackendState {
   Map<String, dynamic>? safePreferences;
   final Map<String, Uint8List> safeBlobs = {};
   final Set<String> pwnedPrefixesRequested = {};
+  int phishingListRequests = 0;
   int _seq = 1;
 
   MockClient buildClient() {
@@ -420,6 +423,24 @@ class _FakeBackendState {
         return http.Response('00000000000000000000000000000000000:0\r\n', 200);
       }
 
+      if (request.method == 'GET' &&
+          path == '/api/watchtower/phishing-domains') {
+        phishingListRequests++;
+        // Privacy: generic list download only — no vault domain,
+        // URL, password, or hash may ride along in the request.
+        expect(request.url.query, isEmpty);
+        expect(request.body, isEmpty);
+        final domains = StringBuffer('phish-example.com\n');
+        for (var i = 0; i < 10000; i++) {
+          domains.writeln('phish$i.example.invalid');
+        }
+        return http.Response(
+          domains.toString(),
+          200,
+          headers: {'x-phishing-count': '10001'},
+        );
+      }
+
       if (request.method == 'GET' && path == '/api/openvault/safe/config') {
         if (safeConfig == null) {
           return http.Response(jsonEncode({'configured': false}), 200);
@@ -647,10 +668,31 @@ class _FakeBackendState {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUpAll(() {
+  setUpAll(() async {
     RustCryptoBridge.instance = RustCryptoBridge(
       explicitLibraryPath: _resolveRustDllPath(),
     );
+    // Vault+ metadata cache/outbox persist encrypted files under the
+    // app-support directory; point path_provider at a throwaway temp
+    // dir so the durable outbox behaves as on device.
+    final supportDir = await Directory.systemTemp.createTemp(
+      'ov_backend_test_support_',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          (call) async => supportDir.path,
+        );
+    addTearDown(() async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            null,
+          );
+      if (await supportDir.exists()) {
+        await supportDir.delete(recursive: true);
+      }
+    });
   });
 
   test(
@@ -899,7 +941,12 @@ void main() {
     );
     expect(badLogin, isFalse);
     expect(container.read(authStateProvider).isAuthenticated, isFalse);
-    expect(container.read(authStateProvider).lastError, contains('401'));
+    // Plain user-facing error: no HTTP status / server jargon leaks.
+    expect(
+      container.read(authStateProvider).lastError,
+      'Tên đăng nhập/email hoặc mật khẩu không đúng.',
+    );
+    expect(container.read(authStateProvider).lastError, isNot(contains('401')));
 
     // 4. Register valid user, then go offline -> triggerSyncNow() returns false with error status
     backend.signupDisabled = false;
@@ -1253,8 +1300,10 @@ void main() {
     final scan1 = await vault.scanWatchtowerRemote();
     expect(scan1.ok, isTrue, reason: scan1.error);
     expect(scan1.breachedCount, 1);
+    expect(scan1.phishingCount, 0);
     expect(scan1.indexDomains, 3);
     expect(backend.pwnedPrefixesRequested, {'5BAA6'});
+    expect(backend.phishingListRequests, 1);
 
     final summary = vault.computeWatchtower();
     expect(summary.breachedCount, 1);
@@ -1267,7 +1316,8 @@ void main() {
 
     // Second scan hits ETag 304 and reports offline error honestly when server drops
     final scan2 = await vault.scanWatchtowerRemote();
-    expect(scan2.ok, isTrue);
+    expect(scan2.ok, isTrue, reason: scan2.error);
+    expect(backend.phishingListRequests, 2);
 
     backend.offline = true;
     final scanOffline = await vault.scanWatchtowerRemote();
@@ -1327,15 +1377,31 @@ void main() {
       container.read(vaultPlusStateProvider).documents.first.title,
       'Passport Scan',
     );
+    // The built-in passport category label converts once into a real
+    // user label attached to the document.
+    expect(container.read(vaultPlusStateProvider).labels.map((l) => l.name), [
+      'Hộ chiếu',
+    ]);
+    expect(
+      container
+          .read(vaultPlusStateProvider)
+          .documents
+          .first
+          .labels
+          .map((l) => l.name),
+      ['Hộ chiếu'],
+    );
 
     final downloaded = await vp.downloadEncryptedDocumentRemote(uploaded.id);
     expect(downloaded, equals(plainBytes));
 
     // Empty Vault+ folder persists server-side, encrypted only.
+    // Creation is optimistic (durable encrypted outbox); the sync
+    // flushes it to the server.
     expect(await vp.createFolder('Identity Scans'), 'Identity Scans');
+    expect(await vp.syncSafeFromServer(), isTrue);
     expect(backend.safeFolders, hasLength(1));
     expect(jsonEncode(backend.safeFolders).contains('Identity Scans'), isFalse);
-    expect(await vp.syncSafeFromServer(), isTrue);
     expect(
       container.read(vaultPlusStateProvider).folders,
       contains('Identity Scans'),
@@ -1360,22 +1426,27 @@ void main() {
 
     // Deleting the folder keeps the document (unfiled).
     expect(await vp.deleteFolder('ID Docs'), isTrue);
-    expect(backend.safeFolders, isEmpty);
     expect(await vp.syncSafeFromServer(), isTrue);
+    expect(backend.safeFolders, isEmpty);
     expect(container.read(vaultPlusStateProvider).folders, isEmpty);
     expect(container.read(vaultPlusStateProvider).documents, hasLength(1));
 
     // Labels: create empty, assign, filter, rename, reorder, delete.
     final label = await vp.createLabel('Quan trọng', 0xFFE11D48);
     expect(label, isNotNull);
-    expect(backend.safeLabels, hasLength(1));
+    expect(await vp.syncSafeFromServer(), isTrue);
+    // Converted 'Hộ chiếu' entity plus the new label.
+    expect(backend.safeLabels, hasLength(2));
     expect(jsonEncode(backend.safeLabels).contains('Quan'), isFalse);
     expect(jsonEncode(backend.safePreferences).contains('Quan'), isFalse);
     expect(await vp.toggleDocumentLabel(uploaded.id, label!), isTrue);
     expect(await vp.syncSafeFromServer(), isTrue);
     var vpState = container.read(vaultPlusStateProvider);
-    expect(vpState.labels.map((l) => l.name), ['Quan trọng']);
-    expect(vpState.documents.first.labels.map((l) => l.name), ['Quan trọng']);
+    expect(vpState.labels.map((l) => l.name), ['Hộ chiếu', 'Quan trọng']);
+    expect(vpState.documents.first.labels.map((l) => l.name), [
+      'Hộ chiếu',
+      'Quan trọng',
+    ]);
     vp.setSelectedLabel('Quan trọng');
     expect(
       container.read(vaultPlusStateProvider).filteredDocuments,
@@ -1385,17 +1456,25 @@ void main() {
 
     final second = await vp.createLabel('Du lịch', 0xFF0284C7);
     expect(second, isNotNull);
-    expect(await vp.reorderLabels([second!, label]), isTrue);
+    final converted = container
+        .read(vaultPlusStateProvider)
+        .labels
+        .singleWhere((l) => l.name == 'Hộ chiếu');
+    expect(await vp.reorderLabels([second!, label, converted]), isTrue);
     expect(await vp.syncSafeFromServer(), isTrue);
     expect(container.read(vaultPlusStateProvider).labels.map((l) => l.name), [
       'Du lịch',
       'Quan trọng',
+      'Hộ chiếu',
     ]);
 
     expect(await vp.renameLabel('Quan trọng', 'Ưu tiên', 0xFF7C3AED), isTrue);
     expect(await vp.syncSafeFromServer(), isTrue);
     vpState = container.read(vaultPlusStateProvider);
-    expect(vpState.documents.first.labels.map((l) => l.name), ['Ưu tiên']);
+    expect(vpState.documents.first.labels.map((l) => l.name), [
+      'Hộ chiếu',
+      'Ưu tiên',
+    ]);
 
     // Deleting a label removes assignments, never the document.
     vp.setSelectedLabel('Ưu tiên');
@@ -1404,17 +1483,28 @@ void main() {
     expect(await vp.syncSafeFromServer(), isTrue);
     vpState = container.read(vaultPlusStateProvider);
     expect(vpState.documents, hasLength(1));
-    expect(vpState.documents.first.labels, isEmpty);
-    expect(vpState.labels.map((l) => l.name), ['Du lịch']);
+    expect(vpState.documents.first.labels.map((l) => l.name), ['Hộ chiếu']);
+    expect(vpState.labels.map((l) => l.name), ['Du lịch', 'Hộ chiếu']);
 
-    // Offline folder create fails closed: nothing is shown as saved.
+    // Offline folder create is optimistic: shown immediately, queued
+    // in the durable encrypted outbox (nothing reaches the server
+    // yet), and flushed on reconnect.
     backend.offline = true;
-    expect(await vp.createFolder('Offline Folder'), isNull);
+    expect(await vp.createFolder('Offline Folder'), 'Offline Folder');
     expect(
       container.read(vaultPlusStateProvider).folders,
-      isNot(contains('Offline Folder')),
+      contains('Offline Folder'),
     );
+    expect(container.read(vaultPlusStateProvider).pendingMetadataSync, isTrue);
+    expect(backend.safeFolders, isEmpty);
     backend.offline = false;
+    expect(await vp.syncSafeFromServer(), isTrue);
+    expect(backend.safeFolders, hasLength(1));
+    expect(jsonEncode(backend.safeFolders).contains('Offline Folder'), isFalse);
+    expect(
+      container.read(vaultPlusStateProvider).folders,
+      contains('Offline Folder'),
+    );
 
     // Offline upload fails honestly
     backend.offline = true;
@@ -1495,7 +1585,7 @@ void main() {
     expect(afterSignOut.isUnlocked, isFalse);
     expect(afterSignOut.documents, isEmpty);
     expect(afterSignOut.safeRecoveryCode, isNull);
-    expect(vp.unlockWithBiometrics(authenticated: true), isFalse);
+    expect(await vp.unlockWithBiometrics(authenticated: true), isFalse);
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('Review regression: devices default empty, mark current via deviceIdentifier, remote revoke-all, Watchtower wipe & security-index', () async {
@@ -1558,8 +1648,10 @@ void main() {
       ),
     );
     final remoteScan = await vault.scanWatchtowerRemote();
-    expect(remoteScan.ok, isTrue);
+    expect(remoteScan.ok, isTrue, reason: remoteScan.error);
     expect(remoteScan.ranRemote, isTrue);
+    expect(remoteScan.phishingCount, 0);
+    expect(backend.phishingListRequests, 1);
     final wt = vault.computeWatchtower();
     expect(wt.breachedCount, 1);
     expect(wt.missingTotpCount, 1); // Only github.com (in security-index)
@@ -1658,7 +1750,7 @@ void main() {
   });
 
   testWidgets(
-    'Initial route & auth guard: fresh install starts at /onboarding, clears stale ov_authenticated, and blocks /home until unlocked',
+    'Initial route & auth guard: fresh install splash resolves to /onboarding, clears stale ov_authenticated, and blocks /home until unlocked',
     (tester) async {
       SharedPreferences.setMockInitialValues({
         'ov_authenticated': true,
@@ -1681,14 +1773,26 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: MaterialApp.router(routerConfig: router),
+          child: MaterialApp.router(
+            theme: OpenVaultTheme.light(),
+            locale: const Locale('vi'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            routerConfig: router,
+          ),
         ),
       );
+      // Cold start lands on /splash first; after its brief hold it
+      // resolves the auth route (fresh install -> /onboarding).
+      await tester.pump();
+      expect(router.routeInformationProvider.value.uri.path, '/splash');
+      await tester.pump(const Duration(milliseconds: 700));
       await tester.pump();
       expect(router.routeInformationProvider.value.uri.path, '/onboarding');
       router.go('/home');
       await tester.pump();
       expect(router.routeInformationProvider.value.uri.path, '/onboarding');
+      expect(tester.takeException(), isNull);
 
       expect(
         resolveAuthInitialRoute(

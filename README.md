@@ -8,6 +8,8 @@
 
 # OpenVault
 
+> Android is the approved reference version. See [docs/android-reference.md](docs/android-reference.md) for the current brand, UI and behaviour spec that Extension and future platforms follow.
+
 A free, open-source, zero-knowledge password manager for Android and Chrome.<br/>
 Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and autofill passwords, 2FA &amp; passkeys everywhere.
 

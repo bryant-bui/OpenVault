@@ -1717,25 +1717,32 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Image.asset(
-                          'assets/images/openvault_logo.png',
-                          width: 40,
-                          height: 40,
-                        ),
-                        const SizedBox(width: OvSpacing.gutterSm),
-                        Text(
-                          l10n.appName,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                      ],
+                    Flexible(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Image.asset(
+                            'assets/images/openvault_logo.png',
+                            width: 40,
+                            height: 40,
+                          ),
+                          const SizedBox(width: OvSpacing.gutterSm),
+                          Flexible(
+                            child: Text(
+                              l10n.appName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: OvSpacing.gutterSm),
                     Material(
                       key: TourTargets.key('account-autofill-swipe-left'),
                       color: ov.surfaceContainerLowest.withValues(alpha: 0.80),
@@ -3428,7 +3435,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                               ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 2),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -3482,7 +3489,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 2),
                         _CopyPillButton(
                           label: _totpCopied
                               ? (l10n.homeCopied)
