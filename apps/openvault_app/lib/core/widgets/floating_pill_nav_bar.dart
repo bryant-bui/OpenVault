@@ -9,6 +9,7 @@ import '../../l10n/app_localizations.dart';
 import '../theme/ov_theme.dart';
 import 'brand_marks.dart';
 import 'ov_animations.dart';
+import 'ov_icon.dart';
 import 'tour_coachmark_overlay.dart';
 
 enum MainTab {
@@ -511,30 +512,12 @@ class _OpenVaultFloatingPillNavBarState
           : const Color(0xFF00FF00);
 
       final iconSize = isActive ? (isNarrow ? 25.0 : 30.0) : 20.5;
-      final iconPainter = TextPainter(
-        text: TextSpan(
-          text: String.fromCharCode(tab.icon.codePoint),
-          style: TextStyle(
-            inherit: false,
-            color: channelColor,
-            fontSize: iconSize,
-            fontFamily: tab.icon.fontFamily,
-            package: tab.icon.fontPackage,
-            fontFamilyFallback: tab.icon.fontFamilyFallback,
-            fontVariations: [
-              ui.FontVariation('FILL', isActive ? 1.0 : 0.0),
-              ui.FontVariation('WGHT', isActive ? 550 : 450),
-            ],
-            height: 1.0,
-            leadingDistribution: TextLeadingDistribution.even,
-          ),
-        ),
-        textDirection: textDir,
-      )..layout();
-      // Vault+ tab draws the KET-3 brand mark, not a font glyph.
+      // Vault+ tab draws the KET-3 brand mark; Home/Kho draw the same
+      // Twotone glyphs as the fallback widgets (soft outline + faint
+      // fill layer), never the solid/thin Material font forms.
       final isVaultPlus = tab == MainTab.vaultPlus;
-      final iconW = isVaultPlus ? iconSize : iconPainter.width;
-      final iconH = isVaultPlus ? iconSize : iconPainter.height;
+      final iconW = iconSize;
+      final iconH = iconSize;
 
       if (!isActive) {
         final dx = slotLeft + (slotW - iconW) * 0.5;
@@ -547,9 +530,13 @@ class _OpenVaultFloatingPillNavBarState
             ticks: true,
           );
         } else {
-          iconPainter.paint(canvas, Offset(dx, dy));
+          _paintNavTwotoneGlyph(
+            canvas,
+            tab,
+            Rect.fromLTWH(dx, dy, iconW, iconH),
+            channelColor,
+          );
         }
-        iconPainter.dispose();
         continue;
       }
 
@@ -588,14 +575,18 @@ class _OpenVaultFloatingPillNavBarState
           ticks: true,
         );
       } else {
-        iconPainter.paint(canvas, Offset(0, (contentH - iconH) * 0.5));
+        _paintNavTwotoneGlyph(
+          canvas,
+          tab,
+          Rect.fromLTWH(0, (contentH - iconH) * 0.5, iconW, iconH),
+          channelColor,
+        );
       }
       labelPainter.paint(
         canvas,
         Offset(iconW + gap, (contentH - labelPainter.height) * 0.5),
       );
       canvas.restore();
-      iconPainter.dispose();
       labelPainter.dispose();
     }
 
@@ -1331,14 +1322,15 @@ class _OpenVaultFloatingPillNavBarState
                             iconT.clamp(0.0, 1.0),
                           )!,
                         )
-                      : Icon(
+                      : OvIcon(
                           tab.icon,
                           size:
                               20.0 +
                               ((isNarrow ? 24.0 : 30.0) - 20.0) *
                                   iconT.clamp(0.0, 1.0),
-                          fill: iconT.clamp(0.0, 1.0),
-                          weight: 450 + 100 * iconT.clamp(0.0, 1.0),
+                          // Always Twotone (outline + faint layer);
+                          // selection is colour/size, never solid fill.
+                          fill: 0,
                           color: Color.lerp(
                             inactiveFg,
                             accentFg,
@@ -1429,4 +1421,84 @@ class _StaticPathClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_StaticPathClipper old) => true;
+}
+
+/// Paints the Home / Kho Twotone glyphs into the shader foreground mask,
+/// matching `assets/icons/twotone/home.svg` and `folder-open.svg`:
+/// soft rounded outline (1.8 stroke on a 24 grid, optically matched to
+/// the Vault+ dial) over a faint fill layer, with a solid accent detail.
+/// [color] is the mask channel colour; layer alphas carry the duotone.
+void _paintNavTwotoneGlyph(Canvas canvas, MainTab tab, Rect rect, Color color) {
+  canvas.save();
+  canvas.translate(rect.left, rect.top);
+  canvas.scale(rect.width / 24.0, rect.height / 24.0);
+  Paint stroke(double alpha) => Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 1.8
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round
+    ..color = color.withValues(alpha: alpha);
+  Paint fill(double alpha) => Paint()
+    ..style = PaintingStyle.fill
+    ..color = color.withValues(alpha: alpha);
+
+  if (tab == MainTab.home) {
+    final body = Path()
+      ..moveTo(10.07, 2.82)
+      ..lineTo(3.14, 8.37)
+      ..cubicTo(2.36, 8.99, 1.86, 10.30, 2.03, 11.28)
+      ..lineTo(3.36, 19.24)
+      ..cubicTo(3.60, 20.66, 4.96, 21.81, 6.40, 21.81)
+      ..lineTo(17.60, 21.81)
+      ..cubicTo(19.03, 21.81, 20.40, 20.65, 20.64, 19.24)
+      ..lineTo(21.97, 11.28)
+      ..cubicTo(22.13, 10.30, 21.63, 8.99, 20.86, 8.37)
+      ..lineTo(13.93, 2.83)
+      ..cubicTo(12.86, 1.97, 11.13, 1.97, 10.07, 2.82)
+      ..close();
+    canvas.drawPath(body, fill(0.16));
+    canvas.drawPath(body, stroke(1));
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        const Rect.fromLTWH(10.3, 15.2, 3.4, 6.61),
+        topLeft: const Radius.circular(1.7),
+        topRight: const Radius.circular(1.7),
+      ),
+      fill(0.55),
+    );
+  } else if (tab == MainTab.items) {
+    final back = Path()
+      ..moveTo(3.5, 11.43)
+      ..lineTo(3.5, 6.28)
+      ..cubicTo(3.5, 2.88, 4.35, 2.03, 7.75, 2.03)
+      ..lineTo(9.02, 2.03)
+      ..cubicTo(10.29, 2.03, 10.58, 2.41, 11.06, 3.05)
+      ..lineTo(12.33, 4.75)
+      ..cubicTo(12.65, 5.17, 12.84, 5.43, 13.69, 5.43)
+      ..lineTo(16.24, 5.43)
+      ..cubicTo(19.64, 5.43, 20.49, 6.28, 20.49, 9.68)
+      ..lineTo(20.49, 11.47);
+    canvas.drawPath(back, stroke(0.45));
+    final front = Path()
+      ..moveTo(21.67, 14.3)
+      ..lineTo(21.27, 19.3)
+      ..cubicTo(21.12, 20.83, 21.0, 22.0, 18.29, 22.0)
+      ..lineTo(5.71, 22.0)
+      ..cubicTo(3.0, 22.0, 2.88, 20.83, 2.73, 19.3)
+      ..lineTo(2.33, 14.3)
+      ..cubicTo(2.25, 13.47, 2.51, 12.7, 2.98, 12.11)
+      ..cubicTo(3.55, 11.42, 4.38, 11.0, 5.31, 11.0)
+      ..lineTo(18.69, 11.0)
+      ..cubicTo(19.62, 11.0, 20.44, 11.42, 20.98, 12.07)
+      ..cubicTo(21.49, 12.69, 21.76, 13.46, 21.67, 14.3)
+      ..close();
+    canvas.drawPath(front, fill(0.16));
+    canvas.drawPath(front, stroke(1));
+    canvas.drawLine(
+      const Offset(9.43, 17),
+      const Offset(14.57, 17),
+      stroke(0.45),
+    );
+  }
+  canvas.restore();
 }

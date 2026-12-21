@@ -35,8 +35,8 @@ bool _biometricStorageKeyUnlockedThisProcess = false;
 /// Supported launcher icons matching 3 `activity-alias` entries on Android.
 enum OpenVaultAppIcon {
   classicRoyal('classic_royal', 'OpenVault Royal', 'OpenVault Royal'),
-  stealthMonochrome('stealth_mono', 'Ẩn danh Tối giản', 'Stealth Mono'),
-  auroraGlass('aurora_glass', 'Aurora Liquid', 'Aurora Liquid');
+  stealthMonochrome('stealth_mono', 'Tối', 'Dark'),
+  lightWhite('light_white', 'Sáng', 'Light');
 
   const OpenVaultAppIcon(this.id, this.labelVi, this.labelEn);
   final String id;
@@ -425,10 +425,14 @@ class AuthNotifier extends Notifier<AuthState> {
       }
       api.setDeviceIdentifier(deviceId);
       final iconId = prefs.getString('ov_app_icon');
-      final appIcon = OpenVaultAppIcon.values.firstWhere(
-        (v) => v.id == iconId,
-        orElse: () => OpenVaultAppIcon.classicRoyal,
-      );
+      // Titan ('aurora_glass') was replaced by the Light variant;
+      // migrate a stored Titan choice to Light on the same alias slot.
+      final appIcon = iconId == 'aurora_glass'
+          ? OpenVaultAppIcon.lightWhite
+          : OpenVaultAppIcon.values.firstWhere(
+              (v) => v.id == iconId,
+              orElse: () => OpenVaultAppIcon.classicRoyal,
+            );
       final loadedUrl = prefs.getString('ov_server_url') ?? state.serverUrl;
       final loadedEmail = (prefs.getString('ov_email') ?? state.email).trim();
       final rawAuth = prefs.getBool('ov_authenticated') ?? false;

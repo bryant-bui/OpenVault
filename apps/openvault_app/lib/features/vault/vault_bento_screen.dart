@@ -1542,14 +1542,14 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
           child: Row(
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: bg,
                   borderRadius: BorderRadius.circular(OvRadius.lg),
                 ),
                 alignment: Alignment.center,
-                child: OvIcon(icon, size: 18, color: fg),
+                child: OvIcon(icon, size: 20, color: fg),
               ),
               const SizedBox(width: OvSpacing.gutterMd),
               Expanded(
@@ -3673,201 +3673,193 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                       _VaultGroupedCard(
                         children: [
                           for (final item in sortedTrash)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: OvSpacing.gutterLg,
-                                vertical: OvSpacing.gutterMd,
+                            Dismissible(
+                              key: ValueKey('trash-${item.id}'),
+                              dismissThresholds: const {
+                                DismissDirection.startToEnd: 0.35,
+                                DismissDirection.endToStart: 0.35,
+                              },
+                              movementDuration: const Duration(
+                                milliseconds: 220,
                               ),
-                              child: Row(
-                                children: [
-                                  Container(
-                                    width: 40,
-                                    height: 40,
-                                    decoration: BoxDecoration(
-                                      color: ov.errorContainer.withValues(
-                                        alpha: 0.60,
-                                      ),
-                                      borderRadius: BorderRadius.circular(
-                                        OvRadius.lg,
+                              background: Container(
+                                color: const Color(0xFF1B8A4B),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterLg,
+                                ),
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const OvIcon(
+                                      Symbols.restore,
+                                      size: 22,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      context.l10n.vaultRestore,
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color: Colors.white,
                                       ),
                                     ),
-                                    alignment: Alignment.center,
-                                    child: OvIcon(
-                                      item.kind.icon,
-                                      size: 20,
-                                      color: ov.error,
+                                  ],
+                                ),
+                              ),
+                              secondaryBackground: Container(
+                                color: ov.error,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterLg,
+                                ),
+                                alignment: Alignment.centerRight,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      context.l10n.vaultDeleteForeverConfirm,
+                                      style: textTheme.titleSmall?.copyWith(
+                                        color: Colors.white,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterMd),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                    const SizedBox(width: 8),
+                                    const OvIcon(
+                                      Symbols.delete_forever,
+                                      size: 22,
+                                      color: Colors.white,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              confirmDismiss: (direction) async {
+                                final notifier = ref.read(
+                                  vaultStateProvider.notifier,
+                                );
+                                if (direction == DismissDirection.startToEnd) {
+                                  final ok = await notifier.syncRestore(
+                                    item.id,
+                                  );
+                                  if (!context.mounted) return false;
+                                  ScaffoldMessenger.of(context)
+                                    ..clearSnackBars()
+                                    ..showSnackBar(
+                                      ok
+                                          ? SnackBar(
+                                              content: Text(
+                                                context.l10n.vaultRestore,
+                                              ),
+                                              action: SnackBarAction(
+                                                label: context.l10n.itemUndo,
+                                                onPressed: () => notifier
+                                                    .syncSoftDelete(item.id),
+                                              ),
+                                            )
+                                          : SnackBar(
+                                              content: Text(
+                                                ref
+                                                    .read(vaultStateProvider)
+                                                    .syncStatus,
+                                              ),
+                                            ),
+                                    );
+                                  return false;
+                                }
+                                final ok = await _confirmPermanentDelete(
+                                  context,
+                                  title:
+                                      context.l10n.vaultDeleteItemPermanently,
+                                  message: context.l10n
+                                      .vaultWillBePermanentlyDeletedAnd(
+                                        item.name,
+                                      ),
+                                  confirmLabel:
+                                      context.l10n.vaultDeleteForeverConfirm,
+                                );
+                                if (!ok || !context.mounted) return false;
+                                final purged = await notifier.syncPurge(
+                                  item.id,
+                                );
+                                if (!purged && context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ref.read(vaultStateProvider).syncStatus,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                return false;
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: OvSpacing.gutterLg,
+                                  vertical: OvSpacing.gutterMd,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      item.name,
+                                      maxLines: 2,
+                                      softWrap: true,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: textTheme.titleMedium?.copyWith(
+                                        color: ov.onSurface,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Row(
                                       children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                item.name,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: textTheme.titleMedium
-                                                    ?.copyWith(
-                                                      color: ov.onSurface,
-                                                    ),
-                                              ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color:
+                                                (_daysRemaining(item) ?? 99) <=
+                                                    7
+                                                ? ov.errorContainer.withValues(
+                                                    alpha: 0.75,
+                                                  )
+                                                : ov.surfaceContainerLow,
+                                            borderRadius: BorderRadius.circular(
+                                              4,
                                             ),
-                                            const SizedBox(width: 6),
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 6,
-                                                    vertical: 2,
+                                          ),
+                                          child: Text(
+                                            _daysRemaining(item) == null
+                                                ? context.l10n.vaultDeleted
+                                                : context.l10n.vaultDaysDLeft(
+                                                    _daysRemaining(item)!,
                                                   ),
-                                              decoration: BoxDecoration(
-                                                color:
-                                                    (_daysRemaining(item) ??
-                                                            99) <=
-                                                        7
-                                                    ? ov.errorContainer
-                                                          .withValues(
-                                                            alpha: 0.75,
-                                                          )
-                                                    : ov.surfaceContainerLow,
-                                                borderRadius:
-                                                    BorderRadius.circular(4),
-                                              ),
-                                              child: Text(
-                                                _daysRemaining(item) == null
-                                                    ? (context
-                                                          .l10n
-                                                          .vaultDeleted)
-                                                    : (context.l10n
-                                                          .vaultDaysDLeft(
-                                                            _daysRemaining(
-                                                              item,
-                                                            )!,
-                                                          )),
-                                                style: textTheme.labelSmall
-                                                    ?.copyWith(
-                                                      fontSize: 10,
-                                                      color:
-                                                          (_daysRemaining(
-                                                                    item,
-                                                                  ) ??
-                                                                  99) <=
-                                                              7
-                                                          ? ov.error
-                                                          : ov.onSurfaceVariant,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
+                                            style: textTheme.labelSmall
+                                                ?.copyWith(
+                                                  fontSize: 10,
+                                                  color:
+                                                      (_daysRemaining(item) ??
+                                                              99) <=
+                                                          7
+                                                      ? ov.error
+                                                      : ov.onSurfaceVariant,
+                                                ),
+                                          ),
                                         ),
-                                        Text(
-                                          '${item.kind.labelL10n(context.l10n)} · ${item.subtitleL10n(context.l10n)}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: textTheme.bodySmall?.copyWith(
-                                            color: ov.onSurfaceVariant,
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            '${item.kind.labelL10n(context.l10n)} · ${item.subtitleL10n(context.l10n)}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: ov.onSurfaceVariant,
+                                                ),
                                           ),
                                         ),
                                       ],
                                     ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  InkWell(
-                                    onTap: () async {
-                                      final ok = await ref
-                                          .read(vaultStateProvider.notifier)
-                                          .syncRestore(item.id);
-                                      if (!ok && context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  ref
-                                                      .read(vaultStateProvider)
-                                                      .syncStatus,
-                                                ),
-                                              ),
-                                            );
-                                      }
-                                    },
-                                    borderRadius: BorderRadius.circular(
-                                      OvRadius.full,
-                                    ),
-                                    child: Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: ov.secondaryContainer.withValues(
-                                          alpha: 0.75,
-                                        ),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: OvIcon(
-                                        Symbols.restore,
-                                        size: 18,
-                                        color: ov.onSecondaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: OvSpacing.gutterXs),
-                                  InkWell(
-                                    onTap: () async {
-                                      final ok = await _confirmPermanentDelete(
-                                        context,
-                                        title: context
-                                            .l10n
-                                            .vaultDeleteItemPermanently,
-                                        message: context.l10n
-                                            .vaultWillBePermanentlyDeletedAnd(
-                                              item.name,
-                                            ),
-                                        confirmLabel: context
-                                            .l10n
-                                            .vaultDeleteForeverConfirm,
-                                      );
-                                      if (!ok || !context.mounted) return;
-                                      final purged = await ref
-                                          .read(vaultStateProvider.notifier)
-                                          .syncPurge(item.id);
-                                      if (!purged && context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
-                                              SnackBar(
-                                                content: Text(
-                                                  ref
-                                                      .read(vaultStateProvider)
-                                                      .syncStatus,
-                                                ),
-                                              ),
-                                            );
-                                      }
-                                    },
-                                    borderRadius: BorderRadius.circular(
-                                      OvRadius.full,
-                                    ),
-                                    child: Container(
-                                      width: 36,
-                                      height: 36,
-                                      decoration: BoxDecoration(
-                                        color: ov.errorContainer.withValues(
-                                          alpha: 0.65,
-                                        ),
-                                        shape: BoxShape.circle,
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: OvIcon(
-                                        Symbols.delete_forever,
-                                        size: 18,
-                                        color: ov.error,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                         ],

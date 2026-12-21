@@ -870,7 +870,7 @@ open class MainActivity : FlutterFragmentActivity() {
     private fun switchLauncherAlias(iconId: String): Boolean {
         val targetAlias = when (iconId) {
             "stealth_mono" -> ".LauncherStealthMono"
-            "aurora_glass" -> ".LauncherAuroraGlass"
+            "light_white", "aurora_glass" -> ".LauncherAuroraGlass"
             else -> ".LauncherClassicRoyal"
         }
         return try {

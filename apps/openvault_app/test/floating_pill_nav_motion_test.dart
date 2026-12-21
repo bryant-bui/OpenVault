@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:openvault_app/core/widgets/ov_icon.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openvault_app/core/theme/ov_theme.dart';
@@ -155,60 +156,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('mid-screen horizontal swipe switches tabs and ignores edge Back', (
-    tester,
-  ) async {
-    OpenVaultFloatingPillNavBar.resetMotionHandoffForTest();
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(OpenVaultFloatingPillNavBar.resetMotionHandoffForTest);
+  testWidgets(
+    'mid-screen horizontal swipe switches tabs and ignores edge Back',
+    (tester) async {
+      OpenVaultFloatingPillNavBar.resetMotionHandoffForTest();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(OpenVaultFloatingPillNavBar.resetMotionHandoffForTest);
 
-    var current = MainTab.home;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: OpenVaultTheme.light(),
-        locale: const Locale('en'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        home: StatefulBuilder(
-          builder: (context, setState) => AdaptiveScaffold(
-            selectedTab: current,
-            onSelectTab: (next) => setState(() => current = next),
-            onNewItem: () {},
-            backgroundEnabled: false,
-            body: const SizedBox.expand(),
+      var current = MainTab.home;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: OpenVaultTheme.light(),
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: StatefulBuilder(
+            builder: (context, setState) => AdaptiveScaffold(
+              selectedTab: current,
+              onSelectTab: (next) => setState(() => current = next),
+              onNewItem: () {},
+              backgroundEnabled: false,
+              body: const SizedBox.expand(),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    // Edge drag (x=12 < 36dp) must NOT switch tabs (Android edge Back guard).
-    await tester.dragFrom(const Offset(12, 400), const Offset(220, 0));
-    await tester.pumpAndSettle();
-    expect(current, MainTab.home);
+      // Edge drag (x=12 < 36dp) must NOT switch tabs (Android edge Back guard).
+      await tester.dragFrom(const Offset(12, 400), const Offset(220, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.home);
 
-    // Mid-screen swipe left: Home -> Vault+ -> Items.
-    await tester.dragFrom(const Offset(260, 400), const Offset(-160, 0));
-    await tester.pumpAndSettle();
-    expect(current, MainTab.vaultPlus);
+      // Mid-screen swipe left: Home -> Vault+ -> Items.
+      await tester.dragFrom(const Offset(260, 400), const Offset(-160, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.vaultPlus);
 
-    await tester.dragFrom(const Offset(260, 400), const Offset(-160, 0));
-    await tester.pumpAndSettle();
-    expect(current, MainTab.items);
+      await tester.dragFrom(const Offset(260, 400), const Offset(-160, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.items);
 
-    // Mid-screen swipe right reverses: Items -> Vault+ -> Home.
-    await tester.dragFrom(const Offset(130, 400), const Offset(160, 0));
-    await tester.pumpAndSettle();
-    expect(current, MainTab.vaultPlus);
+      // Mid-screen swipe right reverses: Items -> Vault+ -> Home.
+      await tester.dragFrom(const Offset(130, 400), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.vaultPlus);
 
-    await tester.dragFrom(const Offset(130, 400), const Offset(160, 0));
-    await tester.pumpAndSettle();
-    expect(current, MainTab.home);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.dragFrom(const Offset(130, 400), const Offset(160, 0));
+      await tester.pumpAndSettle();
+      expect(current, MainTab.home);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'mid-screen swipe slides live pages, preserves tab state, cancels short drag, and keeps bold +',
@@ -282,7 +284,9 @@ void main() {
       await tester.pump();
 
       final homeRect = tester.getRect(find.byKey(const ValueKey('page-home')));
-      final vaultRect = tester.getRect(find.byKey(const ValueKey('page-vault')));
+      final vaultRect = tester.getRect(
+        find.byKey(const ValueKey('page-vault')),
+      );
       expect(homeRect.left, lessThan(0));
       expect(vaultRect.left, greaterThan(0));
       expect(vaultRect.left, lessThan(390));
@@ -382,15 +386,13 @@ void main() {
 
       // Verify exact system accentSurface token values for both modes.
       expect(
-        OpenVaultThemeTokens.light(
-          accent: OpenVaultAccentPreset.royalBlue,
-        ).accentSurface,
+        OpenVaultThemeTokens.light(accent: OpenVaultAccentPreset.royalBlue)
+            .accentSurface,
         const Color(0xFF003BC3),
       );
       expect(
-        OpenVaultThemeTokens.dark(
-          accent: OpenVaultAccentPreset.royalBlue,
-        ).accentSurface,
+        OpenVaultThemeTokens.dark(accent: OpenVaultAccentPreset.royalBlue)
+            .accentSurface,
         const Color(0xFF2454E8),
       );
 
@@ -405,9 +407,8 @@ void main() {
         ),
         (
           OpenVaultTheme.light(accent: OpenVaultAccentPreset.emerald),
-          OpenVaultThemeTokens.light(
-            accent: OpenVaultAccentPreset.emerald,
-          ).accentSurface,
+          OpenVaultThemeTokens.light(accent: OpenVaultAccentPreset.emerald)
+              .accentSurface,
         ),
         (
           OpenVaultTheme.dark(accent: OpenVaultAccentPreset.amber),
@@ -439,8 +440,14 @@ void main() {
         final homeLabel = tester.widget<Text>(find.text('Home'));
         expect(homeLabel.style?.color, expectedColor);
 
-        final homeIcon = tester.widget<Icon>(find.byIcon(MainTab.home.icon));
+        final homeIcon = tester.widget<OvIcon>(
+          find.byWidgetPredicate(
+            (w) => w is OvIcon && w.icon == MainTab.home.icon,
+          ),
+        );
         expect(homeIcon.color, expectedColor);
+        // Twotone in both states: selection never solid-fills Home.
+        expect(homeIcon.fill, 0);
 
         final addIcon = tester.widget<Icon>(
           find.descendant(

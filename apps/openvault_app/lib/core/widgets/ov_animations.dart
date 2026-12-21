@@ -775,9 +775,9 @@ class OvSheetOptionRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: textTheme.bodyLarge?.copyWith(
                           color: foreground,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w500,
+                          // Regular for every row; selection is
+                          // shown only by the tick indicator.
+                          fontWeight: FontWeight.w400,
                         ),
                       ),
                       if (subtitle != null && subtitle!.isNotEmpty)

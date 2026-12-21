@@ -21,7 +21,7 @@ import '../../core/widgets/ov_icon.dart';
 // Screen 3 — Security (`Cài Đặt · Bảo Mật`, Stitch 005)
 // ---------------------------------------------------------------------------
 
-/// Row icon: 36px neutral grey circle, white glyph (Bùi
+/// Row icon: 40px accent-tint rounded chip, accent glyph (Bùi
 /// 2026-12-21). Only error-semantic rows keep their colour.
 class _BIconBadge extends StatelessWidget {
   const _BIconBadge({required this.icon, required this.color});
@@ -34,11 +34,11 @@ class _BIconBadge extends StatelessWidget {
     final ov = context.ov;
     final semantic = color == ov.error;
     return Container(
-      width: 36,
-      height: 36,
+      width: 40,
+      height: 40,
       decoration: BoxDecoration(
         color: semantic ? color.withValues(alpha: 0.15) : ov.iconChipBg,
-        shape: BoxShape.circle,
+        borderRadius: BorderRadius.circular(OvRadius.lg),
       ),
       alignment: Alignment.center,
       child: OvIcon(icon, size: 20, color: semantic ? color : ov.iconChipFg),
@@ -580,11 +580,11 @@ class SettingsPrivacyScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                width: 36,
-                height: 36,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
                   color: ov.iconChipBg,
-                  shape: BoxShape.circle,
+                  borderRadius: BorderRadius.circular(OvRadius.lg),
                 ),
                 alignment: Alignment.center,
                 child: OvIcon(Symbols.shield, size: 20, color: ov.iconChipFg),
@@ -627,8 +627,8 @@ class SettingsGeneralScreen extends ConsumerWidget {
 
     String appIconLabel(OpenVaultAppIcon ic) => switch (ic) {
       OpenVaultAppIcon.classicRoyal => l10n.settingsDefault,
-      OpenVaultAppIcon.stealthMonochrome => l10n.settingsMinimal,
-      OpenVaultAppIcon.auroraGlass => 'Titan',
+      OpenVaultAppIcon.stealthMonochrome => l10n.settingsDark,
+      OpenVaultAppIcon.lightWhite => l10n.settingsLight,
     };
 
     return SettingsPageScaffold(
@@ -952,7 +952,7 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                     children: [
                                       // Real 1A artwork per launcher
                                       // alias: Default royal blue,
-                                      // Toi gian slate, Titan silver.
+                                      // Dark slate, Light white/blue.
                                       ClipRRect(
                                         borderRadius: BorderRadius.circular(12),
                                         child: Image.asset(
@@ -960,7 +960,7 @@ class SettingsGeneralScreen extends ConsumerWidget {
                                             OpenVaultAppIcon
                                                 .stealthMonochrome =>
                                               'assets/images/openvault_logo_stealth.png',
-                                            OpenVaultAppIcon.auroraGlass => 'assets/images/openvault_logo_titan.png',
+                                            OpenVaultAppIcon.lightWhite => 'assets/images/openvault_logo_light.png',
                                             OpenVaultAppIcon.classicRoyal => 'assets/images/openvault_logo.png',
                                           },
                                           width: 44,
@@ -1027,7 +1027,8 @@ class SettingsGeneralScreen extends ConsumerWidget {
   }
 }
 
-/// Stitch background-theme radio row: 56x36 dot preview, title/subtitle,
+/// Background-theme radio row: 40x36 dot preview in the same
+/// left column as the 40px icon badge above, so text aligns, title/subtitle,
 /// 20px check circle; no tint/halo around the row (Bui 2026-12-20),
 class _BgChoiceRow extends StatelessWidget {
   const _BgChoiceRow({
@@ -1059,10 +1060,7 @@ class _BgChoiceRow extends StatelessWidget {
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
           child: Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: OvSpacing.gutterXs,
-              vertical: OvSpacing.gutterSm,
-            ),
+            padding: const EdgeInsets.symmetric(vertical: OvSpacing.gutterSm),
             decoration: BoxDecoration(
               color: Colors.transparent,
               borderRadius: BorderRadius.circular(OvRadius.md),
@@ -1070,7 +1068,7 @@ class _BgChoiceRow extends StatelessWidget {
             child: Row(
               children: [
                 SizedBox(
-                  width: 56,
+                  width: 40,
                   height: 36,
                   child: CustomPaint(
                     painter: _BgPreviewPainter(

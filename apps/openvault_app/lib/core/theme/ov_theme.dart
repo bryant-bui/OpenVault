@@ -255,17 +255,15 @@ extension OvAccentSurfaceTokens on OpenVaultThemeTokens {
         ];
 }
 
-/// Decorative icon chips (settings/category/type/folder rows) are
-/// neutral grey: white glyph in Dark Mode, near-black glyph on a
-/// pale grey chip in Light Mode (Bùi
-/// 2026-12-21: multicolour chips were visually noisy). Real
-/// favicons, user label colours, card colours, semantic state
-/// colours and selected accent states keep their own colour.
+/// Decorative icon chips (settings/category/type/folder rows) match
+/// the Kho "Tất cả loại mục" reference (Bùi 2026-12-21): pale accent
+/// tint chip with an accent Twotone glyph, following the chosen accent
+/// preset in both modes. Real favicons, user label colours, card
+/// colours and semantic state colours keep their own colour.
 extension OvIconChipTokens on OpenVaultThemeTokens {
-  Color get iconChipBg =>
-      isDark ? const Color(0xFF2A2E35) : const Color(0xFFF0F1F2);
+  Color get iconChipBg => accentSoft;
 
-  Color get iconChipFg => isDark ? Colors.white : const Color(0xFF16181D);
+  Color get iconChipFg => primary;
 }
 
 /// Card faces keep their own solid colour in Dark Mode. Pale tints
@@ -501,9 +499,13 @@ abstract final class OpenVaultTheme {
       // stroke, large corner radius (Rounded symbol font), duotone
       // solid accent inside via OvIcon. Light near-black/navy,
       // Dark white (iconChipFg); selected states use accent colour.
-      iconTheme: IconThemeData(color: tokens.iconChipFg, fill: 0, weight: 450),
+      iconTheme: IconThemeData(
+        color: tokens.isDark ? Colors.white : const Color(0xFF16181D),
+        fill: 0,
+        weight: 450,
+      ),
       primaryIconTheme: IconThemeData(
-        color: tokens.iconChipFg,
+        color: tokens.isDark ? Colors.white : const Color(0xFF16181D),
         fill: 0,
         weight: 450,
       ),

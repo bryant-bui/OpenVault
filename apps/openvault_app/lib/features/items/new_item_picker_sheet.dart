@@ -12,7 +12,7 @@ import '../../l10n/l10n_ext.dart';
 import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_icon.dart';
 
-/// Category/type icon chips: neutral grey with a white glyph for
+/// Category/type icon chips: pale accent tint with accent glyph for
 /// every kind (Bùi 2026-12-21), no per-kind hue.
 ({Color bg, Color fg}) ovKindPalette(
   VaultItemKind kind,

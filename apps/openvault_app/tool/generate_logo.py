@@ -4,7 +4,7 @@
 1A: royal-blue (#003BC3) rounded square, white split-O (two thick C arcs
 separated by a vertical slit) and a small white centre dot.
 Variants keep the same mark: Default (blue/white), Toi gian / stealth
-(slate/white), Titan (silver/blue).
+(dark/white), Light (white/blue).
 
 Usage: python generate_logo.py [repo_root]   (default: two levels up)
 Requires Pillow.
@@ -15,12 +15,12 @@ from PIL import Image, ImageDraw
 
 BLUE = (0, 59, 195)        # #003BC3
 WHITE = (255, 255, 255)
-STEALTH = (51, 65, 85)     # #334155 slate
-TITAN = (185, 196, 214)    # #B9C4D6 silver
+STEALTH = (20, 24, 31)     # #14181F dark
+LIGHT = (255, 255, 255)    # white tile
 VARIANTS = {  # name -> (tile, mark)
     "default": (BLUE, WHITE),
     "stealth": (STEALTH, WHITE),
-    "titan": (TITAN, BLUE),
+    "light": (LIGHT, BLUE),
 }
 # Mark proportions, relative to outer radius R (adaptive-icon units:
 # R=26, inner r=15, half-slit=3, dot r=4.5 on a 108 canvas).
@@ -114,17 +114,17 @@ def main():
     save(tile(1024, *VARIANTS["default"]), app/"assets/images/openvault_logo.png")
     save(tile(512, *VARIANTS["stealth"]),
          app/"assets/images/openvault_logo_stealth.png")
-    save(tile(512, *VARIANTS["titan"]),
-         app/"assets/images/openvault_logo_titan.png")
+    save(tile(512, *VARIANTS["light"]),
+         app/"assets/images/openvault_logo_light.png")
 
     # --- Android adaptive icon: solid background + mark foreground ---
     # Mark R=26/108 keeps it inside the 66dp safe zone.
     fg = {"default": "ic_launcher_foreground",
           "stealth": "ic_launcher_foreground_stealth",
-          "titan": "ic_launcher_foreground_aurora"}
+          "light": "ic_launcher_foreground_aurora"}
     bg = {"default": "ic_launcher_background",
           "stealth": "ic_launcher_background_stealth",
-          "titan": "ic_launcher_background_aurora"}
+          "light": "ic_launcher_background_aurora"}
     paths = arc_paths(54, 26)
     for name, (tile_rgb, mark_rgb) in VARIANTS.items():
         (res/"drawable"/f"{bg[name]}.xml").write_text(android_vector(
@@ -139,7 +139,7 @@ def main():
         [(p, (0, 0, 0)) for p in paths],
         comment="Logo 1A monochrome layer for themed icons."))
     for name in VARIANTS:
-        suffix = {"default": "", "stealth": "_stealth", "titan": "_aurora"}[name]
+        suffix = {"default": "", "stealth": "_stealth", "light": "_aurora"}[name]
         for rnd in ("", "_round"):
             xml = ('<?xml version="1.0" encoding="utf-8"?>\n'
                    '<adaptive-icon xmlns:android='
@@ -169,7 +169,7 @@ def main():
     for dpi, size in [("mdpi",48),("hdpi",72),("xhdpi",96),
                       ("xxhdpi",144),("xxxhdpi",192)]:
         for name, suffix in [("default",""),("stealth","_stealth"),
-                             ("titan","_aurora")]:
+                             ("light","_aurora")]:
             save(tile(size, *VARIANTS[name]),
                  res/f"mipmap-{dpi}/ic_launcher{suffix}.png")
 

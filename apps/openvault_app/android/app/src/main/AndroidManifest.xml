@@ -100,7 +100,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_aurora"
             android:roundIcon="@mipmap/ic_launcher_aurora_round"
-            android:label="OpenVault+"
+            android:label="OpenVault"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

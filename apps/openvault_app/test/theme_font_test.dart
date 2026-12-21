@@ -78,31 +78,19 @@ void main() {
     expect(prefs.getString('ov_theme_mode'), 'dark');
   });
 
-  test('decorative icon chips are neutral grey in both modes', () {
+  test('decorative icon chips match accent tint reference', () {
     for (final preset in OpenVaultAccentPreset.values) {
       final light = OpenVaultThemeTokens.light(accent: preset);
       final dark = OpenVaultThemeTokens.dark(accent: preset);
-
-      // Light: pale grey chip with a near-black glyph, still clearly
-      // distinct from the white cards it sits on.
-      expect(light.iconChipFg, const Color(0xFF16181D));
-      expect(light.iconChipBg.computeLuminance(), greaterThan(0.82));
-      expect(light.iconChipBg.computeLuminance(), lessThan(0.92));
-
-      // Dark: mid grey chip with a white glyph.
-      expect(dark.iconChipFg, Colors.white);
-      expect(dark.iconChipBg.computeLuminance(), lessThan(0.06));
-
-      for (final tokens in [light, dark]) {
-        expect(
-          HSLColor.fromColor(tokens.iconChipBg).saturation,
-          lessThan(0.15),
-        );
-      }
+      // Same treatment as Kho "Tất cả loại mục": accentSoft + primary.
+      expect(light.iconChipBg, light.accentSoft);
+      expect(light.iconChipFg, light.primary);
+      expect(dark.iconChipBg, dark.accentSoft);
+      expect(dark.iconChipFg, dark.primary);
     }
   });
 
-  testWidgets('urgent avatar tile is faint grey with readable letter', (
+  testWidgets('urgent avatar tile uses chip tint with readable letter', (
     tester,
   ) async {
     for (final dark in [false, true]) {
@@ -131,7 +119,6 @@ void main() {
         ),
       );
       expect((tile.decoration! as BoxDecoration).color, tokens.iconChipBg);
-      expect(HSLColor.fromColor(tokens.iconChipBg).saturation, lessThan(0.15));
       expect(
         tester.widget<Text>(find.text('A')).style?.color,
         tokens.iconChipFg,

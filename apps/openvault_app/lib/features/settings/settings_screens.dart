@@ -421,7 +421,7 @@ class SettingsNavRow extends StatelessWidget {
     this.badgePill = true,
     this.chevronIcon = Symbols.chevron_right,
     this.bareIcon = false,
-    this.chipSize = 36,
+    this.chipSize = 40,
     this.showChevron = true,
     this.onTap,
   });
@@ -481,12 +481,12 @@ class SettingsNavRow extends StatelessWidget {
                       color: iconColor == ov.error
                           ? (iconBg ?? ov.errorContainer)
                           : ov.iconChipBg,
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(OvRadius.lg),
                     ),
                     alignment: Alignment.center,
                     child: OvIcon(
                       icon,
-                      size: 19,
+                      size: 20,
                       color: iconColor == ov.error ? ov.error : ov.iconChipFg,
                     ),
                   ),
@@ -572,7 +572,7 @@ class SettingsSwitchRow extends StatelessWidget {
     required this.onChanged,
     this.iconBg,
     this.iconColor,
-    this.chipSize = 36,
+    this.chipSize = 40,
   });
 
   final IconData icon;
@@ -610,12 +610,12 @@ class SettingsSwitchRow extends StatelessWidget {
                     color: iconColor == ov.error
                         ? (iconBg ?? ov.errorContainer)
                         : ov.iconChipBg,
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(OvRadius.lg),
                   ),
                   alignment: Alignment.center,
                   child: OvIcon(
                     icon,
-                    size: 19,
+                    size: 20,
                     color: iconColor == ov.error ? ov.error : ov.iconChipFg,
                   ),
                 ),
@@ -713,14 +713,14 @@ class _SettingsExpandablePickerState<T>
               child: Row(
                 children: [
                   Container(
-                    width: 36,
-                    height: 36,
+                    width: 40,
+                    height: 40,
                     decoration: BoxDecoration(
                       color: ov.iconChipBg,
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(OvRadius.lg),
                     ),
                     alignment: Alignment.center,
-                    child: OvIcon(widget.icon, size: 19, color: ov.iconChipFg),
+                    child: OvIcon(widget.icon, size: 20, color: ov.iconChipFg),
                   ),
                   const SizedBox(width: OvSpacing.gutterMd),
                   Expanded(

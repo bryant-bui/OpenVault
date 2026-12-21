@@ -74,7 +74,7 @@ flutter:
   assets:
     - assets/images/openvault_logo.png
     - assets/images/openvault_logo_stealth.png
-    - assets/images/openvault_logo_titan.png
+    - assets/images/openvault_logo_light.png
     - assets/icons/twotone/
   shaders:
     - shaders/liquid_glass_nav.frag
