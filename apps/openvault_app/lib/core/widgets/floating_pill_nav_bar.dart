@@ -523,12 +523,20 @@ class _OpenVaultFloatingPillNavBarState
         final dx = slotLeft + (slotW - iconW) * 0.5;
         final dy = padV + (innerH - iconH) * 0.5;
         if (isVaultPlus) {
+          // Pale arcs read smaller than Home/Kho full-strength outlines;
+          // paint Vault+ 12% larger (layout slot unchanged).
+          const vaultScale = 1.12;
           paintBrandMark(
             canvas,
-            Rect.fromLTWH(dx, dy, iconW, iconH),
+            Rect.fromCenter(
+              center: Offset(dx + iconW / 2, dy + iconH / 2),
+              width: iconW * vaultScale,
+              height: iconH * vaultScale,
+            ),
             channelColor,
             ticks: true,
             outline: true,
+            strokeScale: 1 / vaultScale,
           );
         } else {
           _paintNavTwotoneGlyph(
@@ -569,11 +577,17 @@ class _OpenVaultFloatingPillNavBarState
       if (fitScale < 1.0) canvas.scale(fitScale, fitScale);
       canvas.translate(-contentW * 0.5, -contentH * 0.5);
       if (isVaultPlus) {
+        const vaultScale = 1.12;
         paintBrandMark(
           canvas,
-          Rect.fromLTWH(0, (contentH - iconH) * 0.5, iconW, iconH),
+          Rect.fromCenter(
+            center: Offset(iconW / 2, contentH / 2),
+            width: iconW * vaultScale,
+            height: iconH * vaultScale,
+          ),
           channelColor,
           ticks: true,
+          strokeScale: 1 / vaultScale,
         );
       } else {
         _paintNavTwotoneGlyph(
@@ -1312,17 +1326,23 @@ class _OpenVaultFloatingPillNavBarState
                 builder: (context, iconT) => Transform.scale(
                   scale: 0.94 + 0.14 * iconT,
                   child: tab == MainTab.vaultPlus
-                      ? VaultPlusIcon(
-                          outline: !active,
-                          size:
-                              20.0 +
-                              ((isNarrow ? 24.0 : 30.0) - 20.0) *
-                                  iconT.clamp(0.0, 1.0),
-                          color: Color.lerp(
-                            inactiveFg,
-                            accentFg,
-                            iconT.clamp(0.0, 1.0),
-                          )!,
+                      ? Transform.scale(
+                          // Match Home/Kho optical footprint; pale arcs
+                          // otherwise read smaller. Layout unchanged.
+                          scale: 1.12,
+                          child: VaultPlusIcon(
+                            outline: !active,
+                            strokeScale: 1 / 1.12,
+                            size:
+                                20.0 +
+                                ((isNarrow ? 24.0 : 30.0) - 20.0) *
+                                    iconT.clamp(0.0, 1.0),
+                            color: Color.lerp(
+                              inactiveFg,
+                              accentFg,
+                              iconT.clamp(0.0, 1.0),
+                            )!,
+                          ),
                         )
                       : OvIcon(
                           tab.icon,

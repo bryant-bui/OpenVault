@@ -14,6 +14,7 @@ class VaultPlusIcon extends StatelessWidget {
     required this.size,
     required this.color,
     this.outline = false,
+    this.strokeScale = 1.0,
   });
 
   final double size;
@@ -25,13 +26,22 @@ class VaultPlusIcon extends StatelessWidget {
   /// Selected/hero surfaces keep the solid mark.
   final bool outline;
 
+  /// Keeps outline stroke at nominal weight when painted larger
+  /// for optical sizing (nav Vault+).
+  final double strokeScale;
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       width: size,
       height: size,
       child: CustomPaint(
-        painter: _BrandMarkPainter(color, ticks: true, outline: outline),
+        painter: _BrandMarkPainter(
+          color,
+          ticks: true,
+          outline: outline,
+          strokeScale: strokeScale,
+        ),
       ),
     );
   }
@@ -59,11 +69,13 @@ class _BrandMarkPainter extends CustomPainter {
     this.color, {
     required this.ticks,
     this.outline = false,
+    this.strokeScale = 1.0,
   });
 
   final Color color;
   final bool ticks;
   final bool outline;
+  final double strokeScale;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -73,12 +85,16 @@ class _BrandMarkPainter extends CustomPainter {
       color,
       ticks: ticks,
       outline: outline,
+      strokeScale: strokeScale,
     );
   }
 
   @override
   bool shouldRepaint(covariant _BrandMarkPainter old) =>
-      old.color != color || old.ticks != ticks || old.outline != outline;
+      old.color != color ||
+      old.ticks != ticks ||
+      old.outline != outline ||
+      old.strokeScale != strokeScale;
 }
 
 /// Paints the split-O mark into [rect]. Shared by the widgets above
@@ -89,6 +105,7 @@ void paintBrandMark(
   Color color, {
   required bool ticks,
   bool outline = false,
+  double strokeScale = 1.0,
 }) {
   final c = rect.center;
   final rOut = rect.shortestSide * 0.46;
@@ -127,7 +144,7 @@ void paintBrandMark(
   } else {
     // Twotone outline: 1.5-on-24-grid stroke at the same 0.16 pale
     // alpha as the Home/Kho secondary fill; centre dial stays full.
-    final strokeW = rect.shortestSide * 1.5 / 24;
+    final strokeW = rect.shortestSide * strokeScale * 1.5 / 24;
     final faint = Paint()..color = color.withValues(alpha: 0.16);
     final stroke = Paint()
       ..color = color.withValues(alpha: 0.16)
@@ -145,7 +162,9 @@ void paintBrandMark(
     final tickPaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = outline ? rect.shortestSide * 1.5 / 24 : rOut * 0.075
+      ..strokeWidth = outline
+          ? rect.shortestSide * strokeScale * 1.5 / 24
+          : rOut * 0.075
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 8; i++) {
       final a = (22.5 + i * 45) * math.pi / 180;
@@ -165,7 +184,7 @@ void paintBrandMark(
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = rect.shortestSide * 1.5 / 24,
+        ..strokeWidth = rect.shortestSide * strokeScale * 1.5 / 24,
     );
   } else {
     canvas.drawCircle(c, rOut * (ticks ? 0.125 : 4.5 / 26), paint);
