@@ -505,7 +505,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     }
     if (!recoverMasterPw) {
       setRecoverErr(
-        s.isVi ? "Vui lòng nhập Master Password để xác thực." : "Enter your Master Password to confirm.",
+        s.isVi ? "Vui lòng nhập mật khẩu chính để xác thực." : "Enter your master password to confirm.",
       );
       return;
     }
@@ -605,7 +605,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       const sha256 = await sha256HexBytes(rawBytes);
       const thumbPlain = await generateImageThumbnail(pendingFile);
 
-      setUploadStage(s.isVi ? "Đang khởi tạo bản ghi E2EE..." : "Creating E2EE record...");
+      setUploadStage(s.isVi ? "Đang lưu tài liệu..." : "Saving document...");
       const prep = await sendBg<SafePrepareUploadResult>({
         type: "SAFE_PREPARE_UPLOAD",
         title: uploadTitle.trim() || pendingFile.name,
@@ -667,7 +667,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       return;
     }
     if (!changeMasterPw) {
-      onToast(s.isVi ? "Vui lòng nhập Master Password để xác thực." : "Enter your Master Password to confirm.", "error");
+      onToast(s.isVi ? "Vui lòng nhập mật khẩu chính để xác thực." : "Enter your master password to confirm.", "error");
       return;
     }
     setChangeBusy(true);
@@ -1580,7 +1580,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                     type="password"
                     value={changeMasterPw}
                     onChange={(e) => setChangeMasterPw(e.target.value)}
-                    placeholder={s.isVi ? "Master Password (để xác thực)" : "Master Password (to confirm)"}
+                    placeholder={s.isVi ? "mật khẩu chính (để xác thực)" : "mật khẩu chính (to confirm)"}
                     className="ov-input col-span-3 text-[12px] py-1.5"
                     required
                   />
@@ -2529,7 +2529,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         description={
           deletingItem?.deletedAt
             ? s.isVi
-              ? `"${deletingItem.metadata.title}" sẽ bị xóa vĩnh viễn khỏi Cloudflare R2.`
+              ? `"${deletingItem.metadata.title}" sẽ bị xóa vĩnh viễn khỏi máy chủ.`
               : `"${deletingItem.metadata.title}" will be permanently deleted from R2.`
             : s.isVi
               ? `Chuyển "${deletingItem?.metadata.title ?? ""}" vào Thùng rác Vault+.`
@@ -2569,7 +2569,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 setRecoverMasterPw(e.target.value);
                 setRecoverErr(null);
               }}
-              placeholder={s.isVi ? "Master Password (để xác thực)" : "Master Password (to confirm)"}
+              placeholder={s.isVi ? "mật khẩu chính (để xác thực)" : "mật khẩu chính (to confirm)"}
               className="ov-input text-[12.5px]"
               required
             />
@@ -2635,8 +2635,8 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             <div className="text-[14.5px] font-bold text-[var(--danger)]">{s.vaultPlusWipeCta}</div>
             <p className="text-[12px] text-[var(--text-secondary)] m-0">
               {s.isVi
-                ? "Hành động này sẽ xóa vĩnh viễn toàn bộ tài liệu Vault+ trên Cloudflare R2 & D1. Nhập Master Password để xác nhận."
-                : "This permanently wipes all Vault+ files from Cloudflare R2 & D1. Enter Master Password to confirm."}
+                ? "Hành động này sẽ xóa vĩnh viễn toàn bộ tài liệu Vault+ trên máy chủ. Nhập mật khẩu chính để xác nhận."
+                : "This permanently wipes all Vault+ files from máy chủ. Enter mật khẩu chính to confirm."}
             </p>
             <input
               type="password"

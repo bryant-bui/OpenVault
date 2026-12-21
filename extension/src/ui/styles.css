@@ -920,5 +920,13 @@ dialog.ov-dialog,[popover].ov-popover{border:0;border-radius:16px;box-shadow:0 1
 .ov-master-unlock-bar,.ov-pin-slot{background:var(--surface);border:0;box-shadow:none;}
 .ov-master-unlock-bar:focus-within,.ov-pin-slot[data-active="true"]{box-shadow:0 0 0 2px var(--accent);}
 
-.lucide{stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}
-.ov-icon-btn[data-active="true"] .lucide,.ov-list-row[data-selected="true"] .lucide{stroke-width:1.9;}
+.lucide{stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+.ov-icon-btn[data-active="true"] .lucide,.ov-list-row[data-selected="true"] .lucide{stroke-width:2;}
+
+.ov-icon-chip .lucide{color:var(--icon-chip-fg);}
+
+.ov-rail{width:56px;flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 8px;background:var(--bg);}
+.ov-rail button{width:40px;height:40px;border:0;border-radius:12px;background:transparent;color:var(--icon-chip-fg);display:flex;align-items:center;justify-content:center;cursor:pointer;}
+.ov-rail button:hover{background:var(--surface-subtle);}
+.ov-rail button[data-active="true"]{background:var(--accent-soft);color:var(--accent);}
+@media(max-width:700px){.ov-rail{display:none;}}

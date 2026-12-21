@@ -353,8 +353,8 @@ export function SettingsScreen({
       });
       onToast(
         s.isVi
-          ? `Đã sao lưu ${res.cipherCount} mục lên Cloudflare R2!`
-          : `Backed up ${res.cipherCount} items to Cloudflare R2!`,
+          ? `Đã sao lưu ${res.cipherCount} mục lên máy chủ!`
+          : `Backed up ${res.cipherCount} items to máy chủ!`,
         "success",
       );
       const list = await sendBg<R2BackupItem[]>({ type: "LIST_R2_BACKUPS" });
@@ -404,8 +404,8 @@ export function SettingsScreen({
       URL.revokeObjectURL(url);
       onToast(
         s.isVi
-          ? `Đã tải xuống ${res.filename} (OVBK:v1) — server không đọc được tệp này.`
-          : `Downloaded ${res.filename} (OVBK:v1) — the server cannot read this file.`,
+          ? `Đã tải xuống ${res.filename} (bản sao lưu mã hóa) — server không đọc được tệp này.`
+          : `Downloaded ${res.filename} (bản sao lưu mã hóa) — the server cannot read this file.`,
         "success",
       );
     } catch (err) {
@@ -426,8 +426,8 @@ export function SettingsScreen({
       }>({ type: "UPLOAD_CLIENT_ENCRYPTED_BACKUP" });
       onToast(
         s.isVi
-          ? `Đã tải lên OVBK:v1 (${res.cipherCount} mục) lên Cloudflare R2!`
-          : `Uploaded OVBK:v1 backup (${res.cipherCount} items) to Cloudflare R2!`,
+          ? `Đã tải lên bản sao lưu mã hóa (${res.cipherCount} mục) lên máy chủ!`
+          : `Uploaded bản sao lưu mã hóa backup (${res.cipherCount} items) to máy chủ!`,
         "success",
       );
       const list = await sendBg<R2BackupItem[]>({ type: "LIST_R2_BACKUPS" });
@@ -991,8 +991,8 @@ export function SettingsScreen({
                     <div className="text-[12px] text-[var(--text-muted)] mt-0.5">
                       {pinEnabled
                         ? s.isVi
-                          ? `Đang bật · ${pinMaxAttempts} lần thử tối đa · PBKDF2-600k`
-                          : `Enabled · ${pinMaxAttempts} max attempts · PBKDF2-600k`
+                          ? `Đang bật · ${pinMaxAttempts} lần thử tối đa`
+                          : `Enabled · ${pinMaxAttempts} max attempts`
                         : s.isVi
                           ? "Mở khóa nhanh bằng mã PIN 6 số"
                           : "Fast unlock with a 6-digit PIN"}
@@ -1050,8 +1050,8 @@ export function SettingsScreen({
                     <label className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--text-secondary)] cursor-pointer">
                       <span>
                         {s.isVi
-                          ? "Yêu cầu Master Password khi khởi động lại Chrome"
-                          : "Require Master Password on Chrome restart"}
+                          ? "Yêu cầu mật khẩu chính khi khởi động lại Chrome"
+                          : "Require master password on Chrome restart"}
                       </span>
                       <input
                         type="checkbox"
@@ -1228,7 +1228,7 @@ export function SettingsScreen({
                       ? "Đang Tạo Snapshot R2..."
                       : "Creating R2 Snapshot..."
                     : s.isVi
-                      ? "Sao Lưu Mã Hóa Lên Cloudflare R2"
+                      ? "Sao Lưu Mã Hóa Lên máy chủ"
                       : "Back Up Encrypted Vault to R2"}
                 </span>
               </button>
@@ -1283,7 +1283,7 @@ export function SettingsScreen({
                 {s.backupStandardWarning}
               </p>
 
-              {/* Unified OVBK:v1 client-encrypted binary backup (recommended). */}
+              {/* Unified bản sao lưu mã hóa client-encrypted binary backup (recommended). */}
               <div className="rounded-[10px] border-0 bg-[var(--surface-subtle)] p-2.5 flex flex-col gap-2">
                 <div className="text-[12px] font-bold text-[var(--text-primary)]">
                   {s.backupEncryptedTitle}
@@ -1320,8 +1320,8 @@ export function SettingsScreen({
                   <span>
                     {uploadingOvbk
                       ? s.isVi
-                        ? "Đang Tải OVBK:v1 Lên R2..."
-                        : "Uploading OVBK:v1..."
+                        ? "Đang tải bản sao lưu..."
+                        : "Uploading backup..."
                       : s.backupUploadOvbkBtn}
                   </span>
                 </button>
@@ -1414,8 +1414,8 @@ export function SettingsScreen({
                         ? "• Giao diện Mở Khóa Vault Door đồng bộ trực tiếp với OpenVault Android"
                         : "• Split Vault-Door unlock experience synchronized with OpenVault Android",
                       s.isVi
-                        ? "• Vault+ tích hợp thư mục E2EE, tìm kiếm, sắp xếp, xem Danh sách / Ô xếp và sửa lỗi tải tài liệu"
-                        : "• Vault+ upgraded with E2EE folders, search, 5 sort modes, list/grid views, and instant viewer",
+                        ? "• Vault+ có thư mục, tìm kiếm, sắp xếp và xem tài liệu"
+                        : "• Vault+ folders, search, sorting and document viewing",
                       s.isVi
                         ? "• Mã khôi phục hỗ trợ cặp 6+ số, mã Google 8 số và tự mở rộng trên 10 mã"
                         : "• Recovery codes upgraded to preserve 6+ digit codes/pairs and expand beyond 10 codes",
@@ -1423,8 +1423,8 @@ export function SettingsScreen({
                         ? "• Ổn định quyền Trình Quản Lý Mật Khẩu Mặc Định & chặn popup Passkey gốc của Chrome"
                         : "• Reliable Default Password Manager control with inline conditional Passkey support",
                       s.isVi
-                        ? "• Đồng bộ toàn diện Logo Cobalt Dial, font Inter & JetBrains Mono trên Extension & Android"
-                        : "• Unified Cobalt Dial logo, Inter UI & JetBrains Mono fonts, and color palette",
+                        ? "• Logo OpenVault mới và font Be Vietnam Pro"
+                        : "• New OpenVault logo and Be Vietnam Pro",
                     ],
                   })
                 }
@@ -1435,7 +1435,7 @@ export function SettingsScreen({
                     Version {manifestVersion}
                   </div>
                   <div className="text-[11.5px] text-[var(--text-muted)] mt-0.5">
-                    AES-256-CBC + HMAC · Argon2id · WebAuthn · OVSF
+                    Chỉ bạn mở được kho của mình
                   </div>
                 </div>
                 <span className="text-[13px] font-semibold text-[var(--accent)] underline shrink-0">
@@ -1524,11 +1524,11 @@ export function SettingsScreen({
                     type="button"
                     onClick={() =>
                       setAboutModal({
-                        title: s.isVi ? "Bảo Mật Zero-Knowledge" : "Zero-Knowledge Privacy",
+                        title: s.isVi ? "Riêng tư & an toàn" : "Privacy & security",
                         lines: [
                           s.isVi
-                            ? "Mọi tài khoản, mật khẩu, khóa 2FA, khóa riêng Passkey và tài liệu Vault+ đều được mã hóa cục bộ bằng AES-256-CBC + HMAC-SHA256 / AES-256-GCM trước khi rời trình duyệt. Master Password không bao giờ được gửi lên máy chủ."
-                            : "Every vault item, password, 2FA secret, Passkey private key, and Vault+ document is encrypted locally in your browser using AES-256-CBC + HMAC-SHA256 / AES-256-GCM before leaving your device. Your Master Password never leaves your device.",
+                            ? "Mọi tài khoản, mật khẩu, khóa 2FA, khóa riêng Passkey và tài liệu Vault+ đều được mã hóa cục bộ bằng AES-256-CBC + HMAC-SHA256 / AES-256-GCM trước khi rời trình duyệt. mật khẩu chính không bao giờ được gửi lên máy chủ."
+                            : "Every vault item, password, 2FA secret, Passkey private key, and Vault+ document is encrypted locally in your browser using AES-256-CBC + HMAC-SHA256 / AES-256-GCM before leaving your device. Your mật khẩu chính never leaves your device.",
                         ],
                       })
                     }
@@ -1542,7 +1542,7 @@ export function SettingsScreen({
                       setAboutModal({
                         title: s.isVi ? "Ghi Công & Thư Viện Mở" : "Credits & Acknowledgements",
                         lines: [
-                          "TypeScript · React 19 · Vite · Tailwind CSS · Lucide Icons · WebCrypto API · Argon2-browser (WASM) · Inter & JetBrains Mono · Cloudflare Workers + D1 + R2.",
+                          "OpenVault mã nguồn mở, dùng trên Android và Chrome.",
                         ],
                       })
                     }
@@ -1628,7 +1628,7 @@ export function SettingsScreen({
               autoFocus
               value={r2DownloadPw}
               onChange={(e) => setR2DownloadPw(e.target.value)}
-              placeholder="Master Password"
+              placeholder={s.isVi ? "Mật khẩu chính" : "Master password"}
               className="ov-input"
             />
             <div className="flex justify-end gap-2 pt-1">

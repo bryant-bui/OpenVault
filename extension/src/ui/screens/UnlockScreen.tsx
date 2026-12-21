@@ -21,7 +21,7 @@ interface UnlockScreenProps {
  * Split Metallic Vault-Door Unlock Screen synchronized with Android `UnlockScreen.kt`:
  * - Top & bottom vault plates separated by a horizontal bevel seam
  * - Centered 90px Cobalt Keyhole Dial straddling the seam (rotates 90° clockwise & splits doors on unlock)
- * - Clean 3+3 PIN slots or single-row Master Password bar
+ * - Clean 3+3 PIN slots or single-row mật khẩu chính bar
  */
 export function UnlockScreen({
   language = "en",
@@ -164,7 +164,7 @@ export function UnlockScreen({
           ? err.message
           : s.isVi
             ? "Mật khẩu chính không đúng."
-            : "Incorrect Master Password.";
+            : "Incorrect master password.";
       setError(msg);
       setShakeKey((k) => k + 1);
       window.requestAnimationFrame(() => {
@@ -335,7 +335,7 @@ export function UnlockScreen({
               onSubmit={handleMasterSubmit}
               className="flex flex-col items-center gap-3.5 w-full"
             >
-              {/* Single-row Master Password Bar with vertical divider + Cobalt arrow submit */}
+              {/* Single-row mật khẩu chính Bar with vertical divider + Cobalt arrow submit */}
               <div
                 key={shakeKey}
                 data-error={error ? "true" : "false"}

@@ -907,6 +907,14 @@ export function App() {
       ) : null}
 
       <div className="flex-1 flex min-h-0 relative overflow-hidden">
+        <nav className="ov-rail" aria-label="OpenVault">
+          <button type="button" data-active={rightMode==="detail"||rightMode==="editor"} onClick={()=>setRightMode("detail")} title={s.allItems}><Folder size={20}/></button>
+          <button type="button" data-active={rightMode==="watchtower"} onClick={()=>setRightMode("watchtower")} title="Watchtower"><ShieldCheck size={20}/></button>
+          <button type="button" data-active={rightMode==="vault-plus"} onClick={()=>setRightMode("vault-plus")} title="Vault+"><VaultPlusLogo size={22}/></button>
+          <button type="button" data-active={generatorDrawerOpen} onClick={()=>setGeneratorDrawerOpen(true)} title={s.passwordGenerator}><KeyRound size={20}/></button>
+          <span className="flex-1"/>
+          <button type="button" data-active={rightMode==="settings"} onClick={()=>setRightMode("settings")} title={s.settingsTitle}><Settings size={20}/></button>
+        </nav>
         {showLeftPane ? (
           <div
             className={`${

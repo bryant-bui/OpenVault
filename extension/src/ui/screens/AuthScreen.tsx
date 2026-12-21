@@ -197,7 +197,7 @@ export function AuthScreen({
 
         <div>
           <label className="block text-[11.5px] font-semibold text-[var(--text-secondary)] mb-1">
-            Master Password
+            {isVi ? "Mật khẩu chính" : "Master password"}
           </label>
           <div className="relative">
             <input

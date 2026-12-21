@@ -259,7 +259,7 @@ export function SafePreviewModal({
       onToast(
         permanent
           ? s.isVi
-            ? "Đã xóa vĩnh viễn khỏi Cloudflare R2."
+            ? "Đã xóa vĩnh viễn khỏi máy chủ."
             : "Permanently deleted."
           : s.isVi
             ? "Đã chuyển vào Thùng rác Vault+."
@@ -479,7 +479,7 @@ export function SafePreviewModal({
             <div className="flex flex-col items-center gap-2 text-[var(--text-secondary)]">
               <Loader2 size={24} className="animate-spin text-[var(--accent)]" />
               <span className="text-[12.5px]">
-                {s.isVi ? "Đang tải & giải mã OVSF trong RAM..." : "Decrypting OVSF in RAM..."}
+                {s.isVi ? "Đang mở tài liệu..." : "Opening document..."}
               </span>
             </div>
           ) : error ? (
@@ -553,8 +553,8 @@ export function SafePreviewModal({
         description={
           item.deletedAt
             ? s.isVi
-              ? "Tệp mã hóa trên Cloudflare R2 sẽ bị xóa vĩnh viễn."
-              : "Encrypted file on Cloudflare R2 will be permanently deleted."
+              ? "Tệp mã hóa trên máy chủ sẽ bị xóa vĩnh viễn."
+              : "Encrypted file on máy chủ will be permanently deleted."
             : s.isVi
               ? "Chuyển tài liệu vào Thùng rác Vault+ (tự xóa sau 30 ngày)."
               : "Move document to Vault+ Trash (auto-purged after 30 days)."

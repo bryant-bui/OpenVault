@@ -11,33 +11,9 @@ export interface ExtensionTourStep {
 export function getExtensionTourSteps(lang: AppLanguage): ExtensionTourStep[] {
   const isVi = lang === "vi";
   return [
-    {
-      id: "autofill-antiphishing",
-      title: isVi
-        ? "Tự động điền & Chống lừa đảo"
-        : "Smart Autofill & Anti-Phishing",
-      description: isVi
-        ? "OpenVault tự động phát hiện tên miền giả mạo trước khi bạn điền mật khẩu hoặc dùng Passkey trong iframe."
-        : "OpenVault inspects lookalike domains before autofilling credentials and supports Passkeys across iframes.",
-    },
-    {
-      id: "16-kinds-generator",
-      title: isVi
-        ? "16 Loại Mục & Trình Tạo EFF 464px"
-        : "16 Item Kinds & 464px EFF Generator",
-      description: isVi
-        ? "Lưu đăng nhập, thẻ thành viên, ví crypto, SSH key, Wi-Fi cùng ngăn kéo tạo cụm từ EFF 7.776 từ."
-        : "Organize logins, crypto wallets, SSH keys, and Wi-Fi alongside a spacious 464px EFF passphrase drawer.",
-    },
-    {
-      id: "vault-plus-pin",
-      title: isVi
-        ? "Két Vault+ Độc Lập & PIN Tiện Ích"
-        : "Isolated Vault+ & Optional PIN",
-      description: isVi
-        ? "Giữ tài liệu PDF và ảnh nhạy cảm trong Vault+, hoặc mở Side Panel để quản lý song song khi duyệt web."
-        : "Protect private PDFs and images in Vault+, or open Side Panel while browsing.",
-    },
+    { id:"autofill", title:isVi?"Tự điền an toàn":"Safe autofill", description:isVi?"OpenVault cảnh báo trang giả mạo trước khi điền.":"OpenVault warns about lookalike sites before filling." },
+    { id:"vault", title:isVi?"Mọi mục trong một kho":"Everything in one vault", description:isVi?"Đăng nhập, thẻ, ghi chú và mã 2FA ở cùng một nơi.":"Logins, cards, notes and 2FA codes in one place." },
+    { id:"vault-plus", title:isVi?"Vault+ cho tài liệu riêng":"Vault+ for private documents", description:isVi?"Giữ PDF và ảnh nhạy cảm trong kho riêng.":"Keep sensitive PDFs and images in a private vault." },
   ];
 }
 
