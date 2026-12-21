@@ -19,6 +19,43 @@ void main() {
     expect(theme.scaffoldBackgroundColor, dark.background);
   });
 
+  test('dark accent surfaces are solid with white foreground', () {
+    for (final preset in OpenVaultAccentPreset.values) {
+      final dark = OpenVaultThemeTokens.dark(accent: preset);
+      expect(dark.onPrimary, Colors.white);
+      expect(dark.onPrimaryContainer, Colors.white);
+      expect(dark.onSecondaryContainer, Colors.white);
+      expect(dark.accentSurface, preset.primary);
+      expect(dark.onAccentSurface, Colors.white);
+      // Hero ramp never starts from the pale primary tint.
+      expect(dark.accentHeroGradient, isNot(contains(dark.primary)));
+      for (final c in dark.accentHeroGradient) {
+        expect(c.computeLuminance(), lessThan(0.35));
+      }
+      // Light Mode surface/gradient unchanged.
+      final light = OpenVaultThemeTokens.light(accent: preset);
+      expect(light.accentSurface, light.primary);
+      expect(light.accentHeroGradient.first, light.primary);
+      expect(light.accentHeroGradient[1], light.primaryContainer);
+    }
+    final theme = OpenVaultTheme.dark();
+    final filled = theme.filledButtonTheme.style!;
+    expect(
+      filled.backgroundColor!.resolve({}),
+      OpenVaultThemeTokens.dark().accentSurface,
+    );
+    expect(filled.foregroundColor!.resolve({}), Colors.white);
+    final segmented = theme.segmentedButtonTheme.style!;
+    expect(
+      segmented.backgroundColor!.resolve({WidgetState.selected}),
+      OpenVaultThemeTokens.dark().accentSurface,
+    );
+    expect(
+      segmented.foregroundColor!.resolve({WidgetState.selected}),
+      Colors.white,
+    );
+  });
+
   test('UI font is Be Vietnam Pro, mono kept for codes', () {
     expect(OpenVaultTheme.displayFontFamily, 'Be Vietnam Pro');
     expect(OpenVaultTheme.sansFontFamily, 'Be Vietnam Pro');

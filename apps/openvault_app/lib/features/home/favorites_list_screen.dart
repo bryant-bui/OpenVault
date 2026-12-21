@@ -463,7 +463,7 @@ class _FavoritesListScreenState extends ConsumerState<FavoritesListScreen> {
     if (item.hasPasskey) {
       badge = 'Passkey';
       badgeBg = ov.secondaryContainer.withValues(alpha: 0.75);
-      badgeFg = ov.primary;
+      badgeFg = ov.onSecondaryContainer;
     } else if (item.hasTotp) {
       badge = '2FA';
       badgeBg = ov.surfaceContainerLow;

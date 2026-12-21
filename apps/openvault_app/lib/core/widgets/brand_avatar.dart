@@ -165,8 +165,8 @@ class BrandAvatar extends StatelessWidget {
     // Saturated tints (e.g. primaryContainer in the frequent grid) need a
     // light foreground, otherwise the letter/icon vanishes into the tile.
     final fgColor = bgColor.computeLuminance() < 0.35
-        ? ov.onPrimary
-        : ov.primaryContainer;
+        ? ov.onAccentSurface
+        : ov.primary;
 
     return Container(
       width: size,
@@ -207,13 +207,13 @@ class OpenVaultBrandCrest extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.28),
-        color: ov.primary,
+        color: ov.accentSurface,
       ),
       child: Icon(
         Symbols.shield_lock,
         size: size * 0.54,
         fill: 1.0,
-        color: ov.onPrimary,
+        color: ov.onAccentSurface,
       ),
     );
   }

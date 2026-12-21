@@ -2134,7 +2134,7 @@ class _SettingsBackupScreenState extends ConsumerState<SettingsBackupScreen> {
     final ov = context.ov;
     final l10n = context.l10n;
     return Container(
-      color: ov.primary,
+      color: ov.accentSurface,
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: OvSpacing.gutterLg),
       child: Column(

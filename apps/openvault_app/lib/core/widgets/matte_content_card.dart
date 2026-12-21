@@ -73,11 +73,11 @@ class PatternedRoyalHeroBanner extends StatelessWidget {
     return ClipRRect(
       borderRadius: shape,
       child: DecoratedBox(
-        decoration: BoxDecoration(color: ov.primary),
+        decoration: BoxDecoration(color: ov.accentSurface),
         child: CustomPaint(
           painter: _HeroPatternPainter(
-            dotColor: ov.onPrimary.withValues(alpha: 0.14),
-            gridColor: ov.onPrimary.withValues(alpha: 0.08),
+            dotColor: ov.onAccentSurface.withValues(alpha: 0.14),
+            gridColor: ov.onAccentSurface.withValues(alpha: 0.08),
           ),
           child: SafeArea(
             bottom: false,

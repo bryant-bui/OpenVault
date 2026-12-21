@@ -347,14 +347,14 @@ class _TourCoachmarkOverlayState extends State<TourCoachmarkOverlay> {
                     color: ov.accentSoft,
                     borderRadius: BorderRadius.circular(OvRadius.sm),
                   ),
-                  child: Icon(step.icon, size: 17, color: ov.primaryContainer),
+                  child: Icon(step.icon, size: 17, color: ov.primary),
                 ),
                 const SizedBox(width: OvSpacing.gutterSm),
                 Expanded(
                   child: Text(
                     l10n.tourStepOf(_index + 1, widget.steps.length),
                     style: Theme.of(context).textTheme.labelSmall
-                        ?.copyWith(color: ov.primaryContainer),
+                        ?.copyWith(color: ov.primary),
                   ),
                 ),
                 TextButton(

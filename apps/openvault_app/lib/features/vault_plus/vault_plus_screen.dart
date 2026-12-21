@@ -237,13 +237,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors:
-              gradientColors ??
-              [
-                ov.primary,
-                ov.primaryContainer,
-                Color.lerp(ov.primaryContainer, Colors.white, 0.16)!,
-              ],
+          colors: gradientColors ?? ov.accentHeroGradient,
         ),
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
       ),
@@ -1010,7 +1004,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 },
                           style: FilledButton.styleFrom(
                             backgroundColor: ov.accentSoft,
-                            foregroundColor: ov.primaryContainer,
+                            foregroundColor: ov.primary,
                             minimumSize: const Size.fromHeight(48),
                             elevation: 0,
                             shape: const StadiumBorder(),
@@ -1378,7 +1372,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: ov.accentSoft,
+                              color: ov.isDark
+                                  ? ov.accentSurface
+                                  : ov.accentSoft,
                               borderRadius: BorderRadius.circular(
                                 OvRadius.full,
                               ),
@@ -1391,7 +1387,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   height: 6,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: ov.primaryContainer,
+                                    color: ov.isDark
+                                        ? ov.onAccentSurface
+                                        : ov.primaryContainer,
                                   ),
                                 ),
                                 const SizedBox(width: 6),
@@ -1401,7 +1399,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: textTheme.labelSmall?.copyWith(
-                                      color: ov.primaryContainer,
+                                      color: ov.isDark
+                                          ? ov.onAccentSurface
+                                          : ov.primaryContainer,
                                     ),
                                   ),
                                 ),
@@ -1459,24 +1459,37 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                     padding: const EdgeInsets.all(12),
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: ov.surfaceContainerLowest
-                                          .withValues(alpha: 0.55),
+                                      color: ov.isDark
+                                          ? Colors.white.withValues(alpha: 0.14)
+                                          : ov.surfaceContainerLowest
+                                                .withValues(alpha: 0.55),
                                       border: Border.all(
-                                        color: ov.surfaceContainerLowest
-                                            .withValues(alpha: 0.85),
+                                        color: ov.isDark
+                                            ? Colors.white.withValues(
+                                                alpha: 0.35,
+                                              )
+                                            : ov.surfaceContainerLowest
+                                                  .withValues(alpha: 0.85),
                                       ),
                                     ),
                                     child: Container(
                                       decoration: BoxDecoration(
                                         shape: BoxShape.circle,
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            ov.primary,
-                                            ov.primaryContainer,
-                                          ],
-                                        ),
+                                        // Dark Mode: white orb with an
+                                        // accent fingerprint (Bùi
+                                        // 2026-12-21). Light keeps the
+                                        // accent gradient orb.
+                                        color: ov.isDark ? Colors.white : null,
+                                        gradient: ov.isDark
+                                            ? null
+                                            : LinearGradient(
+                                                begin: Alignment.topLeft,
+                                                end: Alignment.bottomRight,
+                                                colors: [
+                                                  ov.primary,
+                                                  ov.primaryContainer,
+                                                ],
+                                              ),
                                       ),
                                       child: scanning
                                           ? Center(
@@ -1486,14 +1499,18 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                 child:
                                                     CircularProgressIndicator(
                                                       strokeWidth: 3,
-                                                      color: ov.onPrimary,
+                                                      color: ov.isDark
+                                                          ? ov.accentSurface
+                                                          : ov.onPrimary,
                                                     ),
                                               ),
                                             )
                                           : Icon(
                                               Symbols.fingerprint,
                                               size: 46,
-                                              color: ov.onPrimary,
+                                              color: ov.isDark
+                                                  ? ov.accentSurface
+                                                  : ov.onPrimary,
                                             ),
                                     ),
                                   ),
@@ -2406,15 +2423,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                             gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: [
-                                ov.primary,
-                                ov.primaryContainer,
-                                Color.lerp(
-                                  ov.primaryContainer,
-                                  Colors.white,
-                                  0.16,
-                                )!,
-                              ],
+                              colors: ov.accentHeroGradient,
                               stops: const [0.0, 0.55, 1.0],
                             ),
                           ),
@@ -2444,7 +2453,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                             ),
                                             decoration: BoxDecoration(
                                               color: Color.lerp(
-                                                ov.primary,
+                                                ov.accentSurfaceDeep,
                                                 Colors.black,
                                                 0.35,
                                               )!.withValues(alpha: 0.60),
@@ -2602,7 +2611,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                   ),
                                               decoration: BoxDecoration(
                                                 color: Color.lerp(
-                                                  ov.primary,
+                                                  ov.accentSurfaceDeep,
                                                   Colors.black,
                                                   0.35,
                                                 )!.withValues(alpha: 0.70),
@@ -2703,7 +2712,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                                 ColoredBox(
                                                                   color:
                                                                       Color.lerp(
-                                                                        ov.primary,
+                                                                        ov.accentSurfaceDeep,
                                                                         Colors
                                                                             .black,
                                                                         0.35,

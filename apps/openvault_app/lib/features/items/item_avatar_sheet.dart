@@ -184,7 +184,7 @@ Future<void> showItemAvatarSheet({
               height: 40,
               decoration: BoxDecoration(
                 color: selected
-                    ? (selectedColor ?? ov.primary)
+                    ? (selectedColor ?? ov.accentSurface)
                     : ov.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(OvRadius.md),
               ),
@@ -334,7 +334,7 @@ Future<void> showItemAvatarSheet({
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: selectedColor ?? ov.primary,
+                      color: selectedColor ?? ov.accentSurface,
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
@@ -348,7 +348,7 @@ Future<void> showItemAvatarSheet({
                       value: hue.clamp(0, 360),
                       min: 0,
                       max: 360,
-                      activeColor: selectedColor ?? ov.primary,
+                      activeColor: selectedColor ?? ov.accentSurface,
                       onChanged: (value) {
                         final color = HSVColor.fromAHSV(
                           1,

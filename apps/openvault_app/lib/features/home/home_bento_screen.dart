@@ -1917,12 +1917,12 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                             child: Container(
                               width: 10,
                               height: 10,
-                              color: ov.primary,
+                              color: ov.accentSurface,
                             ),
                           ),
                         ),
                         Material(
-                          color: ov.primary,
+                          color: ov.accentSurface,
                           borderRadius: BorderRadius.circular(14),
                           elevation: 0,
                           shadowColor: Colors.transparent,
@@ -2114,7 +2114,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(Symbols.timer, size: 18, color: ov.primaryContainer),
+                  Icon(Symbols.timer, size: 18, color: ov.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -2123,7 +2123,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                         clipboard.remainingSeconds,
                       ),
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: ov.primaryContainer,
+                        color: ov.primary,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -3127,7 +3127,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   '${listItems.length}',
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
-                                        color: ov.primary,
+                                        color: ov.onSecondaryContainer,
                                         fontFeatures: const [
                                           FontFeature.tabularFigures(),
                                         ],
@@ -3386,7 +3386,10 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                               child: Text(
                                 '2FA',
                                 style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(fontSize: 11, color: ov.primary),
+                                    ?.copyWith(
+                                      fontSize: 11,
+                                      color: ov.onSecondaryContainer,
+                                    ),
                               ),
                             ),
                             if (rawTotpCode != null)
@@ -3519,7 +3522,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
             final storageTile = Container(
               constraints: const BoxConstraints(minHeight: 116),
               decoration: BoxDecoration(
-                color: ov.primary,
+                color: ov.accentSurface,
                 borderRadius: BorderRadius.circular(OvRadius.xl),
               ),
               child: ClipRRect(
@@ -3543,9 +3546,7 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                   width: 28,
                                   height: 28,
                                   decoration: BoxDecoration(
-                                    color: ov.surfaceBright.withValues(
-                                      alpha: 0.20,
-                                    ),
+                                    color: Colors.white.withValues(alpha: 0.20),
                                     borderRadius: BorderRadius.circular(
                                       OvRadius.lg,
                                     ),
@@ -3706,7 +3707,8 @@ class _HomeBentoScreenState extends ConsumerState<HomeBentoScreen> {
                                                               fontWeight:
                                                                   FontWeight
                                                                       .w700,
-                                                              color: ov.primary,
+                                                              color: ov
+                                                                  .accentSurface,
                                                             ),
                                                       ),
                                                     ),

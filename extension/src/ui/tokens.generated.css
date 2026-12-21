@@ -130,13 +130,13 @@
 /* Dark Mode Tokens */
 :root[data-theme="dark"] {
   --ov-primary: #B7C4FF;
-  --ov-on-primary: #002584;
+  --ov-on-primary: #FFFFFF;
   --ov-primary-container: #2454E8;
-  --ov-on-primary-container: #DADFFF;
+  --ov-on-primary-container: #FFFFFF;
   --ov-secondary: #B7C4FF;
   --ov-on-secondary: #1B2B68;
   --ov-secondary-container: #354583;
-  --ov-on-secondary-container: #A6B5FB;
+  --ov-on-secondary-container: #FFFFFF;
   --ov-tertiary: #FFB59B;
   --ov-on-tertiary: #5C1A00;
   --ov-tertiary-container: #B23A00;

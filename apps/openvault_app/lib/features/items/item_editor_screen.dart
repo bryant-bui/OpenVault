@@ -2067,7 +2067,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                     ),
                     child: Text(
                       detected,
-                      style: textTheme.labelSmall?.copyWith(color: ov.primary),
+                      style: textTheme.labelSmall?.copyWith(
+                        color: ov.onSecondaryContainer,
+                      ),
                     ),
                   ),
                 ],
@@ -2320,7 +2322,7 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           style: OpenVaultTheme.monoStyle(
                             fontSize: 11,
                             color: _noteMonospace
-                                ? ov.primary
+                                ? ov.onSecondaryContainer
                                 : ov.onSurfaceVariant,
                           ),
                         ),

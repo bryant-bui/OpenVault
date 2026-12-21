@@ -149,13 +149,10 @@ function generateFlutterDart() {
   };
   const darkAccent = {
     primary: "accent.onContainer",
-    onPrimary: "accent.container",
     primaryContainer: "accent.primary",
-    onPrimaryContainer: "accent.onContainer",
     secondary: "accent.onContainer",
     onSecondary: "accent.container",
     secondaryContainer: "accent.container",
-    onSecondaryContainer: "accent.onContainer",
     inversePrimary: "accent.primary",
     passwordDigit: "accent.onContainer",
     navActiveFg: "accent.onContainer",

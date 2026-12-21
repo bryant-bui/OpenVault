@@ -671,7 +671,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               Symbols.auto_awesome,
                               fill: 1.0,
                               size: 13,
-                              color: ov.primary,
+                              color: ov.onSecondaryContainer,
                             ),
                             const SizedBox(width: 4),
                             Flexible(
@@ -680,7 +680,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: ov.primary),
+                                    ?.copyWith(color: ov.onSecondaryContainer),
                               ),
                             ),
                           ],
@@ -838,7 +838,7 @@ class _VaultSearchScreenState extends ConsumerState<VaultSearchScreen> {
                               child: Text(
                                 '2FA',
                                 style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(color: ov.primary),
+                                    ?.copyWith(color: ov.onSecondaryContainer),
                               ),
                             ),
                             const SizedBox(width: OvSpacing.gutterSm),

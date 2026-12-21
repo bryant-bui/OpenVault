@@ -97,7 +97,7 @@ class OvPopupDialog extends StatelessWidget {
     final (chipBg, chipFg) = switch (tone) {
       OvPopupTone.destructive => (ov.errorContainer, ov.error),
       OvPopupTone.neutral => (ov.surfaceContainerLow, ov.onSurfaceVariant),
-      OvPopupTone.primary => (ov.accentSoft, ov.primaryContainer),
+      OvPopupTone.primary => (ov.accentSoft, ov.primary),
     };
 
     return Dialog(

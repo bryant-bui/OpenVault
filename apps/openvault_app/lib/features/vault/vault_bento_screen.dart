@@ -370,7 +370,7 @@ class _VaultItemRow extends ConsumerWidget {
                                   'Passkey',
                                   style: textTheme.labelSmall?.copyWith(
                                     fontSize: 10,
-                                    color: ov.primary,
+                                    color: ov.onSecondaryContainer,
                                   ),
                                 ),
                               ),
@@ -1066,7 +1066,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                             context.push('/items/category/${mainKind.wireId}'),
                         child: Ink(
                           decoration: BoxDecoration(
-                            color: ov.primary,
+                            color: ov.accentSurface,
                             borderRadius: BorderRadius.circular(OvRadius.xl),
                           ),
                           child: CustomPaint(
@@ -1088,7 +1088,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                                         width: 40,
                                         height: 40,
                                         decoration: BoxDecoration(
-                                          color: ov.surfaceBright.withValues(
+                                          color: Colors.white.withValues(
                                             alpha: 0.20,
                                           ),
                                           borderRadius: BorderRadius.circular(
@@ -1108,7 +1108,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                                           vertical: 3,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: ov.surfaceBright,
+                                          color: Colors.white,
                                           borderRadius: BorderRadius.circular(
                                             OvRadius.full,
                                           ),
@@ -1123,7 +1123,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                                           style: OpenVaultTheme.monoStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.w600,
-                                            color: ov.primary,
+                                            color: ov.accentSurface,
                                           ),
                                         ),
                                       ),
@@ -1398,7 +1398,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                   context.l10n.favoritesCountItems(count),
                   style: textTheme.labelSmall?.copyWith(
                     fontSize: 11,
-                    color: ov.primary,
+                    color: ov.onSecondaryContainer,
                   ),
                 ),
               ),
@@ -1868,7 +1868,7 @@ class _CustomizePinnedKindsScreenState
                             style: OpenVaultTheme.monoStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: ov.primary,
+                              color: ov.onSecondaryContainer,
                             ),
                           ),
                         ),
@@ -2032,7 +2032,7 @@ class _CustomizePinnedKindsScreenState
                                                                 ?.copyWith(
                                                                   fontSize: 10,
                                                                   color: ov
-                                                                      .primary,
+                                                                      .onSecondaryContainer,
                                                                 ),
                                                           ),
                                                         ),
@@ -3809,7 +3809,7 @@ class _VaultTrashScreenState extends ConsumerState<VaultTrashScreen> {
                                       child: Icon(
                                         Symbols.restore,
                                         size: 18,
-                                        color: ov.primary,
+                                        color: ov.onSecondaryContainer,
                                       ),
                                     ),
                                   ),

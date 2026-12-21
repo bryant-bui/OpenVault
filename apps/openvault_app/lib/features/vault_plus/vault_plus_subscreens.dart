@@ -318,15 +318,7 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: [
-                            ov.primary,
-                            ov.primaryContainer,
-                            Color.lerp(
-                              ov.primaryContainer,
-                              Colors.white,
-                              0.16,
-                            )!,
-                          ],
+                          colors: ov.accentHeroGradient,
                           stops: const [0, 0.6, 1],
                         ),
                         borderRadius: BorderRadius.circular(OvRadius.lg),
@@ -996,11 +988,7 @@ class _VaultPlusChangePassphraseScreenState
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [
-                          ov.primary,
-                          ov.primaryContainer,
-                          Color.lerp(ov.primaryContainer, Colors.white, 0.16)!,
-                        ],
+                        colors: ov.accentHeroGradient,
                       ),
                       borderRadius: BorderRadius.vertical(
                         bottom: Radius.circular(OvRadius.heroBottom),
@@ -1312,13 +1300,7 @@ class _VaultPlusSubHero extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors:
-                gradientColors ??
-                [
-                  ov.primary,
-                  ov.primaryContainer,
-                  Color.lerp(ov.primaryContainer, Colors.white, 0.16)!,
-                ],
+            colors: gradientColors ?? ov.accentHeroGradient,
           ),
           borderRadius: const BorderRadius.vertical(
             bottom: Radius.circular(OvRadius.heroBottom),
@@ -1922,11 +1904,7 @@ class _VaultPlusRecoverScreenState
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
-                        colors: [
-                          ov.primary,
-                          ov.primaryContainer,
-                          Color.lerp(ov.primaryContainer, Colors.white, 0.16)!,
-                        ],
+                        colors: ov.accentHeroGradient,
                       ),
                       borderRadius: BorderRadius.vertical(
                         bottom: Radius.circular(OvRadius.heroBottom),

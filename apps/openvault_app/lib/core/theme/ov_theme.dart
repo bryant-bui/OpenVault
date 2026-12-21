@@ -223,6 +223,38 @@ extension OvShadowTokens on OpenVaultThemeTokens {
       Color(isDark ? 0xFF000000 : 0xFF202124).withValues(alpha: alpha);
 }
 
+/// Solid accent surfaces (filled buttons, selected chips/segments,
+/// bento/hero cards). Dark Mode's [OpenVaultThemeTokens.primary] is a
+/// pale tint meant for text/icons on dark surfaces, so it must never
+/// be used as a filled background there; the saturated accent is
+/// [OpenVaultThemeTokens.primaryContainer]. Light Mode keeps its
+/// existing deeper [OpenVaultThemeTokens.primary] surface exactly.
+/// Foreground on either solid surface is always white.
+extension OvAccentSurfaceTokens on OpenVaultThemeTokens {
+  Color get accentSurface => isDark ? primaryContainer : primary;
+
+  Color get onAccentSurface => Colors.white;
+
+  Color get accentSurfaceDeep =>
+      isDark ? Color.lerp(primaryContainer, Colors.black, 0.22)! : primary;
+
+  /// Hero/bento gradient. Light Mode is byte-for-byte the previous
+  /// ramp; Dark Mode stays in saturated accent territory instead of
+  /// starting from the pale [OpenVaultThemeTokens.primary] tint and
+  /// washing out toward white.
+  List<Color> get accentHeroGradient => isDark
+      ? [
+          accentSurfaceDeep,
+          accentSurface,
+          Color.lerp(accentSurface, Colors.black, 0.08)!,
+        ]
+      : [
+          primary,
+          primaryContainer,
+          Color.lerp(primaryContainer, Colors.white, 0.16)!,
+        ];
+}
+
 abstract final class OpenVaultTheme {
   static const String displayFontFamily = 'Be Vietnam Pro';
   static const String sansFontFamily = 'Be Vietnam Pro';
@@ -526,13 +558,110 @@ abstract final class OpenVaultTheme {
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
       ),
-      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
         elevation: 0,
         focusElevation: 0,
         hoverElevation: 0,
         highlightElevation: 0,
         disabledElevation: 0,
+        backgroundColor: tokens.isDark ? tokens.accentSurface : null,
+        foregroundColor: tokens.isDark ? tokens.onAccentSurface : null,
       ),
+      // Dark Mode filled controls: solid accent surface with white
+      // text/icons app-wide (Bùi 2026-12-21). Without this, unstyled
+      // FilledButtons fall back to the pale dark-mode primary tint.
+      // Light Mode keeps Material defaults exactly as before.
+      filledButtonTheme: tokens.isDark
+          ? FilledButtonThemeData(
+              style: FilledButton.styleFrom(
+                backgroundColor: tokens.accentSurface,
+                foregroundColor: tokens.onAccentSurface,
+                disabledBackgroundColor: tokens.surfaceContainerHigh,
+                disabledForegroundColor: tokens.onSurfaceVariant,
+                elevation: 0,
+              ),
+            )
+          : null,
+      elevatedButtonTheme: tokens.isDark
+          ? ElevatedButtonThemeData(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: tokens.accentSurface,
+                foregroundColor: tokens.onAccentSurface,
+                disabledBackgroundColor: tokens.surfaceContainerHigh,
+                disabledForegroundColor: tokens.onSurfaceVariant,
+                elevation: 0,
+              ),
+            )
+          : null,
+      segmentedButtonTheme: tokens.isDark
+          ? SegmentedButtonThemeData(
+              style: ButtonStyle(
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? tokens.accentSurface
+                      : Colors.transparent,
+                ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.selected)
+                      ? tokens.onAccentSurface
+                      : tokens.onSurfaceVariant,
+                ),
+                side: WidgetStatePropertyAll(
+                  BorderSide(color: tokens.outlineVariant),
+                ),
+              ),
+            )
+          : null,
+      chipTheme: tokens.isDark
+          ? ChipThemeData(
+              selectedColor: tokens.accentSurface,
+              checkmarkColor: tokens.onAccentSurface,
+              secondaryLabelStyle: TextStyle(color: tokens.onAccentSurface),
+            )
+          : null,
+      switchTheme: tokens.isDark
+          ? SwitchThemeData(
+              thumbColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? tokens.onAccentSurface
+                    : tokens.onSurfaceVariant,
+              ),
+              trackColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? tokens.accentSurface
+                    : tokens.surfaceContainerHighest,
+              ),
+              trackOutlineColor: const WidgetStatePropertyAll(
+                Colors.transparent,
+              ),
+            )
+          : null,
+      checkboxTheme: tokens.isDark
+          ? CheckboxThemeData(
+              fillColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? tokens.accentSurface
+                    : Colors.transparent,
+              ),
+              checkColor: WidgetStatePropertyAll(tokens.onAccentSurface),
+              side: BorderSide(color: tokens.outline),
+            )
+          : null,
+      radioTheme: tokens.isDark
+          ? RadioThemeData(
+              fillColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? tokens.accentSurface
+                    : tokens.onSurfaceVariant,
+              ),
+            )
+          : null,
+      badgeTheme: tokens.isDark
+          ? BadgeThemeData(
+              backgroundColor: tokens.accentSurface,
+              textColor: tokens.onAccentSurface,
+            )
+          : null,
       snackBarTheme: const SnackBarThemeData(elevation: 0),
       dividerTheme: DividerThemeData(
         color: tokens.outlineVariant.withValues(alpha: 0.4),

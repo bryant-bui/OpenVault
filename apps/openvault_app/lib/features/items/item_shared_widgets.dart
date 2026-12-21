@@ -358,7 +358,7 @@ DateTime? _tryParseDocDate(String? raw) {
           return (
             label: 'Chip',
             bg: ov.secondaryContainer.withValues(alpha: 0.75),
-            fg: ov.primary,
+            fg: ov.onSecondaryContainer,
           );
         }
         return null;
@@ -374,7 +374,7 @@ DateTime? _tryParseDocDate(String? raw) {
         return (
           label: l10n.itemStatusPinned,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
+          fg: ov.onSecondaryContainer,
         );
       // No invented status: badge only from real field data.
       case VaultItemKind.sshKey:
@@ -383,7 +383,7 @@ DateTime? _tryParseDocDate(String? raw) {
         return (
           label: keyType,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
+          fg: ov.onSecondaryContainer,
         );
       case VaultItemKind.apiCredential:
         final env = item.fieldValue('environment')?.trim();
@@ -391,7 +391,7 @@ DateTime? _tryParseDocDate(String? raw) {
         return (
           label: env,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
+          fg: ov.onSecondaryContainer,
         );
       case VaultItemKind.server:
         final port = item.fieldValue('port')?.trim();
@@ -407,7 +407,7 @@ DateTime? _tryParseDocDate(String? raw) {
         return (
           label: security,
           bg: ov.secondaryContainer.withValues(alpha: 0.75),
-          fg: ov.primary,
+          fg: ov.onSecondaryContainer,
         );
       default:
         return null;
@@ -422,7 +422,7 @@ DateTime? _tryParseDocDate(String? raw) {
       return (
         label: item.kind.labelL10n(l10n),
         bg: ov.secondaryContainer.withValues(alpha: 0.75),
-        fg: ov.primary,
+        fg: ov.onSecondaryContainer,
       );
     }
     final expired = exp.isBefore(DateTime.now());
@@ -447,7 +447,7 @@ DateTime? _tryParseDocDate(String? raw) {
     return (
       label: hasChip ? 'Chip' : item.kind.labelL10n(l10n),
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     );
   }
 
@@ -461,31 +461,31 @@ DateTime? _tryParseDocDate(String? raw) {
           ? '2FA'
           : (l10n.itemBadgeLogin),
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.paymentCard => (
       label: (item.cardBrand ?? '').isNotEmpty ? item.cardBrand! : 'Card',
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.bankAccount => (
       label: l10n.itemBadgeBank,
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.cryptoWallet => (
       label: (item.fieldValue('token_standard')?.trim().isNotEmpty ?? false)
           ? item.fieldValue('token_standard')!.trim()
           : (l10n.itemBadgeCrypto),
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.membershipCard => (
       label: (item.fieldValue('tier')?.trim().isNotEmpty ?? false)
           ? item.fieldValue('tier')!.trim()
           : (l10n.itemBadgeMember),
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.passport || VaultItemKind.driverLicense => (
       label: l10n.itemStatusValid,
@@ -495,7 +495,7 @@ DateTime? _tryParseDocDate(String? raw) {
     VaultItemKind.idCard => (
       label: 'Chip',
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.medicalRecord => (
       label: item.fieldValue('blood_type') ?? (l10n.itemBadgeMedical),
@@ -505,45 +505,45 @@ DateTime? _tryParseDocDate(String? raw) {
     VaultItemKind.secureNote => (
       label: l10n.itemBadgeEncrypted,
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.identity => (
       label: l10n.itemBadgeIdentity,
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.softwareLicense => (
       label: l10n.itemBadgeSoftware,
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.sshKey => (
       label: (item.fieldValue('key_type')?.trim().isNotEmpty ?? false)
           ? item.fieldValue('key_type')!.trim()
           : 'SSH Key',
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.apiCredential => (
       label: (item.fieldValue('environment')?.trim().isNotEmpty ?? false)
           ? item.fieldValue('environment')!.trim()
           : 'API',
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.server => (
       label: (item.fieldValue('port')?.trim().isNotEmpty ?? false)
           ? 'SSH :${item.fieldValue('port')!.trim()}'
           : (l10n.itemBadgeServer),
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
     VaultItemKind.wifi => (
       label: (item.fieldValue('security_type')?.trim().isNotEmpty ?? false)
           ? item.fieldValue('security_type')!.trim()
           : 'Wi-Fi',
       bg: ov.secondaryContainer.withValues(alpha: 0.75),
-      fg: ov.primary,
+      fg: ov.onSecondaryContainer,
     ),
   };
 }

@@ -803,7 +803,7 @@ class _RecoveryKitDialogState extends ConsumerState<_RecoveryKitDialog> {
               style: OpenVaultTheme.monoStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: ov.primaryContainer,
+                color: ov.primary,
               ),
             ),
           ),

@@ -413,7 +413,7 @@ class _CustomizeHomeSheetBodyState
                         total,
                       ),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: ov.primary,
+                        color: ov.onSecondaryContainer,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),

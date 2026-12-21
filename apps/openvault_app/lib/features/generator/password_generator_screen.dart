@@ -1345,7 +1345,7 @@ class _OvSlider extends StatelessWidget {
         trackHeight: 8,
         activeTrackColor: ov.primaryContainer,
         inactiveTrackColor: ov.surfaceContainerHigh,
-        thumbColor: ov.surfaceContainerLowest,
+        thumbColor: Colors.white,
         overlayColor: ov.primaryContainer.withValues(alpha: 0.08),
         activeTickMarkColor: Colors.transparent,
         inactiveTickMarkColor: Colors.transparent,

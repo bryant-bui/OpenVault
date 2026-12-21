@@ -565,7 +565,7 @@ String _heroSubtitle(VaultItem item, String folder, AppLocalizations l10n) {
 ) {
   final pill = (
     bg: ov.secondaryContainer.withValues(alpha: 0.75),
-    fg: ov.primary,
+    fg: ov.onSecondaryContainer,
   );
   switch (item.kind) {
     case VaultItemKind.bankAccount:

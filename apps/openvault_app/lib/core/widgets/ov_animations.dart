@@ -801,13 +801,13 @@ class OvSheetOptionRow extends StatelessWidget {
                               width: 24,
                               height: 24,
                               decoration: BoxDecoration(
-                                color: ov.primary,
+                                color: ov.accentSurface,
                                 shape: BoxShape.circle,
                               ),
                               child: Icon(
                                 Symbols.check,
                                 size: 16,
-                                color: ov.onPrimary,
+                                color: ov.onAccentSurface,
                               ),
                             ),
                           )
