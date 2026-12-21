@@ -1582,11 +1582,9 @@ class _ItemEditorScreenState extends ConsumerState<ItemEditorScreen> {
                           foregroundColor: ov.onPrimary,
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.fromLTRB(
-                            OvSpacing.gutterLg,
-                            OvSpacing.gutterSm,
-                            OvSpacing.gutterSm,
-                            OvSpacing.gutterSm,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: OvSpacing.gutterMd,
+                            vertical: OvSpacing.gutterSm,
                           ),
                           shape: const StadiumBorder(),
                         ),

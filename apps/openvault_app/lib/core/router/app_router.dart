@@ -199,7 +199,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             '/items' => MainTab.items,
             _ => MainTab.home,
           };
-          return _ShellTabScaffold(tab: tab);
+          // Wrap the tab shell in OvSheetUnderlayEffect so Add sheets and all
+          // other sheets opened from Home/Vault+/Kho shrink/blur/dim the page
+          // identically to _ovPage routes. Keep `child` mounted offstage inside
+          // _ShellTabScaffold so GoRouterDelegate._findCurrentNavigators() never
+          // hits a null shell NavigatorState on system/predictive Back.
+          return OvSheetUnderlayEffect(
+            child: _ShellTabScaffold(tab: tab, shellChild: child),
+          );
         },
         routes: [
           GoRoute(
@@ -450,9 +457,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
 });
 
 class _ShellTabScaffold extends ConsumerStatefulWidget {
-  const _ShellTabScaffold({required this.tab});
+  const _ShellTabScaffold({required this.tab, required this.shellChild});
 
   final MainTab tab;
+  final Widget shellChild;
 
   @override
   ConsumerState<_ShellTabScaffold> createState() => _ShellTabScaffoldState();
@@ -616,12 +624,25 @@ class _ShellTabScaffoldState extends ConsumerState<_ShellTabScaffold> {
           );
     // Pushed pages/sheets above the tab pop first as usual;
     // this only intercepts back at the tab root itself.
+    // Mount ShellRoute's nested Navigator offstage (no focus/semantics) so
+    // GoRouter's popRoute() sees a live NavigatorState instead of throwing.
     return PopScope(
       canPop: TabBackStack.canExit(tab),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _handleTabBack();
       },
-      child: content,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Offstage(
+            offstage: true,
+            child: ExcludeSemantics(
+              child: ExcludeFocus(child: widget.shellChild),
+            ),
+          ),
+          content,
+        ],
+      ),
     );
   }
 }

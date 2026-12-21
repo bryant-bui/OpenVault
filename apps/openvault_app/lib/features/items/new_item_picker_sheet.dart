@@ -22,7 +22,6 @@ import '../../core/widgets/ov_animations.dart';
 
 /// 1:1 Stitch Modal Bottom Sheet (`NEW_ITEM_PICKER.html` / `Thêm Mục Mới — Liquid Glass (Light)`).
 Future<void> showNewItemPickerSheet(BuildContext context) {
-  final ov = context.ov;
   return ovShowModalBottomSheet<void>(
     context: context,
     innerCard: false,
@@ -34,7 +33,6 @@ Future<void> showNewItemPickerSheet(BuildContext context) {
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
     backgroundColor: Colors.transparent,
-    barrierColor: ov.onSurface.withValues(alpha: 0.12),
     builder: (_) => const NewItemPickerSheet(),
   );
 }
