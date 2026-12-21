@@ -1,5 +1,5 @@
 import { estimatePasswordStrength } from "@openvault/crypto-core";
-import { Eye, EyeOff, Globe, Lock } from "lucide-react";
+import { Eye, EyeOff, Globe, Lock } from "../components/twotone.js";
 import { useState } from "react";
 import { isInsecureServerUrl } from "../../shared/api.js";
 import { DEFAULT_SERVER_URL } from "../../shared/constants.js";

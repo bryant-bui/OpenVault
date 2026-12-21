@@ -36,7 +36,7 @@ import {
   Trash2,
   UserSquare2,
   X,
-} from "lucide-react";
+} from "./components/twotone.js";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { DEFAULT_SERVER_URL, DEFAULT_SETTINGS } from "../shared/constants.js";
 import {

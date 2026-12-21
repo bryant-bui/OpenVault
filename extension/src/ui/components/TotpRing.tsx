@@ -1,5 +1,5 @@
 import { generateTotp, type TotpCodeResult } from "@openvault/crypto-core";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy } from "./twotone.js";
 import { useEffect, useState } from "react";
 
 interface TotpRingProps {

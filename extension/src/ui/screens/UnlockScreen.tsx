@@ -1,4 +1,4 @@
-import { ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2 } from "../components/twotone.js";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { sendBg } from "../components/bridge.js";

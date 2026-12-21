@@ -24,7 +24,7 @@ import {
   RotateCcw,
   Star,
   Trash2,
-} from "lucide-react";
+} from "../components/twotone.js";
 import { useId, useRef, useState } from "react";
 import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { getVisibleCustomFields, normalizeAvatarDataUrl } from "../../shared/media.js";

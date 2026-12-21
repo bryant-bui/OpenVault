@@ -1,4 +1,4 @@
-import { CheckCircle2, AlertCircle, X } from "lucide-react";
+import { CheckCircle2, AlertCircle, X } from "./twotone.js";
 
 export interface ToastMessage {
   id: number;

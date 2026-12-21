@@ -4,7 +4,7 @@ import {
   estimatePasswordStrength,
   type CipherPayload,
 } from "@openvault/crypto-core";
-import { Fingerprint, Lock, ShieldCheck, X } from "lucide-react";
+import { Fingerprint, Lock, ShieldCheck, X } from "../components/twotone.js";
 import { useEffect, useMemo, useState } from "react";
 import { getStrings, type AppLanguage } from "../../shared/i18n.js";
 

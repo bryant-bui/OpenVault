@@ -40,7 +40,7 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-react";
+} from "../../components/twotone.js";
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LOCAL_KEYS } from "../../../shared/constants.js";
 import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../../shared/i18n.js";

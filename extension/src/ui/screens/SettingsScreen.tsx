@@ -25,7 +25,7 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-react";
+} from "../components/twotone.js";
 import { useEffect, useRef, useState } from "react";
 import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { compressImageFileToBase64, normalizeAvatarDataUrl } from "../../shared/media.js";

@@ -1,5 +1,5 @@
 import { CipherType, SecureNoteType, type CipherField } from "@openvault/crypto-core";
-import { BookOpen, CreditCard, FileText, IdCard, Package, UserSquare2 } from "lucide-react";
+import { BookOpen, CreditCard, FileText, IdCard, Package, UserSquare2 } from "./twotone.js";
 import { useEffect, useState } from "react";
 import { parseHostname } from "../../shared/domain-match.js";
 import { getCustomIconDataUrl } from "../../shared/media.js";

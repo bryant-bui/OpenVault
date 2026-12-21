@@ -1,4 +1,4 @@
-import { Sparkles, X } from "lucide-react";
+import { Sparkles, X } from "./twotone.js";
 import { useState } from "react";
 import { getStrings, type AppLanguage } from "../../shared/i18n.js";
 

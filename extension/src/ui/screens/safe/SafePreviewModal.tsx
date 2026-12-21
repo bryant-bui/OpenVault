@@ -15,7 +15,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from "lucide-react";
+} from "../../components/twotone.js";
 import { useEffect, useRef, useState } from "react";
 import { getStrings, type AppLanguage } from "../../../shared/i18n.js";
 import type {

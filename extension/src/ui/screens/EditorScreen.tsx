@@ -32,7 +32,7 @@ import {
   RotateCcw,
   Save,
   Trash2,
-} from "lucide-react";
+} from "../components/twotone.js";
 import { useId, useRef, useState } from "react";
 import {
   extractDisplayDomain,
