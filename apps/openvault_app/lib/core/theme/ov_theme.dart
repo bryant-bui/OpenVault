@@ -256,15 +256,16 @@ extension OvAccentSurfaceTokens on OpenVaultThemeTokens {
 }
 
 /// Decorative icon chips (settings/category/type/folder rows) are
-/// one neutral grey with a white glyph in both modes (Bùi
+/// neutral grey: white glyph in Dark Mode, near-black glyph on a
+/// pale grey chip in Light Mode (Bùi
 /// 2026-12-21: multicolour chips were visually noisy). Real
 /// favicons, user label colours, card colours, semantic state
 /// colours and selected accent states keep their own colour.
 extension OvIconChipTokens on OpenVaultThemeTokens {
   Color get iconChipBg =>
-      isDark ? const Color(0xFF3B4049) : const Color(0xFF6E7480);
+      isDark ? const Color(0xFF3B4049) : const Color(0xFFE8E9EA);
 
-  Color get iconChipFg => Colors.white;
+  Color get iconChipFg => isDark ? Colors.white : const Color(0xFF16181D);
 }
 
 /// Card faces keep their own solid colour in Dark Mode. Pale tints

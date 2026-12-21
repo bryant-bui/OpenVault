@@ -2869,11 +2869,6 @@ class SettingsAboutScreen extends ConsumerWidget {
         SettingsGlassGroup(
           children: [
             _CNavRow(
-              icon: Symbols.favorite,
-              iconColor: const Color(0xFFE11D48),
-              title: l10n.settingsMadeWithLoveByBryantBui,
-            ),
-            _CNavRow(
               icon: Symbols.support_agent,
               iconColor: const Color(0xFF0284C7),
               title: l10n.settingsContactSupport,

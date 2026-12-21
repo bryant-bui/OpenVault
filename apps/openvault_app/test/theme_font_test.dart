@@ -77,19 +77,26 @@ void main() {
     expect(prefs.getString('ov_theme_mode'), 'dark');
   });
 
-  test('decorative icon chips are neutral grey with white glyph', () {
+  test('decorative icon chips are neutral grey in both modes', () {
     for (final preset in OpenVaultAccentPreset.values) {
-      for (final tokens in [
-        OpenVaultThemeTokens.light(accent: preset),
-        OpenVaultThemeTokens.dark(accent: preset),
-      ]) {
-        expect(tokens.iconChipFg, Colors.white);
-        // Grey: near-zero saturation, dark enough for white glyph.
+      final light = OpenVaultThemeTokens.light(accent: preset);
+      final dark = OpenVaultThemeTokens.dark(accent: preset);
+
+      // Light: pale grey chip with a near-black glyph, still clearly
+      // distinct from the white cards it sits on.
+      expect(light.iconChipFg, const Color(0xFF16181D));
+      expect(light.iconChipBg.computeLuminance(), greaterThan(0.65));
+      expect(light.iconChipBg.computeLuminance(), lessThan(0.92));
+
+      // Dark: mid grey chip with a white glyph.
+      expect(dark.iconChipFg, Colors.white);
+      expect(dark.iconChipBg.computeLuminance(), lessThan(0.35));
+
+      for (final tokens in [light, dark]) {
         expect(
           HSLColor.fromColor(tokens.iconChipBg).saturation,
           lessThan(0.15),
         );
-        expect(tokens.iconChipBg.computeLuminance(), lessThan(0.35));
       }
     }
   });

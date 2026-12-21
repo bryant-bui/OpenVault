@@ -2694,13 +2694,6 @@ class SettingsAboutStitchScreen extends ConsumerWidget {
         SettingsGlassGroup(
           children: [
             SettingsNavRow(
-              icon: Symbols.favorite,
-              iconBg: const Color(0x26E11D48),
-              iconColor: const Color(0xFFE11D48),
-              title: l10n.settingsMadeWithLoveByBryantBui,
-              showChevron: false,
-            ),
-            SettingsNavRow(
               icon: Symbols.support_agent,
               iconBg: OvStitchIcon.skyBg,
               iconColor: OvStitchIcon.skyFg,
