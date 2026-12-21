@@ -289,7 +289,7 @@ export function SafePreviewModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3">
-      <div className="w-full h-full max-w-[680px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] shadow-2xl flex flex-col overflow-hidden">
+      <div className="w-full h-full max-w-[680px] bg-[var(--surface)] border-0 rounded-[14px] flex flex-col overflow-hidden">
         {/* Top bar */}
         <div className="px-3.5 py-2.5 border-b border-[var(--border)] flex items-center gap-2 shrink-0">
           <div className="min-w-0 flex-1">

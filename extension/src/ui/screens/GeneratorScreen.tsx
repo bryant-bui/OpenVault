@@ -184,7 +184,7 @@ export function GeneratorScreen({
                 }
                 className="flex-1 cursor-pointer"
               />
-              <span className="w-10 text-center py-0.5 rounded-[7px] border border-[var(--border)] bg-[var(--surface)] font-mono-code text-[12.5px] font-semibold tabular-nums">
+              <span className="w-10 text-center py-0.5 rounded-[7px] border-0 bg-[var(--surface)] font-mono-code text-[12.5px] font-semibold tabular-nums">
                 {genType === "random" ? length : wordCount}
               </span>
             </div>

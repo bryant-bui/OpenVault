@@ -53,8 +53,8 @@ export function AuthScreen({
     if (!email.trim() || !masterPassword) {
       setError(
         isVi
-          ? "Vui lòng nhập đầy đủ email và Master Password."
-          : "Please enter both email and Master Password.",
+          ? "Vui lòng nhập tên đăng nhập/email và mật khẩu chính."
+          : "Enter your username/email and master password.",
       );
       return;
     }
@@ -63,8 +63,8 @@ export function AuthScreen({
       if (masterPassword.length < 10) {
         setError(
           isVi
-            ? "Master Password nên dài ít nhất 10 ký tự để đảm bảo an toàn."
-            : "Master Password must be at least 10 characters long.",
+            ? "Mật khẩu chính nên dài ít nhất 10 ký tự."
+            : "Master password should be at least 10 characters.",
         );
         return;
       }
@@ -87,8 +87,8 @@ export function AuthScreen({
         });
         onToast(
           isVi
-            ? "Đã tạo tài khoản OpenVault (Argon2id Zero-Knowledge)!"
-            : "Created OpenVault account (Argon2id Zero-Knowledge)!",
+            ? "Đã tạo tài khoản OpenVault!"
+            : "OpenVault account created!",
           "success",
         );
       } else {
@@ -120,19 +120,19 @@ export function AuthScreen({
   return (
     <div className="flex-1 flex flex-col overflow-y-auto ov-scroll px-5 py-6">
       <div className="flex flex-col items-center text-center mb-5">
-        <div className="mb-3 shadow-md rounded-[15px]">
+        <div className="mb-3 rounded-[15px]">
           <OpenVaultLogo variant="crest" size={56} />
         </div>
         <h1 className="text-[19px] font-bold tracking-tight m-0">OpenVault</h1>
         <p className="text-[12.5px] text-[var(--text-secondary)] mt-1 mb-0">
           {isVi
-            ? "Kho mật khẩu Zero-Knowledge · Argon2id · AES-256"
-            : "Zero-Knowledge Password Manager · Argon2id · AES-256"}
+            ? "Chỉ bạn mở được kho của mình"
+            : "Only you can open your vault"}
         </p>
       </div>
 
       {/* Mode segmented switch */}
-      <div className="grid grid-cols-2 p-1 rounded-[11px] bg-[var(--surface-subtle)] border border-[var(--border)] mb-4">
+      <div className="grid grid-cols-2 p-1 rounded-[11px] bg-[var(--surface-subtle)] border-0 mb-4">
         <button
           type="button"
           onClick={() => {
@@ -141,7 +141,7 @@ export function AuthScreen({
           }}
           className={`py-1.5 text-[12.5px] font-semibold rounded-[8px] border-0 cursor-pointer transition-all ${
             mode === "login"
-              ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
+              ? "bg-[var(--surface)] text-[var(--text-primary)]"
               : "bg-transparent text-[var(--text-secondary)]"
           }`}
         >
@@ -155,7 +155,7 @@ export function AuthScreen({
           }}
           className={`py-1.5 text-[12.5px] font-semibold rounded-[8px] border-0 cursor-pointer transition-all ${
             mode === "register"
-              ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-xs"
+              ? "bg-[var(--surface)] text-[var(--text-primary)]"
               : "bg-transparent text-[var(--text-secondary)]"
           }`}
         >
@@ -182,12 +182,12 @@ export function AuthScreen({
 
         <div>
           <label className="block text-[11.5px] font-semibold text-[var(--text-secondary)] mb-1">
-            Email
+            {mode === "login" ? (isVi ? "Tên đăng nhập hoặc email" : "Username or email") : "Email"}
           </label>
           <input
-            type="email"
+            type={mode === "login" ? "text" : "email"}
             className="ov-input"
-            placeholder="you@example.com"
+            placeholder={mode === "login" ? (isVi ? "Tên đăng nhập hoặc email" : "Username or email") : "you@example.com"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoComplete="username"
@@ -203,7 +203,7 @@ export function AuthScreen({
             <input
               type={showPassword ? "text" : "password"}
               className="ov-input pr-9"
-              placeholder={isVi ? "Nhập Master Password" : "Enter Master Password"}
+              placeholder={isVi ? "Nhập mật khẩu chính" : "Enter master password"}
               value={masterPassword}
               onChange={(e) => setMasterPassword(e.target.value)}
               autoComplete={mode === "register" ? "new-password" : "current-password"}
@@ -254,12 +254,12 @@ export function AuthScreen({
           <>
             <div>
               <label className="block text-[11.5px] font-semibold text-[var(--text-secondary)] mb-1">
-                {isVi ? "Xác nhận Master Password" : "Confirm Master Password"}
+                {isVi ? "Xác nhận mật khẩu chính" : "Confirm master password"}
               </label>
               <input
                 type={showPassword ? "text" : "password"}
                 className="ov-input"
-                placeholder={isVi ? "Nhập lại Master Password" : "Re-enter Master Password"}
+                placeholder={isVi ? "Nhập lại mật khẩu chính" : "Re-enter master password"}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
@@ -334,11 +334,11 @@ export function AuthScreen({
             {submitting
               ? mode === "register"
                 ? isVi
-                  ? "Đang sinh khóa Argon2id..."
-                  : "Deriving Argon2id keys..."
+                  ? "Đang tạo tài khoản..."
+                  : "Creating account..."
                 : isVi
-                  ? "Đang giải mã & đăng nhập..."
-                  : "Signing in & decrypting..."
+                  ? "Đang đăng nhập..."
+                  : "Signing in..."
               : mode === "register"
                 ? isVi
                   ? "Khởi tạo Kho Mật Khẩu"

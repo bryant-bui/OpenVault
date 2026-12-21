@@ -170,7 +170,7 @@ export function DetailPane({
             ) : (
               <span
                 className="w-5 h-5 rounded-full text-[10px] font-bold text-white inline-flex items-center justify-center shrink-0"
-                style={{ background: "linear-gradient(135deg, #0A84FF, #0455BF)" }}
+                style={{ background: "var(--accent-solid)" }}
               >
                 {accountLabel[0]?.toUpperCase() ?? "O"}
               </span>
@@ -318,7 +318,7 @@ export function DetailPane({
               />
               {cipher.favorite ? (
                 <span
-                  className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center shadow-sm"
+                  className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[var(--surface)] border-0 flex items-center justify-center"
                   title={s.favorites}
                 >
                   <Star size={12} className="fill-[var(--warning)] text-[var(--warning)]" />

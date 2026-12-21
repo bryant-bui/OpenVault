@@ -1,14 +1,1 @@
-// Synchronous external script (MV3 CSP-compliant, zero inline JS) preventing color-scheme/accent FOUC
-try {
-  const stored = localStorage.getItem("openvault-color-scheme");
-  const meta = document.querySelector('meta[name="color-scheme"]');
-  if (meta) {
-    meta.setAttribute("content", stored === "dark" ? "dark" : "light");
-  }
-  const accent = localStorage.getItem("openvault-accent-preset");
-  if (accent) {
-    document.documentElement.dataset.accent = accent;
-  }
-} catch {
-  // Ignore storage restrictions and keep Wave 1 Light default
-}
+try{const p=localStorage.getItem("openvault-color-scheme")||"system";const dark=p==="dark"||(p==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.dataset.colorScheme=p;const m=document.querySelector('meta[name="color-scheme"]');if(m)m.setAttribute("content",p==="system"?"light dark":p);const a=localStorage.getItem("openvault-accent-preset");if(a)document.documentElement.dataset.accent=a;}catch{document.documentElement.dataset.theme="light";}

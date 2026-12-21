@@ -31,7 +31,6 @@ import {
   Settings,
   Shield,
   ShieldCheck,
-  ShieldPlus,
   Sparkles,
   Star,
   Trash2,
@@ -58,7 +57,7 @@ import {
   ExtensionTourOverlay,
   markExtensionTourSeen,
 } from "./components/ExtensionTourOverlay.js";
-import { OpenVaultLogo } from "./components/OpenVaultLogo.js";
+import { OpenVaultLogo, VaultPlusLogo } from "./components/OpenVaultLogo.js";
 import { getActiveTab, sendBg } from "./components/bridge.js";
 import { Toast, type ToastMessage } from "./components/Toast.js";
 import { AuthScreen } from "./screens/AuthScreen.js";
@@ -768,7 +767,7 @@ export function App() {
                 setRightMode("vault-plus");
               }}
             >
-              <ShieldPlus size={15} />
+              <VaultPlusLogo size={15} />
               <span>{s.vaultPlus}</span>
             </button>
             <button
@@ -854,7 +853,7 @@ export function App() {
             title={s.vaultPlus}
             aria-label={s.vaultPlus}
           >
-            <ShieldPlus size={18} />
+            <VaultPlusLogo size={18} />
           </button>
 
           <button
@@ -989,7 +988,7 @@ export function App() {
             <div className="flex-1 overflow-y-auto ov-scroll p-2">
               <div className="flex flex-col gap-1.5">
               {status.pendingSave ? (
-                <div className="p-2.5 rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-soft)]">
+                <div className="p-2.5 rounded-[10px] border-0 bg-[var(--accent-soft)]">
                   <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-[var(--accent)]">
                     <Sparkles size={14} />
                     <span>
@@ -1195,7 +1194,7 @@ export function App() {
               />
             ) : (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-6 bg-[var(--bg)]">
-                <div className="mb-3 shadow-md rounded-[15px]">
+                <div className="mb-3 rounded-[15px]">
                   <OpenVaultLogo variant="crest" size={56} />
                 </div>
                 <h2 className="text-[15px] font-bold m-0 text-[var(--text-primary)]">

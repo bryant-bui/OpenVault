@@ -4,24 +4,7 @@ import { useEffect, useState } from "react";
 import { parseHostname } from "../../shared/domain-match.js";
 import { getCustomIconDataUrl } from "../../shared/media.js";
 
-const PALETTE: [string, string][] = [
-  ["#0C74F2", "#0558C9"],
-  ["#7C3AED", "#5B21B6"],
-  ["#0D9488", "#0F766E"],
-  ["#D97706", "#B45309"],
-  ["#E11D48", "#BE123C"],
-  ["#2563EB", "#1D4ED8"],
-  ["#059669", "#047857"],
-  ["#EA580C", "#C2410C"],
-];
 
-function hashIndex(text: string): number {
-  let hash = 0;
-  for (let i = 0; i < text.length; i++) {
-    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
-  }
-  return hash % PALETTE.length;
-}
 
 interface BrandAvatarProps {
   name: string;
@@ -77,7 +60,7 @@ export function BrandAvatar({
   if (resolvedCustomIcon) {
     return (
       <div
-        className={`${dims} shrink-0 flex items-center justify-center overflow-hidden border select-none`}
+        className={`${dims} shrink-0 flex items-center justify-center overflow-hidden select-none`}
         style={{
           background: "var(--surface-subtle)",
           borderColor: inverted ? "rgba(255,255,255,0.35)" : "var(--border)",
@@ -97,7 +80,7 @@ export function BrandAvatar({
   if (faviconUrl && !faviconFailed) {
     return (
       <div
-        className={`${dims} shrink-0 flex items-center justify-center overflow-hidden border select-none`}
+        className={`${dims} shrink-0 flex items-center justify-center overflow-hidden select-none`}
         style={{
           background: "#ffffff",
           borderColor: inverted ? "rgba(255,255,255,0.35)" : "var(--border)",
@@ -123,15 +106,13 @@ export function BrandAvatar({
     );
   }
 
-  const [from, to] = PALETTE[hashIndex(name || "O")]!;
+  
 
   return (
     <div
-      className={`${dims} shrink-0 flex items-center justify-center font-bold text-white select-none`}
+      className={`${dims} shrink-0 flex items-center justify-center font-bold select-none ov-icon-chip`}
       style={{
-        background: inverted
-          ? "rgba(255, 255, 255, 0.2)"
-          : `linear-gradient(135deg, ${from}, ${to})`,
+        background: inverted ? "rgba(255,255,255,0.2)" : "var(--icon-chip-bg)", color: inverted ? "#fff" : "var(--icon-chip-fg)",
       }}
       aria-hidden="true"
     >

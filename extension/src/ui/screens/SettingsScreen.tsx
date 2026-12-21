@@ -106,7 +106,7 @@ function ToggleRow({ title, description, checked, onChange }: ToggleRowProps) {
  */
 function AboutHeroBanner() {
   return (
-    <div className="w-full h-[108px] rounded-[12px] overflow-hidden border border-[var(--border)] bg-[#6BC7D9]">
+    <div className="w-full h-[108px] rounded-[12px] overflow-hidden border-0 bg-[#6BC7D9]">
       <svg viewBox="0 0 640 140" className="w-full h-full block" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
         <rect width="640" height="140" fill="#6BC7D9" />
         {/* Soft glowing keyhole silhouette */}
@@ -584,8 +584,8 @@ export function SettingsScreen({
 
   const tabs: Array<{ id: SettingsTab; label: string; icon: typeof SlidersHorizontal }> = [
     { id: "general", label: s.settingsTabGeneral, icon: SlidersHorizontal },
-    { id: "autofill", label: s.settingsTabAutofill, icon: Sparkles },
     { id: "security", label: s.settingsTabSecurity, icon: Shield },
+    { id: "autofill", label: s.settingsTabAutofill, icon: Sparkles },
     { id: "data", label: s.settingsTabData, icon: Database },
     { id: "about", label: s.settingsTabAbout, icon: Info },
   ];
@@ -613,7 +613,7 @@ export function SettingsScreen({
 
       {/* Clean 5-Tab Segmented Switch */}
       <div className="px-3.5 py-2.5 border-b border-[var(--border)] bg-[var(--surface)] shrink-0">
-        <div className="grid grid-cols-5 gap-1 p-1 rounded-[11px] bg-[var(--surface-subtle)] border border-[var(--border)]">
+        <div className="grid grid-cols-5 gap-1 p-1 rounded-[11px] bg-[var(--surface-subtle)] border-0">
           {tabs.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -624,7 +624,7 @@ export function SettingsScreen({
                 onClick={() => setTab(item.id)}
                 className={`py-1.5 px-1.5 rounded-[8px] border-0 text-[12px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-all ${
                   active
-                    ? "bg-[var(--surface)] text-[var(--accent)] shadow-xs"
+                    ? "bg-[var(--surface)] text-[var(--accent)]"
                     : "bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -654,11 +654,11 @@ export function SettingsScreen({
                 <button
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
-                  className="relative w-12 h-12 rounded-[13px] shrink-0 overflow-hidden border border-[var(--border)] p-0 cursor-pointer flex items-center justify-center font-bold text-white text-[18px]"
+                  className="relative w-12 h-12 rounded-[13px] shrink-0 overflow-hidden border-0 p-0 cursor-pointer flex items-center justify-center font-bold text-white text-[18px]"
                   style={{
                     background: avatarDataUrl
                       ? "var(--surface-subtle)"
-                      : "linear-gradient(135deg, #0C74F2, #0558C9)",
+                      : "var(--accent-solid)",
                   }}
                   title={s.changeAvatar}
                 >
@@ -736,7 +736,7 @@ export function SettingsScreen({
                     <Globe size={15} className="text-[var(--text-muted)]" />
                     <span>{s.languageLabel}</span>
                   </span>
-                  <div className="inline-flex rounded-[9px] p-0.5 bg-[var(--surface-subtle)] border border-[var(--border)]">
+                  <div className="inline-flex rounded-[9px] p-0.5 bg-[var(--surface-subtle)] border-0">
                     {(
                       [
                         { id: "en", label: "English" },
@@ -1025,7 +1025,7 @@ export function SettingsScreen({
                     onSubmit={(e) => {
                       void handleSavePin(e);
                     }}
-                    className="p-3 rounded-[10px] bg-[var(--surface-subtle)] border border-[var(--border)] flex flex-col gap-2.5"
+                    className="p-3 rounded-[10px] bg-[var(--surface-subtle)] border-0 flex flex-col gap-2.5"
                   >
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -1284,7 +1284,7 @@ export function SettingsScreen({
               </p>
 
               {/* Unified OVBK:v1 client-encrypted binary backup (recommended). */}
-              <div className="rounded-[10px] border border-[var(--accent-border)] bg-[var(--surface-subtle)] p-2.5 flex flex-col gap-2">
+              <div className="rounded-[10px] border-0 bg-[var(--surface-subtle)] p-2.5 flex flex-col gap-2">
                 <div className="text-[12px] font-bold text-[var(--text-primary)]">
                   {s.backupEncryptedTitle}
                 </div>
@@ -1466,14 +1466,14 @@ export function SettingsScreen({
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[7px] bg-[var(--surface-subtle)] border border-[var(--border)] text-[11.5px] font-medium text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[7px] bg-[var(--surface-subtle)] border-0 text-[11.5px] font-medium text-[var(--text-secondary)]">
                     <Code2 size={12.5} />
                     <span>bryant-bui/OpenVault</span>
                   </span>
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-[7px] bg-[var(--surface-subtle)] border border-[var(--border)] text-[11.5px] font-medium text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-[7px] bg-[var(--surface-subtle)] border-0 text-[11.5px] font-medium text-[var(--text-secondary)]">
                     TypeScript & Kotlin
                   </span>
-                  <span className="inline-flex items-center px-2.5 py-1 rounded-[7px] bg-[var(--surface-subtle)] border border-[var(--border)] text-[11.5px] font-medium text-[var(--text-secondary)]">
+                  <span className="inline-flex items-center px-2.5 py-1 rounded-[7px] bg-[var(--surface-subtle)] border-0 text-[11.5px] font-medium text-[var(--text-secondary)]">
                     MIT License
                   </span>
                 </div>

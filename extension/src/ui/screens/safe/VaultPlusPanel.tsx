@@ -35,7 +35,6 @@ import {
   Search,
   Settings,
   ShieldAlert,
-  ShieldPlus,
   Star,
   StickyNote,
   Trash2,
@@ -53,6 +52,7 @@ import type {
 } from "../../../shared/safe-types.js";
 import { sendBg } from "../../components/bridge.js";
 import { ConfirmDialog } from "../../components/ConfirmDialog.js";
+import { VaultPlusLogo } from "../../components/OpenVaultLogo.js";
 import { SafePreviewModal } from "./SafePreviewModal.js";
 
 interface VaultPlusPanelProps {
@@ -1049,8 +1049,8 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             >
               <ArrowLeft size={16} />
             </button>
-            <div className="w-8 h-8 rounded-[9px] bg-[#FEF3C7] dark:bg-[#3A2B12] flex items-center justify-center shrink-0">
-              <Folder size={17} className="fill-[#FBBF24] text-[#D97706]" />
+            <div className="w-8 h-8 rounded-[9px] ov-icon-chip flex items-center justify-center shrink-0">
+              <Folder size={17}  />
             </div>
             <div className="min-w-0">
               <div className="text-[14.5px] font-bold text-[var(--text-primary)] truncate leading-tight">
@@ -1061,7 +1061,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   {folderCounts.get(activeFolder.toLowerCase()) ?? 0}{" "}
                   {s.isVi ? "tài liệu" : "files"}
                 </span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--surface-subtle)] border border-[var(--border)]/60 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--surface-subtle)] border-0/60 text-[10.5px] font-medium text-[var(--text-secondary)]">
                   <SafeCountdownBadge
                     expiresAtMs={status.unlockedExpiresAtMs}
                     onExpired={handleSafeLockedFromModal}
@@ -1073,7 +1073,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         ) : (
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-[9px] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-              <ShieldPlus size={18} />
+              <VaultPlusLogo size={18} />
             </div>
             <div className="min-w-0">
               <div className="text-[14.5px] font-bold text-[var(--text-primary)] leading-tight">
@@ -1086,7 +1086,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                       {formatSize(status.usedBytes)} · {status.itemCount}{" "}
                       {s.isVi ? "mục" : "files"}
                     </span>
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--surface-subtle)] border border-[var(--border)]/60 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--surface-subtle)] border-0/60 text-[10.5px] font-medium text-[var(--text-secondary)]">
                       <SafeCountdownBadge
                         expiresAtMs={status.unlockedExpiresAtMs}
                         onExpired={handleSafeLockedFromModal}
@@ -1176,7 +1176,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       </div>
 
       {status.unlocked && dragOver ? (
-        <div className="absolute inset-3 top-[64px] z-40 rounded-[14px] border-2 border-dashed border-[var(--accent)] bg-[var(--surface)]/95 flex flex-col items-center justify-center gap-2 pointer-events-none shadow-lg">
+        <div className="absolute inset-3 top-[64px] z-40 rounded-[14px] border-2 border-dashed border-[var(--accent)] bg-[var(--surface)]/95 flex flex-col items-center justify-center gap-2 pointer-events-none">
           <div className="w-11 h-11 rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
             <Upload size={20} />
           </div>
@@ -1235,7 +1235,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             <p className="text-[12.5px] text-[var(--text-secondary)] m-0 leading-relaxed">
               {s.vaultPlusRecoveryDesc}
             </p>
-            <div className="p-3 rounded-[10px] border border-[var(--accent-border)] bg-[var(--accent-soft)] font-mono-code text-[13px] font-bold text-[var(--text-primary)] break-all select-all">
+            <div className="p-3 rounded-[10px] border-0 bg-[var(--accent-soft)] font-mono-code text-[13px] font-bold text-[var(--text-primary)] break-all select-all">
               {recoverySheetKey}
             </div>
             <div className="flex gap-2">
@@ -1358,7 +1358,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   : "bg-[var(--accent-soft)] text-[var(--accent)]"
               }`}
             >
-              {status.recoveryRequired ? <ShieldAlert size={28} /> : <ShieldPlus size={28} />}
+              {status.recoveryRequired ? <ShieldAlert size={28} /> : <VaultPlusLogo size={28} />}
             </div>
 
             <div className="text-[16px] font-bold text-[var(--text-primary)]">
@@ -1763,7 +1763,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 <option value="SIZE_DESC">{s.isVi ? "Dung lượng" : "Largest"}</option>
               </select>
 
-              <div className="inline-flex items-center h-[32px] rounded-[9px] p-0.5 bg-[var(--surface-subtle)] border border-[var(--border)] shrink-0">
+              <div className="inline-flex items-center h-[32px] rounded-[9px] p-0.5 bg-[var(--surface-subtle)] border-0 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -1772,7 +1772,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   }}
                   className={`p-1.5 rounded-[6px] border-0 cursor-pointer transition-colors ${
                     viewMode === "list"
-                      ? "bg-[var(--surface)] text-[var(--accent)] shadow-xs"
+                      ? "bg-[var(--surface)] text-[var(--accent)]"
                       : "bg-transparent text-[var(--text-secondary)]"
                   }`}
                   title={s.isVi ? "Danh sách" : "List"}
@@ -1788,7 +1788,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   }}
                   className={`p-1.5 rounded-[6px] border-0 cursor-pointer transition-colors ${
                     viewMode === "grid"
-                      ? "bg-[var(--surface)] text-[var(--accent)] shadow-xs"
+                      ? "bg-[var(--surface)] text-[var(--accent)]"
                       : "bg-transparent text-[var(--text-secondary)]"
                   }`}
                   title={s.isVi ? "Ô xếp" : "Grid"}
@@ -1864,7 +1864,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                     return (
                       <div
                         key={folderName}
-                        className={`rounded-[10px] border border-[var(--border)] bg-[var(--surface-subtle)]/70 hover:bg-[var(--surface-hover)] hover:border-[var(--accent-border)] px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors relative ${
+                        className={`rounded-[10px] border-0 bg-[var(--surface-subtle)]/70 hover:bg-[var(--surface-hover)] hover:border-[var(--accent-border)] px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors relative ${
                           menuOpen ? "z-20" : ""
                         }`}
                       >
@@ -1873,8 +1873,8 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                           onClick={() => setActiveFolder(folderName)}
                           className="flex items-center gap-2 min-w-0 flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
                         >
-                          <div className="w-8 h-8 rounded-[8px] bg-[#FEF3C7] dark:bg-[#3A2B12] flex items-center justify-center shrink-0">
-                            <Folder size={16} className="fill-[#FBBF24] text-[#D97706]" />
+                          <div className="w-8 h-8 rounded-[8px] ov-icon-chip flex items-center justify-center shrink-0">
+                            <Folder size={16}  />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
@@ -1901,7 +1901,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                         {menuOpen ? (
                           <div
                             onPointerDown={(e) => e.stopPropagation()}
-                            className="absolute right-2 top-10 z-30 min-w-[152px] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl"
+                            className="absolute right-2 top-10 z-30 min-w-[152px] rounded-[10px] border-0 bg-[var(--surface)] p-1"
                           >
                             <button
                               type="button"
@@ -1994,7 +1994,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                           }`}
                         >
                           <div
-                            className={`rounded-[8px] border border-[var(--border)]/60 bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0 overflow-hidden ${
+                            className={`rounded-[8px] border-0/60 bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0 overflow-hidden ${
                               isGrid ? "w-full h-24" : "w-9 h-9"
                             }`}
                           >
@@ -2045,7 +2045,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                         {menuOpen ? (
                           <div
                             onPointerDown={(e) => e.stopPropagation()}
-                            className="absolute right-2 top-11 z-30 min-w-[186px] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-xl"
+                            className="absolute right-2 top-11 z-30 min-w-[186px] rounded-[10px] border-0 bg-[var(--surface)] p-1"
                           >
                             <button
                               type="button"
@@ -2153,7 +2153,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   return isGrid ? (
                     <div className="grid grid-cols-2 gap-2.5">{filteredItems.map(renderSafeItem)}</div>
                   ) : (
-                    <div className="rounded-[11px] border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border)]/70">
+                    <div className="rounded-[11px] border-0 bg-[var(--surface)] divide-y divide-[var(--border)]/70">
                       {filteredItems.map(renderSafeItem)}
                     </div>
                   );
@@ -2169,7 +2169,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateFolderSubmit}
-            className="w-full max-w-[340px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-3 shadow-xl"
+            className="w-full max-w-[340px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-3"
           >
             <div className="text-[14.5px] font-bold text-[var(--text-primary)]">
               {s.isVi ? "Tạo Thư Mục Mới" : "Create New Folder"}
@@ -2208,7 +2208,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameFolderSubmit}
-            className="w-full max-w-[340px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-3 shadow-xl"
+            className="w-full max-w-[340px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-3"
           >
             <div className="text-[14.5px] font-bold text-[var(--text-primary)]">
               {s.isVi ? "Đổi Tên Thư Mục" : "Rename Folder"}
@@ -2262,7 +2262,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEditModal}
-            className="w-full max-w-[380px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-2.5 shadow-xl"
+            className="w-full max-w-[380px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
           >
             <div className="text-[14.5px] font-bold text-[var(--text-primary)]">
               {s.isVi ? "Chỉnh Sửa Tài Liệu" : "Edit Document"}
@@ -2338,7 +2338,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       {/* Move to Folder Modal */}
       {movingItem ? (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-[350px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-2.5 shadow-xl">
+          <div className="w-full max-w-[350px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5">
             <div className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
               {s.isVi ? `Di chuyển: ${movingItem.metadata.title}` : `Move: ${movingItem.metadata.title}`}
             </div>
@@ -2349,7 +2349,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 onClick={() => void handleMoveToFolder(movingItem, null)}
                 className={`ov-popover-item ${!movingItem.metadata.folderName ? "bg-[var(--accent-soft)] text-[var(--accent)]" : ""}`}
               >
-                <ShieldPlus size={14} />
+                <VaultPlusLogo size={14} />
                 <span>{s.noFolder}</span>
               </button>
               {allFolders.map((fn) => {
@@ -2363,7 +2363,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                     onClick={() => void handleMoveToFolder(movingItem, fn)}
                     className={`ov-popover-item ${current ? "bg-[var(--accent-soft)] text-[var(--accent)]" : ""}`}
                   >
-                    <Folder size={14} className="fill-[#FBBF24] text-[#D97706]" />
+                    <Folder size={14}  />
                     <span className="truncate flex-1">{fn}</span>
                     {current ? <Check size={14} /> : null}
                   </button>
@@ -2405,7 +2405,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveQuickNotes}
-            className="w-full max-w-[360px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-2.5 shadow-xl"
+            className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
           >
             <div className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
               {notesModalItem.metadata.title} · {s.notesLabel}
@@ -2458,7 +2458,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       {/* Item File Details Modal */}
       {detailsModalItem ? (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-[380px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-2.5 shadow-xl">
+          <div className="w-full max-w-[380px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <div className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
                 {s.isVi ? "Chi Tiết Tài Liệu" : "File Details"}
@@ -2546,7 +2546,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleRecoverSubmit}
-            className="w-full max-w-[360px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-2.5 shadow-xl"
+            className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
           >
             <div className="text-[14.5px] font-bold text-[var(--text-primary)]">
               {s.vaultPlusRecoverCta}
@@ -2630,7 +2630,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <form
             onSubmit={handleWipeSubmit}
-            className="w-full max-w-[360px] bg-[var(--surface)] border border-[var(--border)] rounded-[14px] p-4 flex flex-col gap-2.5 shadow-xl"
+            className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
           >
             <div className="text-[14.5px] font-bold text-[var(--danger)]">{s.vaultPlusWipeCta}</div>
             <p className="text-[12px] text-[var(--text-secondary)] m-0">

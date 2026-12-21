@@ -1139,10 +1139,12 @@ async function handleMessage(
       const deviceId = await getDeviceId();
       const token = await apiLoginPassword(serverUrl, email, masterPasswordHash, deviceId);
       const userKey = await unprotectSymmetricKey(token.Key, stretched);
+      const canonicalEmail = token.email?.trim().toLowerCase() || email;
 
       await setAccount({
         serverUrl,
-        email,
+        email: canonicalEmail,
+        username: token.username ?? null,
         name: null,
         kdfConfig: {
           kdf: token.Kdf,
@@ -1170,7 +1172,7 @@ async function handleMessage(
       await chrome.alarms.create(ALARMS.SYNC_POLL, { periodInMinutes: 0.5 });
       await refreshActiveTabBadge();
 
-      return { ok: true, data: { email, serverUrl } };
+      return { ok: true, data: { email: canonicalEmail, serverUrl } };
     }
 
     case "UNLOCK": {

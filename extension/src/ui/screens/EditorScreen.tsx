@@ -184,7 +184,7 @@ function RecoveryCodeGridEditor({
   };
 
   return (
-    <div className="p-3 rounded-[10px] bg-[var(--surface-subtle)] border border-[var(--border)] flex flex-col gap-2.5">
+    <div className="p-3 rounded-[10px] bg-[var(--surface-subtle)] border-0 flex flex-col gap-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <Grid3X3 size={15} className="shrink-0" style={{ color: "var(--field-label)" }} />
@@ -241,7 +241,7 @@ function RecoveryCodeGridEditor({
         {slots.map((code, idx) => (
           <div
             key={idx}
-            className="relative flex flex-col rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2 pt-1 pb-1.5 focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]"
+            className="relative flex flex-col rounded-[8px] border-0 bg-[var(--surface)] px-2 pt-1 pb-1.5 focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]"
           >
             <span className="text-[9.5px] font-semibold text-[var(--text-muted)] leading-none tabular-nums">
               {String(idx + 1).padStart(2, "0")}
@@ -749,7 +749,7 @@ export function EditorScreen({
                     showFavicon={showFavicons}
                     size="lg"
                   />
-                  <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[var(--accent)] text-white flex items-center justify-center shadow-sm">
+                  <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[var(--accent)] text-white flex items-center justify-center">
                     <Camera size={11} />
                   </span>
                 </button>
@@ -1212,7 +1212,7 @@ export function EditorScreen({
                   ) : (
                     <div
                       key={field.id}
-                      className="p-2.5 rounded-[10px] bg-[var(--surface-subtle)] border border-[var(--border)] flex flex-col gap-1.5"
+                      className="p-2.5 rounded-[10px] bg-[var(--surface-subtle)] border-0 flex flex-col gap-1.5"
                     >
                       <div className="flex items-center gap-1.5">
                         <input

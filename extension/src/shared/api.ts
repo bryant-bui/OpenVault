@@ -95,6 +95,8 @@ export async function requestJson<T>(
 }
 
 export interface TokenResponse {
+  email?: string;
+  username?: string | null;
   access_token: string;
   expires_in: number;
   token_type: string;

@@ -22,7 +22,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
       <div aria-live="polite" className="w-full max-w-[356px]">
         {toast ? (
           <div
-            className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-[12px] border shadow-lg text-[12.5px] font-medium"
+            className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-[12px] border text-[12.5px] font-medium"
             style={{
               background: "var(--surface)",
               borderColor:

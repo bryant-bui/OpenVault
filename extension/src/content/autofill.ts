@@ -508,7 +508,7 @@ function ensureOverlay(): ShadowOverlay {
   const shadow = host.attachShadow({ mode: "closed" });
   const style = document.createElement("style");
   style.textContent = `
-    :host { all: initial; font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    :host { all: initial; font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
     * { box-sizing: border-box; }
 
     .ov-inline-trigger {
@@ -519,7 +519,7 @@ function ensureOverlay(): ShadowOverlay {
       border-radius: 999px;
       border: 0;
       padding: 0;
-      background: linear-gradient(135deg, #0C74F2, #0558C9);
+      background: #003BC3;
       color: #ffffff;
       display: flex;
       align-items: center;
@@ -569,9 +569,9 @@ function ensureOverlay(): ShadowOverlay {
       max-width: 350px;
       background: #ffffff;
       color: #0a1a33;
-      border: 1px solid #e2e8f0;
+      border: 0;
       border-radius: 10px;
-      box-shadow: 0 12px 32px rgba(10, 26, 51, 0.16), 0 2px 6px rgba(10, 26, 51, 0.06);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       overflow: hidden;
       animation: ovPop 130ms cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -607,7 +607,7 @@ function ensureOverlay(): ShadowOverlay {
       width: 30px;
       height: 30px;
       border-radius: 8px;
-      background: linear-gradient(135deg, #0C74F2, #0558C9);
+      background: #003BC3;
       color: #fff;
       font-weight: 700;
       font-size: 13px;
@@ -616,10 +616,10 @@ function ensureOverlay(): ShadowOverlay {
       justify-content: center;
       flex-shrink: 0;
     }
-    .ov-avatar-emerald { background: linear-gradient(135deg, #10B981, #047857); }
-    .ov-avatar-violet { background: linear-gradient(135deg, #8B5CF6, #6D28D9); }
-    .ov-avatar-amber { background: linear-gradient(135deg, #F59E0B, #B45309); }
-    .ov-avatar-passkey { background: linear-gradient(135deg, #7253ED, #5B21B6); }
+    .ov-avatar-emerald { background: #E8E9EA; color: #16181D; }
+    .ov-avatar-violet { background: #E8E9EA; color: #16181D; }
+    .ov-avatar-amber { background: #E8E9EA; color: #16181D; }
+    .ov-avatar-passkey { background: #E8E9EA; color: #16181D; }
 
     .ov-meta { min-width: 0; flex: 1; }
     .ov-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -735,10 +735,10 @@ function ensureOverlay(): ShadowOverlay {
       pointer-events: auto;
       background: #ffffff;
       color: #0a1a33;
-      border: 1px solid #d5e3f5;
+      border: 0;
       border-radius: 12px;
       padding: 14px 16px;
-      box-shadow: 0 18px 42px rgba(10, 26, 51, 0.18);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       animation: ovPop 170ms cubic-bezier(0.16, 1, 0.3, 1);
     }
     .ov-banner-title { font-size: 13.5px; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
@@ -781,10 +781,10 @@ function ensureOverlay(): ShadowOverlay {
       pointer-events: auto;
       background: #ffffff;
       color: #0a1a33;
-      border: 1px solid #e2e8f0;
+      border: 0;
       border-radius: 14px;
       padding: 13px 14px 12px;
-      box-shadow: 0 20px 48px rgba(10, 26, 51, 0.2), 0 4px 12px rgba(10, 26, 51, 0.08);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       animation: ovPop 160ms cubic-bezier(0.16, 1, 0.3, 1);
       display: flex;
       flex-direction: column;
@@ -806,7 +806,7 @@ function ensureOverlay(): ShadowOverlay {
       width: 24px;
       height: 24px;
       border-radius: 999px;
-      background: linear-gradient(135deg, #0C74F2, #0558C9);
+      background: #003BC3;
       color: #ffffff;
       display: flex;
       align-items: center;
@@ -856,8 +856,8 @@ function ensureOverlay(): ShadowOverlay {
       gap: 10px;
       padding: 10px 11px;
       border-radius: 11px;
-      background: linear-gradient(135deg, #fbfaff, #f3efff);
-      border: 1px solid #e6ddff;
+      background: #F4F5F7;
+      border: 0;
     }
     .ov-pk-site-icon {
       width: 34px;
@@ -914,7 +914,7 @@ function ensureOverlay(): ShadowOverlay {
       font-size: 11.5px;
       color: #b45309;
       background: #fffbeb;
-      border: 1px solid #fde68a;
+      border: 0;
       border-radius: 8px;
       padding: 7px 10px;
       line-height: 1.4;
@@ -924,7 +924,7 @@ function ensureOverlay(): ShadowOverlay {
       height: 34px;
       padding: 0 10px;
       border-radius: 8px;
-      border: 1px solid #cbd5e1;
+      border: 0;
       background: #f8fafc;
       color: #0f172a;
       font-size: 12px;
@@ -939,7 +939,7 @@ function ensureOverlay(): ShadowOverlay {
       font-size: 11.5px;
       color: #e11d48;
       background: #fff1f2;
-      border: 1px solid #fecdd3;
+      border: 0;
       border-radius: 8px;
       padding: 7px 10px;
       line-height: 1.4;
@@ -976,12 +976,12 @@ function ensureOverlay(): ShadowOverlay {
         background: #161b24;
         color: #f1f5f9;
         border-color: #263144;
-        box-shadow: 0 22px 52px rgba(0, 0, 0, 0.62);
+        box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       }
       .ov-pk-icon-btn { color: #94a3b8; }
       .ov-pk-icon-btn:hover { background: #222a3a; color: #f1f5f9; }
       .ov-pk-row {
-        background: linear-gradient(135deg, #1d1a2e, #241f3d);
+        background: #1E202B;
         border-color: #3a3066;
       }
       .ov-pk-site-icon { background: #2b3447; }
@@ -994,7 +994,7 @@ function ensureOverlay(): ShadowOverlay {
         background: #161b24;
         color: #f1f5f9;
         border-color: #263144;
-        box-shadow: 0 16px 38px rgba(0, 0, 0, 0.55);
+        box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       }
       .ov-header, .ov-sub, .ov-empty { color: #94a3b8; }
       .ov-code { color: #60a5fa; }
@@ -1006,7 +1006,7 @@ function ensureOverlay(): ShadowOverlay {
         background: #161b24;
         color: #f1f5f9;
         border-color: #254880;
-        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+        box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       }
       .ov-banner-sub { color: #94a3b8; }
       .ov-btn-ghost { background: #222a3a; color: #e2e8f0; }

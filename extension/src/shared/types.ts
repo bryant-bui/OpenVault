@@ -58,6 +58,7 @@ export interface StoredAccount {
   userId?: string;
   serverUrl: string;
   email: string;
+  username?: string | null;
   name: string | null;
   kdfConfig: KdfConfig;
   /**
