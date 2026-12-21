@@ -61,4 +61,48 @@ void main() {
     expect(find.byType(OpenVaultFloatingPillNavBar), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('single BackdropFilter and 390dp geometry in Dark and Light', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    var addTapped = 0;
+    for (final theme in [OpenVaultTheme.dark(), OpenVaultTheme.light()]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: OpenVaultFloatingPillNavBar(
+                selectedTab: MainTab.home,
+                onSelect: (_) {},
+                onNewItem: () => addTapped++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      final addRect = tester.getRect(find.bySemanticsLabel('New Item'));
+      expect(addRect.width, closeTo(66, 0.5));
+      expect(addRect.height, closeTo(66, 0.5));
+      expect(844 - addRect.bottom, closeTo(8, 0.5));
+      expect(addRect.right, closeTo(390 - 19, 0.5));
+    }
+
+    await tester.tap(find.bySemanticsLabel('New Item'));
+    await tester.pump();
+    expect(addTapped, 1);
+    expect(tester.takeException(), isNull);
+  });
 }
