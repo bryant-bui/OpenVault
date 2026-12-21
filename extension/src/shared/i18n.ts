@@ -278,7 +278,7 @@ const EN: ExtStrings = {
   customFields: "Custom Fields",
   deletePermTitle: "Delete Permanently?",
   moveTrashTitle: "Move to Trash?",
-  deletePermDesc: (name) => `"${name}" will be permanently deleted from Cloudflare D1 and cannot be recovered.`,
+  deletePermDesc: (name) => `"${name}" will be permanently deleted and cannot be recovered.`,
   moveTrashDesc: (name) => `"${name}" will be moved to Trash and can be restored later.`,
   strengthLabels: {
     0: "Weak",
@@ -349,7 +349,7 @@ const EN: ExtStrings = {
   usePin: (rem) => `Use PIN (${rem})`,
   signOut: "Sign out",
   signOutTitle: "Sign out of OpenVault?",
-  signOutDesc: "Local encrypted cache on this browser will be cleared. Your vault on Cloudflare D1 remains safe.",
+  signOutDesc: "Local encrypted cache on this browser will be cleared. Your vault on the server remains safe.",
   pinRestartNotice: "Browser restarted — enter Master Password once to re-activate quick PIN unlock.",
   autoSyncActive: "Auto-sync active",
   changeAvatar: "Photo",
@@ -383,7 +383,7 @@ const EN: ExtStrings = {
   vaultPlus: "Vault+",
   vaultPlusSubtitle: "Private documents",
   vaultPlusSetupTitle: "Set Up Vault+",
-  vaultPlusSetupDesc: "Store sensitive IDs, passports, driver's licenses, medical PDFs, and photos (max 5 MB each) in an isolated Zero-Knowledge safe.",
+  vaultPlusSetupDesc: "Store sensitive IDs, passports, driver's licenses, medical PDFs, and photos (max 5 MB each) in a private safe.",
   vaultPlusCreatePin: "Create 6-Digit PIN",
   vaultPlusConfirmPin: "Confirm 6-Digit PIN",
   vaultPlusRecoveryTitle: "Save Your Recovery Key",
@@ -485,7 +485,7 @@ const VI: ExtStrings = {
   customFields: "Trường Tùy Chỉnh",
   deletePermTitle: "Xóa Vĩnh Viễn Mục Này?",
   moveTrashTitle: "Chuyển Vào Thùng Rác?",
-  deletePermDesc: (name) => `"${name}" sẽ bị xóa hoàn toàn khỏi Cloudflare D1 và không thể khôi phục.`,
+  deletePermDesc: (name) => `"${name}" sẽ bị xóa hoàn toàn khỏi server và không thể khôi phục.`,
   moveTrashDesc: (name) => `"${name}" sẽ được chuyển vào Thùng rác. Bạn vẫn có thể khôi phục lại sau.`,
   strengthLabels: {
     0: "Yếu",
@@ -550,7 +550,7 @@ const VI: ExtStrings = {
   usePin: (rem) => `Mở Bằng Mã PIN (${rem})`,
   signOut: "Đăng Xuất",
   signOutTitle: "Đăng Xuất Khỏi OpenVault?",
-  signOutDesc: "Bộ nhớ đệm mã hóa cục bộ trên trình duyệt này sẽ bị xóa sạch. Dữ liệu trên Cloudflare D1 vẫn an toàn.",
+  signOutDesc: "Bộ nhớ đệm mã hóa cục bộ trên trình duyệt này sẽ bị xóa sạch. Dữ liệu trên server vẫn an toàn.",
   pinRestartNotice: "Trình duyệt vừa khởi động lại — nhập Master Password 1 lần, sau đó mã PIN sẽ tự kích hoạt lại.",
   settingsTitle: "Cài Đặt",
   settingsTabGeneral: "Giao diện",
@@ -627,7 +627,7 @@ export function getStrings(language?: AppLanguage): ExtStrings {
 }
 
 /**
- * Formats an ISO-8601 UTC timestamp from Cloudflare D1 in the user's local device timezone.
+ * Formats an ISO-8601 UTC timestamp from server in the user's local device timezone.
  */
 export function formatLocalTimestamp(iso: string | null | undefined, lang: AppLanguage = "en"): string {
   if (!iso) return "";
