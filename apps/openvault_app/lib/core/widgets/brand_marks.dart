@@ -125,12 +125,12 @@ void paintBrandMark(
     canvas.drawPath(arc(left: true), paint);
     canvas.drawPath(arc(left: false), paint);
   } else {
-    // Twotone outline: faint fill layer + 1.8-on-24-grid stroke,
-    // the same weight as the Home/Kho nav glyphs.
-    final strokeW = rect.shortestSide * 1.8 / 24;
+    // Twotone outline: 1.5-on-24-grid stroke at the same 0.16 pale
+    // alpha as the Home/Kho secondary fill; centre dial stays full.
+    final strokeW = rect.shortestSide * 1.5 / 24;
     final faint = Paint()..color = color.withValues(alpha: 0.16);
     final stroke = Paint()
-      ..color = color
+      ..color = color.withValues(alpha: 0.16)
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeW
       ..strokeJoin = StrokeJoin.round;
@@ -145,7 +145,7 @@ void paintBrandMark(
     final tickPaint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = outline ? rect.shortestSide * 1.8 / 24 : rOut * 0.075
+      ..strokeWidth = outline ? rect.shortestSide * 1.5 / 24 : rOut * 0.075
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 8; i++) {
       final a = (22.5 + i * 45) * math.pi / 180;
@@ -165,7 +165,7 @@ void paintBrandMark(
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = rect.shortestSide * 1.8 / 24,
+        ..strokeWidth = rect.shortestSide * 1.5 / 24,
     );
   } else {
     canvas.drawCircle(c, rOut * (ticks ? 0.125 : 4.5 / 26), paint);
