@@ -1300,10 +1300,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
                     onTap: () => _createFolderDialog(),
                     borderRadius: BorderRadius.circular(OvRadius.sm),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
+                      padding: const EdgeInsets.fromLTRB(6, 2, 0, 2),
                       child: Text(
                         context.l10n.vaultNew,
                         style: textTheme.labelSmall?.copyWith(
@@ -1540,7 +1537,7 @@ class _VaultBentoScreenState extends ConsumerState<VaultBentoScreen> {
         hoverColor: ov.primary.withValues(alpha: 0.04),
         child: Padding(
           padding: const EdgeInsets.symmetric(
-            horizontal: OvSpacing.gutterLg,
+            horizontal: OvSpacing.gutterXs,
             vertical: OvSpacing.gutterMd,
           ),
           child: Row(
