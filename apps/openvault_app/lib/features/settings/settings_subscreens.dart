@@ -1049,7 +1049,7 @@ class SettingsGeneralScreen extends ConsumerWidget {
   }
 }
 
-/// Background-theme radio row: 40x36 dot preview in the same
+/// Background-theme radio row: dot preview in the same 40px circular chip
 /// left column as the 40px icon badge above, so text aligns, title/subtitle,
 /// 20px check circle; no tint/halo around the row (Bui 2026-12-20),
 class _BgChoiceRow extends StatelessWidget {
@@ -1089,14 +1089,26 @@ class _BgChoiceRow extends StatelessWidget {
             ),
             child: Row(
               children: [
-                SizedBox(
+                Container(
                   width: 40,
-                  height: 36,
-                  child: CustomPaint(
-                    painter: _BgPreviewPainter(
-                      mode: mode,
-                      color: ov.iconChipFg,
-                      strength: selected ? 1.0 : 0.5,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: ov.iconChipBg,
+                    shape: BoxShape.circle,
+                  ),
+                  child: ClipOval(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 8,
+                      ),
+                      child: CustomPaint(
+                        painter: _BgPreviewPainter(
+                          mode: mode,
+                          color: ov.iconChipFg,
+                          strength: selected ? 1.0 : 0.5,
+                        ),
+                      ),
                     ),
                   ),
                 ),
