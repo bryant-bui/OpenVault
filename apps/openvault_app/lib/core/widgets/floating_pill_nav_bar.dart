@@ -44,11 +44,9 @@ abstract final class _NavGlassColors {
   static Color inactiveFg(bool dark) =>
       dark ? const Color(0xFF8E9AAD) : const Color(0xFF6B778C);
 
-  /// User-selected accent, slightly lifted in Dark Mode so active icon,
-  /// label, and '+' glyph stay crisp over dark translucent glass.
-  static Color accentFg(OpenVaultThemeTokens ov) => ov.isDark
-      ? Color.lerp(ov.primaryContainer, Colors.white, 0.24)!
-      : ov.primaryContainer;
+  /// Matches the system filled-button `accentSurface` token across Light/Dark
+  /// and all accent presets (Royal Blue: Light #003BC3, Dark #2454E8).
+  static Color accentFg(OpenVaultThemeTokens ov) => ov.accentSurface;
 }
 
 /// Compose `spring(dampingRatio, stiffness)` equivalent: mass 1,
@@ -369,6 +367,8 @@ class _OpenVaultFloatingPillNavBarState
   Offset? _measuredStripOrigin;
   Size? _lastScreenSize;
   ui.FragmentProgram? _program;
+  final Map<MainTab, ui.Image> _fgMaskCache = {};
+  String _fgMaskLayoutKey = '';
   bool _isDragging = false;
   double _dragFingerX = 0.0;
   late MainTab _hoveredTab;
@@ -404,6 +404,15 @@ class _OpenVaultFloatingPillNavBarState
   }
 
   @override
+  void dispose() {
+    for (final img in _fgMaskCache.values) {
+      img.dispose();
+    }
+    _fgMaskCache.clear();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(covariant OpenVaultFloatingPillNavBar oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!_isDragging && oldWidget.selectedTab != widget.selectedTab) {
@@ -426,12 +435,162 @@ class _OpenVaultFloatingPillNavBarState
     }
   }
 
+  /// Builds/retrieves a cached retina two-channel glyph mask for [outerRect]:
+  /// Red channel = active tab icon + label, Green channel = inactive tab icons.
+  /// Cached per tab (at most 3 images) so scrolling and 120fps pill slides incur
+  /// zero per-frame rasterization or CPU readbacks.
+  ui.Image? _obtainFgMask({
+    required BuildContext context,
+    required Rect outerRect,
+    required double padH,
+    required double padV,
+    required double innerW,
+    required double targetActiveW,
+    required MainTab activeTab,
+    required bool isNarrow,
+    required AppLocalizations l10n,
+    required double pr,
+  }) {
+    final pw = (outerRect.width * pr).round();
+    final ph = (outerRect.height * pr).round();
+    if (pw <= 0 || ph <= 0 || innerW <= 0) return null;
+
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDir = Directionality.of(context);
+    final layoutKey =
+        '$pw:$ph:${pr.toStringAsFixed(3)}:${l10n.localeName}:${textScaler.scale(17.0).toStringAsFixed(2)}:$isNarrow';
+    if (_fgMaskLayoutKey != layoutKey) {
+      final stale = List<ui.Image>.of(_fgMaskCache.values);
+      _fgMaskCache.clear();
+      _fgMaskLayoutKey = layoutKey;
+      if (stale.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          for (final img in stale) {
+            img.dispose();
+          }
+        });
+      }
+    }
+
+    final existing = _fgMaskCache[activeTab];
+    if (existing != null) return existing;
+
+    final tabs = MainTab.values;
+    final activeIndex = tabs.indexOf(activeTab);
+    final inactiveW = (innerW - targetActiveW) / 2.0;
+    final innerH = math.max(1.0, outerRect.height - padV * 2);
+
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(
+      recorder,
+      Rect.fromLTWH(0, 0, pw.toDouble(), ph.toDouble()),
+    );
+    canvas.scale(pr, pr);
+
+    for (var i = 0; i < tabs.length; i++) {
+      final tab = tabs[i];
+      final isActive = i == activeIndex;
+      final slotLeft = padH +
+          (i < activeIndex
+              ? i * inactiveW
+              : (i == activeIndex
+                    ? activeIndex * inactiveW
+                    : activeIndex * inactiveW +
+                          targetActiveW +
+                          (i - activeIndex - 1) * inactiveW));
+      final slotW = isActive ? targetActiveW : inactiveW;
+      final slotPadH = isNarrow ? 6.0 : 8.0;
+      final availW = math.max(1.0, slotW - slotPadH * 2);
+      final channelColor = isActive
+          ? const Color(0xFFFF0000)
+          : const Color(0xFF00FF00);
+
+      final iconSize = isActive ? (isNarrow ? 25.0 : 30.0) : 20.5;
+      final iconPainter = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(tab.icon.codePoint),
+          style: TextStyle(
+            inherit: false,
+            color: channelColor,
+            fontSize: iconSize,
+            fontFamily: tab.icon.fontFamily,
+            package: tab.icon.fontPackage,
+            fontFamilyFallback: tab.icon.fontFamilyFallback,
+            fontVariations: [ui.FontVariation('FILL', isActive ? 1.0 : 0.0)],
+            height: 1.0,
+            leadingDistribution: TextLeadingDistribution.even,
+          ),
+        ),
+        textDirection: textDir,
+      )..layout();
+
+      if (!isActive) {
+        final dx = slotLeft + (slotW - iconPainter.width) * 0.5;
+        final dy = padV + (innerH - iconPainter.height) * 0.5;
+        iconPainter.paint(canvas, Offset(dx, dy));
+        iconPainter.dispose();
+        continue;
+      }
+
+      final gap = isNarrow ? 5.0 : 6.0;
+      final labelPainter = TextPainter(
+        text: TextSpan(
+          text: tab.label(l10n),
+          style: TextStyle(
+            inherit: false,
+            fontFamily: OpenVaultTheme.sansFontFamily,
+            fontSize: isNarrow ? 14.0 : 17.0,
+            fontWeight: FontWeight.w600,
+            color: channelColor,
+          ),
+        ),
+        maxLines: 1,
+        textDirection: textDir,
+        textScaler: textScaler,
+      )..layout();
+
+      final contentW = iconPainter.width + gap + labelPainter.width;
+      final contentH = math.max(iconPainter.height, labelPainter.height);
+      final fitScale = contentW > availW ? (availW / contentW) : 1.0;
+
+      canvas.save();
+      final centerX = slotLeft + slotW * 0.5;
+      final centerY = padV + innerH * 0.5;
+      canvas.translate(centerX, centerY);
+      if (fitScale < 1.0) canvas.scale(fitScale, fitScale);
+      canvas.translate(-contentW * 0.5, -contentH * 0.5);
+      iconPainter.paint(
+        canvas,
+        Offset(0, (contentH - iconPainter.height) * 0.5),
+      );
+      labelPainter.paint(
+        canvas,
+        Offset(
+          iconPainter.width + gap,
+          (contentH - labelPainter.height) * 0.5,
+        ),
+      );
+      canvas.restore();
+      iconPainter.dispose();
+      labelPainter.dispose();
+    }
+
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(pw, ph);
+    picture.dispose();
+    _fgMaskCache[activeTab] = image;
+    return image;
+  }
+
   ui.ImageFilter _buildStripFilter({
     required ui.FragmentProgram program,
     required Rect stripRect,
     required Rect outerRect,
     required Rect activeRect,
     required Rect addRect,
+    required List<double> slotCentersX,
+    required double activeSlotCenterX,
+    required ui.Image fgMask,
     required double topFeather,
     required OpenVaultThemeTokens ov,
     required double pr,
@@ -477,7 +636,12 @@ class _OpenVaultFloatingPillNavBarState
       ..setFloat(30, pr)
       ..setFloat(31, ov.isDark ? 1.0 : 0.0)
       ..setFloat(32, dragStretch)
-      ..setFloat(33, topFeather * pr);
+      ..setFloat(33, topFeather * pr)
+      ..setFloat(34, (ox + slotCentersX[0]) * pr)
+      ..setFloat(35, (ox + slotCentersX[1]) * pr)
+      ..setFloat(36, (ox + slotCentersX[2]) * pr)
+      ..setFloat(37, (ox + activeSlotCenterX) * pr)
+      ..setImageSampler(1, fgMask);
     // Hardware bilinear sampling avoids nearest-neighbor shimmer on refraction.
     return ui.ImageFilter.shader(shader, filterQuality: FilterQuality.low);
   }
@@ -706,6 +870,35 @@ class _OpenVaultFloatingPillNavBarState
                     : Rect.zero;
                 final dragStretch = (stretch * 10.0 + dragT).clamp(0.0, 1.0);
 
+                final inactiveSlotW = (innerW - targetActiveW) / 2.0;
+                final slotCentersX = List<double>.generate(tabs.length, (i) {
+                  final left = i < activeIndex
+                      ? i * inactiveSlotW
+                      : (i == activeIndex
+                            ? activeIndex * inactiveSlotW
+                            : activeIndex * inactiveSlotW +
+                                  targetActiveW +
+                                  (i - activeIndex - 1) * inactiveSlotW);
+                  final w = i == activeIndex ? targetActiveW : inactiveSlotW;
+                  return outerRect.left + padH + left + w * 0.5;
+                });
+                final activeSlotCenterX = slotCentersX[activeIndex];
+                final fgMask = program != null
+                    ? _obtainFgMask(
+                        context: context,
+                        outerRect: outerRect,
+                        padH: padH,
+                        padV: padV,
+                        innerW: innerW,
+                        targetActiveW: targetActiveW,
+                        activeTab: activeTab,
+                        isNarrow: isNarrow,
+                        l10n: l10n,
+                        pr: pr,
+                      )
+                    : null;
+                final shaderDrawsFg = program != null && fgMask != null;
+
                 final navPillInteractive = TourTarget(
                   id: 'items-vault-plus',
                   child: Padding(
@@ -762,33 +955,41 @@ class _OpenVaultFloatingPillNavBarState
                           _hoveredTab = widget.selectedTab;
                         });
                       },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          for (var i = 0; i < tabs.length; i++)
-                            _buildTabSlot(
-                              tab: tabs[i],
-                              active: tabs[i] == activeTab,
-                              innerWidth: innerW,
-                              targetLeft: () {
-                                final inactiveW = (innerW - targetActiveW) / 2;
-                                if (i < activeIndex) return i * inactiveW;
-                                if (i == activeIndex) {
-                                  return activeIndex * inactiveW;
-                                }
-                                return activeIndex * inactiveW +
-                                    targetActiveW +
-                                    (i - activeIndex - 1) * inactiveW;
-                              }(),
-                              targetWidth: i == activeIndex
-                                  ? targetActiveW
-                                  : (innerW - targetActiveW) / 2,
-                              isNarrow: isNarrow,
-                              l10n: l10n,
-                              ov: ov,
-                              accentFg: accentFg,
-                            ),
-                        ],
+                      // When Impeller shader composites u_fgMask adaptively,
+                      // keep the real widget slots at opacity 0 (semantics +
+                      // hit-testing preserved) to avoid double-drawing glyphs.
+                      child: Opacity(
+                        opacity: shaderDrawsFg ? 0.0 : 1.0,
+                        alwaysIncludeSemantics: true,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            for (var i = 0; i < tabs.length; i++)
+                              _buildTabSlot(
+                                tab: tabs[i],
+                                active: tabs[i] == activeTab,
+                                innerWidth: innerW,
+                                targetLeft: () {
+                                  final inactiveW =
+                                      (innerW - targetActiveW) / 2;
+                                  if (i < activeIndex) return i * inactiveW;
+                                  if (i == activeIndex) {
+                                    return activeIndex * inactiveW;
+                                  }
+                                  return activeIndex * inactiveW +
+                                      targetActiveW +
+                                      (i - activeIndex - 1) * inactiveW;
+                                }(),
+                                targetWidth: i == activeIndex
+                                    ? targetActiveW
+                                    : (innerW - targetActiveW) / 2,
+                                isNarrow: isNarrow,
+                                l10n: l10n,
+                                ov: ov,
+                                accentFg: accentFg,
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -813,7 +1014,7 @@ class _OpenVaultFloatingPillNavBarState
                         // When Impeller shader is active, liquid_glass_nav.frag
                         // renders the bold '+' glyph so it adapts smoothly to the
                         // live backdrop luminance/color without CPU readbacks.
-                        child: program != null
+                        child: shaderDrawsFg
                             ? const SizedBox.expand()
                             : Transform.scale(
                                 scale: addScale,
@@ -842,13 +1043,16 @@ class _OpenVaultFloatingPillNavBarState
                     // when _enableFooterProgressiveBlur is false.
                     Positioned.fill(
                       child: IgnorePointer(
-                        child: program != null
+                        child: shaderDrawsFg
                             ? _buildShaderBackdrop(
                                 program: program,
                                 stripRect: stripRect,
                                 outerRect: outerRect,
                                 activeRect: activeRect,
                                 addRect: addRect,
+                                slotCentersX: slotCentersX,
+                                activeSlotCenterX: activeSlotCenterX,
+                                fgMask: fgMask,
                                 topFeather: topFeather,
                                 ov: ov,
                                 pr: pr,
@@ -893,6 +1097,9 @@ class _OpenVaultFloatingPillNavBarState
     required Rect outerRect,
     required Rect activeRect,
     required Rect addRect,
+    required List<double> slotCentersX,
+    required double activeSlotCenterX,
+    required ui.Image fgMask,
     required double topFeather,
     required OpenVaultThemeTokens ov,
     required double pr,
@@ -929,7 +1136,7 @@ class _OpenVaultFloatingPillNavBarState
           ),
           child: const SizedBox.expand(),
         ),
-        // Stage 2: 1-3 tap Impeller refraction + active lens + rim + gloss.
+        // Stage 2: 1-3 tap Impeller refraction + active lens + rim + adaptive fg.
         BackdropFilter(
           filter: _buildStripFilter(
             program: program,
@@ -937,6 +1144,9 @@ class _OpenVaultFloatingPillNavBarState
             outerRect: outerRect,
             activeRect: activeRect,
             addRect: addRect,
+            slotCentersX: slotCentersX,
+            activeSlotCenterX: activeSlotCenterX,
+            fgMask: fgMask,
             topFeather: topFeather,
             ov: ov,
             pr: pr,

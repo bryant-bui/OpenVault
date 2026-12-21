@@ -369,6 +369,78 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'selected icon, label, and + base color match accentSurface in Light/Dark across presets',
+    (tester) async {
+      OpenVaultFloatingPillNavBar.resetMotionHandoffForTest();
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(OpenVaultFloatingPillNavBar.resetMotionHandoffForTest);
+
+      final cases = <(ThemeData, Color)>[
+        (
+          OpenVaultTheme.light(accent: OpenVaultAccentPreset.royalBlue),
+          const Color(0xFF003BC3),
+        ),
+        (
+          OpenVaultTheme.dark(accent: OpenVaultAccentPreset.royalBlue),
+          const Color(0xFF2454E8),
+        ),
+        (
+          OpenVaultTheme.light(accent: OpenVaultAccentPreset.emerald),
+          OpenVaultThemeTokens.light(
+            accent: OpenVaultAccentPreset.emerald,
+          ).accentSurface,
+        ),
+        (
+          OpenVaultTheme.dark(accent: OpenVaultAccentPreset.amber),
+          OpenVaultThemeTokens.dark(
+            accent: OpenVaultAccentPreset.amber,
+          ).accentSurface,
+        ),
+      ];
+
+      for (final (theme, expectedColor) in cases) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            locale: const Locale('en'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: OpenVaultFloatingPillNavBar(
+                  selectedTab: MainTab.home,
+                  onSelect: (_) {},
+                  onNewItem: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final homeLabel = tester.widget<Text>(find.text('Home'));
+        expect(homeLabel.style?.color, expectedColor);
+
+        final homeIcon = tester.widget<Icon>(find.byIcon(MainTab.home.icon));
+        expect(homeIcon.color, expectedColor);
+
+        final addIcon = tester.widget<Icon>(
+          find.descendant(
+            of: find.bySemanticsLabel('New Item'),
+            matching: find.byType(Icon),
+          ),
+        );
+        expect(addIcon.color, expectedColor);
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class _MountCounterPage extends StatefulWidget {
