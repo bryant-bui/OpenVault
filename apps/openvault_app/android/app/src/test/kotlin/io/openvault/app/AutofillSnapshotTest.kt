@@ -2,8 +2,11 @@ package io.openvault.app
 
 import io.openvault.app.autofill.AutofillSnapshot
 import io.openvault.app.autofill.AutofillSnapshotEntry
+import io.openvault.app.autofill.PrivilegedBrowserAllowlist
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -162,5 +165,76 @@ class AutofillSnapshotTest {
         assertTrue(AutofillSnapshot.isBrowserPackage("com.android.chrome"))
         assertFalse(AutofillSnapshot.isBrowserPackage("com.github.android"))
         assertFalse(AutofillSnapshot.isBrowserPackage(null))
+    }
+
+    @Test
+    fun webSchemeRefusesCleartextHttpUnlessLoopbackOrExplicitHttpEntry() {
+        val httpsEntry = entry(domains = listOf("bank.com"))
+        assertTrue(
+            AutofillSnapshot.matches(httpsEntry, "bank.com", "com.android.chrome", webScheme = "https"),
+        )
+        assertFalse(
+            AutofillSnapshot.matches(httpsEntry, "bank.com", "com.android.chrome", webScheme = "http"),
+        )
+        val localEntry = entry(domains = listOf("localhost"))
+        assertTrue(
+            AutofillSnapshot.matches(localEntry, "localhost", "com.android.chrome", webScheme = "http"),
+        )
+        val explicitHttp = AutofillSnapshotEntry(
+            id = "http-1",
+            title = "Internal HTTP",
+            username = "u",
+            password = "p",
+            domains = listOf("intranet.local"),
+            packages = emptyList(),
+            allowSubdomain = false,
+            httpAllowedDomains = setOf("intranet.local"),
+        )
+        assertTrue(
+            AutofillSnapshot.matches(explicitHttp, "intranet.local", "com.android.chrome", webScheme = "http"),
+        )
+    }
+
+    @Test
+    fun resolveSubtreeWebContextRejectsConflictingDomains() {
+        assertNull(
+            AutofillSnapshot.resolveSubtreeWebContext(
+                listOf("legit.com" to "https", "evil-ad.com" to "https"),
+            ),
+        )
+        val ok = AutofillSnapshot.resolveSubtreeWebContext(
+            listOf("legit.com" to "https", "www.legit.com" to null),
+        )
+        assertNotNull(ok)
+        assertEquals("legit.com", ok?.first)
+        assertEquals("https", ok?.second)
+    }
+
+    @Test
+    fun privilegedBrowserAllowlistVerifiesPackageAndCert() {
+        val json = """
+            {"apps":[{"type":"android","info":{"package_name":"com.android.chrome","signatures":[
+              {"build":"release","cert_fingerprint_sha256":"AA:BB:CC"}
+            ]}}]}
+        """.trimIndent()
+        val allowlist = PrivilegedBrowserAllowlist.parse(json)
+        assertTrue(
+            PrivilegedBrowserAllowlist.isVerifiedBrowser("com.android.chrome", setOf("aa:bb:cc"), allowlist),
+        )
+        assertFalse(
+            PrivilegedBrowserAllowlist.isVerifiedBrowser("com.android.chrome", setOf("11:22:33"), allowlist),
+        )
+        assertFalse(
+            PrivilegedBrowserAllowlist.isVerifiedBrowser("com.malware.fakechrome", setOf("AA:BB:CC"), allowlist),
+        )
+    }
+
+    @Test
+    fun mainActivityExtractRouteTokenParsesExactTokenParam() {
+        assertEquals("abc123", AutofillSnapshot.extractRouteToken("/autofill/picker?domain=a.com&token=abc123&x=1"))
+        assertEquals("only", AutofillSnapshot.extractRouteToken("/autofill/picker?token=only"))
+        assertNull(AutofillSnapshot.extractRouteToken("/autofill/picker?token="))
+        assertNull(AutofillSnapshot.extractRouteToken("/autofill/picker?mytoken=spoof"))
+        assertNull(AutofillSnapshot.extractRouteToken(null))
     }
 }

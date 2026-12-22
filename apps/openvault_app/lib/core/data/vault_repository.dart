@@ -426,6 +426,24 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   String? get userKeyB64 => _userKeyB64;
+
+  /// Server account UUID used as OVBK v1 AAD by the Chrome Extension.
+  /// Extracted from the active JWT `sub` claim without changing disk schema.
+  String? get userId {
+    final tok = api.accessToken;
+    if (tok == null || tok.isEmpty) return null;
+    try {
+      final parts = tok.split('.');
+      if (parts.length < 2) return null;
+      final normalized = base64Url.normalize(parts[1]);
+      final payload = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+      if (payload is Map<String, dynamic>) {
+        final sub = payload['sub']?.toString();
+        return (sub != null && sub.isNotEmpty) ? sub : null;
+      }
+    } catch (_) {}
+    return null;
+  }
   Future<void> get prefsReady => _loadPrefsFuture ?? Future<void>.value();
   bool get isRemoteAuthenticated =>
       isRemoteServerUrl(state.serverUrl) &&
@@ -3134,8 +3152,10 @@ class VaultNotifier extends Notifier<VaultState> {
       userKey.sublist(0, 32),
     ).convert([...utf8.encode('OVBK:v1:user-key'), 0x01]).bytes;
     final email = ref.read(authStateProvider).email;
+    final accountUserId = auth.userId;
     final candidates = <String>{
       if (ovbkUserId != null && ovbkUserId.isNotEmpty) ovbkUserId,
+      if (accountUserId != null && accountUserId.isNotEmpty) accountUserId,
       if (email.isNotEmpty) email,
       'local-user',
     };
@@ -3236,7 +3256,8 @@ class VaultNotifier extends Notifier<VaultState> {
               : const {},
         );
       }
-      if (decoded['format'] == 'openvault-zero-knowledge-snapshot') {
+      if (decoded['format'] == 'openvault-zero-knowledge-snapshot' ||
+          decoded['format'] == 'openvault-encrypted-export') {
         return await _restoreServerSnapshot(decoded);
       }
       // Plaintext Bitwarden/OpenVault JSON export.
@@ -9679,6 +9700,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // until the master check has decided which secret applies.
       Future<Map<String, dynamic>>? speculativeKdf;
       final specSalt = _passphraseSaltB64;
+      final specIsPassphrase = !RegExp(r'^\d{6}$').hasMatch(passphrase);
       if (specSalt != null && specSalt.isNotEmpty) {
         if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
           speculativeKdf = RustCryptoBridge.instance.callAsync(
@@ -9687,7 +9709,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               'secret': passphrase,
               'saltB64': specSalt,
               'config': _safeKdfConfig,
-              'isPassphrase': true,
+              'isPassphrase': specIsPassphrase,
             },
           );
         } else if (_encryptedSafeKey != null && _encryptedSafeKey!.isNotEmpty) {
@@ -9698,6 +9720,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               'passphrase': passphrase,
               'saltB64': specSalt,
               'config': _safeKdfConfig,
+              'isPassphrase': specIsPassphrase,
             },
           );
         }
@@ -9743,6 +9766,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
       var wrappedKey = _encryptedSafeKey;
       var saltB64 = _passphraseSaltB64;
+      final secretIsPassphrase = !RegExp(r'^\d{6}$').hasMatch(secret);
       if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
         // Verifier mode: GET config withholds the wrapped key. Prove
         // the secret to the server; only then does it release it.
@@ -9757,7 +9781,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
                     'secret': secret,
                     'saltB64': saltB64,
                     'config': _safeKdfConfig,
-                    'isPassphrase': true,
+                    'isPassphrase': secretIsPassphrase,
                   },
                 ));
         speculativeKdf = null;
@@ -9811,6 +9835,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
                   'passphrase': secret,
                   'saltB64': saltB64,
                   'config': _safeKdfConfig,
+                  'isPassphrase': secretIsPassphrase,
                 },
               ));
       debugPrint(
@@ -9894,6 +9919,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
       {
         final raw = await _biometricStorage.read(key: _biometricBlobKey);
+        _biometricStorageKeyUnlockedThisProcess = true;
         if (raw == null || raw.isEmpty) {
           state = state.copyWith(lastError: 'biometric_failed');
           return false;

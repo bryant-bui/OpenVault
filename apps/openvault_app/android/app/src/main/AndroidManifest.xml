@@ -54,7 +54,7 @@
              itself always has exactly one task. -->
         <activity
             android:name=".ExternalAuthActivity"
-            android:exported="true"
+            android:exported="false"
             android:screenOrientation="portrait"
             android:excludeFromRecents="true"
             android:launchMode="singleTop"

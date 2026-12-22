@@ -10,9 +10,12 @@ import android.graphics.drawable.Icon
 import android.app.assist.AssistStructure
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import android.os.Handler
+import android.os.Looper
 import android.service.autofill.AutofillService
 import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
@@ -37,7 +40,10 @@ import io.flutter.plugin.common.MethodChannel
 import io.openvault.app.ExternalAuthActivity
 import io.openvault.app.MainActivity
 import io.openvault.app.R
+import io.openvault.app.passkey.DigitalAssetLinksVerifier
+import io.openvault.app.passkey.PasskeyOriginResolver
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 class OpenVaultAutofillService : AutofillService() {
@@ -61,6 +67,8 @@ class OpenVaultAutofillService : AutofillService() {
         val strongUsernameSignal: Boolean = false,
         /** Chat/search/message/comment style input: never a login form. */
         val nonLoginInput: Boolean = false,
+        val webDomain: String? = null,
+        val webScheme: String? = null,
     )
 
     override fun onFillRequest(
@@ -100,6 +108,22 @@ class OpenVaultAutofillService : AutofillService() {
         val nodes = selectLoginNodes(applyPairingFallback(rawNodes, candidates))
 
         val targetPackage = structure.activityComponent?.packageName.orEmpty()
+        var webScheme: String? = null
+        if (!isVerifiedBrowserPackage(targetPackage)) {
+            webDomain = null
+            webScheme = null
+        } else {
+            val resolved = AutofillSnapshot.resolveSubtreeWebContext(
+                nodes.map { it.webDomain to it.webScheme },
+            )
+            if (resolved == null) {
+                // Conflicting web domains across selected login nodes (e.g. cross-origin iframe).
+                callback.onSuccess(null)
+                return
+            }
+            webDomain = resolved.first
+            webScheme = resolved.second
+        }
         val usernameNode = nodes.firstOrNull {
             it.kind == AutofillFieldKind.EMAIL || it.kind == AutofillFieldKind.USERNAME
         }
@@ -259,7 +283,7 @@ class OpenVaultAutofillService : AutofillService() {
         var matchedDatasets = 0
         for (entry in entries) {
             if (matchedDatasets >= MAX_DATASETS) break
-            if (!AutofillSnapshot.matches(entry, currentHost, targetPackage)) continue
+            if (!AutofillSnapshot.matches(entry, currentHost, targetPackage, webScheme)) continue
 
             val fields = mutableListOf<Pair<AutofillId, AutofillValue?>>()
             if (usernameNode != null && entry.username.isNotEmpty()) {
@@ -480,7 +504,8 @@ class OpenVaultAutofillService : AutofillService() {
     }
 
     private fun handleSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        val latest = request.fillContexts.lastOrNull() ?: run {
+        val contexts = request.fillContexts
+        val latest = contexts.lastOrNull() ?: run {
             callback.onSuccess()
             return
         }
@@ -490,150 +515,189 @@ class OpenVaultAutofillService : AutofillService() {
             callback.onSuccess()
             return
         }
-        val rawNodes = mutableListOf<MatchedNode>()
-        val candidates = mutableListOf<MatchedNode>()
-        var webDomain: String? = null
-        for (i in 0 until structure.windowNodeCount) {
-            traverse(
-                structure.getWindowNodeAt(i).rootViewNode,
-                rawNodes,
-                candidates,
-            ) { domain ->
-                if (webDomain.isNullOrEmpty() && !domain.isNullOrBlank()) {
-                    webDomain = domain
-                }
+        // Aggregate across all fill contexts so multi-step logins preserve
+        // the username typed in step 1 and the password typed in step 2.
+        var usernameVal: String? = null
+        var passwordVal: String? = null
+        val selectedNodesForContext = mutableListOf<MatchedNode>()
+        for (ctx in contexts) {
+            val ctxRaw = mutableListOf<MatchedNode>()
+            val ctxCandidates = mutableListOf<MatchedNode>()
+            for (i in 0 until ctx.structure.windowNodeCount) {
+                traverse(
+                    ctx.structure.getWindowNodeAt(i).rootViewNode,
+                    ctxRaw,
+                    ctxCandidates,
+                ) {}
+            }
+            val ctxNodes = selectLoginNodes(applyPairingFallback(ctxRaw, ctxCandidates))
+            val ctxUser = ctxNodes.firstOrNull {
+                it.kind == AutofillFieldKind.EMAIL || it.kind == AutofillFieldKind.USERNAME
+            }?.currentValue?.takeIf { it.isNotEmpty() }
+            val ctxPass = ctxNodes.firstOrNull {
+                it.kind == AutofillFieldKind.PASSWORD || it.kind == AutofillFieldKind.NEW_PASSWORD
+            }?.currentValue?.takeIf { it.isNotEmpty() }
+            if (ctxUser != null) usernameVal = ctxUser
+            if (ctxPass != null) passwordVal = ctxPass
+            if (ctx === latest) {
+                selectedNodesForContext.addAll(ctxNodes)
             }
         }
-        val nodes = selectLoginNodes(applyPairingFallback(rawNodes, candidates))
-        val usernameVal = nodes.firstOrNull {
-            it.kind == AutofillFieldKind.EMAIL || it.kind == AutofillFieldKind.USERNAME
-        }?.currentValue
-        val passwordVal = nodes.firstOrNull {
-            it.kind == AutofillFieldKind.PASSWORD || it.kind == AutofillFieldKind.NEW_PASSWORD
-        }?.currentValue
 
         if (passwordVal.isNullOrEmpty()) {
-            // Nothing worth saving; reporting success here made the
-            // system believe the login was stored when it was not.
             callback.onFailure("No password to save")
             return
         }
-        run {
-            // RAM-only pending save; Flutter consumes it on next open
-            // (consumePendingAutofillSave) and clears it. The domain
-            // is normalised so the saved item matches future fills;
-            // native apps save as androidapp://<package> so the item
-            // gets an exact package URI instead of a bare package
-            // string in the domain field.
-            val host = AutofillSnapshot.normalizeHost(webDomain)
-            val targetPkg = structure.activityComponent?.packageName.orEmpty()
-            // A browser with no web host means the site is unknown:
-            // never persist (or pend) it as
-            // androidapp://com.android.chrome etc. It goes to the
-            // pending-save screen with no domain for the user to
-            // assign, instead of a vault item keyed to the browser.
-            val unknownBrowserSite = host.isEmpty() &&
-                AutofillSnapshot.isBrowserPackage(targetPkg)
-            val domain = when {
-                host.isNotEmpty() -> host
-                unknownBrowserSite -> ""
-                targetPkg.isNotEmpty() -> "androidapp://$targetPkg"
-                else -> ""
-            }
-            val pending = JSONObject()
-                .put("domain", domain)
-                .put("username", usernameVal ?: "")
-                .put("password", passwordVal)
-            // Persist straight through Dart (E2EE + server sync)
-            // while the vault is unlocked: the old flow only stashed
-            // a RAM pending save and tried a background activity
-            // launch, which Android 15 blocks and Dart only re-checked
-            // on the next unlock transition — so a password saved
-            // from the system dialog never reached the vault and the
-            // next login had nothing to suggest. The pending stash +
-            // Stitch save screen remain the locked/cold fallback.
-            val persisted = if (unknownBrowserSite) {
-                false
-            } else {
-                persistPasswordViaDart(
-                    domain = if (host.isNotEmpty()) host else "",
-                    packageName = if (host.isEmpty()) targetPkg else "",
-                    username = usernameVal ?: "",
-                    password = passwordVal,
+
+        val targetPkg = structure.activityComponent?.packageName.orEmpty()
+        val verifiedBrowser = isVerifiedBrowserPackage(targetPkg)
+        val resolvedCtx = if (verifiedBrowser) {
+            AutofillSnapshot.resolveSubtreeWebContext(
+                selectedNodesForContext.map { it.webDomain to it.webScheme },
+            )
+        } else {
+            null to null
+        }
+        val host = if (verifiedBrowser && resolvedCtx != null) {
+            AutofillSnapshot.normalizeHost(resolvedCtx.first)
+        } else {
+            ""
+        }
+        val unknownBrowserSite = host.isEmpty() && AutofillSnapshot.isBrowserPackage(targetPkg)
+        val domain = when {
+            host.isNotEmpty() -> host
+            unknownBrowserSite -> ""
+            targetPkg.isNotEmpty() -> "androidapp://$targetPkg"
+            else -> ""
+        }
+        val pending = JSONObject()
+            .put("domain", domain)
+            .put("username", usernameVal ?: "")
+            .put("password", passwordVal)
+
+        val finishWithPending: () -> Unit = {
+            ramPendingAutofillSaveJson = pending.toString()
+            val intent = Intent(this, ExternalAuthActivity::class.java).apply {
+                putExtra(
+                    MainActivity.EXTRA_OV_ROUTE,
+                    if (ramVaultUnlocked) "/autofill/save"
+                    else "/autofill/auth?origin=save&external=1",
                 )
             }
-            Log.i(
-                "OpenVaultAutofill",
-                "save host=$host persisted=$persisted",
+            val pi = PendingIntent.getActivity(
+                this,
+                (System.currentTimeMillis() and 0x7fffffff).toInt(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            if (!persisted) {
-                ramPendingAutofillSaveJson = pending.toString()
-                runCatching {
-                    startActivity(
-                        Intent(this, ExternalAuthActivity::class.java).apply {
-                            // Locked: straight to the system-auth gate,
-                            // which persists after unlock (the system
-                            // save dialog already confirmed). Unlocked
-                            // but failed/unknown site: the save form.
-                            putExtra(
-                                MainActivity.EXTRA_OV_ROUTE,
-                                if (ramVaultUnlocked) "/autofill/save"
-                                else "/autofill/auth?origin=save&external=1",
-                            )
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        },
-                    )
-                }
+            // API 28+ SaveCallback.onSuccess(IntentSender) avoids Android 10+ BAL blocks.
+            callback.onSuccess(pi.intentSender)
+        }
+
+        if (unknownBrowserSite) {
+            finishWithPending()
+            return
+        }
+
+        persistPasswordViaDartAsync(
+            domain = if (host.isNotEmpty()) host else "",
+            packageName = if (host.isEmpty()) targetPkg else "",
+            username = usernameVal ?: "",
+            password = passwordVal,
+        ) { persisted ->
+            Log.i("OpenVaultAutofill", "save host=$host persisted=$persisted")
+            if (persisted) {
+                callback.onSuccess()
+            } else {
+                finishWithPending()
             }
         }
-        callback.onSuccess()
     }
 
-    /** Synchronous Dart persist for onSaveRequest; the save callback
-     * thread may block briefly. False when locked/cold/timeout. */
-    private fun persistPasswordViaDart(
+    /** Non-blocking Dart persist for onSaveRequest so the main thread never deadlocks. */
+    private fun persistPasswordViaDartAsync(
         domain: String,
         packageName: String,
         username: String,
         password: String,
-    ): Boolean {
-        if (!ramVaultUnlocked) return false
-        val engine = FlutterEngineCache.getInstance().get(MainActivity.ENGINE_ID)
-            ?: return false
-        val latch = java.util.concurrent.CountDownLatch(1)
-        var ok = false
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            MethodChannel(
-                engine.dartExecutor.binaryMessenger,
-                MainActivity.CHANNEL_NAME,
-            ).invokeMethod(
-                "persistPasswordCredential",
-                mapOf(
-                    "domain" to domain,
-                    "packageName" to packageName,
-                    "username" to username,
-                    "password" to password,
-                ),
-                object : MethodChannel.Result {
-                    override fun success(result: Any?) {
-                        ok = result == true
-                        latch.countDown()
-                    }
-                    override fun error(
-                        code: String,
-                        message: String?,
-                        details: Any?,
-                    ) {
-                        latch.countDown()
-                    }
-                    override fun notImplemented() {
-                        latch.countDown()
-                    }
-                },
-            )
+        onComplete: (Boolean) -> Unit,
+    ) {
+        if (!ramVaultUnlocked) {
+            onComplete(false)
+            return
         }
+        val engine = FlutterEngineCache.getInstance().get(MainActivity.ENGINE_ID)
+        if (engine == null) {
+            onComplete(false)
+            return
+        }
+        val done = AtomicBoolean(false)
+        val mainHandler = Handler(Looper.getMainLooper())
+        val timeoutRunnable = Runnable {
+            if (done.compareAndSet(false, true)) {
+                onComplete(false)
+            }
+        }
+        fun finish(ok: Boolean) {
+            if (done.compareAndSet(false, true)) {
+                mainHandler.removeCallbacks(timeoutRunnable)
+                onComplete(ok)
+            }
+        }
+        mainHandler.postDelayed(timeoutRunnable, 10_000L)
+        mainHandler.post {
+            runCatching {
+                MethodChannel(
+                    engine.dartExecutor.binaryMessenger,
+                    MainActivity.CHANNEL_NAME,
+                ).invokeMethod(
+                    "persistPasswordCredential",
+                    mapOf(
+                        "domain" to domain,
+                        "packageName" to packageName,
+                        "username" to username,
+                        "password" to password,
+                    ),
+                    object : MethodChannel.Result {
+                        override fun success(result: Any?) = finish(result == true)
+                        override fun error(code: String, message: String?, details: Any?) = finish(false)
+                        override fun notImplemented() = finish(false)
+                    },
+                )
+            }.onFailure { finish(false) }
+        }
+    }
+
+    private fun isVerifiedBrowserPackage(pkg: String): Boolean {
+        if (pkg.isBlank() || !AutofillSnapshot.isBrowserPackage(pkg)) return false
         return runCatching {
-            latch.await(20, java.util.concurrent.TimeUnit.SECONDS) && ok
+            val allowlist = cachedBrowserAllowlist ?: synchronized(browserAllowlistLock) {
+                cachedBrowserAllowlist ?: PrivilegedBrowserAllowlist.parse(
+                    PasskeyOriginResolver.getAllowlistJson(this),
+                ).also { cachedBrowserAllowlist = it }
+            }
+            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+            }
+            val certs = mutableSetOf<String>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val si = pkgInfo.signingInfo
+                si?.apkContentsSigners?.forEach {
+                    certs.add(DigitalAssetLinksVerifier.fingerprintHex(it.toByteArray()))
+                }
+                si?.signingCertificateHistory?.forEach {
+                    certs.add(DigitalAssetLinksVerifier.fingerprintHex(it.toByteArray()))
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.signatures?.forEach {
+                    certs.add(DigitalAssetLinksVerifier.fingerprintHex(it.toByteArray()))
+                }
+            }
+            PrivilegedBrowserAllowlist.isVerifiedBrowser(pkg, certs, allowlist)
         }.getOrDefault(false)
     }
 
@@ -951,10 +1015,18 @@ class OpenVaultAutofillService : AutofillService() {
         out: MutableList<MatchedNode>,
         candidates: MutableList<MatchedNode>,
         focusedNodes: MutableList<MatchedNode> = mutableListOf(),
+        inheritedWebDomain: String? = null,
+        inheritedWebScheme: String? = null,
         onWebDomain: (String?) -> Unit,
     ) {
         if (node == null) return
-        onWebDomain(node.webDomain)
+        val currentWebDomain = node.webDomain?.takeIf { it.isNotBlank() } ?: inheritedWebDomain
+        val currentWebScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            node.webScheme?.takeIf { it.isNotBlank() } ?: inheritedWebScheme
+        } else {
+            inheritedWebScheme
+        }
+        onWebDomain(currentWebDomain)
         val autofillId = node.autofillId
         if (autofillId != null) {
             val attrs = node.htmlInfo?.attributes
@@ -1043,6 +1115,8 @@ class OpenVaultAutofillService : AutofillService() {
                 idEntry = node.idEntry,
                 strongUsernameSignal = strongUsernameSignal,
                 nonLoginInput = nonLoginInput,
+                webDomain = currentWebDomain,
+                webScheme = currentWebScheme,
             )
             // Only real input nodes may become login fields. Labels,
             // containers and buttons can carry "login"/"account" in
@@ -1069,7 +1143,15 @@ class OpenVaultAutofillService : AutofillService() {
             }
         }
         for (i in 0 until node.childCount) {
-            traverse(node.getChildAt(i), out, candidates, focusedNodes, onWebDomain)
+            traverse(
+                node.getChildAt(i),
+                out,
+                candidates,
+                focusedNodes,
+                currentWebDomain,
+                currentWebScheme,
+                onWebDomain,
+            )
         }
     }
 
@@ -1107,6 +1189,11 @@ class OpenVaultAutofillService : AutofillService() {
     }
 
     companion object {
+        private val browserAllowlistLock = Any()
+
+        @Volatile
+        private var cachedBrowserAllowlist: Map<String, Set<String>>? = null
+
         const val PREFS_NAME = "openvault_native_prefs"
         private const val MAX_DATASETS = 20
 

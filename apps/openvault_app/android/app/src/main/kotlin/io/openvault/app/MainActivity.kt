@@ -31,6 +31,7 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
+import io.openvault.app.autofill.AutofillSnapshot
 import io.openvault.app.autofill.OpenVaultAutofillService
 import io.openvault.app.passkey.OpenVaultCredentialProviderService
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -135,6 +136,7 @@ open class MainActivity : FlutterFragmentActivity() {
      * (route or flag, from already-issued PendingIntents) map to
      * the system-auth gate; the quick-unlock page no longer exists. */
     protected fun routeFromIntent(intent: Intent?): String? {
+        if (this !is ExternalAuthActivity) return null
         val route = intent?.getStringExtra(EXTRA_OV_ROUTE)
         if (!route.isNullOrEmpty()) {
             if (route == "/autofill/unlock" ||
@@ -164,14 +166,19 @@ open class MainActivity : FlutterFragmentActivity() {
      * result on that one.
      */
     private fun trackAuthActivity(route: String?) {
-        if (route != null && route.contains("token=")) {
-            authActivityRef = WeakReference(this)
+        val token = AutofillSnapshot.extractRouteToken(route)
+        if (this is ExternalAuthActivity &&
+            !token.isNullOrEmpty() &&
+            OpenVaultAutofillService.pendingAuths.containsKey(token)
+        ) {
+            synchronized(authActivitiesByToken) {
+                authActivitiesByToken[token] = WeakReference(this)
+            }
         }
         // Credential-unlock / save / phishing flows carry no token.
         // Track the latest external instance separately so
         // finishExternalAuth cannot finish a stale dataset-auth
-        // activity (authActivityRef) instead of the activity
-        // Credential Manager is actually waiting on.
+        // activity instead of the activity Credential Manager is waiting on.
         if (route != null && route.contains("external=1") &&
             this is ExternalAuthActivity
         ) {
@@ -192,24 +199,26 @@ open class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun authTargetActivity(): MainActivity? {
-        val auth = authActivityRef?.get()
-        if (auth != null && !auth.isFinishing && !auth.isDestroyed) {
-            return auth
+    private fun authTargetActivityForToken(token: String): MainActivity? {
+        if (token.isEmpty()) return null
+        val bound = synchronized(authActivitiesByToken) {
+            authActivitiesByToken.remove(token)?.get()
         }
-        // Fallback only to a live external-auth instance (credential
-        // unlock carries no token to track). Never the launcher
-        // MainActivity: MainActivity is singleTask now, so finishing
-        // it to complete an external flow would close the whole app
-        // task and the result would not reach the calling app.
-        val current = currentActivityRef?.get()
-        return current?.takeIf {
-            it is ExternalAuthActivity && !it.isFinishing && !it.isDestroyed
+        if (bound == null || bound.isFinishing || bound.isDestroyed) {
+            return null
         }
+        if (bound !is ExternalAuthActivity) return null
+        val intentToken = AutofillSnapshot.extractRouteToken(bound.intent?.getStringExtra(EXTRA_OV_ROUTE))
+        return if (intentToken == token) bound else null
     }
 
     override fun onDestroy() {
-        if (authActivityRef?.get() === this) authActivityRef = null
+        synchronized(authActivitiesByToken) {
+            authActivitiesByToken.entries.removeAll { (_, ref) ->
+                val target = ref.get()
+                target == null || target === this
+            }
+        }
         if (externalAuthActivityRef?.get() === this) {
             externalAuthActivityRef = null
         }
@@ -498,12 +507,7 @@ open class MainActivity : FlutterFragmentActivity() {
                 "completeAutofillAuth" -> {
                     val token = call.argument<String>("token") ?: ""
                     val itemId = call.argument<String>("itemId") ?: ""
-                    // Result must go on the activity Android started
-                    // for this authentication, not whichever instance
-                    // registered the channel handler. Check it is
-                    // alive BEFORE building the dataset, because
-                    // building consumes the one-shot token.
-                    val target = authTargetActivity()
+                    val target = authTargetActivityForToken(token)
                     if (target == null) {
                         result.success(false)
                     } else {
@@ -1005,8 +1009,8 @@ open class MainActivity : FlutterFragmentActivity() {
     }
 
     companion object {
-        @Volatile
-        private var authActivityRef: WeakReference<MainActivity>? = null
+        private val authActivitiesByToken =
+            mutableMapOf<String, WeakReference<MainActivity>>()
 
         @Volatile
         private var currentActivityRef: WeakReference<MainActivity>? = null

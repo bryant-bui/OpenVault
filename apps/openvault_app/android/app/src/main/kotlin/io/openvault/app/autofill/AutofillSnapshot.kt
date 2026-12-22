@@ -29,6 +29,7 @@ data class AutofillSnapshotEntry(
     val packages: List<String>,
     val allowSubdomain: Boolean,
     val passkeys: List<SnapshotPasskey> = emptyList(),
+    val httpAllowedDomains: Set<String> = emptySet(),
 )
 
 /**
@@ -70,6 +71,7 @@ object AutofillSnapshot {
                 }
             }
             val domains = mutableListOf<String>()
+            val httpAllowedDomains = mutableSetOf<String>()
             fun addDomain(raw: String) {
                 // An androidapp:// URI is a package, not a host:
                 // normalising it to a "domain" would both break
@@ -83,7 +85,12 @@ object AutofillSnapshot {
                     return
                 }
                 val host = normalizeHost(raw)
-                if (host.isNotEmpty() && host !in domains) domains.add(host)
+                if (host.isNotEmpty()) {
+                    if (host !in domains) domains.add(host)
+                    if (trimmed.startsWith("http://", ignoreCase = true)) {
+                        httpAllowedDomains.add(host)
+                    }
+                }
             }
             addDomain(obj.optString("domain"))
             obj.optJSONArray("domains")?.let { arr ->
@@ -131,6 +138,7 @@ object AutofillSnapshot {
                     packages = packages,
                     allowSubdomain = obj.optBoolean("allowSubdomain", true),
                     passkeys = passkeys,
+                    httpAllowedDomains = httpAllowedDomains,
                 ),
             )
         }
@@ -295,6 +303,8 @@ object AutofillSnapshot {
     /**
      * Web context (host known) matches on host only: a browser package
      * must not turn an androidapp:// entry into a fill for every site.
+     * Refuses cleartext http webScheme unless the host is loopback or
+     * the saved entry explicitly used http://.
      * Native-app context (no host) matches on exact package only,
      * and never for a browser package, where "no host" means the
      * site is unknown rather than "the browser app itself".
@@ -303,14 +313,103 @@ object AutofillSnapshot {
         entry: AutofillSnapshotEntry,
         currentHostRaw: String?,
         targetPackage: String?,
+        webScheme: String? = null,
     ): Boolean {
         val host = normalizeHost(currentHostRaw)
         return if (host.isNotEmpty()) {
-            hostMatches(entry, host)
+            if (!webScheme.isNullOrBlank() &&
+                !webScheme.equals("https", ignoreCase = true) &&
+                host != "localhost" &&
+                host != "127.0.0.1" &&
+                host !in entry.httpAllowedDomains
+            ) {
+                false
+            } else {
+                hostMatches(entry, host)
+            }
         } else if (isBrowserPackage(targetPackage)) {
             false
         } else {
             packageMatches(entry, targetPackage)
         }
+    }
+
+    /** Extracts the exact `token` query parameter from an internal auth route. */
+    fun extractRouteToken(route: String?): String? {
+        if (route.isNullOrEmpty()) return null
+        val query = route.substringAfter('?', "")
+        if (query.isEmpty()) return null
+        for (part in query.split('&')) {
+            val eq = part.indexOf('=')
+            if (eq > 0 && part.substring(0, eq) == "token") {
+                val raw = part.substring(eq + 1)
+                return if (raw.isEmpty()) null else raw
+            }
+        }
+        return null
+    }
+
+    /**
+     * Resolves a single (webDomain, webScheme) pair across selected login
+     * nodes. Returns null if selected nodes belong to conflicting web
+     * domains (e.g. a cross-origin iframe inside a parent login page).
+     */
+    fun resolveSubtreeWebContext(
+        nodeContexts: List<Pair<String?, String?>>,
+    ): Pair<String?, String?>? {
+        var resolvedDomain: String? = null
+        var resolvedScheme: String? = null
+        for ((rawDomain, rawScheme) in nodeContexts) {
+            val host = normalizeHost(rawDomain)
+            if (host.isEmpty()) continue
+            if (resolvedDomain == null) {
+                resolvedDomain = rawDomain
+                resolvedScheme = rawScheme?.lowercase()?.takeIf { it.isNotBlank() }
+            } else if (normalizeHost(resolvedDomain) != host) {
+                return null
+            } else if (resolvedScheme == null && !rawScheme.isNullOrBlank()) {
+                resolvedScheme = rawScheme.lowercase()
+            }
+        }
+        return resolvedDomain to resolvedScheme
+    }
+}
+
+/**
+ * Parses `res/raw/privileged_browsers.json` into package -> uppercase SHA-256
+ * cert fingerprints so AutofillService trusts `webDomain` only from verified
+ * browser packages, never from arbitrary native apps calling `setWebDomain`.
+ */
+object PrivilegedBrowserAllowlist {
+    private val PACKAGE_RE = Regex(""""package_name"\s*:\s*"([^"]+)"""")
+    private val CERT_RE = Regex(""""cert_fingerprint_sha256"\s*:\s*"([^"]+)"""")
+
+    fun parse(json: String): Map<String, Set<String>> {
+        val result = mutableMapOf<String, MutableSet<String>>()
+        val pkgMatches = PACKAGE_RE.findAll(json).toList()
+        for ((idx, m) in pkgMatches.withIndex()) {
+            val pkg = m.groupValues[1].trim()
+            if (pkg.isEmpty()) continue
+            val blockEnd = pkgMatches.getOrNull(idx + 1)?.range?.first ?: json.length
+            val block = json.substring(m.range.last, blockEnd)
+            val certs = CERT_RE.findAll(block)
+                .map { it.groupValues[1].trim().uppercase() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            if (certs.isNotEmpty()) {
+                result.getOrPut(pkg) { mutableSetOf() }.addAll(certs)
+            }
+        }
+        return result
+    }
+
+    fun isVerifiedBrowser(
+        packageName: String?,
+        certFingerprints: Set<String>,
+        allowlist: Map<String, Set<String>>,
+    ): Boolean {
+        if (packageName.isNullOrBlank() || certFingerprints.isEmpty()) return false
+        val expected = allowlist[packageName] ?: return false
+        return certFingerprints.any { it.uppercase() in expected }
     }
 }
