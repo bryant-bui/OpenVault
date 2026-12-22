@@ -45,7 +45,7 @@ import {
   findMatchingLogins,
   scoreUriMatch,
 } from "../shared/domain-match.js";
-import { getStrings, type AppLanguage } from "../shared/i18n.js";
+import { getStrings, resolveAppLanguage, type AppLanguage } from "../shared/i18n.js";
 import { normalizeAvatarDataUrl } from "../shared/media.js";
 import type {
   DecryptedVault,
@@ -104,8 +104,15 @@ export function App() {
     pinLength: 6,
   });
 
-  const lang: AppLanguage = status.settings.language ?? "en";
+  const lang: AppLanguage = resolveAppLanguage(
+    status.settings.language,
+    status.settings.languageExplicit,
+  );
   const s = useMemo(() => getStrings(lang), [lang]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const filterCategories = useMemo(
     () =>
@@ -529,7 +536,7 @@ export function App() {
           onAuthenticated={loadStatus}
           onToast={showToast}
         />
-        <Toast toast={toast} onDismiss={() => setToast(null)} />
+        <Toast toast={toast} language={lang} onDismiss={() => setToast(null)} />
       </div>
     );
   }
@@ -553,7 +560,7 @@ export function App() {
         <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />
       ) : null}
 
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <Toast toast={toast} language={lang} onDismiss={() => setToast(null)} />
       </div>
     );
   }
@@ -1265,7 +1272,7 @@ className="ov-vault-listpane flex flex-col min-h-0"
         <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />
       ) : null}
 
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+      <Toast toast={toast} language={lang} onDismiss={() => setToast(null)} />
     </div>
   );
 }

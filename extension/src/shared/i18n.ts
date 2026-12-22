@@ -1,4 +1,56 @@
 export type AppLanguage = "en" | "vi";
+export type LanguagePreference = AppLanguage | null;
+
+/** Normalizes a BCP-47/browser locale to a language OpenVault ships. */
+export function normalizeAppLanguage(value: unknown): AppLanguage | null {
+  if (typeof value !== "string") return null;
+  const primary = value.trim().toLowerCase().split(/[-_]/)[0];
+  return primary === "vi" ? "vi" : primary === "en" ? "en" : null;
+}
+
+/** Picks the first supported browser locale; unsupported locales use English. */
+export function detectBrowserLanguage(...candidates: unknown[]): AppLanguage {
+  for (const candidate of candidates) {
+    const language = normalizeAppLanguage(candidate);
+    if (language) return language;
+  }
+  return "en";
+}
+
+/**
+ * Chrome UI language is authoritative for the default. navigator.language is
+ * only a fallback for non-extension/test contexts where chrome.i18n is absent.
+ */
+export function getBrowserLanguage(): AppLanguage {
+  const candidates: unknown[] = [];
+  try {
+    candidates.push(
+      (globalThis as { chrome?: { i18n?: { getUILanguage?: () => string } } }).chrome?.i18n
+        ?.getUILanguage?.(),
+    );
+  } catch {
+    // Fall through to navigator below.
+  }
+  try {
+    candidates.push(globalThis.navigator?.language, ...(globalThis.navigator?.languages ?? []));
+  } catch {
+    // Unsupported/test environment: detectBrowserLanguage falls back to English.
+  }
+  return detectBrowserLanguage(...candidates);
+}
+
+/**
+ * A stored language only wins when the user explicitly chose it in Settings.
+ * Older builds persisted the old English default alongside unrelated settings,
+ * so a non-explicit stored value must not override Chrome's UI language.
+ */
+export function resolveAppLanguage(
+  preference: unknown,
+  explicit = false,
+  browserLanguage: AppLanguage = getBrowserLanguage(),
+): AppLanguage {
+  return explicit ? (normalizeAppLanguage(preference) ?? browserLanguage) : browserLanguage;
+}
 
 export interface ExtStrings {
   isVi: boolean;
@@ -622,14 +674,17 @@ const VI: ExtStrings = {
   itemTypeSelectLabel: "Loại mục",
 };
 
-export function getStrings(language?: AppLanguage): ExtStrings {
-  return language === "vi" ? VI : EN;
+export function getStrings(language?: AppLanguage | null): ExtStrings {
+  return (language ?? getBrowserLanguage()) === "vi" ? VI : EN;
 }
 
 /**
  * Formats an ISO-8601 UTC timestamp from server in the user's local device timezone.
  */
-export function formatLocalTimestamp(iso: string | null | undefined, lang: AppLanguage = "en"): string {
+export function formatLocalTimestamp(
+  iso: string | null | undefined,
+  lang: AppLanguage = getBrowserLanguage(),
+): string {
   if (!iso) return "";
   const trimmed = iso.trim();
   const parsed = new Date(trimmed.includes("T") || trimmed.endsWith("Z") ? trimmed : `${trimmed.replace(" ", "T")}Z`);

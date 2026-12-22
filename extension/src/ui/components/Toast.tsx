@@ -1,3 +1,4 @@
+import { getBrowserLanguage, type AppLanguage } from "../../shared/i18n.js";
 import { CheckCircle2, AlertCircle, X } from "./twotone.js";
 
 export interface ToastMessage {
@@ -8,17 +9,19 @@ export interface ToastMessage {
 
 interface ToastProps {
   toast: ToastMessage | null;
+  language?: AppLanguage;
   onDismiss: () => void;
 }
 
-export function Toast({ toast, onDismiss }: ToastProps) {
+export function Toast({ toast, language = getBrowserLanguage(), onDismiss }: ToastProps) {
+  const isVi = language === "vi";
   return (
     <div
       role="region"
-      aria-label="Thông báo"
+      aria-label={isVi ? "Thông báo" : "Notifications"}
       className="pointer-events-none fixed inset-x-3 bottom-3 z-50 flex justify-center"
     >
-      <p className="sr-only">Thông báo trạng thái OpenVault</p>
+      <p className="sr-only">{isVi ? "Thông báo trạng thái OpenVault" : "OpenVault status notifications"}</p>
       <div aria-live="polite" className="w-full max-w-[356px]">
         {toast ? (
           <div
@@ -43,7 +46,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
               type="button"
               onClick={onDismiss}
               className="ov-icon-btn w-6 h-6 shrink-0"
-              aria-label="Đóng thông báo"
+              aria-label={isVi ? "Đóng thông báo" : "Dismiss notification"}
             >
               <X size={13} />
             </button>

@@ -26,7 +26,12 @@ import {
   Trash2,
 } from "../components/twotone.js";
 import { useId, useRef, useState } from "react";
-import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../shared/i18n.js";
+import {
+  formatLocalTimestamp,
+  getBrowserLanguage,
+  getStrings,
+  type AppLanguage,
+} from "../../shared/i18n.js";
 import { getVisibleCustomFields, normalizeAvatarDataUrl } from "../../shared/media.js";
 import {
   isRecoveryCodesField,
@@ -81,7 +86,7 @@ export function DetailPane({
   cipher,
   accountEmail,
   accountAvatarBase64,
-  language = "en",
+  language = getBrowserLanguage(),
   folder,
   showFavicons,
   canAutofill,

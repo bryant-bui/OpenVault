@@ -37,7 +37,7 @@ import { useId, useRef, useState } from "react";
 import {
   extractDisplayDomain,
 } from "../../shared/domain-match.js";
-import { getStrings, type AppLanguage } from "../../shared/i18n.js";
+import { getBrowserLanguage, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import {
   OV_CUSTOM_ICON_FIELD,
   compressImageFileToBase64,
@@ -310,7 +310,7 @@ export function EditorScreen({
   initialNoteType = SecureNoteType.Generic,
   folders,
   currentTabUrl,
-  language = "en",
+  language = getBrowserLanguage(),
   showFavicons = true,
   autoCopyGeneratedPassword = false,
   onCancel,

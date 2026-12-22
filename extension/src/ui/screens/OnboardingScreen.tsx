@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { AppLanguage } from "../../shared/i18n.js";
+import { getBrowserLanguage, type AppLanguage } from "../../shared/i18n.js";
 import { OpenVaultLogo } from "../components/OpenVaultLogo.js";
 import {
   ArrowLeft,
@@ -26,7 +26,7 @@ interface OnboardingScreenProps {
  * Android colours/pattern, accent + dark mode, flat surfaces.
  */
 export function OnboardingScreen({
-  language = "en",
+  language = getBrowserLanguage(),
   onLogin,
   onRegister,
 }: OnboardingScreenProps) {

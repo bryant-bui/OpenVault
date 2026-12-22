@@ -1,6 +1,6 @@
 import { ArrowRight, Eye, EyeOff, Loader2, Lock, ShieldCheck } from "../components/twotone.js";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
-import { getStrings, type AppLanguage } from "../../shared/i18n.js";
+import { getBrowserLanguage, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { normalizeAvatarDataUrl } from "../../shared/media.js";
 import { AuthShell } from "../components/AuthShell.js";
 import { sendBg } from "../components/bridge.js";
@@ -27,7 +27,7 @@ interface UnlockScreenProps {
 export function UnlockScreen({
   email = "",
   accountAvatarBase64,
-  language = "en",
+  language = getBrowserLanguage(),
   pinEnabled,
   pinAvailableNow,
   pinRemainingAttempts,

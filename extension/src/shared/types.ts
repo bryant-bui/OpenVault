@@ -50,7 +50,10 @@ export interface ExtensionSettings {
   // General UX
   promptSaveCredentials: boolean;
   showFavicons: boolean;
-  language: "en" | "vi";
+  /** Resolved UI language; null in stored settings means follow Chrome. */
+  language: "en" | "vi" | null;
+  /** True only after the user picks a language in Settings. */
+  languageExplicit: boolean;
   accountAvatarBase64: string | null;
 }
 

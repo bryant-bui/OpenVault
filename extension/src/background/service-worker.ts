@@ -95,6 +95,7 @@ import {
   type SerializedCreateResponseData,
   type SerializedGetResponseData,
 } from "../shared/passkey-bridge.js";
+import { getBrowserLanguage, resolveAppLanguage } from "../shared/i18n.js";
 import { resolveSenderPageUrl } from "../shared/sender-url.js";
 import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import type {
@@ -188,7 +189,14 @@ async function ensureSessionAccessPolicy(): Promise<void> {
 
 async function getSettings(): Promise<ExtensionSettings> {
   const res = await chrome.storage.local.get(LOCAL_KEYS.SETTINGS);
-  return { ...DEFAULT_SETTINGS, ...(res[LOCAL_KEYS.SETTINGS] as Partial<ExtensionSettings> | undefined) };
+  const stored = res[LOCAL_KEYS.SETTINGS] as Partial<ExtensionSettings> | undefined;
+  const languageExplicit = stored?.languageExplicit === true;
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    language: resolveAppLanguage(stored?.language, languageExplicit, getBrowserLanguage()),
+    languageExplicit,
+  };
 }
 
 async function getAccount(): Promise<StoredAccount | null> {
@@ -1954,7 +1962,21 @@ async function handleMessage(
 
     case "UPDATE_SETTINGS": {
       const current = await getSettings();
-      const next = { ...current, ...request.settings };
+      const languageExplicit = Object.prototype.hasOwnProperty.call(request.settings, "language")
+        ? request.settings.language !== null
+        : current.languageExplicit;
+      const next = {
+        ...current,
+        ...request.settings,
+        language: resolveAppLanguage(
+          Object.prototype.hasOwnProperty.call(request.settings, "language")
+            ? request.settings.language
+            : current.language,
+          languageExplicit,
+          getBrowserLanguage(),
+        ),
+        languageExplicit,
+      };
       await chrome.storage.local.set({ [LOCAL_KEYS.SETTINGS]: next });
       await scheduleAutoLock();
 

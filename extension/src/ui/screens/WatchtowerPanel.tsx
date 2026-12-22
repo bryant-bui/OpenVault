@@ -6,7 +6,7 @@ import {
 } from "@openvault/crypto-core";
 import { Edit3, Fingerprint, Lock, ShieldCheck, X } from "../components/twotone.js";
 import { useMemo, useState } from "react";
-import { getStrings, type AppLanguage } from "../../shared/i18n.js";
+import { getBrowserLanguage, getStrings, type AppLanguage } from "../../shared/i18n.js";
 
 interface WatchtowerPanelProps {
   ciphers: CipherPayload[];
@@ -24,7 +24,7 @@ interface WatchtowerPanelProps {
  */
 export function WatchtowerPanel({
   ciphers,
-  language = "en",
+  language = getBrowserLanguage(),
   onFilterWeak,
   onFilter2FA,
   onOpenItem,

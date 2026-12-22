@@ -5,7 +5,7 @@ import {
 } from "@openvault/crypto-core";
 import { ChevronRight, Copy, History, RotateCw, X } from "../components/twotone.js";
 import { useCallback, useEffect, useState } from "react";
-import { getStrings, type AppLanguage } from "../../shared/i18n.js";
+import { getBrowserLanguage, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { ColorPassword } from "../components/ColorPassword.js";
 
 interface GeneratorScreenProps {
@@ -18,7 +18,7 @@ interface GeneratorScreenProps {
 type GenType = "random" | "passphrase";
 
 export function GeneratorScreen({
-  language = "en",
+  language = getBrowserLanguage(),
   autoCopyOnGenerate = false,
   onCopyText,
   onClose,

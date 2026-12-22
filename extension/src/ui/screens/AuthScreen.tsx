@@ -18,7 +18,7 @@ import {
 import { useMemo, useState } from "react";
 import { isInsecureServerUrl } from "../../shared/api.js";
 import { DEFAULT_SERVER_URL } from "../../shared/constants.js";
-import type { AppLanguage } from "../../shared/i18n.js";
+import { getBrowserLanguage, type AppLanguage } from "../../shared/i18n.js";
 import { AuthShell } from "../components/AuthShell.js";
 import { OnboardingScreen } from "./OnboardingScreen.js";
 import { sendBg } from "../components/bridge.js";
@@ -65,7 +65,7 @@ interface RegisterResult {
 
 export function AuthScreen({
   initialServerUrl,
-  language = "en",
+  language = getBrowserLanguage(),
   onAuthenticated,
   onToast,
 }: AuthScreenProps) {

@@ -27,7 +27,12 @@ import {
   X,
 } from "../components/twotone.js";
 import { useEffect, useRef, useState } from "react";
-import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../shared/i18n.js";
+import {
+  formatLocalTimestamp,
+  getStrings,
+  resolveAppLanguage,
+  type AppLanguage,
+} from "../../shared/i18n.js";
 import { compressImageFileToBase64, normalizeAvatarDataUrl } from "../../shared/media.js";
 import {
   ACCENT_PRESETS,
@@ -161,7 +166,7 @@ export function SettingsScreen({
   onClose,
   onToast,
 }: SettingsScreenProps) {
-  const lang: AppLanguage = settings.language ?? "en";
+  const lang: AppLanguage = resolveAppLanguage(settings.language, settings.languageExplicit);
   const s = getStrings(lang);
 
   const [tab, setTab] = useState<SettingsTab>("general");
@@ -739,6 +744,7 @@ export function SettingsScreen({
                   <div className="inline-flex rounded-[9px] p-0.5 bg-[var(--surface-subtle)] border-0">
                     {(
                       [
+                        { id: null, label: "Chrome" },
                         { id: "en", label: "English" },
                         { id: "vi", label: "Tiếng Việt" },
                       ] as const
@@ -750,7 +756,7 @@ export function SettingsScreen({
                           void onUpdateSettings({ language: opt.id });
                         }}
                         className={`px-3 py-1 rounded-[7px] border-0 text-[12.5px] font-semibold cursor-pointer transition-colors ${
-                          lang === opt.id
+                          (opt.id === null ? !settings.languageExplicit : settings.languageExplicit && lang === opt.id)
                             ? "bg-[var(--accent)] text-white"
                             : "bg-transparent text-[var(--text-secondary)]"
                         }`}
