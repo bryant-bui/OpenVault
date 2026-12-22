@@ -51,6 +51,10 @@ import {
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LOCAL_KEYS } from "../../../shared/constants.js";
 import { formatLocalTimestamp, getStrings, type AppLanguage } from "../../../shared/i18n.js";
+import {
+  createSafeRasterPreviewUrl,
+  isSafeRasterImageMimeType,
+} from "../../../shared/media.js";
 import type {
   DecryptedSafeItem,
   SafeDownloadBlobResult,
@@ -91,32 +95,29 @@ const DOC_CATEGORIES: { id: SafeDocumentCategory; en: string; vi: string }[] = [
 ];
 
 async function generateImageThumbnail(file: File): Promise<Uint8Array | null> {
-  if (!file.type.startsWith("image/")) return null;
-  const imgUrl = URL.createObjectURL(file);
+  if (!isSafeRasterImageMimeType(file.type)) return null;
+  let bitmap: ImageBitmap | null = null;
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = reject;
-      el.src = imgUrl;
-    });
+    bitmap = await createImageBitmap(file);
     const maxDim = 240;
-    const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
-    const w = Math.max(1, Math.round(img.width * scale));
-    const h = Math.max(1, Math.round(img.height * scale));
+    const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height, 1));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(bitmap, 0, 0, w, h);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.76));
     if (!blob) return null;
     return new Uint8Array(await blob.arrayBuffer());
   } catch {
     return null;
   } finally {
-    URL.revokeObjectURL(imgUrl);
+    bitmap?.close();
   }
 }
 
@@ -327,6 +328,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const [addFiles, setAddFiles] = useState<AddFileEntry[]>([]);
   const addFilesRef = useRef<AddFileEntry[]>([]);
   addFilesRef.current = addFiles;
+  const addDraftGenerationRef = useRef(0);
   const [noteText, setNoteText] = useState("");
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadCategory, setUploadCategory] = useState<SafeDocumentCategory>("id_card");
@@ -640,6 +642,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   }, [customFolders, items]);
 
   const clearAddDraft = useCallback(() => {
+    addDraftGenerationRef.current += 1;
     for (const entry of addFilesRef.current) {
       if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     }
@@ -664,6 +667,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   // or Vault+ locks underneath an open add page.
   useEffect(() => {
     return () => {
+      addDraftGenerationRef.current += 1;
       for (const entry of addFilesRef.current) {
         if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
       }
@@ -677,6 +681,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
   const openAdd = useCallback(
     (mode: AddMode = "pdf") => {
+      addDraftGenerationRef.current += 1;
       for (const entry of addFilesRef.current) {
         if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
       }
@@ -704,6 +709,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
   const switchAddMode = (mode: AddMode) => {
     if (uploading || mode === addMode) return;
+    addDraftGenerationRef.current += 1;
     for (const entry of addFiles) {
       if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
     }
@@ -719,6 +725,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
   const setAddMultiMode = (multi: boolean) => {
     if (uploading) return;
+    addDraftGenerationRef.current += 1;
     setAddMulti(multi);
     if (!multi && addFiles.length > 1) {
       for (const entry of addFiles.slice(1)) {
@@ -730,13 +737,15 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
   const removeAddFile = (id: string) => {
     if (uploading) return;
+    addDraftGenerationRef.current += 1;
     const target = addFiles.find((entry) => entry.id === id);
     if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
     setAddFiles(addFiles.filter((entry) => entry.id !== id));
   };
 
-  const acceptAddFiles = (incoming: File[]) => {
+  const acceptAddFiles = async (incoming: File[]) => {
     if (uploading || incoming.length === 0) return;
+    const generation = ++addDraftGenerationRef.current;
     const inferMode = (file: File): AddMode | null =>
       file.type === "application/pdf"
         ? "pdf"
@@ -787,11 +796,25 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         );
         continue;
       }
-      valid.push({
+      const entry: AddFileEntry = {
         id: `${file.name}-${file.size}-${file.lastModified}-${valid.length}-${Date.now()}`,
         file,
-        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
-      });
+        previewUrl: null,
+      };
+      valid.push(entry);
+    }
+    // Decode/re-encode previews before they enter state. The original file
+    // bytes are never assigned to an <img> (CodeQL js/xss-through-dom).
+    await Promise.all(
+      valid.map(async (entry) => {
+        entry.previewUrl = await createSafeRasterPreviewUrl(entry.file);
+      }),
+    );
+    if (generation !== addDraftGenerationRef.current) {
+      for (const entry of valid) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      }
+      return;
     }
     if (valid.length > 0) {
       if (!showAdd) {
@@ -1541,7 +1564,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         const files = Array.from(e.dataTransfer?.files ?? []);
         if (files.length === 0) return;
         e.preventDefault();
-        acceptAddFiles(files);
+        void acceptAddFiles(files);
       }}
     >
       {/* Header */}
@@ -1714,7 +1737,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 multiple={addMulti}
                 className="hidden"
                 onChange={(e) => {
-                  acceptAddFiles(Array.from(e.target.files ?? []));
+                  void acceptAddFiles(Array.from(e.target.files ?? []));
                   e.target.value = "";
                 }}
               />
@@ -1801,7 +1824,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
               capture="environment"
               className="hidden"
               onChange={(e) => {
-                acceptAddFiles(Array.from(e.target.files ?? []));
+                void acceptAddFiles(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
             />
@@ -2171,7 +2194,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                       <section className="ov-vpa-single" aria-label={s.isVi ? "Xem trước tệp" : "File preview"}>
                         <div className="ov-vpa-single-thumb">
                           {addFiles[0]!.previewUrl ? (
-                            <img src={addFiles[0]!.previewUrl} alt={addFiles[0]!.file.name} />
+                            <img src={addFiles[0]!.previewUrl} alt="" />
                           ) : (
                             <span className="ov-vpa-pdf-mark">
                               <FileText size={34} />

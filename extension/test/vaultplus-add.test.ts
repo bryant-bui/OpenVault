@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
+import { isSafeRasterImageMimeType } from "../src/shared/media.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const panel = readFileSync(join(root, "src/ui/screens/safe/VaultPlusPanel.tsx"), "utf8");
@@ -47,7 +48,7 @@ it("dropzone, picker, toggle and camera only in image mode", () => {
   assert.ok(panel.includes("setAddMultiMode(true)"));
   assert.match(panel, /addMode === "image" \? \(\s*<button[\s\S]*?cameraInputRef/);
   assert.ok(panel.includes('capture="environment"'));
-  assert.ok(panel.includes("URL.createObjectURL(file)"));
+  assert.ok(panel.includes("createSafeRasterPreviewUrl(entry.file)"));
   assert.ok(panel.includes("ov-vpa-pdf-mark"));
   assert.ok(panel.includes("removeAddFile(entry.id)"));
 });
@@ -86,6 +87,22 @@ it("preview renders exact text/plain as escaped pre, refuses SVG/HTML", () => {
   assert.ok(!preview.includes('"image/svg+xml"') || preview.includes("refused"));
   assert.ok(!preview.includes('mimeType === "text/html"'));
   assert.match(styles, /\.ov-vp-note-pre\{/);
+});
+
+it("add preview re-encodes allowlisted raster images instead of rendering file bytes", () => {
+  const media = readFileSync(join(root, "src/shared/media.ts"), "utf8");
+  for (const mime of ["image/png", "image/jpeg", "image/webp", "image/gif"]) {
+    assert.equal(isSafeRasterImageMimeType(mime), true, mime);
+  }
+  for (const mime of ["image/svg+xml", "text/html", "image/avif", "application/pdf", ""]) {
+    assert.equal(isSafeRasterImageMimeType(mime), false, mime);
+  }
+  assert.ok(media.includes("createImageBitmap(file)"));
+  assert.ok(media.includes('canvas.toBlob(resolve, "image/jpeg", 0.86)'));
+  assert.ok(media.includes("URL.createObjectURL(blob)"));
+  assert.ok(!panel.includes("URL.createObjectURL(file)"));
+  assert.ok(!panel.includes("previewUrl: file.type.startsWith"));
+  assert.ok(panel.includes("generation !== addDraftGenerationRef.current"));
 });
 
 

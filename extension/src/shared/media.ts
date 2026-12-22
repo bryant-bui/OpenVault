@@ -36,6 +36,56 @@ export function isAllowedImageDataUrl(value: string | null | undefined): boolean
   return ALLOWED_IMAGE_DATA_URL.test(value.trim());
 }
 
+/**
+ * Exact raster formats that may be decoded for an inline Vault+ preview.
+ * SVG/HTML and every other MIME type are refused, even if a file name or
+ * browser-supplied type claims to be an image.
+ */
+export const SAFE_RASTER_IMAGE_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+]);
+
+export function isSafeRasterImageMimeType(value: string | null | undefined): boolean {
+  return SAFE_RASTER_IMAGE_MIMES.has((value ?? "").trim().toLowerCase());
+}
+
+/**
+ * Build a preview from decoded pixels, never from the original file bytes.
+ * Re-encoding through canvas strips active content/metadata and ensures the
+ * object URL handed to <img> always points at a newly-created JPEG blob.
+ * The original file is unchanged and remains the bytes encrypted on save.
+ */
+export async function createSafeRasterPreviewUrl(
+  file: File,
+  maxDimension = 1200,
+): Promise<string | null> {
+  if (!isSafeRasterImageMimeType(file.type)) return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height, 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.86),
+    );
+    return blob ? URL.createObjectURL(blob) : null;
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
 export function getCustomIconDataUrl(fields?: CipherField[] | null): string | null {
   if (!fields || fields.length === 0) return null;
   const match = fields.find((f) => f.name === OV_CUSTOM_ICON_FIELD && f.value?.trim());
