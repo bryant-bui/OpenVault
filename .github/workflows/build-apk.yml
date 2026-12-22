@@ -68,11 +68,16 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -l "apps/openvault_app/build/app/outputs/flutter-apk/app-$abi-release.apk" | grep -q "lib/$abi/libopenvault_core.so"
           done
+      - name: Rename APK artifacts
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mv "apps/openvault_app/build/app/outputs/flutter-apk/app-$abi-release.apk" "apps/openvault_app/build/app/outputs/flutter-apk/OpenVault-$abi.apk"
+          done
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: openvault-apks
-          path: apps/openvault_app/build/app/outputs/flutter-apk/app-*-release.apk
+          path: apps/openvault_app/build/app/outputs/flutter-apk/OpenVault-*.apk
           if-no-files-found: error
   build-extension:
     runs-on: ubuntu-latest
@@ -190,6 +195,11 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             unzip -l "apps/openvault_app/build/app/outputs/flutter-apk/app-$abi-release.apk" | grep -q "lib/$abi/libopenvault_core.so"
           done
+      - name: Rename APK artifacts
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            mv "apps/openvault_app/build/app/outputs/flutter-apk/app-$abi-release.apk" "apps/openvault_app/build/app/outputs/flutter-apk/OpenVault-$abi.apk"
+          done
       - name: Download extension artifact
         uses: actions/download-artifact@v4
         with:
@@ -202,9 +212,9 @@ jobs:
           name: OpenVault ${{ inputs.tag }}
           generate_release_notes: true
           files: |
-            apps/openvault_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            apps/openvault_app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-            apps/openvault_app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+            apps/openvault_app/build/app/outputs/flutter-apk/OpenVault-arm64-v8a.apk
+            apps/openvault_app/build/app/outputs/flutter-apk/OpenVault-armeabi-v7a.apk
+            apps/openvault_app/build/app/outputs/flutter-apk/OpenVault-x86_64.apk
             release-artifacts/OpenVault-extension.zip
       - name: Clean up signing materials
         if: always()
