@@ -17,17 +17,19 @@ pub const ENCRYPTION_TYPE_7_AAD: u8 = 7;
 pub const AAD_MAC_DOMAIN: &[u8] = b"OV-CipherString-AAD-v1";
 
 pub fn build_cipher_aad(cipher_id: &str, field_name: &str) -> CryptoResult<String> {
-    if cipher_id.is_empty() || field_name.is_empty() {
+    let id = cipher_id.trim();
+    let field = field_name.trim();
+    if id.is_empty() || field.is_empty() {
         return Err(CryptoError::InvalidInput(
             "cipherId and fieldName must be non-empty".to_string(),
         ));
     }
-    if cipher_id.contains(':') || field_name.contains(':') {
+    if id.contains(':') || field.contains(':') {
         return Err(CryptoError::InvalidInput(
             "cipherId and fieldName must not contain ':'".to_string(),
         ));
     }
-    Ok(format!("cipher:{cipher_id}:{field_name}"))
+    Ok(format!("{id}:{field}"))
 }
 
 fn compute_hmac_sha256(mac_key: &[u8; 32], parts: &[&[u8]]) -> [u8; 32] {

@@ -57,6 +57,9 @@ export function buildCipherAad(cipherId: string, fieldName: string): string {
   if (!id || !field) {
     throw new Error("Cipher AAD requires a non-empty cipherId and fieldName");
   }
+  if (id.includes(":") || field.includes(":")) {
+    throw new Error("Cipher AAD cipherId and fieldName must not contain ':'");
+  }
   return `${id}:${field}`;
 }
 

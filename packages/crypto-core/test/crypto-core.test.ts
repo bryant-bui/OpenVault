@@ -549,6 +549,45 @@ describe("@openvault/crypto-core — Audit fixes 2026-11-29 (H-CR-1/2, M-CR-1..4
     const unversioned = { saltB64: v1.saltB64, iterations: v1.iterations, protectedKey: v1.protectedKey };
     expect(isLegacyPinRecord(unversioned)).toBe(true);
     expect(bytesToHex((await unprotectUserKeyWithPin(unversioned, "246810")).raw)).toBe(bytesToHex(userKey.raw));
+
+    // Reject v2 KDF-kind mismatch (PBKDF2 passed under Argon2id v2 wrapper).
+    await expect(
+      protectUserKeyWithPin(userKey, "246810", 600_000, {
+        kdf: "argon2id",
+        kdfConfig: { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 },
+      }),
+    ).rejects.toThrow(/Argon2id/i);
+    await expect(
+      unprotectUserKeyWithPin(
+        {
+          ...v2,
+          kdfConfig: { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 },
+        },
+        "246810",
+      ),
+    ).rejects.toThrow(/Argon2id/i);
+
+    // Reject weak Argon2id params on new v2 records (new-account floor).
+    await expect(
+      protectUserKeyWithPin(userKey, "246810", 600_000, {
+        kdf: "argon2id",
+        kdfConfig: { kdf: KdfType.Argon2id, kdfIterations: 1, kdfMemory: 15, kdfParallelism: 1 },
+      }),
+    ).rejects.toThrow();
+
+    // Reject weak or DoS PBKDF2 iteration counts on v1 records and invalid salt lengths.
+    await expect(
+      protectUserKeyWithPin(userKey, "246810", 1, { kdf: "pbkdf2" }),
+    ).rejects.toThrow();
+    await expect(
+      unprotectUserKeyWithPin({ ...v1, iterations: 1 }, "246810"),
+    ).rejects.toThrow();
+    await expect(
+      unprotectUserKeyWithPin({ ...v1, iterations: 10_000_000 }, "246810"),
+    ).rejects.toThrow();
+    await expect(
+      unprotectUserKeyWithPin({ ...v1, saltB64: bytesToBase64(new Uint8Array(8)) }, "246810"),
+    ).rejects.toThrow(/salt length/i);
   });
 
   it("L-CR-2: new-account KDF floors reject weak configs, legacy configs still verify", async () => {
@@ -601,6 +640,11 @@ describe("@openvault/crypto-core — Audit fixes 2026-11-29 (H-CR-1/2, M-CR-1..4
   it("M-CR-2: Type 7 AAD binds fields; Type 2 still reads; transplanted fields fail", async () => {
     const userKey = generateUserSymmetricKey();
     const aad = buildCipherAad("cipher-1", "login.password");
+    expect(aad).toBe("cipher-1:login.password");
+    expect(buildCipherAad(" cipher-1 ", " login.password ")).toBe("cipher-1:login.password");
+    expect(() => buildCipherAad("   ", "login.password")).toThrow();
+    expect(() => buildCipherAad("a:b", "c")).toThrow(/:/);
+    expect(() => buildCipherAad("a", "b:c")).toThrow(/:/);
     const enc7 = await encryptBytesWithAad(utf8ToBytes("s3cret"), userKey, aad);
     expect(enc7.startsWith("7.")).toBe(true);
     expect(await decryptBytesWithAad(enc7, userKey, aad)).toEqual(utf8ToBytes("s3cret"));

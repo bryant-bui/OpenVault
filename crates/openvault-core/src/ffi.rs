@@ -273,6 +273,7 @@ pub fn dispatch_ffi(op: &str, payload_json: &str) -> CryptoResult<Value> {
                 safe_key_b64: String,
                 passphrase: String,
                 config: KdfInput,
+                is_passphrase: Option<bool>,
                 for_new_account: Option<bool>,
             }
             let r: Req = serde_json::from_value(val)
@@ -282,7 +283,7 @@ pub fn dispatch_ffi(op: &str, payload_json: &str) -> CryptoResult<Value> {
                 &safe_key,
                 &r.passphrase,
                 &r.config.to_config()?,
-                true,
+                r.is_passphrase.unwrap_or(true),
                 None,
                 None,
                 r.for_new_account.unwrap_or(true),
@@ -300,6 +301,7 @@ pub fn dispatch_ffi(op: &str, payload_json: &str) -> CryptoResult<Value> {
                 passphrase: String,
                 salt_b64: String,
                 config: KdfInput,
+                is_passphrase: Option<bool>,
             }
             let r: Req = serde_json::from_value(val)
                 .map_err(|e| CryptoError::InvalidInput(e.to_string()))?;
@@ -308,7 +310,7 @@ pub fn dispatch_ffi(op: &str, payload_json: &str) -> CryptoResult<Value> {
                 &r.passphrase,
                 &r.salt_b64,
                 &r.config.to_config()?,
-                true,
+                r.is_passphrase.unwrap_or(true),
             )?;
             Ok(serde_json::json!({ "safeKeyB64": B64_STD.encode(safe_key.raw()) }))
         }

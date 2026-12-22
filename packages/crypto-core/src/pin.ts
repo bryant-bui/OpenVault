@@ -209,6 +209,9 @@ async function derivePinStretchedKey(
   record: Pick<PinProtectedRecord, "kdf" | "version" | "iterations" | "kdfConfig">,
 ): Promise<SymmetricKey> {
   validatePin(pin);
+  if (saltBytes.byteLength !== 16) {
+    throw new Error(`Invalid PIN salt length: ${saltBytes.byteLength} (expected 16)`);
+  }
   // L-CR-5: the UTF-8 PIN bytes are wiped in `finally` on every path.
   // NOTE (JS limit): the `pin` string itself is immutable and cannot be
   // wiped — a copy may survive in memory until GC. Callers should avoid
@@ -217,9 +220,13 @@ async function derivePinStretchedKey(
   try {
     if (getPinRecordVersion(record as PinProtectedRecord) === 2) {
       const kdfConfig = record.kdfConfig ?? DEFAULT_PIN_KDF_CONFIG;
+      if (kdfConfig.kdf !== KdfType.Argon2id) {
+        throw new Error(`PIN v2 record requires Argon2id KDF (got ${String(kdfConfig.kdf)})`);
+      }
       validateKdfConfig(kdfConfig);
       return await derivePinStretchedKeyArgon2id(pinBytes, saltBytes, kdfConfig);
     }
+    validateKdfConfig({ kdf: KdfType.PBKDF2_SHA256, kdfIterations: record.iterations });
     return await derivePinStretchedKeyPbkdf2(pinBytes, saltBytes, record.iterations);
   } finally {
     zeroize(pinBytes);
@@ -268,7 +275,10 @@ export async function protectUserKeyWithPin(
   const salt = randomBytes(16);
   if (kdf === "argon2id") {
     const kdfConfig = options.kdfConfig ?? DEFAULT_PIN_KDF_CONFIG;
-    validateKdfConfig(kdfConfig);
+    if (kdfConfig.kdf !== KdfType.Argon2id) {
+      throw new Error(`PIN v2 requires Argon2id KDF (got ${String(kdfConfig.kdf)})`);
+    }
+    validateKdfConfig(kdfConfig, { forNewAccount: true });
     const stretchedPinKey = await derivePinStretchedKey(pin, salt, {
       version: 2,
       kdf: "argon2id",
@@ -289,6 +299,7 @@ export async function protectUserKeyWithPin(
       zeroize(stretchedPinKey.encKey, stretchedPinKey.macKey, stretchedPinKey.raw);
     }
   }
+  validateKdfConfig({ kdf: KdfType.PBKDF2_SHA256, kdfIterations: iterations });
   const stretchedPinKey = await derivePinStretchedKey(pin, salt, {
     version: 1,
     kdf: "pbkdf2",

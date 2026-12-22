@@ -279,13 +279,72 @@ fn matches_all_spec_test_vectors_byte_for_byte() {
     );
 
     let aad = build_cipher_aad("item-123", "password").unwrap();
+    assert_eq!(aad, "item-123:password");
+    assert_eq!(build_cipher_aad(" item-123 ", " login.password ").unwrap(), "item-123:login.password");
+    assert!(build_cipher_aad("   ", "password").is_err());
+    assert!(build_cipher_aad("item:1", "password").is_err());
+    assert!(build_cipher_aad("item-1", "login:password").is_err());
     let cs7 = encrypt_string_with_aad("secret-value", &sym, &aad, None).unwrap();
     assert!(cs7.starts_with("7."));
     assert_eq!(
         decrypt_string_auto(&cs7, &sym, Some(&aad)).unwrap(),
         "secret-value"
     );
-    assert!(decrypt_bytes_auto(&cs7, &sym, Some(b"cipher:other:password")).is_err());
+    assert!(decrypt_bytes_auto(&cs7, &sym, Some(b"other:password")).is_err());
+
+    // Fixed-IV Type 7 cross-platform vector check against TS buildCipherAad("item-123", "password")
+    let cs7_fixed = encrypt_string_with_aad("secret-value", &sym, &aad, Some(&iv)).unwrap();
+    assert_eq!(
+        decrypt_string_auto(&cs7_fixed, &sym, Some("item-123:password")).unwrap(),
+        "secret-value"
+    );
+
+    // FFI Vault+ 6-digit PIN roundtrip (#12): isPassphrase=false allows PINs, true rejects <8 chars
+    let call_ffi = |op: &str, payload: serde_json::Value| -> serde_json::Value {
+        let c_op = std::ffi::CString::new(op).unwrap();
+        let c_payload = std::ffi::CString::new(payload.to_string()).unwrap();
+        let ptr = openvault_core::ffi::ov_core_call(c_op.as_ptr(), c_payload.as_ptr());
+        assert!(!ptr.is_null());
+        let s = unsafe { std::ffi::CStr::from_ptr(ptr) }.to_str().unwrap().to_owned();
+        openvault_core::ffi::ov_core_free_string(ptr);
+        serde_json::from_str(&s).unwrap()
+    };
+    let pin_kdf = serde_json::json!({ "kdf": 1, "kdfIterations": 1, "kdfMemory": 16, "kdfParallelism": 1 });
+    let safe_key_b64 = base64::engine::general_purpose::STANDARD.encode(hex::decode(&v.personal_safe.safe_key_hex).unwrap());
+    let reject_pin_as_pass = call_ffi(
+        "protect_safe_key_with_passphrase",
+        serde_json::json!({
+            "safeKeyB64": safe_key_b64,
+            "passphrase": "482916",
+            "config": pin_kdf,
+            "isPassphrase": true,
+            "forNewAccount": false
+        }),
+    );
+    assert_eq!(reject_pin_as_pass["ok"], false);
+    let wrapped_pin = call_ffi(
+        "protect_safe_key_with_passphrase",
+        serde_json::json!({
+            "safeKeyB64": safe_key_b64,
+            "passphrase": "482916",
+            "config": pin_kdf,
+            "isPassphrase": false,
+            "forNewAccount": false
+        }),
+    );
+    assert_eq!(wrapped_pin["ok"], true, "{wrapped_pin}");
+    let unwrapped_pin = call_ffi(
+        "unprotect_safe_key_with_passphrase",
+        serde_json::json!({
+            "encryptedSafeKey": wrapped_pin["data"]["encryptedSafeKey"],
+            "passphrase": "482916",
+            "saltB64": wrapped_pin["data"]["saltB64"],
+            "config": pin_kdf,
+            "isPassphrase": false
+        }),
+    );
+    assert_eq!(unwrapped_pin["ok"], true, "{unwrapped_pin}");
+    assert_eq!(unwrapped_pin["data"]["safeKeyB64"], safe_key_b64);
 
     // 5. TOTP RFC 6238 (all 18 cases)
     for suite in &v.totp_rfc6238 {
