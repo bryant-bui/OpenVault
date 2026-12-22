@@ -2,11 +2,13 @@ import {
   CipherType,
   SecureNoteType,
   VAULT_ITEM_KIND_META,
+  VAULT_ITEM_KINDS,
   detectLookalikeDomain,
   estimatePasswordStrength,
   resolveVaultItemKind,
   type CipherPayload,
   type FolderPayload,
+  type VaultItemKind,
 } from "@openvault/crypto-core";
 import {
   AlertTriangle,
@@ -19,6 +21,8 @@ import {
   FileText,
   Fingerprint,
   Folder,
+  Globe,
+  Grid3X3,
   IdCard,
   KeyRound,
   LayoutGrid,
@@ -39,7 +43,7 @@ import {
   UserSquare2,
   X,
 } from "./components/twotone.js";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_SERVER_URL, DEFAULT_SETTINGS } from "../shared/constants.js";
 import {
   extractDisplayDomain,
@@ -119,21 +123,42 @@ export function App() {
   const filterCategories = useMemo(
     () =>
       [
-        { id: "all" as const, label: s.allItems, icon: LayoutGrid },
-        { id: "favorites" as const, label: s.favorites, icon: Star },
-        { id: "login" as const, label: s.logins, icon: Shield },
-        { id: "totp" as const, label: s.totpCodes, icon: ShieldCheck },
-        { id: "passkey" as const, label: s.passkeys, icon: Fingerprint },
-        { id: "card" as const, label: s.creditCards, icon: CreditCard },
-        { id: "identity" as const, label: s.identities, icon: UserSquare2 },
-        { id: "software" as const, label: s.categorySoftware, icon: Package },
-        { id: "note" as const, label: s.categoryNotes, icon: FileText },
-        { id: "passport" as const, label: s.categoryPassport, icon: BookOpen },
-        { id: "idcard" as const, label: s.categoryIdCard, icon: IdCard },
-        { id: "trash" as const, label: s.trash, icon: Trash2 },
+        { id: "all" as const, label: s.isVi ? "Tất cả mục" : "All items", icon: LayoutGrid, tone: "accent" },
+        { id: "favorites" as const, label: s.favorites, icon: Star, tone: "amber" },
+        { id: "login" as const, label: s.logins, icon: Fingerprint, tone: "accent" },
+        { id: "totp" as const, label: s.totpCodes, icon: ShieldCheck, tone: "emerald" },
+        { id: "passkey" as const, label: s.passkeys, icon: Fingerprint, tone: "violet" },
+        { id: "card" as const, label: s.isVi ? "Thẻ ngân hàng" : "Bank cards", icon: CreditCard, tone: "indigo" },
+        { id: "identity" as const, label: s.identities, icon: UserSquare2, tone: "sky" },
+        { id: "software" as const, label: s.categorySoftware, icon: Package, tone: "violet" },
+        { id: "note" as const, label: s.isVi ? "Ghi chú mật & Tài liệu" : "Secure notes & documents", icon: FileText, tone: "amber" },
+        { id: "passport" as const, label: s.categoryPassport, icon: BookOpen, tone: "emerald" },
+        { id: "idcard" as const, label: s.categoryIdCard, icon: IdCard, tone: "sky" },
+        { id: "trash" as const, label: s.trash, icon: Trash2, tone: "rose" },
       ],
     [s],
   );
+  const primaryFilterCategories = filterCategories.filter((c) =>
+    ["all", "login", "card", "note"].includes(c.id),
+  );
+  const kindIcons: Record<VaultItemKind, typeof LayoutGrid> = {
+    login: Fingerprint,
+    payment_card: CreditCard,
+    bank_account: CreditCard,
+    crypto_wallet: Package,
+    membership_card: IdCard,
+    passport: BookOpen,
+    id_card: IdCard,
+    driver_license: IdCard,
+    medical_record: FileText,
+    secure_note: FileText,
+    identity: UserSquare2,
+    software_license: Package,
+    ssh_key: KeyRound,
+    api_credential: KeyRound,
+    server: Globe,
+    wifi: Globe,
+  };
 
   const [ciphers, setCiphers] = useState<CipherPayload[]>([]);
   const [folders, setFolders] = useState<FolderPayload[]>([]);
@@ -145,6 +170,9 @@ export function App() {
   const [favoritesOpen, setFavoritesOpen] = useState(true);
   const [generatorDrawerOpen, setGeneratorDrawerOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [filterTypesExpanded, setFilterTypesExpanded] = useState(false);
+  const [selectedItemKind, setSelectedItemKind] = useState<VaultItemKind | null>(null);
   const [syncFeedback, setSyncFeedback] = useState<"idle" | "syncing" | "done" | "error">("idle");
 
   const [selectedCipherId, setSelectedCipherId] = useState<string | null>(null);
@@ -168,8 +196,6 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const filterPopoverId = useId();
-  const filterPopoverRef = useRef<HTMLDivElement>(null);
   const syncFeedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -185,13 +211,15 @@ export function App() {
         searchRef.current?.focus();
       } else if (e.key === "Escape" && generatorDrawerOpen) {
         setGeneratorDrawerOpen(false);
+      } else if (e.key === "Escape" && filterMenuOpen) {
+        setFilterMenuOpen(false);
       } else if (e.key === "Escape" && accountMenuOpen) {
         setAccountMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [generatorDrawerOpen, accountMenuOpen]);
+  }, [generatorDrawerOpen, accountMenuOpen, filterMenuOpen]);
 
   const showToast = useCallback((text: string, tone: "info" | "success" | "error" = "info") => {
     setToast({ id: Date.now(), text, tone });
@@ -332,6 +360,7 @@ export function App() {
         if (filterKind === "trash") return Boolean(c.deletedDate);
         if (c.deletedDate) return false;
         if (selectedFolderId !== null && c.folderId !== selectedFolderId) return false;
+        if (selectedItemKind !== null && resolveVaultItemKind(c) !== selectedItemKind) return false;
 
         if (filterKind === "favorites" && !c.favorite) return false;
         if (filterKind === "login" && c.type !== CipherType.Login) return false;
@@ -382,7 +411,7 @@ export function App() {
         return haystack.includes(q);
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [ciphers, filterKind, selectedFolderId, query, weakOrReusedIds]);
+  }, [ciphers, filterKind, selectedFolderId, selectedItemKind, query, weakOrReusedIds]);
 
   useEffect(() => {
     if (rightMode !== "detail") return;
@@ -614,17 +643,21 @@ export function App() {
 
   const currentFilterLabel = selectedFolderId
     ? folders.find((f) => f.id === selectedFolderId)?.name ?? s.folders
-    : filterKind === "weak"
+    : selectedItemKind
+      ? s.isVi
+        ? VAULT_ITEM_KIND_META[selectedItemKind].labelVi
+        : VAULT_ITEM_KIND_META[selectedItemKind].labelEn
+      : filterKind === "weak"
       ? s.weakOrReused
       : filterCategories.find((c) => c.id === filterKind)?.label ?? s.allItems;
 
   const suggestedIds = new Set(matchingLogins.map((m) => m.id));
   const favoriteItems =
-    !query && filterKind === "all" && selectedFolderId === null
+    !query && filterKind === "all" && selectedFolderId === null && selectedItemKind === null
       ? filteredCiphers.filter((c) => c.favorite && !suggestedIds.has(c.id ?? ""))
       : [];
   const otherItems =
-    !query && filterKind === "all" && selectedFolderId === null
+    !query && filterKind === "all" && selectedFolderId === null && selectedItemKind === null
       ? filteredCiphers.filter((c) => !c.favorite && !suggestedIds.has(c.id ?? ""))
       : filteredCiphers;
 
@@ -758,15 +791,71 @@ export function App() {
     { id: "favorites", label: "★" },
     { id: "totp", label: "2FA" },
   ];
+  const filterIsCustom =
+    selectedFolderId !== null ||
+    selectedItemKind !== null ||
+    !quickChips.some((c) => c.id === filterKind);
+  const closeFilterMenu = () => setFilterMenuOpen(false);
+  const applyTypeFilter = (id: FilterKind) => {
+    setFilterKind(id);
+    setSelectedFolderId(null);
+    setSelectedItemKind(null);
+    setRightMode("detail");
+    closeFilterMenu();
+  };
+  const applyKindFilter = (kind: VaultItemKind) => {
+    setFilterKind("all");
+    setSelectedFolderId(null);
+    setSelectedItemKind(kind);
+    setRightMode("detail");
+    closeFilterMenu();
+  };
+  const folderTone = (name: string): string => {
+    const tones = ["indigo", "emerald", "violet", "amber", "rose", "sky"];
+    let hash = 0;
+    for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+    return tones[hash % tones.length] ?? "indigo";
+  };
+  const renderFilterRow = (
+    key: string,
+    label: string,
+    Icon: typeof LayoutGrid,
+    tone: string,
+    count: number | null,
+    active: boolean,
+    onClick: () => void,
+  ) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      data-active={active}
+      className="ov-filter-menu-item"
+      onClick={onClick}
+    >
+      <span className="ov-filter-menu-icon" data-tone={tone} aria-hidden="true">
+        <Icon size={16} />
+      </span>
+      <span className="truncate flex-1">{label}</span>
+      {count !== null ? <span className="ov-menu-count">{count}</span> : null}
+    </button>
+  );
 
   return (
     <div className="ov-vault-shell flex-1 flex min-h-0 relative">
-      {accountMenuOpen ? (
+      {accountMenuOpen || filterMenuOpen ? (
         <button
           type="button"
           className="ov-account-scrim"
-          aria-label={s.isVi ? "Đóng menu tài khoản" : "Close account menu"}
-          onClick={() => setAccountMenuOpen(false)}
+          aria-label={
+            filterMenuOpen
+              ? s.isVi ? "Đóng bộ lọc" : "Close filter"
+              : s.isVi ? "Đóng menu tài khoản" : "Close account menu"
+          }
+          onClick={() => {
+            setAccountMenuOpen(false);
+            setFilterMenuOpen(false);
+          }}
         />
       ) : null}
 
@@ -779,7 +868,7 @@ export function App() {
             aria-haspopup="menu"
             aria-expanded={accountMenuOpen}
             title={accountMenuOpen ? (s.isVi ? "Đóng menu tài khoản" : "Close account menu") : (s.isVi ? "Menu tài khoản" : "Account menu")}
-            onClick={() => setAccountMenuOpen((open) => !open)}
+            onClick={() => { setFilterMenuOpen(false); setAccountMenuOpen((open) => !open); }}
           >
             {accountAvatarUrl ? (
               <img src={accountAvatarUrl} alt="" className="ov-account-avatar" />
@@ -910,92 +999,149 @@ export function App() {
                 <button
                   key={chip.id}
                   type="button"
-                  data-active={filterKind === chip.id && selectedFolderId === null}
+                  data-active={
+                    filterKind === chip.id && selectedFolderId === null && selectedItemKind === null
+                  }
                   className="ov-filter-chip"
+                  title={chip.id === "favorites" ? s.favorites : chip.label}
+                  aria-label={chip.id === "favorites" ? s.favorites : chip.label}
                   onClick={() => {
                     setFilterKind(chip.id);
                     setSelectedFolderId(null);
+                    setSelectedItemKind(null);
                     setRightMode("detail");
+                    setFilterMenuOpen(false);
                   }}
                 >
                   {chip.label}
                 </button>
               ))}
-              {selectedFolderId || !quickChips.some((c) => c.id === filterKind) ? (
-                <span className="ov-filter-chip ov-filter-chip-current">{currentFilterLabel}</span>
-              ) : null}
               <span className="flex-1" />
               <button
                 type="button"
-                popoverTarget={filterPopoverId}
                 className="ov-filter-tune"
-                title={s.isVi ? "Lọc theo loại / thư mục" : "Filter by type / folder"}
+                data-open={filterMenuOpen}
+                data-filtered={filterIsCustom}
+                aria-haspopup="menu"
+                aria-expanded={filterMenuOpen}
+                title={
+                  filterMenuOpen
+                    ? s.isVi ? "Đóng bộ lọc danh mục" : "Close category filter"
+                    : filterIsCustom
+                      ? currentFilterLabel
+                      : s.isVi ? "Lọc theo loại / thư mục" : "Filter by type / folder"
+                }
                 aria-label={s.isVi ? "Lọc theo loại / thư mục" : "Filter by type / folder"}
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setFilterMenuOpen((open) => !open);
+                }}
               >
-                <SlidersHorizontal size={16} />
+                <SlidersHorizontal size={15} />
               </button>
+            </div>
 
+            {filterMenuOpen ? (
               <div
-                id={filterPopoverId}
-                ref={filterPopoverRef}
-                popover="auto"
-                className="ov-popover ov-filter-menu"
+                className="ov-filter-menu"
+                role="menu"
+                aria-label={s.isVi ? "Chọn danh mục và thư mục" : "Choose category and folder"}
               >
                 <div className="ov-menu-label">{s.isVi ? "Loại mục" : "Item type"}</div>
-                {filterCategories.map((cat) => {
-                  const Icon = cat.icon;
-                  const active = filterKind === cat.id && selectedFolderId === null;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      data-active={active}
-                      className="ov-popover-item"
-                      onClick={() => {
-                        setFilterKind(cat.id);
-                        setSelectedFolderId(null);
-                        setRightMode("detail");
-                        filterPopoverRef.current?.hidePopover?.();
-                      }}
-                    >
-                      <span className="ov-menu-icon"><Icon size={15} /></span>
-                      <span className="truncate flex-1">{cat.label}</span>
-                      <span className="ov-menu-count">{categoryCount(cat.id)}</span>
-                    </button>
-                  );
-                })}
+                {primaryFilterCategories.map((cat) =>
+                  renderFilterRow(
+                    cat.id,
+                    cat.label,
+                    cat.icon,
+                    cat.tone,
+                    categoryCount(cat.id),
+                    filterKind === cat.id && selectedFolderId === null && selectedItemKind === null,
+                    () => applyTypeFilter(cat.id),
+                  ),
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-expanded={filterTypesExpanded}
+                  data-active={selectedItemKind !== null}
+                  className="ov-filter-menu-item"
+                  onClick={() => setFilterTypesExpanded((v) => !v)}
+                >
+                  <span className="ov-filter-menu-icon" data-tone="violet" aria-hidden="true">
+                    <Grid3X3 size={16} />
+                  </span>
+                  <span className="truncate flex-1">
+                    {s.isVi
+                      ? `Tất cả loại mục (${VAULT_ITEM_KINDS.length})`
+                      : `All item types (${VAULT_ITEM_KINDS.length})`}
+                  </span>
+                  <span className="ov-filter-menu-chevron" data-expanded={filterTypesExpanded} aria-hidden="true">
+                    <ChevronRight size={15} />
+                  </span>
+                </button>
+                {filterTypesExpanded ? (
+                  <div className="ov-filter-menu-kinds">
+                    {VAULT_ITEM_KINDS.map((kind) => {
+                      const meta = VAULT_ITEM_KIND_META[kind];
+                      const tone =
+                        meta.group === "financial"
+                          ? "indigo"
+                          : meta.group === "developer"
+                            ? "violet"
+                            : meta.group === "login"
+                              ? "accent"
+                              : "emerald";
+                      return renderFilterRow(
+                        kind,
+                        s.isVi ? meta.labelVi : meta.labelEn,
+                        kindIcons[kind],
+                        tone,
+                        activeCiphers.filter((c) => resolveVaultItemKind(c) === kind).length,
+                        selectedItemKind === kind,
+                        () => applyKindFilter(kind),
+                      );
+                    })}
+                    {filterCategories
+                      .filter((c) => c.id === "passkey" || c.id === "trash")
+                      .map((cat) =>
+                        renderFilterRow(
+                          cat.id,
+                          cat.label,
+                          cat.icon,
+                          cat.tone,
+                          categoryCount(cat.id),
+                          filterKind === cat.id && selectedFolderId === null && selectedItemKind === null,
+                          () => applyTypeFilter(cat.id),
+                        ),
+                      )}
+                  </div>
+                ) : null}
 
                 {folders.length > 0 ? (
                   <>
-                    <hr className="my-1 border-0 border-t border-[var(--border)]" />
-                    <div className="ov-menu-label">
-                      {s.folders}
-                    </div>
-                    {folders.map((folder) => {
-                      const active = selectedFolderId === folder.id;
-                      return (
-                        <button
-                          key={folder.id}
-                          type="button"
-                          data-active={active}
-                          className="ov-popover-item"
-                          onClick={() => {
-                            setFilterKind("all");
-                            setSelectedFolderId(folder.id ?? null);
-                            setRightMode("detail");
-                            filterPopoverRef.current?.hidePopover?.();
-                          }}
-                        >
-                          <span className="ov-menu-icon"><Folder size={15} /></span>
-                          <span className="truncate flex-1">{folder.name}</span>
-                          <span className="ov-menu-count">{activeCiphers.filter((c) => c.folderId === folder.id).length}</span>
-                        </button>
-                      );
-                    })}
+                    <hr className="ov-filter-menu-sep" />
+                    <div className="ov-menu-label">{s.folders}</div>
+                    {folders.map((folder) =>
+                      renderFilterRow(
+                        folder.id ?? folder.name,
+                        folder.name,
+                        Folder,
+                        folderTone(folder.name),
+                        activeCiphers.filter((c) => c.folderId === folder.id).length,
+                        selectedFolderId === folder.id,
+                        () => {
+                          setFilterKind("all");
+                          setSelectedItemKind(null);
+                          setSelectedFolderId(folder.id ?? null);
+                          setRightMode("detail");
+                          closeFilterMenu();
+                        },
+                      ),
+                    )}
                   </>
                 ) : null}
               </div>
-            </div>
+            ) : null}
 
             <div className="ov-vault-list flex-1 overflow-y-auto ov-scroll">
               <div className="flex flex-col gap-1.5">
@@ -1035,7 +1181,7 @@ export function App() {
                 </div>
               ) : null}
 
-              {!query && filterKind === "all" && selectedFolderId === null && matchingLogins.length > 0 ? (
+              {!query && filterKind === "all" && selectedFolderId === null && selectedItemKind === null && matchingLogins.length > 0 ? (
                 <div>
                   <div className="px-2 py-1 text-[11px] font-semibold text-[var(--accent)] flex items-center justify-between">
                     <span className="truncate">
@@ -1146,11 +1292,15 @@ export function App() {
                 onFilterWeak={() => {
                   setFilterKind("weak");
                   setSelectedFolderId(null);
+                  setSelectedItemKind(null);
+                  setSelectedFolderId(null);
                   setRightMode("detail");
                   setMobileShowDetail(false);
                 }}
                 onFilter2FA={() => {
                   setFilterKind("totp");
+                  setSelectedFolderId(null);
+                  setSelectedItemKind(null);
                   setSelectedFolderId(null);
                   setRightMode("detail");
                   setMobileShowDetail(false);
