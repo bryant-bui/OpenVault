@@ -1577,3 +1577,48 @@ body[data-surface="sidepanel"]{min-width:0;width:100%;}
   .ov-unlock-hero-links{margin-left:auto;flex-wrap:wrap;justify-content:flex-end;}
   .ov-master-stage,.ov-unlock-footer.is-master{max-width:100%;}
 }
+
+
+/* Recovery by Key - layout from Bùi's Stitch code, Android system. */
+.ov-recovery-hero-note{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:16px;background:rgba(255,255,255,.14);font-size:11.5px;line-height:1.45;font-weight:600;}
+.ov-recovery-hero-note svg{flex-shrink:0;margin-top:1px;color:#fcd34d;}
+.ov-recovery-hero-actions .ov-auth-hero-link{font-size:12px;white-space:nowrap;}
+.ov-recovery-hero-actions .is-muted{color:rgba(255,255,255,.82);font-weight:600;}
+.ov-recovery-panel{gap:11px;padding-top:20px;padding-bottom:20px;}
+.ov-recovery-panel .ov-auth-heading h2{font-size:20px;line-height:26px;}
+.ov-recovery-panel .ov-auth-heading p{margin-top:2px;font-size:11.5px;line-height:1.45;}
+.ov-recovery-panel .ov-auth-field{gap:4px;font-size:11px;}
+.ov-recovery-panel .ov-auth-input-wrap{min-height:40px;border-radius:12px;padding:0 12px;gap:8px;}
+.ov-recovery-panel .ov-auth-input-wrap input{height:38px;font-size:12.5px;}
+.ov-recovery-panel .ov-auth-input-wrap button{width:28px;height:28px;}
+.ov-recovery-scope{align-self:flex-start;display:inline-flex;max-width:100%;padding:2px;border-radius:999px;background:var(--surface-subtle);}
+.ov-recovery-scope button{border:0;border-radius:999px;background:transparent;color:var(--text-secondary);padding:5px 12px;font:inherit;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.ov-recovery-scope button:hover{color:var(--text-primary);}
+.ov-recovery-scope button.is-active{background:var(--accent-solid);color:#fff;}
+.ov-recovery-scope button:disabled{opacity:.58;cursor:default;}
+.ov-recovery-paste{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--accent);padding:0;font:inherit;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap;}
+.ov-recovery-paste:hover{text-decoration:underline;text-underline-offset:3px;}
+.ov-recovery-key-input{font-size:11.5px!important;letter-spacing:.03em;}
+.ov-recovery-pin-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;}
+.ov-recovery-rotate{font-size:11.5px;line-height:1.4;}
+.ov-recovery-context{display:flex;align-items:center;gap:9px;border-radius:14px;background:var(--surface-subtle);padding:9px 12px;color:var(--accent);}
+.ov-recovery-context>span{display:flex;flex-direction:column;min-width:0;color:var(--text-primary);}
+.ov-recovery-context strong,.ov-recovery-context small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ov-recovery-context strong{font-size:12px;}
+.ov-recovery-context small{font-size:11px;color:var(--text-secondary);}
+.ov-recovery-submit{min-height:44px;margin-top:2px;font-size:12px;}
+@media(max-width:560px){
+  .ov-recovery-panel{padding-top:16px;padding-bottom:16px;}
+  .ov-recovery-scope{align-self:stretch;}
+  .ov-recovery-scope button{flex:1;min-width:0;padding-left:8px;padding-right:8px;}
+  .ov-recovery-pin-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+}
+
+.ov-recovery-shell,.ov-recovery-shell .ov-auth-hero,.ov-recovery-shell .ov-auth-content,.ov-recovery-panel{min-width:0;max-width:100%;}
+.ov-recovery-shell .ov-auth-hero-copy,.ov-recovery-panel .ov-auth-heading{min-width:0;}
+.ov-recovery-shell .ov-auth-hero-copy h1,.ov-recovery-shell .ov-auth-hero-copy p,.ov-recovery-panel .ov-auth-heading h2,.ov-recovery-panel .ov-auth-heading p{overflow-wrap:anywhere;}
+@media(max-width:560px){
+  .ov-recovery-scope{width:100%;}
+  .ov-recovery-scope button{min-width:0;white-space:normal;line-height:1.25;}
+  .ov-recovery-paste{white-space:normal;text-align:right;}
+}

@@ -4,12 +4,14 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  ClipboardPaste,
   Copy,
   Database,
   Eye,
   EyeOff,
   Fingerprint,
   Globe,
+  Info,
   KeyRound,
   Loader2,
   Lock,
@@ -91,9 +93,16 @@ export function AuthScreen({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [recoveryScope, setRecoveryScope] = useState<"vault" | "vaultplus">("vault");
   const [recoveryKeyInput, setRecoveryKeyInput] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [vaultPlusMasterPassword, setVaultPlusMasterPassword] = useState("");
+  const [vaultPlusNewPin, setVaultPlusNewPin] = useState("");
+  const [vaultPlusConfirmPin, setVaultPlusConfirmPin] = useState("");
+  const [vaultPlusRotateKey, setVaultPlusRotateKey] = useState(false);
+  const [vaultPlusRecoveredKey, setVaultPlusRecoveredKey] = useState<string | null>(null);
+  const [vaultPlusRecoveredSaved, setVaultPlusRecoveredSaved] = useState(false);
 
   const [createdRecoveryKey, setCreatedRecoveryKey] = useState<string | null>(null);
   const [recoveryKitConfigured, setRecoveryKitConfigured] = useState(false);
@@ -266,6 +275,14 @@ export function AuthScreen({
   const handleRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (vaultPlusRecoveredKey) {
+      await finishVaultPlusRecovery();
+      return;
+    }
+    if (recoveryScope === "vaultplus") {
+      await handleVaultPlusRecovery();
+      return;
+    }
     if (!validateServer()) return;
     if (!email.trim() || !recoveryKeyInput.trim() || !newPassword) {
       setError(
@@ -315,6 +332,116 @@ export function AuthScreen({
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+
+  const switchRecoveryScope = (scope: "vault" | "vaultplus") => {
+    if (scope === recoveryScope || submitting || vaultPlusRecoveredKey) return;
+    setRecoveryScope(scope);
+    setError(null);
+    // The two scopes use different keys and secrets; never carry them across.
+    setRecoveryKeyInput("");
+    setNewPassword("");
+    setConfirmNewPassword("");
+    setVaultPlusMasterPassword("");
+    setVaultPlusNewPin("");
+    setVaultPlusConfirmPin("");
+    setVaultPlusRotateKey(false);
+  };
+
+  const pasteRecoveryKey = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) throw new Error("empty");
+      setRecoveryKeyInput(text.trim().toUpperCase());
+      setError(null);
+    } catch {
+      setError(
+        isVi
+          ? "Chưa dán được từ bộ nhớ tạm. Hãy bấm vào ô khóa rồi nhấn Ctrl+V."
+          : "Could not paste from the clipboard. Click the key field and press Ctrl+V.",
+      );
+    }
+  };
+
+  const handleVaultPlusRecovery = async () => {
+    if (!onBackToUnlock) {
+      setError(
+        isVi
+          ? "Hãy đăng nhập kho chính trước, rồi khôi phục Vault+ bằng khóa và mật khẩu chính."
+          : "Sign in to the main vault first, then recover Vault+ with its key and your master password.",
+      );
+      return;
+    }
+    if (!recoveryKeyInput.trim() || !vaultPlusMasterPassword) {
+      setError(
+        isVi
+          ? "Nhập khóa khôi phục Vault+ và mật khẩu chính."
+          : "Enter the Vault+ recovery key and your master password.",
+      );
+      return;
+    }
+    if (!/^\d{6}$/.test(vaultPlusNewPin) || vaultPlusNewPin !== vaultPlusConfirmPin) {
+      setError(
+        isVi ? "Mã PIN mới phải gồm 6 chữ số và khớp nhau." : "The new PIN must be 6 digits and match.",
+      );
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await sendBg<{ recoveryKey: string | null }>({
+        type: "SAFE_RECOVER",
+        recoveryKey: recoveryKeyInput.trim(),
+        newPin: vaultPlusNewPin,
+        rotateRecoveryKey: vaultPlusRotateKey,
+        masterPassword: vaultPlusMasterPassword,
+      });
+      setRecoveryKeyInput("");
+      setVaultPlusMasterPassword("");
+      setVaultPlusNewPin("");
+      setVaultPlusConfirmPin("");
+      if (result.recoveryKey) {
+        setVaultPlusRecoveredKey(result.recoveryKey);
+        setVaultPlusRecoveredSaved(false);
+      } else {
+        onToast(isVi ? "Đã khôi phục và mở khóa Vault+." : "Vault+ recovered and unlocked.", "success");
+        await onAuthenticated();
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : isVi
+            ? "Khóa khôi phục Vault+ hoặc mật khẩu chính không đúng."
+            : "The Vault+ recovery key or master password is incorrect.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const finishVaultPlusRecovery = async () => {
+    if (!vaultPlusRecoveredSaved) {
+      setError(
+        isVi
+          ? "Hãy lưu khóa khôi phục Vault+ mới rồi xác nhận trước khi tiếp tục."
+          : "Save the new Vault+ recovery key and confirm before continuing.",
+      );
+      return;
+    }
+    setVaultPlusRecoveredKey(null);
+    onToast(isVi ? "Đã khôi phục và mở khóa Vault+." : "Vault+ recovered and unlocked.", "success");
+    await onAuthenticated();
+  };
+
+  const copyVaultPlusRecoveredKey = async () => {
+    if (!vaultPlusRecoveredKey) return;
+    try {
+      await navigator.clipboard.writeText(vaultPlusRecoveredKey);
+      onToast(isVi ? "Đã sao chép khóa khôi phục Vault+." : "Vault+ recovery key copied.", "success");
+    } catch {
+      onToast(isVi ? "Không sao chép được. Hãy chép lại thủ công." : "Copy failed. Write it down manually.", "error");
     }
   };
 
@@ -567,71 +694,281 @@ export function AuthScreen({
   }
 
   if (mode === "recovery") {
+    const isVaultPlus = recoveryScope === "vaultplus";
     return (
       <AuthShell
+        shellClassName="ov-recovery-shell"
         eyebrow={isVi ? "Khôi phục" : "Recovery"}
-        title={isVi ? "Khôi phục bằng khóa" : "Recover with your key"}
+        heroIcon={<KeyRound size={26} />}
+        title={isVi ? "Khôi phục bằng khóa khẩn cấp" : "Recover with your emergency key"}
         description={
           isVi
-            ? "Dùng khóa khôi phục để đặt mật khẩu chính mới mà không mất dữ liệu."
-            : "Use your recovery key to set a new master password without losing data."
+            ? "Dùng khóa khôi phục để mở lại kho chính hoặc két Vault+ khi quên mật khẩu hay mã PIN."
+            : "Use a recovery key to reopen the main vault or Vault+ when you forget your password or PIN."
         }
         heroNote={
-          <span className="ov-auth-hero-check">
-            <ShieldCheck size={17} />
-            {isVi ? "Khóa được kiểm tra trên thiết bị này." : "The key is checked on this device."}
+          <span className="ov-recovery-hero-note">
+            <Info size={16} />
+            <span>
+              {isVi
+                ? "Khóa được kiểm tra ngay trên thiết bị này; khóa gốc không được gửi lên máy chủ."
+                : "The key is checked on this device; the original key is not sent to the server."}
+            </span>
           </span>
         }
         heroFooter={
-          <button type="button" className="ov-auth-hero-link" onClick={() => (onBackToUnlock ? onBackToUnlock() : go("login"))}>
-            <ArrowLeft size={16} /> {onBackToUnlock ? (isVi ? "Quay lại mở khóa" : "Back to unlock") : isVi ? "Quay lại đăng nhập" : "Back to sign in"}
-          </button>
+          <div className="ov-auth-hero-actions ov-recovery-hero-actions">
+            <button
+              type="button"
+              className="ov-auth-hero-link"
+              onClick={() => (onBackToUnlock ? onBackToUnlock() : go("login"))}
+            >
+              {onBackToUnlock
+                ? isVi
+                  ? "Quay lại mở khóa"
+                  : "Back to unlock"
+                : isVi
+                  ? "Quay lại đăng nhập"
+                  : "Back to sign in"}
+            </button>
+            <button
+              type="button"
+              className="ov-auth-hero-link is-muted"
+              onClick={() => go(onBackToUnlock ? "login" : "register")}
+            >
+              {onBackToUnlock
+                ? isVi
+                  ? "Đăng nhập khác"
+                  : "Use another account"
+                : isVi
+                  ? "Tạo tài khoản"
+                  : "Create account"}
+            </button>
+          </div>
         }
       >
-        <form className="ov-auth-panel" onSubmit={handleRecovery}>
-          <div className="ov-auth-heading">
-            <h2>{isVi ? "Nhập khóa khôi phục kho chính" : "Enter your main vault recovery key"}</h2>
-            <p>{isVi ? "Khóa có dạng OVRK-XXXX-XXXX-…" : "The key looks like OVRK-XXXX-XXXX-…"}</p>
+        <form className="ov-auth-panel ov-recovery-panel" onSubmit={handleRecovery}>
+          <div className="ov-recovery-scope" role="group" aria-label={isVi ? "Chọn nơi khôi phục" : "Choose what to recover"}>
+            <button
+              type="button"
+              aria-pressed={!isVaultPlus}
+              className={!isVaultPlus ? "is-active" : ""}
+              disabled={submitting || Boolean(vaultPlusRecoveredKey)}
+              onClick={() => switchRecoveryScope("vault")}
+            >
+              {isVi ? "Kho mật khẩu chính" : "Main vault"}
+            </button>
+            <button
+              type="button"
+              aria-pressed={isVaultPlus}
+              className={isVaultPlus ? "is-active" : ""}
+              disabled={submitting || Boolean(vaultPlusRecoveredKey)}
+              onClick={() => switchRecoveryScope("vaultplus")}
+            >
+              {isVi ? "Két mật Vault+" : "Vault+ safe"}
+            </button>
           </div>
-          <label className="ov-auth-field">
-            <span>Email</span>
-            <span className="ov-auth-input-wrap">
-              <Globe size={16} />
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="you@example.com" />
-            </span>
-          </label>
-          <label className="ov-auth-field">
-            <span>{isVi ? "Khóa khôi phục" : "Recovery key"}</span>
-            <span className="ov-auth-input-wrap">
-              <KeyRound size={16} />
-              <input
-                className="font-mono-code"
-                value={recoveryKeyInput}
-                onChange={(e) => setRecoveryKeyInput(e.target.value.toUpperCase())}
-                autoComplete="off"
-                placeholder="OVRK-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-              />
-            </span>
-          </label>
-          {passwordField(
-            isVi ? "Mật khẩu chính mới" : "New master password",
-            newPassword,
-            setNewPassword,
-            "new-password",
-            isVi ? "Ít nhất 10 ký tự" : "At least 10 characters",
+
+          <div className="ov-auth-heading">
+            <h2>
+              {vaultPlusRecoveredKey
+                ? isVi
+                  ? "Lưu khóa khôi phục Vault+ mới"
+                  : "Save your new Vault+ recovery key"
+                : isVaultPlus
+                  ? isVi
+                    ? "Nhập khóa khôi phục Vault+"
+                    : "Enter your Vault+ recovery key"
+                  : isVi
+                    ? "Nhập khóa khôi phục Kho chính"
+                    : "Enter your main vault recovery key"}
+            </h2>
+            <p>
+              {vaultPlusRecoveredKey
+                ? isVi
+                  ? "Khóa cũ không còn dùng được. Hãy lưu khóa mới ở nơi an toàn."
+                  : "The old key no longer works. Save the new key somewhere safe."
+                : isVaultPlus
+                  ? isVi
+                    ? "Xác thực bằng mật khẩu chính, rồi đặt mã PIN Vault+ mới."
+                    : "Confirm with your master password, then set a new Vault+ PIN."
+                  : isVi
+                    ? "Dán khóa khôi phục bạn đã lưu, rồi đặt mật khẩu chính mới."
+                    : "Paste the recovery key you saved, then set a new master password."}
+            </p>
+          </div>
+
+          {vaultPlusRecoveredKey ? (
+            <div className="ov-auth-recovery-key ov-register-recovery">
+              <div>
+                <span className="ov-register-recovery-title">
+                  <ShieldCheck size={15} />
+                  {isVi ? "Khóa khôi phục Vault+ mới" : "New Vault+ recovery key"}
+                </span>
+                <button type="button" className="ov-register-copy" onClick={() => void copyVaultPlusRecoveredKey()}>
+                  {isVi ? "Sao chép" : "Copy"}
+                </button>
+              </div>
+              <code>{vaultPlusRecoveredKey}</code>
+              <label className="ov-auth-check">
+                <input
+                  type="checkbox"
+                  checked={vaultPlusRecoveredSaved}
+                  onChange={(e) => setVaultPlusRecoveredSaved(e.target.checked)}
+                />
+                <span>{isVi ? "Tôi đã lưu lại khóa khôi phục ở nơi an toàn" : "I saved the recovery key somewhere safe"}</span>
+              </label>
+            </div>
+          ) : (
+            <>
+              {!isVaultPlus ? (
+                <label className="ov-auth-field">
+                  <span>{isVi ? "Email tài khoản" : "Account email"}</span>
+                  <span className="ov-auth-input-wrap">
+                    <Globe size={16} />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                    />
+                  </span>
+                </label>
+              ) : null}
+
+              <label className="ov-auth-field">
+                <span className="ov-auth-field-label">
+                  <span>{isVi ? "Mã khóa khôi phục" : "Recovery key"}</span>
+                  <button type="button" className="ov-recovery-paste" onClick={() => void pasteRecoveryKey()}>
+                    <ClipboardPaste size={14} />
+                    {isVi ? "Dán từ bộ nhớ tạm" : "Paste from clipboard"}
+                  </button>
+                </span>
+                <span className="ov-auth-input-wrap">
+                  <KeyRound size={16} />
+                  <input
+                    className="font-mono-code ov-recovery-key-input"
+                    value={recoveryKeyInput}
+                    onChange={(e) => setRecoveryKeyInput(e.target.value.toUpperCase())}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="OVRK-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                  />
+                </span>
+              </label>
+
+              {!isVaultPlus ? (
+                <>
+                  {passwordField(
+                    isVi ? "Đặt mật khẩu chính mới" : "Set a new master password",
+                    newPassword,
+                    setNewPassword,
+                    "new-password",
+                    isVi ? "Ít nhất 10 ký tự" : "At least 10 characters",
+                  )}
+                  {passwordField(
+                    isVi ? "Xác nhận mật khẩu mới" : "Confirm new password",
+                    confirmNewPassword,
+                    setConfirmNewPassword,
+                    "new-password",
+                    isVi ? "Nhập lại mật khẩu mới" : "Re-enter the new password",
+                  )}
+                  {serverField}
+                </>
+              ) : (
+                <>
+                  {passwordField(
+                    isVi ? "Mật khẩu chính để xác thực" : "Master password to confirm",
+                    vaultPlusMasterPassword,
+                    setVaultPlusMasterPassword,
+                    "current-password",
+                    isVi ? "Nhập mật khẩu chính" : "Enter your master password",
+                  )}
+                  <div className="ov-recovery-pin-grid">
+                    <label className="ov-auth-field">
+                      <span>{isVi ? "Mã PIN mới (6 số)" : "New PIN (6 digits)"}</span>
+                      <span className="ov-auth-input-wrap">
+                        <Lock size={16} />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="new-password"
+                          maxLength={6}
+                          value={vaultPlusNewPin}
+                          onChange={(e) => setVaultPlusNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                          placeholder="••••••"
+                        />
+                      </span>
+                    </label>
+                    <label className="ov-auth-field">
+                      <span>{isVi ? "Nhập lại mã PIN" : "Confirm PIN"}</span>
+                      <span className="ov-auth-input-wrap">
+                        <Lock size={16} />
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          autoComplete="new-password"
+                          maxLength={6}
+                          value={vaultPlusConfirmPin}
+                          onChange={(e) => setVaultPlusConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                          placeholder="••••••"
+                        />
+                      </span>
+                    </label>
+                  </div>
+                  <label className="ov-auth-check ov-recovery-rotate">
+                    <input
+                      type="checkbox"
+                      checked={vaultPlusRotateKey}
+                      onChange={(e) => setVaultPlusRotateKey(e.target.checked)}
+                    />
+                    <span>{isVi ? "Tạo khóa khôi phục Vault+ mới sau khi khôi phục" : "Create a new Vault+ recovery key after recovery"}</span>
+                  </label>
+                  <div className="ov-recovery-context">
+                    <Database size={16} />
+                    <span>
+                      <strong>{email || (isVi ? "Chưa đăng nhập kho chính" : "Main vault not signed in")}</strong>
+                      <small>{serverHost}</small>
+                    </span>
+                  </div>
+                  {!onBackToUnlock ? (
+                    <p className="ov-auth-warning">
+                      {isVi
+                        ? "Hãy đăng nhập kho chính trước. Vault+ cần mật khẩu chính để xác thực khi khôi phục."
+                        : "Sign in to the main vault first. Vault+ recovery needs your master password to confirm."}
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </>
           )}
-          {passwordField(
-            isVi ? "Xác nhận mật khẩu mới" : "Confirm new password",
-            confirmNewPassword,
-            setConfirmNewPassword,
-            "new-password",
-            isVi ? "Nhập lại mật khẩu mới" : "Re-enter the new password",
-          )}
-          {serverField}
+
           {error ? <p className="ov-auth-error" role="alert">{error}</p> : null}
-          <button type="submit" disabled={submitting} className="ov-btn-primary ov-auth-primary ov-auth-submit">
+          <button
+            type="submit"
+            disabled={submitting || (isVaultPlus && !onBackToUnlock && !vaultPlusRecoveredKey)}
+            className="ov-btn-primary ov-auth-primary ov-auth-submit ov-recovery-submit"
+          >
             {submitting ? <Loader2 size={17} className="animate-spin" /> : <Lock size={17} />}
-            <span>{submitting ? (isVi ? "Đang khôi phục…" : "Recovering…") : isVi ? "Xác minh khóa và mở kho" : "Verify key and open vault"}</span>
+            <span>
+              {submitting
+                ? isVi
+                  ? "Đang kiểm tra khóa…"
+                  : "Checking the key…"
+                : vaultPlusRecoveredKey
+                  ? isVi
+                    ? "Hoàn tất & mở Vault+"
+                    : "Finish & open Vault+"
+                  : isVaultPlus
+                    ? isVi
+                      ? "Xác minh khóa & mở Vault+"
+                      : "Verify key & open Vault+"
+                    : isVi
+                      ? "Xác minh khóa & mở lại kho"
+                      : "Verify key & reopen vault"}
+            </span>
+            {!submitting ? <ArrowRight size={16} /> : null}
           </button>
         </form>
       </AuthShell>
