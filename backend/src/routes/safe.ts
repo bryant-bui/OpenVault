@@ -929,6 +929,36 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
     );
   }
 
+  if (data.masterPasswordHash !== undefined) {
+    const ip = getClientIp(c.req.raw.headers);
+    const rlKey = await makeRateLimitKey("safe_wrapper", ip, user.id);
+    const rl = await checkRateLimit(c.env.DB, rlKey);
+    if (!rl.allowed) {
+      return c.json(
+        {
+          error: "rate_limited",
+          message: `Too many attempts. Try again in ${rl.retryAfterSeconds}s`,
+        },
+        429,
+      );
+    }
+    const valid = await verifyServerPassword(
+      data.masterPasswordHash,
+      user.master_password_hash,
+      user.password_salt,
+      c.env.PASSWORD_PEPPER,
+      user.server_kdf_iterations,
+    );
+    if (!valid) {
+      await recordFailedAttempt(c.env.DB, rlKey);
+      return c.json(
+        { error: "invalid_password", message: "Master Password is incorrect" },
+        400,
+      );
+    }
+    await clearRateLimit(c.env.DB, rlKey);
+  }
+
   const now = new Date().toISOString();
   const kdfMemory = data.kdfType === 1 ? (data.kdfMemory ?? 64) : null;
   const kdfParallelism = data.kdfType === 1 ? (data.kdfParallelism ?? 4) : null;

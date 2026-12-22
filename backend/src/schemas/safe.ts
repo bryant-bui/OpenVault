@@ -88,6 +88,10 @@ export const safeSetupSchema = z.object({
   // Dual wrappers (migration 0009). The legacy passcode fields above
   // mirror the master wrapper for old clients.
   wrappers: safeWrappersSchema.optional(),
+  // When a master wrapper is created at setup, clients send the
+  // master-password hash so the server proves the wrapper secret is
+  // the account master password before creating the safe.
+  masterPasswordHash: z.string().min(16).max(512).optional(),
   recoverySalt: saltB64Schema,
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).default(100_000),
   recoveryEncryptedSafeKey: cipherStringSchema,
