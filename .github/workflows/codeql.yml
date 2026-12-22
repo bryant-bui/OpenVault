@@ -52,12 +52,12 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         if: matrix.language == 'java-kotlin'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Set up Flutter
         if: matrix.language == 'java-kotlin' || matrix.language == 'swift'
