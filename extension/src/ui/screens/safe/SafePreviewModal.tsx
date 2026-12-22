@@ -288,10 +288,10 @@ export function SafePreviewModal({
   const isPreviewableImage = PREVIEWABLE_IMAGE_MIMES.has(effectiveMime);
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3">
-      <div className="w-full h-full max-w-[680px] bg-[var(--surface)] border-0 rounded-[14px] flex flex-col overflow-hidden">
+    <div className="ov-vp-viewer fixed inset-0 z-50 flex items-center justify-center p-3">
+      <div className="ov-vp-viewer-card w-full h-full max-w-[680px] flex flex-col overflow-hidden">
         {/* Top bar */}
-        <div className="px-3.5 py-2.5 border-b border-[var(--border)] flex items-center gap-2 shrink-0">
+        <div className="ov-vp-viewer-head px-3.5 py-2.5 flex items-center gap-2 shrink-0">
           <div className="min-w-0 flex-1">
             <div className="text-[14px] font-bold text-[var(--text-primary)] truncate">
               {item.metadata.title}
@@ -474,7 +474,7 @@ export function SafePreviewModal({
         ) : null}
 
         {/* Decrypted Content Viewport */}
-        <div className="flex-1 min-h-0 bg-[var(--bg)] flex items-center justify-center overflow-auto p-2">
+        <div className="ov-vp-viewer-stage flex-1 min-h-0 flex items-center justify-center overflow-auto p-2">
           {loading ? (
             <div className="flex flex-col items-center gap-2 text-[var(--text-secondary)]">
               <Loader2 size={24} className="animate-spin text-[var(--accent)]" />
@@ -554,7 +554,7 @@ export function SafePreviewModal({
           item.deletedAt
             ? s.isVi
               ? "Tệp mã hóa trên máy chủ sẽ bị xóa vĩnh viễn."
-              : "Encrypted file on máy chủ will be permanently deleted."
+              : "The encrypted file will be permanently deleted."
             : s.isVi
               ? "Chuyển tài liệu vào Thùng rác Vault+ (tự xóa sau 30 ngày)."
               : "Move document to Vault+ Trash (auto-purged after 30 days)."

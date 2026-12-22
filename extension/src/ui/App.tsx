@@ -669,7 +669,8 @@ export function App() {
     rightMode === "watchtower" ||
     rightMode === "vault-plus" ||
     rightMode === "settings";
-  const fullWidthPanel = rightMode === "editor" || rightMode === "watchtower";
+  const fullWidthPanel =
+    rightMode === "editor" || rightMode === "watchtower" || rightMode === "vault-plus";
   const showLeftPane =
     !fullWidthPanel && (!narrowWidth || (!mobileShowDetail && !isOverlayPanel));
   const showRightPane = !narrowWidth || mobileShowDetail || isOverlayPanel;

@@ -65,6 +65,7 @@ interface VaultPlusPanelProps {
 type FilterTab = "all" | "favorites" | SafeDocumentCategory | "trash";
 type SafeSortMode = "NAME_ASC" | "NAME_DESC" | "DATE_DESC" | "DATE_ASC" | "SIZE_DESC";
 type SafeViewMode = "list" | "grid";
+const SAFE_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
 
 const DOC_CATEGORIES: { id: SafeDocumentCategory; en: string; vi: string }[] = [
   { id: "id_card", en: "ID Card", vi: "CCCD" },
@@ -997,11 +998,14 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     [items, previewItemId],
   );
 
+  const quotaPercent = Math.min(100, Math.max(0, (status.usedBytes / SAFE_QUOTA_BYTES) * 100));
+  const favoriteCount = items.filter((item) => item.favorite && !item.deletedAt).length;
+  const trashCount = items.filter((item) => item.deletedAt).length;
   const isCoolingDown = Boolean(status.lockedUntilMs && status.lockedUntilMs > Date.now());
 
   if (loading) {
     return (
-      <div className="flex-1 flex items-center justify-center bg-[var(--surface)]">
+      <div className="ov-vp-loading flex-1 flex items-center justify-center">
         <Loader2 size={24} className="animate-spin text-[var(--accent)]" />
       </div>
     );
@@ -1009,7 +1013,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
   return (
     <div
-      className="flex-1 flex flex-col min-h-0 bg-[var(--surface)] relative"
+      className="ov-vp-shell flex-1 flex flex-col min-h-0 relative"
       onDragEnter={(e) => {
         if (!status.unlocked || !e.dataTransfer?.types?.includes("Files")) return;
         e.preventDefault();
@@ -1037,7 +1041,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       }}
     >
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+      <div className="ov-vp-header px-4 py-3 flex items-center justify-between gap-2 shrink-0">
         {status.unlocked && activeFolder ? (
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -1186,16 +1190,16 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 ? `Thả tệp để mã hóa vào "${activeFolder}"`
                 : `Drop file to encrypt into "${activeFolder}"`
               : s.isVi
-                ? "Thả PDF hoặc Ảnh (≤ 5 MB) để mã hóa OVSF"
+                ? "Thả PDF hoặc ảnh, tối đa 5 MB"
                 : "Drop PDF or image (≤ 5 MB) to encrypt"}
           </div>
         </div>
       ) : null}
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto ov-scroll p-4">
+      <div className="ov-vp-body flex-1 overflow-y-auto ov-scroll p-4">
         {loadError ? (
-          <div className="max-w-[400px] mx-auto flex flex-col gap-3">
+          <div className="ov-vp-state-card max-w-[400px] mx-auto flex flex-col gap-3">
             <div className="ov-card p-4 flex flex-col gap-2.5">
               <div className="flex items-center gap-2 text-[var(--danger)] font-bold text-[14px]">
                 <AlertTriangle size={18} />
@@ -1227,7 +1231,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             </div>
           </div>
         ) : recoverySheetKey ? (
-          <div className="max-w-[420px] mx-auto flex flex-col gap-3">
+          <div className="ov-vp-state-card ov-vp-recovery-sheet max-w-[420px] mx-auto flex flex-col gap-3">
             <div className="flex items-center gap-2 text-[var(--warning)] font-bold text-[15px]">
               <AlertTriangle size={18} />
               <span>{s.vaultPlusRecoveryTitle}</span>
@@ -1298,7 +1302,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             </button>
           </div>
         ) : !status.initialized ? (
-          <form onSubmit={handleSetupSubmit} className="max-w-[400px] mx-auto flex flex-col gap-3">
+          <form onSubmit={handleSetupSubmit} className="ov-vp-state-card ov-vp-setup max-w-[400px] mx-auto flex flex-col gap-3">
             <div className="ov-card p-3.5 flex flex-col gap-2">
               <div className="text-[14px] font-bold text-[var(--text-primary)]">
                 {s.vaultPlusSetupTitle}
@@ -1350,7 +1354,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             </div>
           </form>
         ) : !status.unlocked ? (
-          <div className="max-w-[360px] mx-auto pt-4 flex flex-col items-center gap-3.5 text-center">
+          <div className="ov-vp-locked max-w-[420px] mx-auto flex flex-col items-center gap-3.5 text-center">
             <div
               className={`w-14 h-14 rounded-[16px] flex items-center justify-center ${
                 status.recoveryRequired
@@ -1380,6 +1384,13 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   className="ov-btn-primary py-2 text-[12.5px]"
                 >
                   {s.vaultPlusRecoverCta}
+                </button>
+                <div className="ov-vp-setting-note">
+                  <span>{s.isVi ? "Mở khóa trên Extension bằng mã PIN 6 số. Vân tay chỉ dùng trên Android." : "Extension unlock uses a 6-digit PIN. Fingerprint is Android-only."}</span>
+                  <span>{s.isVi ? "Vault+ giữ mở khi chuyển tab và tự khóa theo thời gian đã chọn." : "Vault+ stays unlocked across tabs and auto-locks on your timer."}</span>
+                </div>
+                <button type="button" className="ov-btn-ghost py-1.5 text-[12px] inline-flex items-center justify-center gap-1" onClick={() => setShowRecoverModal(true)}>
+                  <span>{s.isVi ? "Khôi phục bằng khóa" : "Recover with key"}</span>
                 </button>
                 <button
                   type="button"
@@ -1507,8 +1518,33 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         ) : (
           /* Unlocked Vault+ Workspace (Synchronized with commit f269f53!) */
           <div className="flex flex-col gap-3">
+            <section className="ov-vp-hero" aria-label={s.vaultPlus}>
+              <div className="ov-vp-hero-main">
+                <div className="ov-vp-hero-mark"><VaultPlusLogo size={30} /></div>
+                <div className="min-w-0">
+                  <div className="ov-vp-hero-title">{activeFolder ?? s.vaultPlus}</div>
+                  <div className="ov-vp-hero-sub">{s.isVi ? "Tài liệu được mã hóa trước khi đồng bộ" : "Documents are encrypted before sync"}</div>
+                </div>
+                <span className="ov-vp-hero-badge">{s.isVi ? "Đã mở" : "Unlocked"}</span>
+              </div>
+              <div className="ov-vp-storage">
+                <div className="ov-vp-storage-row"><strong>{formatSize(status.usedBytes)}</strong><span>/ 10 GB</span><span className="ov-vp-storage-pct">{quotaPercent < 1 && status.usedBytes > 0 ? "<1%" : `${Math.round(quotaPercent)}%`}</span></div>
+                <div className="ov-vp-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(quotaPercent)}><i style={{ width: `${Math.max(quotaPercent, status.usedBytes ? 1.5 : 0)}%` }} /></div>
+                <div className="ov-vp-storage-meta">
+                  <span>{status.itemCount} {s.isVi ? "tài liệu" : "documents"}</span>
+                  <span>{allFolders.length} {s.isVi ? "thư mục" : "folders"}</span>
+                  <span>{favoriteCount} {s.isVi ? "yêu thích" : "favorites"}</span>
+                  <span>{s.isVi ? "Mỗi tệp tối đa" : "Up to"} {formatSize(status.maxFileBytes || SAFE_MAX_FILE_BYTES)}</span>
+                </div>
+              </div>
+              <div className="ov-vp-quick">
+                <button type="button" onClick={() => fileInputRef.current?.click()}><Upload size={16} /><span>{s.isVi ? "Thêm tài liệu" : "Add document"}</span><small>PDF · {s.isVi ? "Ảnh" : "Images"}</small></button>
+                <button type="button" onClick={() => { setNewFolderName(""); setShowCreateFolder(true); }}><FolderPlus size={16} /><span>{s.isVi ? "Thư mục mới" : "New folder"}</span><small>{s.isVi ? "Phân loại tài liệu" : "Organize documents"}</small></button>
+                <button type="button" onClick={() => setFilterTab("trash")}><Trash2 size={16} /><span>{s.trash}</span><small>{trashCount} {s.isVi ? "mục · tự xóa sau 30 ngày" : "items · auto-delete in 30 days"}</small></button>
+              </div>
+            </section>
             {showSettings ? (
-              <div className="ov-card p-3.5 flex flex-col gap-3">
+              <div className="ov-vp-settings ov-card p-3.5 flex flex-col gap-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-bold text-[var(--text-primary)]">
                     {s.isVi ? "Cài Đặt Vault+" : "Vault+ Settings"}
@@ -1607,8 +1643,12 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             {pendingFile ? (
               <form
                 onSubmit={handleUploadSubmit}
-                className="ov-card p-3 flex flex-col gap-2 border-[var(--accent-border)]"
+                className="ov-vp-add ov-card p-3 flex flex-col gap-2"
               >
+                <div className="ov-vp-add-head">
+                  <span>{s.isVi ? "Thêm vào Vault+" : "Add to Vault+"}</span>
+                  <small>{s.isVi ? "Tệp được mã hóa trên thiết bị trước khi đồng bộ · tối đa 5 MB" : "Encrypted on this device before sync · up to 5 MB"}</small>
+                </div>
                 <div className="flex items-center justify-between">
                   <span className="text-[12.5px] font-bold text-[var(--text-primary)] truncate">
                     {pendingFile.name} ({formatSize(pendingFile.size)})
@@ -1731,7 +1771,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             ) : null}
 
             {/* Search, Sort & List/Grid View Toolbar */}
-            <div className="flex items-center gap-1.5">
+            <div className="ov-vp-toolbar flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
                 <Search
                   size={13.5}
@@ -1801,7 +1841,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
             {/* Single-Line Borderless Filter Chip Strip (shown when at root) */}
             {!activeFolder ? (
-              <div className="ov-chip-strip">
+              <div className="ov-vp-chips ov-chip-strip">
                 {(
                   [
                     { id: "all", label: s.allItems },
@@ -2166,7 +2206,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Create Folder Modal */}
       {showCreateFolder ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleCreateFolderSubmit}
             className="w-full max-w-[340px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-3"
@@ -2205,7 +2245,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Rename Folder Modal */}
       {renamingFolder ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleRenameFolderSubmit}
             className="w-full max-w-[340px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-3"
@@ -2259,7 +2299,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Edit Metadata Modal */}
       {editingItem ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveEditModal}
             className="w-full max-w-[380px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
@@ -2337,7 +2377,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Move to Folder Modal */}
       {movingItem ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-[350px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5">
             <div className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
               {s.isVi ? `Di chuyển: ${movingItem.metadata.title}` : `Move: ${movingItem.metadata.title}`}
@@ -2402,7 +2442,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Quick Notes Modal */}
       {notesModalItem ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleSaveQuickNotes}
             className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
@@ -2457,7 +2497,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Item File Details Modal */}
       {detailsModalItem ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-[380px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
               <div className="text-[14.5px] font-bold text-[var(--text-primary)] truncate">
@@ -2543,7 +2583,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Recovery Key Modal */}
       {showRecoverModal ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleRecoverSubmit}
             className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
@@ -2618,7 +2658,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 className="ov-btn-primary px-3 py-1.5 text-[12px]"
               >
                 {recoverBusy ? <Loader2 size={12} className="animate-spin inline mr-1" /> : null}
-                {s.restoreFromTrash}
+                {s.isVi ? "Khôi phục" : "Recover"}
               </button>
             </div>
           </form>
@@ -2627,7 +2667,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
       {/* Nuclear Wipe Modal */}
       {showWipeModal ? (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
           <form
             onSubmit={handleWipeSubmit}
             className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
@@ -2636,7 +2676,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             <p className="text-[12px] text-[var(--text-secondary)] m-0">
               {s.isVi
                 ? "Hành động này sẽ xóa vĩnh viễn toàn bộ tài liệu Vault+ trên máy chủ. Nhập mật khẩu chính để xác nhận."
-                : "This permanently wipes all Vault+ files from máy chủ. Enter mật khẩu chính to confirm."}
+                : "This permanently deletes all Vault+ files. Enter your master password to confirm."}
             </p>
             <input
               type="password"
