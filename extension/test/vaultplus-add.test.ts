@@ -88,4 +88,17 @@ it("preview renders exact text/plain as escaped pre, refuses SVG/HTML", () => {
   assert.match(styles, /\.ov-vp-note-pre\{/);
 });
 
+
+it("add header sits on the nav row, labels scroll on one row, drop copy one line", () => {
+  assert.ok(panel.includes('form="ov-vpa-form"'), "save button submits from header row");
+  assert.ok(panel.includes('id="ov-vpa-form"'));
+  assert.ok(!panel.includes('ov-vpa-head"'), "no second full-width add header row");
+  assert.match(styles, /\.ov-vpa-pills\{[^}]*flex-wrap:nowrap/);
+  assert.match(styles, /\.ov-vpa-pills-row\{[^}]*flex-wrap:nowrap;overflow-x:auto/);
+  assert.match(styles, /\.ov-vpa-drop-copy strong\{[^}]*white-space:nowrap/);
+  assert.match(styles, /\.ov-vpa-drop-copy small\{[^}]*white-space:nowrap/);
+  const pills = panel.slice(panel.indexOf("ov-vpa-pills-row"), panel.indexOf("ov-vpa-error"));
+  assert.ok(pills.includes("ov-vpa-fav"), "favourite pill inside scrollable row");
+});
+
 });

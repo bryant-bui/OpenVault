@@ -419,6 +419,10 @@ export type BgRequest =
       type: "SAFE_CHANGE_PIN";
       currentPin: string;
       newPin: string;
+      // When true, also generate a fresh Vault+ recovery key in the same
+      // authenticated passcode update. The old key stops working only
+      // after the server accepts the new wrapped key.
+      rotateRecoveryKey?: boolean;
       // H-BE-3 (integration): backend PUT /api/openvault/safe/passcode
       // requires masterPasswordHash. Collected in the popup only.
       masterPassword: string;

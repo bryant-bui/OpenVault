@@ -937,8 +937,12 @@ export async function handleSafeMessage(
         }
       }
 
+      const rotatedRecovery = request.rotateRecoveryKey ? generateRecoveryKey() : null;
       try {
         const wrapped = await protectSafeKeyWithPin(activeSafeKey, request.newPin, DEFAULT_SAFE_KDF_CONFIG);
+        const recWrapped = rotatedRecovery
+          ? await protectSafeKeyWithRecoveryKey(activeSafeKey, rotatedRecovery.formatted)
+          : null;
         const pinVerifierHash = await computePinVerifierHashHex(
           request.newPin,
           wrapped.saltB64,
@@ -972,6 +976,13 @@ export async function handleSafeMessage(
             passcodeSalt: wrapped.saltB64,
             passcodeEncryptedSafeKey: wrapped.encryptedSafeKey,
             pinVerifierHash,
+            ...(recWrapped
+              ? {
+                  recoverySalt: recWrapped.saltB64,
+                  recoveryKdfIterations: recWrapped.iterations,
+                  recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+                }
+              : {}),
           }),
         );
         await setLocalLockout({
@@ -980,14 +991,16 @@ export async function handleSafeMessage(
           recoveryRequired: false,
           cachedRevisionDate: updatedCfg.revisionDate ?? null,
           cachedConfig: stripSafeConfigSecrets(updatedCfg),
-          hasRecoveryConfig:
-            lockout.hasRecoveryConfig ?? Boolean(updatedCfg.recoveryEncryptedSafeKey),
+          hasRecoveryConfig: Boolean(updatedCfg.recoveryEncryptedSafeKey),
         });
-        return { ok: true, data: { updated: true } };
+        return {
+          ok: true,
+          data: { updated: true, recoveryKey: rotatedRecovery?.formatted ?? null },
+        };
       } catch (err) {
         return { ok: false, error: localizedSafeError(err, language) };
       } finally {
-        zeroize(activeSafeKey.encKey, activeSafeKey.macKey, activeSafeKey.raw);
+        zeroize(activeSafeKey.encKey, activeSafeKey.macKey, activeSafeKey.raw, rotatedRecovery?.rawBytes);
       }
     }
 
