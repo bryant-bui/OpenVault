@@ -8,6 +8,7 @@ interface GeneratorScreenProps {
   language?: AppLanguage;
   autoCopyOnGenerate?: boolean;
   onCopyText: (text: string, label: string) => Promise<void>;
+  onUsePassword?: (password: string) => void;
   onClose?: () => void;
 }
 type GenMode = "random" | "passphrase" | "pronounceable" | "pin";
@@ -34,7 +35,7 @@ function secureShuffle<T>(items: T[]): T[] {
   return out;
 }
 
-export function GeneratorScreen({ language = getBrowserLanguage(), autoCopyOnGenerate = false, onCopyText, onClose }: GeneratorScreenProps) {
+export function GeneratorScreen({ language = getBrowserLanguage(), autoCopyOnGenerate = false, onCopyText, onUsePassword, onClose }: GeneratorScreenProps) {
   const s = getStrings(language);
   const vi = s.isVi;
   const [mode, setMode] = useState<GenMode>("random");
@@ -247,7 +248,7 @@ export function GeneratorScreen({ language = getBrowserLanguage(), autoCopyOnGen
       </main>
 
       <footer className="ov-gen-foot">
-        <button type="button" onClick={() => void copyPassword(true)}>
+        <button type="button" onClick={() => { if (onUsePassword) { onUsePassword(password); void copyPassword(true); } else { void copyPassword(true); } }}>
           <Check size={17} />{copied ? (vi ? "Đã sao chép" : "Copied") : vi ? "Sao chép & dùng mật khẩu" : "Copy & use password"}
         </button>
       </footer>

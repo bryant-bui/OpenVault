@@ -169,6 +169,7 @@ export function App() {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [favoritesOpen, setFavoritesOpen] = useState(true);
   const [generatorDrawerOpen, setGeneratorDrawerOpen] = useState(false);
+  const [generatorUse, setGeneratorUse] = useState<((password: string) => void) | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [filterTypesExpanded, setFilterTypesExpanded] = useState(false);
@@ -842,7 +843,7 @@ export function App() {
   );
 
   return (
-    <div className="ov-vault-shell flex-1 flex min-h-0 relative">
+    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"}>
       {accountMenuOpen || filterMenuOpen ? (
         <button
           type="button"
@@ -892,7 +893,7 @@ export function App() {
               <VaultPlusLogo size={20} />
               {rightMode === "vault-plus" ? <span className="ov-nav-underline" /> : null}
             </button>
-            <button type="button" data-active={generatorDrawerOpen} onClick={() => { setAccountMenuOpen(false); setGeneratorDrawerOpen(true); }} title={s.passwordGenerator} aria-label={s.passwordGenerator}>
+            <button type="button" data-active={generatorDrawerOpen} onClick={() => { setAccountMenuOpen(false); setGeneratorUse(null); setGeneratorDrawerOpen(true); }} title={s.passwordGenerator} aria-label={s.passwordGenerator}>
               <KeyRound size={19} />
               {generatorDrawerOpen ? <span className="ov-nav-underline" /> : null}
             </button>
@@ -926,7 +927,7 @@ export function App() {
               </span>
               <span>{syncFeedback === "done" ? (s.isVi ? "Đã đồng bộ" : "Synced") : syncFeedback === "syncing" ? (s.isVi ? "Đang đồng bộ..." : "Syncing...") : s.syncNow}</span>
             </button>
-            <button type="button" role="menuitem" className="ov-account-menu-item" onClick={() => { setAccountMenuOpen(false); setGeneratorDrawerOpen(true); }}>
+            <button type="button" role="menuitem" className="ov-account-menu-item" onClick={() => { setAccountMenuOpen(false); setGeneratorUse(null); setGeneratorDrawerOpen(true); }}>
               <span className="ov-menu-icon"><KeyRound size={15} /></span>
               <span>{s.passwordGenerator}</span>
             </button>
@@ -1284,6 +1285,10 @@ export function App() {
                 }}
                 onSave={handleSaveCipher}
                 onCopyText={handleCopyText}
+                onOpenGenerator={(onUse) => {
+                  setGeneratorUse(() => onUse);
+                  setGeneratorDrawerOpen(true);
+                }}
               />
             ) : rightMode === "watchtower" ? (
               <WatchtowerPanel
@@ -1423,7 +1428,8 @@ export function App() {
                 language={lang}
                 autoCopyOnGenerate={status.settings.autoCopyGeneratedPassword}
                 onCopyText={handleCopyText}
-                onClose={() => setGeneratorDrawerOpen(false)}
+                onUsePassword={generatorUse ?? undefined}
+                onClose={() => { setGeneratorDrawerOpen(false); setGeneratorUse(null); }}
               />
             </div>
           </div>
