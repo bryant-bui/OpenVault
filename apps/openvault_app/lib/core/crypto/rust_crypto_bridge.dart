@@ -52,40 +52,49 @@ class RustCryptoBridge {
   final _OvCoreFreeDart _free;
 
   static DynamicLibrary _openDefaultLibrary() {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isLinux) {
+      final library = _openDesktopLibrary('libopenvault_core.so');
+      if (library != null) return library;
       return DynamicLibrary.open('libopenvault_core.so');
     }
-    if (Platform.isLinux) {
-      final candidates = <String>[
-        '${Directory.current.path}/../../crates/openvault-core/target/release/libopenvault_core.so',
-        '${Directory.current.path}/../../crates/openvault-core/target/debug/libopenvault_core.so',
-        '${Directory.current.path}/crates/openvault-core/target/release/libopenvault_core.so',
-        '${Directory.current.path}/crates/openvault-core/target/debug/libopenvault_core.so',
-      ];
-      for (final path in candidates) {
-        if (File(path).existsSync()) {
-          return DynamicLibrary.open(path);
-        }
-      }
-      return DynamicLibrary.open('libopenvault_core.so');
+    if (Platform.isIOS) {
+      return DynamicLibrary.process();
     }
-    if (Platform.isIOS || Platform.isMacOS) {
+    if (Platform.isMacOS) {
+      final library = _openDesktopLibrary('libopenvault_core.dylib');
+      if (library != null) return library;
       return DynamicLibrary.process();
     }
     if (Platform.isWindows) {
-      final candidates = <String>[
-        'openvault_core.dll',
-        '${Directory.current.path}\\..\\..\\crates\\openvault-core\\target\\debug\\openvault_core.dll',
-        '${Directory.current.path}\\crates\\openvault-core\\target\\debug\\openvault_core.dll',
-      ];
-      for (final path in candidates) {
+      final library = _openDesktopLibrary('openvault_core.dll');
+      if (library != null) return library;
+      return DynamicLibrary.open('openvault_core.dll');
+    }
+    throw UnsupportedError('Unsupported platform for openvault_core FFI');
+  }
+
+  static DynamicLibrary? _openDesktopLibrary(String fileName) {
+    final separator = Platform.pathSeparator;
+    final roots = <String>[
+      '${Directory.current.path}$separator..$separator..',
+      Directory.current.path,
+    ];
+    for (final root in roots) {
+      for (final profile in const ['release', 'debug']) {
+        final path = [
+          root,
+          'crates',
+          'openvault-core',
+          'target',
+          profile,
+          fileName,
+        ].join(separator);
         if (File(path).existsSync()) {
           return DynamicLibrary.open(path);
         }
       }
-      return DynamicLibrary.open('openvault_core.dll');
     }
-    throw UnsupportedError('Unsupported platform for openvault_core FFI');
+    return null;
   }
 
   Map<String, dynamic> call(String op, [Map<String, dynamic>? payload]) {

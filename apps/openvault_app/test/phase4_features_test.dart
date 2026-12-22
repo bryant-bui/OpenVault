@@ -38,6 +38,8 @@ import 'package:openvault_app/features/vault_plus/vault_plus_subscreens.dart';
 import 'package:openvault_app/features/watchtower/watchtower_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
+import 'support/rust_library_path.dart';
+
 /// Icons render through OvIcon (Twotone SVG when mapped), so there is
 /// no Material [Icon] widget for find.byIcon to match. Match the
 /// semantic glyph on OvIcon instead; plain Icon is accepted too.
@@ -100,14 +102,9 @@ void main() {
   });
 
   setUpAll(() {
-    final debugDll = File(
-      '../../crates/openvault-core/target/debug/openvault_core.dll',
+    RustCryptoBridge.instance = RustCryptoBridge(
+      explicitLibraryPath: resolveRustCoreLibraryPath(),
     );
-    if (debugDll.existsSync()) {
-      RustCryptoBridge.instance = RustCryptoBridge(
-        explicitLibraryPath: debugDll.absolute.path,
-      );
-    }
   });
 
   test('VaultItemKind covers all 16 schema v2 kinds and legacy fallback', () {

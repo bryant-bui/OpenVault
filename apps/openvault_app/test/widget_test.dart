@@ -17,6 +17,8 @@ import 'package:openvault_app/features/home/favorites_list_screen.dart';
 import 'package:openvault_app/features/home/search_screen.dart';
 import 'package:openvault_app/l10n/app_localizations.dart';
 
+import 'support/rust_library_path.dart';
+
 class _UnlockedAuthNotifier extends AuthNotifier {
   @override
   AuthState build() => const AuthState(
@@ -232,12 +234,11 @@ void main() {
   });
 
   test('RustCryptoBridge FFI executes real Rust crypto, TOTP, EFF passphrase, and Anti-Phishing', () {
-    final dllPath =
-        '${Directory.current.path}\\..\\..\\crates\\openvault-core\\target\\debug\\openvault_core.dll';
-    if (!File(dllPath).existsSync()) {
-      fail('Expected Rust test DLL at $dllPath');
+    final libraryPath = resolveRustCoreLibraryPath();
+    if (!File(libraryPath).existsSync()) {
+      fail('Expected Rust test library at $libraryPath');
     }
-    final bridge = RustCryptoBridge(explicitLibraryPath: dllPath);
+    final bridge = RustCryptoBridge(explicitLibraryPath: libraryPath);
 
     final symKey = bridge.generateUserSymmetricKeyB64();
     final ct2 = bridge.encryptString('OpenVault Flutter Rust FFI!', symKey);
