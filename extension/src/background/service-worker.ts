@@ -1068,6 +1068,7 @@ async function handleMessage(
         hasAccount: account !== null,
         unlocked: account !== null && secrets !== null,
         email: account?.email ?? null,
+        accountName: account?.name ?? account?.username ?? null,
         serverUrl: account?.serverUrl ?? DEFAULT_SERVER_URL,
         lastSyncAt: account?.lastSyncAt ?? null,
         settings,

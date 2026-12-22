@@ -9,6 +9,7 @@ interface AuthShellProps {
   heroTopAction?: ReactNode;
   heroNote?: ReactNode;
   heroFooter?: ReactNode;
+  shellClassName?: string;
   children: ReactNode;
 }
 
@@ -26,10 +27,11 @@ export function AuthShell({
   heroTopAction,
   heroNote,
   heroFooter,
+  shellClassName,
   children,
 }: AuthShellProps) {
   return (
-    <div className="ov-auth-shell">
+    <div className={`ov-auth-shell ${shellClassName ?? ""}`}>
       <section className="ov-auth-hero" aria-label={title}>
         <div className="ov-auth-hero-brand">
           <OpenVaultLogo variant="light" size={34} />

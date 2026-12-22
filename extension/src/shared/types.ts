@@ -225,6 +225,7 @@ export interface VaultStatusResponse {
   hasAccount: boolean;
   unlocked: boolean;
   email: string | null;
+  accountName: string | null;
   serverUrl: string;
   lastSyncAt: string | null;
   settings: ExtensionSettings;

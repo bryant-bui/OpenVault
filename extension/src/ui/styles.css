@@ -1484,3 +1484,66 @@ body[data-surface="sidepanel"]{min-width:0;width:100%;}
   .ov-register-name-email{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
   .ov-register-panel{padding-top:16px;padding-bottom:16px;}
 }
+
+/* PIN Unlock Opt A - layout/animation from Bùi's Stitch code, Android system.
+   Success timeline runs only after real PIN verification (phase classes). */
+.ov-unlock-shell .ov-auth-hero,.ov-unlock-shell .ov-auth-content{transition:transform 500ms cubic-bezier(.22,1,.36,1),opacity 500ms ease;}
+.ov-unlock-shell.is-exit .ov-auth-hero{transform:translateX(-110%);opacity:0;}
+.ov-unlock-shell.is-exit .ov-auth-content{transform:translateX(110%);opacity:0;}
+.ov-unlock-ext-pill{padding:3px 9px;border-radius:999px;background:rgba(255,255,255,.18);font-size:11px;font-weight:600;white-space:nowrap;}
+.ov-unlock-shell .ov-auth-hero-icon{border-radius:14px;}
+.ov-unlock-shell.is-success .ov-auth-hero-icon,.ov-unlock-shell.is-exit .ov-auth-hero-icon{animation:ovUnlockPop .45s cubic-bezier(.22,1,.36,1) .84s both;background:rgba(255,255,255,.26);}
+.ov-unlock-account{border-radius:14px;padding:12px;}
+.ov-unlock-account img{width:32px;height:32px;border-radius:50%;}
+.ov-unlock-initials{width:32px;height:32px;border-radius:50%;background:#fff;color:var(--accent-solid);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0;}
+.ov-unlock-hero-actions{font-size:11px;flex-wrap:nowrap;gap:8px;}
+.ov-unlock-hero-actions .ov-auth-hero-link{font-size:11px;white-space:nowrap;}
+.ov-unlock-hero-links{display:flex;align-items:center;gap:10px;}
+.ov-unlock-hero-links .is-muted{color:rgba(255,255,255,.82);font-weight:600;}
+.ov-unlock-panel{gap:16px;}
+.ov-unlock-heading h2{font-size:20px;line-height:26px;}
+.ov-unlock-heading p{font-size:12.5px;}
+.ov-unlock-form{gap:16px;}
+.ov-unlock-heading,.ov-unlock-footer{transition:opacity 300ms ease,transform 300ms ease;}
+.ov-unlock-shell.is-success .ov-unlock-heading,.ov-unlock-shell.is-exit .ov-unlock-heading,
+.ov-unlock-shell.is-success .ov-unlock-footer,.ov-unlock-shell.is-exit .ov-unlock-footer,
+.ov-unlock-shell.is-success .ov-unlock-status,.ov-unlock-shell.is-exit .ov-unlock-status{opacity:0;transform:scale(.95);pointer-events:none;}
+.ov-pin-stage{position:relative;min-height:64px;width:100%;display:flex;align-items:center;justify-content:center;}
+.ov-unlock-panel .ov-pin-slots{gap:4px;transition:gap 300ms ease;}
+.ov-unlock-panel .ov-pin-gap{width:12px;transition:width 300ms ease;}
+.ov-unlock-panel .ov-pin-slot{width:44px;height:48px;border-radius:16px;background:var(--surface-subtle);overflow:hidden;transition:width 300ms ease,opacity 300ms ease,background 150ms ease,box-shadow 150ms ease,transform 150ms ease;transition-delay:calc(var(--i,0)*34ms),calc(var(--i,0)*34ms),0ms,0ms,0ms;}
+.ov-unlock-panel .ov-pin-slot[data-filled="true"]{background:var(--accent-soft);}
+.ov-unlock-panel .ov-pin-slot[data-active="true"]{background:var(--surface);box-shadow:0 0 0 2px var(--accent);}
+.ov-unlock-panel .ov-pin-slot[data-error="true"]{box-shadow:0 0 0 2px var(--danger);}
+.ov-unlock-shell.is-success .ov-pin-slots,.ov-unlock-shell.is-exit .ov-pin-slots{gap:0;}
+.ov-unlock-shell.is-success .ov-pin-gap,.ov-unlock-shell.is-exit .ov-pin-gap{width:0;}
+.ov-unlock-shell.is-success .ov-pin-slot,.ov-unlock-shell.is-exit .ov-pin-slot{width:0;opacity:0;background:var(--accent-soft);}
+.ov-unlock-orb{pointer-events:none;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transform:scale(.9);transition:opacity 300ms ease,transform 300ms ease;}
+.ov-unlock-shell.is-success .ov-unlock-orb{opacity:1;transform:scale(1);transition-delay:.29s;}
+.ov-unlock-shell.is-exit .ov-unlock-orb{opacity:0;transform:scale(1.1);}
+.ov-unlock-capsule{position:relative;width:176px;height:48px;border-radius:16px;background:var(--surface-subtle);display:flex;align-items:center;justify-content:center;transition:width 300ms ease,height 300ms ease,border-radius 300ms ease,background 300ms ease;}
+.ov-unlock-shell.is-success .ov-unlock-capsule,.ov-unlock-shell.is-exit .ov-unlock-capsule{width:80px;height:80px;border-radius:50%;background:transparent;transition-delay:.46s;}
+.ov-unlock-padlock{width:48px;height:48px;color:var(--accent-solid);opacity:0;transform:scale(.75);overflow:visible;transition:opacity 300ms ease,transform 300ms ease;}
+.ov-unlock-shell.is-success .ov-unlock-padlock,.ov-unlock-shell.is-exit .ov-unlock-padlock{opacity:1;transform:scale(1);transition-delay:.46s;animation:ovLockBodyPop .48s cubic-bezier(.34,1.56,.64,1) .84s both;}
+.ov-unlock-shackle{transform-origin:26px 16px;transform-box:view-box;}
+.ov-unlock-shell.is-success .ov-unlock-shackle,.ov-unlock-shell.is-exit .ov-unlock-shackle{animation:ovShackleUnlock .72s cubic-bezier(.22,1,.36,1) .84s both;}
+.ov-unlock-ripple{position:absolute;width:80px;height:80px;border-radius:50%;border:2px solid var(--accent);opacity:0;}
+.ov-unlock-shell.is-success .ov-unlock-ripple.is-1{animation:ovRippleOut .85s cubic-bezier(.16,1,.3,1) .84s both;}
+.ov-unlock-shell.is-success .ov-unlock-ripple.is-2{animation:ovRippleOut .85s cubic-bezier(.16,1,.3,1) .98s both;}
+.ov-unlock-footer{width:min(320px,100%);display:flex;flex-direction:column;align-items:center;gap:12px;}
+.ov-unlock-footer .ov-auth-submit{min-height:44px;font-size:12.5px;}
+.ov-unlock-master-field{width:100%;text-align:left;}
+@keyframes ovUnlockPop{0%{transform:scale(.85);opacity:.7}50%{transform:scale(1.12);opacity:1}100%{transform:scale(1);opacity:1}}
+@keyframes ovRippleOut{0%{transform:scale(.85);opacity:.75}100%{transform:scale(1.95);opacity:0}}
+@keyframes ovLockBodyPop{0%{transform:scale(1) translateX(0)}35%{transform:scale(.92,1.08) translateX(-3px)}70%{transform:scale(1.05,.96) translateX(-6px)}100%{transform:scale(1) translateX(-6px)}}
+@keyframes ovShackleUnlock{0%{transform:translateY(0) rotateY(0deg)}38%{transform:translateY(-4px) rotateY(0deg)}100%{transform:translateY(-4px) rotateY(180deg)}}
+@media(max-width:430px){
+  .ov-unlock-panel .ov-pin-slot{width:min(42px,calc((100vw - 104px)/6));height:48px;}
+  .ov-unlock-shell.is-success .ov-pin-slot,.ov-unlock-shell.is-exit .ov-pin-slot{width:0;}
+  .ov-unlock-hero-actions{flex-wrap:wrap;}
+}
+@media(prefers-reduced-motion:reduce){
+  .ov-unlock-shell .ov-auth-hero,.ov-unlock-shell .ov-auth-content,.ov-unlock-orb,.ov-unlock-capsule,.ov-unlock-padlock,.ov-unlock-panel .ov-pin-slot{transition:none;animation:none;}
+  .ov-unlock-shell.is-success .ov-auth-hero-icon,.ov-unlock-shell.is-success .ov-unlock-padlock,.ov-unlock-shell.is-success .ov-unlock-shackle,.ov-unlock-shell.is-success .ov-unlock-ripple{animation:none;}
+}
+

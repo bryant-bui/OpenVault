@@ -28,6 +28,9 @@ import { sendBg } from "../components/bridge.js";
 
 interface AuthScreenProps {
   initialServerUrl: string;
+  initialMode?: AuthMode;
+  initialEmail?: string;
+  onBackToUnlock?: () => void;
   language?: AppLanguage;
   onAuthenticated: () => Promise<void>;
   onToast: (text: string, tone?: "info" | "success" | "error") => void;
@@ -68,17 +71,20 @@ interface RegisterResult {
 
 export function AuthScreen({
   initialServerUrl,
+  initialMode: initialModeProp,
+  initialEmail = "",
+  onBackToUnlock,
   language = getBrowserLanguage(),
   onAuthenticated,
   onToast,
 }: AuthScreenProps) {
   const isVi = language === "vi";
-  const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [mode, setMode] = useState<AuthMode>(() => initialModeProp ?? initialMode());
   const [serverUrl, setServerUrl] = useState(initialServerUrl || DEFAULT_SERVER_URL);
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [name, setName] = useState("");
   const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [masterPassword, setMasterPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -577,8 +583,8 @@ export function AuthScreen({
           </span>
         }
         heroFooter={
-          <button type="button" className="ov-auth-hero-link" onClick={() => go("login")}>
-            <ArrowLeft size={16} /> {isVi ? "Quay lại đăng nhập" : "Back to sign in"}
+          <button type="button" className="ov-auth-hero-link" onClick={() => (onBackToUnlock ? onBackToUnlock() : go("login"))}>
+            <ArrowLeft size={16} /> {onBackToUnlock ? (isVi ? "Quay lại mở khóa" : "Back to unlock") : isVi ? "Quay lại đăng nhập" : "Back to sign in"}
           </button>
         }
       >

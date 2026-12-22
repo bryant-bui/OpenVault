@@ -92,6 +92,7 @@ export function App() {
     hasAccount: false,
     unlocked: false,
     email: null,
+    accountName: null,
     serverUrl: DEFAULT_SERVER_URL,
     lastSyncAt: null,
     settings: { ...DEFAULT_SETTINGS },
@@ -148,6 +149,7 @@ export function App() {
   const [editingCipher, setEditingCipher] = useState<CipherPayload | null>(null);
   const [narrowWidth, setNarrowWidth] = useState(() => window.innerWidth < 540);
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(() => {
     try {
       return localStorage.getItem(EXT_TOUR_STORAGE_KEY) !== "1";
@@ -543,10 +545,28 @@ export function App() {
 
   // Keep the beloved atmospheric 3 + 3 auto-unlock PIN UnlockScreen + rotating keyhole animation!
   if (!status.unlocked) {
+    if (recoveryOpen) {
+      return (
+        <div className="flex-1 flex flex-col bg-[var(--bg)] overflow-hidden">
+          <AuthScreen
+            initialServerUrl={status.serverUrl}
+            initialMode="recovery"
+            initialEmail={status.email ?? ""}
+            language={lang}
+            onAuthenticated={async () => { setRecoveryOpen(false); await loadStatus(); }}
+            onBackToUnlock={() => setRecoveryOpen(false)}
+            onToast={showToast}
+          />
+          <Toast toast={toast} language={lang} onDismiss={() => setToast(null)} />
+        </div>
+      );
+    }
     return (
       <div className="flex-1 flex flex-col bg-[var(--bg)] overflow-hidden">
         <UnlockScreen
           email={status.email ?? ""}
+          accountName={status.accountName}
+          onRecover={() => setRecoveryOpen(true)}
           accountAvatarBase64={status.settings.accountAvatarBase64}
           language={lang}
           pinEnabled={status.pinEnabled}
