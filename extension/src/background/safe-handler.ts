@@ -31,6 +31,7 @@ import {
   type SymmetricKey,
 } from "@openvault/crypto-core";
 import { ApiError } from "../shared/api.js";
+import { getBrowserLanguage, resolveAppLanguage, type AppLanguage } from "../shared/i18n.js";
 import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import { ALARMS, LOCAL_KEYS, SESSION_KEYS } from "../shared/constants.js";
 import {
@@ -126,6 +127,70 @@ export async function clearSafeAllLocal(): Promise<void> {
     clearSafeSession(),
     chrome.storage.local.remove([LOCAL_KEYS.SAFE_LOCKOUT, LOCAL_KEYS.SAFE_FOLDERS]),
   ]);
+}
+
+
+async function getSafeUiLanguage(): Promise<AppLanguage> {
+  try {
+    const res = await chrome.storage.local.get(LOCAL_KEYS.SETTINGS);
+    const stored = res[LOCAL_KEYS.SETTINGS] as
+      | { language?: unknown; languageExplicit?: unknown }
+      | undefined;
+    return resolveAppLanguage(
+      stored?.language,
+      stored?.languageExplicit === true,
+      getBrowserLanguage(),
+    );
+  } catch {
+    return getBrowserLanguage();
+  }
+}
+
+function localizedSafeError(err: unknown, language: AppLanguage): string {
+  const vi = language === "vi";
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case "invalid_password":
+        return vi ? "Mật khẩu chính không đúng." : "Master password is incorrect.";
+      case "rate_limited":
+        return vi
+          ? "Đã thử quá nhiều lần. Vui lòng chờ một lúc rồi thử lại."
+          : "Too many attempts. Wait a moment and try again.";
+      case "safe_recovery_required":
+        return vi
+          ? "Vault+ đang yêu cầu khôi phục bằng khóa khôi phục."
+          : "Vault+ requires recovery with the recovery key.";
+      case "safe_cooldown_active":
+        return vi
+          ? "Vault+ đang tạm khóa vì nhập sai PIN nhiều lần."
+          : "Vault+ is temporarily locked after too many incorrect PIN attempts.";
+      case "recovery_not_required":
+        return vi
+          ? "Trạng thái Vault+ vừa thay đổi. Vui lòng thử khôi phục lại."
+          : "Vault+ state just changed. Try recovery again.";
+      case "not_initialized":
+        return vi ? "Chưa tìm thấy két Vault+." : "Vault+ safe was not found.";
+      case "validation_error":
+      case "use_recovery_endpoint":
+        return vi
+          ? "Yêu cầu khôi phục chưa hợp lệ. Vui lòng thử lại."
+          : "The recovery request was not valid. Try again.";
+      default:
+        if (err.status === 401 || err.status === 403) {
+          return vi
+            ? "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử khôi phục."
+            : "Your session expired. Sign in again, then retry recovery.";
+        }
+        if (err.status >= 500) {
+          return vi
+            ? "Máy chủ đang gặp lỗi. Vui lòng thử lại sau."
+            : "The server returned an error. Try again later.";
+        }
+    }
+  }
+  return vi
+    ? "Không khôi phục được Vault+. Kiểm tra kết nối rồi thử lại."
+    : "Could not recover Vault+. Check your connection and try again.";
 }
 
 function normalizeFolderName(raw: string): string {
@@ -658,11 +723,13 @@ export async function handleSafeMessage(
 
     case "SAFE_RECOVER": {
       validateSafePin(request.newPin);
+      const language = await getSafeUiLanguage();
+      const vi = language === "vi";
       // H-CR-2: wrapped keys come fresh from the server, never from cache.
       await fetchAndMergeConfig(deps, true).catch(() => undefined);
       const cfg = await fetchServerSafeConfig(deps);
       if (!cfg?.initialized || !cfg.recoveryEncryptedSafeKey || !cfg.recoverySalt) {
-        return { ok: false, error: "Không tìm thấy thông tin khôi phục Vault+." };
+        return { ok: false, error: vi ? "Không tìm thấy thông tin khôi phục Vault+." : "Vault+ recovery information was not found." };
       }
 
       let safeKey: SymmetricKey;
@@ -674,7 +741,7 @@ export async function handleSafeMessage(
           cfg.recoveryKdfIterations ?? 100_000,
         );
       } catch {
-        return { ok: false, error: "Mã Recovery Key không chính xác." };
+        return { ok: false, error: vi ? "Khóa khôi phục Vault+ không chính xác." : "The Vault+ recovery key is incorrect." };
       }
 
       const rotated = request.rotateRecoveryKey ? generateRecoveryKey() : null;
@@ -693,7 +760,7 @@ export async function handleSafeMessage(
         // requires master-password re-auth. The master password is collected
         // in the extension popup only, never inside a web page.
         const account = await deps.getAccount();
-        if (!account) return { ok: false, error: "Chưa đăng nhập." };
+        if (!account) return { ok: false, error: vi ? "Chưa đăng nhập." : "You are not signed in." };
         const masterKey = await deriveMasterKey(
           request.masterPassword,
           account.email,
@@ -707,25 +774,76 @@ export async function handleSafeMessage(
           zeroize(masterKey);
         }
 
-        const updatedCfg = await deps.withValidAccessToken((url, token) =>
-          apiRecoverSafe(url, token, {
-            masterPasswordHash,
-            kdfType: pinWrapped.kdfConfig.kdf,
-            kdfIterations: pinWrapped.kdfConfig.kdfIterations,
-            kdfMemory: pinWrapped.kdfConfig.kdfMemory,
-            kdfParallelism: pinWrapped.kdfConfig.kdfParallelism,
-            passcodeSalt: pinWrapped.saltB64,
-            passcodeEncryptedSafeKey: pinWrapped.encryptedSafeKey,
-            pinVerifierHash,
-            ...(recWrapped
-              ? {
-                  recoverySalt: recWrapped.saltB64,
-                  recoveryKdfIterations: recWrapped.iterations,
-                  recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
-                }
-              : {}),
-          }),
-        );
+        const payload = {
+          masterPasswordHash,
+          kdfType: pinWrapped.kdfConfig.kdf,
+          kdfIterations: pinWrapped.kdfConfig.kdfIterations,
+          kdfMemory: pinWrapped.kdfConfig.kdfMemory,
+          kdfParallelism: pinWrapped.kdfConfig.kdfParallelism,
+          passcodeSalt: pinWrapped.saltB64,
+          passcodeEncryptedSafeKey: pinWrapped.encryptedSafeKey,
+          pinVerifierHash,
+          ...(recWrapped
+            ? {
+                recoverySalt: recWrapped.saltB64,
+                recoveryKdfIterations: recWrapped.iterations,
+                recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+              }
+            : {}),
+        };
+        // The recovery key has already unwrapped the safe key locally and
+        // the master password hash authenticates the account to the server.
+        // Backend state decides the endpoint: /recover only clears a
+        // cooldown/recovery-required lockout; in the normal state the same
+        // authenticated PIN reset must use PUT /passcode. If state changes
+        // between the config read and submit, retry once on the other
+        // endpoint based on the server's stable error code.
+        const submit = (endpoint: "recover" | "passcode") =>
+          deps.withValidAccessToken((url, token) =>
+            endpoint === "recover"
+              ? apiRecoverSafe(url, token, payload)
+              : apiUpdateSafePasscode(url, token, { mode: "change", ...payload }),
+          );
+        const coolingDown = Boolean(cfg.lockedUntilMs && cfg.lockedUntilMs > Date.now());
+        const primary = cfg.recoveryRequired || coolingDown ? "recover" : "passcode";
+        let updatedCfg: SafeConfigDto;
+        let usedEndpoint = primary;
+        try {
+          updatedCfg = await submit(primary);
+        } catch (err) {
+          const code = err instanceof ApiError ? err.code : undefined;
+          if (primary === "recover" && code === "recovery_not_required") {
+            usedEndpoint = "passcode";
+            updatedCfg = await submit("passcode");
+          } else if (
+            primary === "passcode" &&
+            (code === "safe_recovery_required" || code === "safe_cooldown_active")
+          ) {
+            usedEndpoint = "recover";
+            updatedCfg = await submit("recover");
+          } else {
+            throw err;
+          }
+        }
+        if (usedEndpoint === "passcode") {
+          // PUT /passcode deliberately does not clear failed-attempt
+          // counters. Prove the newly set PIN once so a successful
+          // recovery-key + master-password reset also clears prior
+          // sub-cooldown failures. The PIN is already changed, so a
+          // failure here must not report the whole recovery as failed.
+          try {
+            const verifier = await deriveSafePinVerifier(
+              request.newPin,
+              pinWrapped.saltB64,
+              pinWrapped.kdfConfig,
+            );
+            await deps.withValidAccessToken((url, token) =>
+              apiVerifySafePin(url, token, verifier),
+            );
+          } catch {
+            // Best effort only; the next successful PIN unlock also resets.
+          }
+        }
 
         const autoLock = updatedCfg.autoLockMinutes ?? SAFE_DEFAULT_AUTO_LOCK_MINUTES;
         const expiresAtMs = await scheduleSafeAutoLock(autoLock);
@@ -754,6 +872,8 @@ export async function handleSafeMessage(
             status: buildStatusResponse(nextLockout, secrets),
           },
         };
+      } catch (err) {
+        return { ok: false, error: localizedSafeError(err, language) };
       } finally {
         zeroize(safeKey.encKey, safeKey.macKey, safeKey.raw, rotated?.rawBytes);
       }
@@ -762,6 +882,8 @@ export async function handleSafeMessage(
     case "SAFE_CHANGE_PIN": {
       validateSafePin(request.currentPin);
       validateSafePin(request.newPin);
+      const language = await getSafeUiLanguage();
+      const vi = language === "vi";
       const { key: activeSafeKey } = await touchSafeSession();
       const lockout = await fetchAndMergeConfig(deps, true);
       // H-CR-2: verify the current PIN against the server-held wrapped key.
@@ -774,7 +896,7 @@ export async function handleSafeMessage(
       };
       if (cfg?.pinVerifierEnabled) {
         if (!cfg.passcodeSalt) {
-          return { ok: false, error: "Không thể xác minh mã PIN hiện tại." };
+          return { ok: false, error: vi ? "Không thể xác minh mã PIN hiện tại." : "Could not verify the current PIN." };
         }
         const verifier = await deriveSafePinVerifier(request.currentPin, cfg.passcodeSalt, currentKdf);
         let verifyRes;
@@ -795,7 +917,7 @@ export async function handleSafeMessage(
         }
       } else {
         if (!cfg?.passcodeEncryptedSafeKey || !cfg.passcodeSalt) {
-          return { ok: false, error: "Không thể xác minh mã PIN hiện tại." };
+          return { ok: false, error: vi ? "Không thể xác minh mã PIN hiện tại." : "Could not verify the current PIN." };
         }
 
         try {
@@ -826,7 +948,7 @@ export async function handleSafeMessage(
         // requires re-auth with the CURRENT master password hash. The master
         // password is collected in the extension popup only.
         const account = await deps.getAccount();
-        if (!account) return { ok: false, error: "Chưa đăng nhập." };
+        if (!account) return { ok: false, error: vi ? "Chưa đăng nhập." : "You are not signed in." };
         const masterKey = await deriveMasterKey(
           request.masterPassword,
           account.email,
@@ -862,6 +984,8 @@ export async function handleSafeMessage(
             lockout.hasRecoveryConfig ?? Boolean(updatedCfg.recoveryEncryptedSafeKey),
         });
         return { ok: true, data: { updated: true } };
+      } catch (err) {
+        return { ok: false, error: localizedSafeError(err, language) };
       } finally {
         zeroize(activeSafeKey.encKey, activeSafeKey.macKey, activeSafeKey.raw);
       }

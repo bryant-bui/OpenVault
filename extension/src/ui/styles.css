@@ -2430,3 +2430,120 @@ body[data-surface="sidepanel"]{min-width:0;width:100%;}
   .ov-vpu-pin .ov-pin-slot{width:38px;height:44px}
   .ov-vpu-pin .ov-pin-gap{width:6px}
 }
+
+/* ===== Vault+ main page (Stitch 2026-12-22, Android system, real data) ===== */
+.ov-vp-body:has(.ov-vpm-workspace){padding:0;overflow:hidden}
+.ov-vpm-workspace{height:100%;min-height:0;display:flex;gap:12px;color:var(--text-primary)}
+.ov-vpm-left{width:276px;flex:0 0 276px;min-height:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;scrollbar-width:none}
+.ov-vpm-left::-webkit-scrollbar{display:none}
+.ov-vpm-right{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px;overflow-y:auto;overflow-x:hidden;padding-right:2px;scrollbar-width:thin}
+.ov-vpm-lock-btn{height:32px;padding:0 12px;border:0;border-radius:999px;background:var(--surface);color:var(--text-secondary);font:inherit;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;cursor:pointer;box-shadow:0 10px 24px -14px rgba(27,43,104,.25)}
+.ov-vpm-lock-btn:hover{color:var(--accent)}
+.ov-vpm-hero{position:relative;overflow:hidden;border-radius:16px;background:var(--accent-solid);color:#fff;padding:14px;display:flex;flex-direction:column;gap:8px;flex-shrink:0}
+.ov-vpm-hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(255,255,255,.20) 1.1px,transparent 1.2px);background-size:16px 16px;opacity:.45;pointer-events:none}
+.ov-vpm-hero>*{position:relative;z-index:1}
+.ov-vpm-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ov-vpm-hero-badge{padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.18);font-size:10px;font-weight:700;white-space:nowrap}
+.ov-vpm-hero-sync{width:28px;height:28px;border:0;border-radius:999px;background:rgba(255,255,255,.16);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.ov-vpm-hero-sync:hover{background:rgba(255,255,255,.26)}
+.ov-vpm-hero-size{display:flex;align-items:baseline;gap:6px;color:rgba(255,255,255,.86);font-size:12px}
+.ov-vpm-hero-size strong{font-size:28px;line-height:1;color:#fff;font-weight:800;letter-spacing:-.02em}
+.ov-vpm-hero-size em{margin-left:auto;font-style:normal;font-family:"Red Hat Mono",monospace;font-size:11px;font-weight:700;color:#fff}
+.ov-vpm-progress{height:7px;border-radius:999px;background:rgba(255,255,255,.24);overflow:hidden}
+.ov-vpm-progress i{display:block;height:100%;border-radius:999px;background:#fff;transition:width 180ms ease}
+.ov-vpm-hero-counts{margin:0;font-size:11px;font-weight:600;color:rgba(255,255,255,.88);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-hero-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ov-vpm-hero-meta>span{display:flex;align-items:center;gap:7px;min-width:0;border-radius:11px;background:rgba(255,255,255,.14);padding:7px 8px}
+.ov-vpm-hero-meta svg{flex-shrink:0;color:rgba(255,255,255,.92)}
+.ov-vpm-hero-meta small{display:block;font-size:9.5px;line-height:1.15;color:rgba(255,255,255,.76);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-hero-meta strong{display:block;font-size:11px;line-height:1.25;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-folders,.ov-vpm-quick{border-radius:16px;background:var(--surface);padding:10px;box-shadow:0 14px 32px -18px rgba(27,43,104,.22)}
+.ov-vpm-folders{flex:1;min-height:118px;display:flex;flex-direction:column}
+.ov-vpm-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 7px;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--text-secondary)}
+.ov-vpm-section-head button{width:26px;height:26px;border:0;border-radius:999px;background:transparent;color:var(--text-secondary);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.ov-vpm-section-head button:hover{background:var(--accent-soft);color:var(--accent)}
+.ov-vpm-folder-list{min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+.ov-vpm-folder-list>button{width:100%;border:0;border-radius:10px;background:transparent;color:var(--text-primary);font:inherit;font-size:12px;font-weight:600;padding:7px 8px;display:flex;align-items:center;gap:8px;text-align:left;cursor:pointer;min-width:0}
+.ov-vpm-folder-list>button:hover{background:var(--surface-subtle)}
+.ov-vpm-folder-list>button[data-active="true"]{background:var(--accent-soft);color:var(--accent)}
+.ov-vpm-folder-list>button>span:nth-child(2){flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-folder-list em{font-style:normal;font-family:"Red Hat Mono",monospace;font-size:11px;color:var(--text-secondary)}
+.ov-vpm-folder-list>button[data-active="true"] em{color:var(--accent)}
+.ov-vpm-folder-icon{width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--accent-soft);color:var(--accent)}
+.ov-vpm-folder-icon[data-tone="0"]{background:rgba(245,158,11,.16);color:#B45309}
+.ov-vpm-folder-icon[data-tone="1"]{background:rgba(16,185,129,.15);color:#047857}
+.ov-vpm-folder-icon[data-tone="2"]{background:rgba(99,102,241,.15);color:#4F46E5}
+.ov-vpm-folder-icon[data-tone="danger"]{background:var(--danger-soft);color:var(--danger)}
+:root[data-theme="dark"] .ov-vpm-folder-icon[data-tone="0"]{color:#FBBF24}
+:root[data-theme="dark"] .ov-vpm-folder-icon[data-tone="1"]{color:#6EE7B7}
+:root[data-theme="dark"] .ov-vpm-folder-icon[data-tone="2"]{color:#A5B4FC}
+.ov-vpm-quick{flex-shrink:0}
+.ov-vpm-quick-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ov-vpm-quick-grid button{border:0;border-radius:12px;background:var(--surface-subtle);color:var(--text-primary);font:inherit;padding:9px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ov-vpm-quick-grid button:hover{background:var(--accent-soft)}
+.ov-vpm-quick-grid svg{color:var(--accent);margin-bottom:3px}
+.ov-vpm-quick-grid span{font-size:11.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-quick-grid small{font-size:9.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-toolbar{flex-shrink:0;background:var(--surface);border-radius:999px;padding:4px;box-shadow:0 12px 28px -18px rgba(27,43,104,.28)}
+.ov-vpm-toolbar .ov-search-input{height:34px!important;background:transparent;border-radius:999px}
+.ov-vpm-toolbar select{height:34px;border-radius:999px;background:var(--surface-subtle)}
+.ov-vpm-chips{flex-shrink:0;padding:1px 0}
+.ov-vpm-chips button{border-radius:999px!important;padding:5px 10px!important;font-size:11px!important}
+.ov-vpm-right>.ov-vp-settings,.ov-vpm-right>.ov-vp-add{flex-shrink:0;border-radius:16px;background:var(--surface)}
+.ov-vpm-folder-rows{display:flex;flex-direction:column;gap:6px}
+.ov-vpm-folder-card{background:var(--surface)!important;border-radius:14px!important;padding:9px 10px!important;box-shadow:0 10px 24px -18px rgba(27,43,104,.25)}
+.ov-vpm-thumb{position:relative;border-radius:11px!important}
+.ov-vpm-ext{position:absolute;top:3px;left:3px;z-index:1;padding:2px 4px;border-radius:5px;background:rgba(15,23,42,.82);color:#fff;font-family:"Red Hat Mono",monospace;font-size:8px;font-weight:700;line-height:1;letter-spacing:.03em}
+.ov-vpm-ext[data-pdf="true"]{background:#E11D48}
+.ov-vpm-item-meta{display:flex;align-items:center;gap:7px;min-width:0;margin-top:3px;font-size:11px;color:var(--text-secondary)}
+.ov-vpm-item-meta>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-vpm-item-meta em{font-style:normal;flex-shrink:0;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:9.5px;font-weight:800}
+.ov-vpm-item-meta em[data-category="passport"]{background:rgba(20,184,166,.15);color:#0F766E}
+.ov-vpm-item-meta em[data-category="financial"]{background:rgba(16,185,129,.15);color:#047857}
+.ov-vpm-item-meta em[data-category="medical"]{background:rgba(244,63,94,.14);color:#BE123C}
+.ov-vpm-item-meta em[data-category="driver_license"]{background:rgba(245,158,11,.16);color:#B45309}
+:root[data-theme="dark"] .ov-vpm-item-meta em[data-category="passport"]{color:#5EEAD4}
+:root[data-theme="dark"] .ov-vpm-item-meta em[data-category="financial"]{color:#6EE7B7}
+:root[data-theme="dark"] .ov-vpm-item-meta em[data-category="medical"]{color:#FDA4AF}
+:root[data-theme="dark"] .ov-vpm-item-meta em[data-category="driver_license"]{color:#FCD34D}
+.ov-vpm-more svg{transform:rotate(90deg)}
+.ov-vpm-right .rounded-\[11px\]{border-radius:14px}
+@media(max-width:700px){
+  .ov-vpm-workspace{flex-direction:column;overflow-y:auto;overflow-x:hidden;gap:8px}
+  .ov-vpm-left{width:100%;flex:0 0 auto;overflow:visible}
+  .ov-vpm-folders{min-height:0}
+  .ov-vpm-folder-list{max-height:168px}
+  .ov-vpm-right{overflow:visible;padding-right:0}
+  .ov-vpm-toolbar{flex-wrap:wrap;border-radius:18px}
+  .ov-vpm-toolbar>*{min-width:0}
+  .ov-vpm-hero-size strong{font-size:24px}
+}
+
+.ov-vpm-hero { padding: 15px; gap: 8px; }
+.ov-vpm-hero-meta > span { padding: 8px 10px; }
+.ov-vpm-folder-list { gap: 2px; }
+.ov-vpm-folder-list > button { padding: 7px 8px; }
+.ov-vpm-folder-list > button > span:first-child { width: 30px; height: 30px; }
+.ov-vpm-quick { padding: 11px; }
+.ov-vpm-quick-actions button { padding: 10px; }
+
+.ov-vpm-left { gap: 9px; }
+.ov-vpm-hero { padding: 13px 15px; gap: 7px; }
+.ov-vpm-hero-size strong { font-size: 31px; }
+.ov-vpm-hero-counts { font-size: 11.5px; white-space: nowrap; }
+.ov-vpm-hero-meta > span { padding: 7px 10px; }
+.ov-vpm-folders, .ov-vpm-quick { padding: 10px 11px; }
+.ov-vpm-section-head { margin-bottom: 6px; }
+.ov-vpm-folder-list > button { padding: 5px 8px; }
+.ov-vpm-folder-list > button > span:first-child { width: 28px; height: 28px; }
+.ov-vpm-quick-actions button { padding: 9px 10px; }
+
+.ov-vpm-hero { padding: 12px 14px; gap: 6px; }
+.ov-vpm-hero-size strong { font-size: 28px; }
+.ov-vpm-hero-meta > span { padding: 6px 9px; }
+.ov-vpm-folders, .ov-vpm-quick { padding: 9px 10px; }
+.ov-vpm-section-head { margin-bottom: 4px; }
+.ov-vpm-folder-list > button { padding: 4px 7px; font-size: 12.5px; }
+.ov-vpm-folder-list > button > span:first-child { width: 26px; height: 26px; }
+.ov-vpm-quick-actions button { padding: 8px 9px; }
+.ov-vpm-quick-actions small { font-size: 10.5px; }

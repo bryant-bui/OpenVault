@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Database,
   Download,
   Edit3,
   Eye,
@@ -24,6 +25,7 @@ import {
   Folder,
   FolderInput,
   FolderPlus,
+  History,
   Image as ImageIcon,
   Info,
   KeyRound,
@@ -115,7 +117,19 @@ function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const kb = bytes / 1024;
   if (kb < 1024) return `${kb.toFixed(1)} KB`;
-  return `${(kb / 1024).toFixed(2)} MB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(mb >= 100 ? 0 : 1)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+function formatSafeDate(value: string | undefined, language: AppLanguage): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(language === "vi" ? "vi-VN" : "en-US", {
+    day: "numeric",
+    month: "short",
+  });
 }
 
 /**
@@ -1013,6 +1027,8 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const quotaPercent = Math.min(100, Math.max(0, (status.usedBytes / SAFE_QUOTA_BYTES) * 100));
   const favoriteCount = items.filter((item) => item.favorite && !item.deletedAt).length;
   const trashCount = items.filter((item) => item.deletedAt).length;
+  const activeItemCount = items.filter((item) => !item.deletedAt).length;
+  const remainingBytes = Math.max(0, SAFE_QUOTA_BYTES - status.usedBytes);
   const isCoolingDown = Boolean(status.lockedUntilMs && status.lockedUntilMs > Date.now());
 
   if (loading) {
@@ -1101,10 +1117,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
               <div className="text-[11.5px] text-[var(--text-secondary)] truncate flex items-center gap-1 mt-0.5">
                 {status.unlocked ? (
                   <>
-                    <span>
-                      {formatSize(status.usedBytes)} · {status.itemCount}{" "}
-                      {s.isVi ? "mục" : "files"}
-                    </span>
+                    <span>{s.isVi ? "Két mã hóa Zero-Knowledge" : "Zero-knowledge encrypted safe"}</span>
                     <span className="inline-flex items-center px-1.5 py-0.5 rounded-[5px] bg-[var(--surface-subtle)] border-0/60 text-[10.5px] font-medium text-[var(--text-secondary)]">
                       <SafeCountdownBadge
                         expiresAtMs={status.unlockedExpiresAtMs}
@@ -1142,28 +1155,17 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 <Plus size={13.5} />
                 <span>{s.isVi ? "Thêm" : "Upload"}</span>
               </button>
-              {!activeFolder ? (
-                <button
-                  type="button"
-                  className="ov-icon-btn w-7 h-7"
-                  onClick={() => {
-                    setNewFolderName("");
-                    setShowCreateFolder(true);
-                  }}
-                  title={s.isVi ? "Tạo thư mục mới" : "New Folder"}
-                  aria-label={s.isVi ? "Tạo thư mục mới" : "New Folder"}
-                >
-                  <FolderPlus size={15} />
-                </button>
-              ) : null}
               <button
                 type="button"
-                className="ov-icon-btn w-7 h-7"
-                onClick={() => void loadStatus(true)}
-                title={s.syncNow}
-                aria-label={s.syncNow}
+                className="ov-vpm-lock-btn"
+                onClick={() => {
+                  void sendBg({ type: "SAFE_LOCK" }).then(() => loadStatus(false));
+                }}
+                title={s.lockNow}
+                aria-label={s.lockNow}
               >
-                <RefreshCw size={14} />
+                <Lock size={14} />
+                <span>{s.isVi ? "Khóa" : "Lock"}</span>
               </button>
               <button
                 type="button"
@@ -1174,17 +1176,6 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 aria-label={s.settingsTitle}
               >
                 <Settings size={14} />
-              </button>
-              <button
-                type="button"
-                className="ov-icon-btn w-7 h-7"
-                onClick={() => {
-                  void sendBg({ type: "SAFE_LOCK" }).then(() => loadStatus(false));
-                }}
-                title={s.lockNow}
-                aria-label={s.lockNow}
-              >
-                <Lock size={14} />
               </button>
             </>
           ) : null}
@@ -1554,38 +1545,136 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             </section>
           </div>
         ) : (
-          /* Unlocked Vault+ Workspace (Synchronized with commit f269f53!) */
-          <div className="flex flex-col gap-3">
-            <section className="ov-vp-hero" aria-label={s.vaultPlus}>
-              <div className="ov-vp-hero-main">
-                <div className="ov-vp-hero-mark"><VaultPlusLogo size={30} /></div>
-                <div className="min-w-0">
-                  <div className="ov-vp-hero-title">{activeFolder ?? s.vaultPlus}</div>
-                  <div className="ov-vp-hero-sub">{s.isVi ? "Tài liệu được mã hóa trước khi đồng bộ" : "Documents are encrypted before sync"}</div>
+          /* Unlocked Vault+ Workspace — Stitch layout, Android system, real data only */
+          <div className="ov-vpm-workspace">
+            <aside className="ov-vpm-left" aria-label={s.vaultPlus}>
+              <section className="ov-vpm-hero" aria-label={s.isVi ? "Dung lượng Vault+" : "Vault+ storage"}>
+                <div className="ov-vpm-hero-top">
+                  <span className="ov-vpm-hero-badge">
+                    {s.isVi ? "Mã hóa trên thiết bị" : "Encrypted on device"}
+                  </span>
+                  <button
+                    type="button"
+                    className="ov-vpm-hero-sync"
+                    onClick={() => void loadStatus(true)}
+                    title={s.syncNow}
+                    aria-label={s.syncNow}
+                  >
+                    <RefreshCw size={15} />
+                  </button>
                 </div>
-                <span className="ov-vp-hero-badge">{s.isVi ? "Đã mở" : "Unlocked"}</span>
-              </div>
-              <div className="ov-vp-storage">
-                <div className="ov-vp-storage-row"><strong>{formatSize(status.usedBytes)}</strong><span>/ 10 GB</span><span className="ov-vp-storage-pct">{quotaPercent < 1 && status.usedBytes > 0 ? "<1%" : `${Math.round(quotaPercent)}%`}</span></div>
-                <div className="ov-vp-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(quotaPercent)}><i style={{ width: `${Math.max(quotaPercent, status.usedBytes ? 1.5 : 0)}%` }} /></div>
-                <div className="ov-vp-storage-meta">
-                  <span>{status.itemCount} {s.isVi ? "tài liệu" : "documents"}</span>
-                  <span>{allFolders.length} {s.isVi ? "thư mục" : "folders"}</span>
-                  <span>{favoriteCount} {s.isVi ? "yêu thích" : "favorites"}</span>
-                  <span>{s.isVi ? "Mỗi tệp tối đa" : "Up to"} {formatSize(status.maxFileBytes || SAFE_MAX_FILE_BYTES)}</span>
+                <div className="ov-vpm-hero-size">
+                  <strong>{formatSize(status.usedBytes)}</strong>
+                  <span>/ 10 GB</span>
+                  <em>{quotaPercent < 1 && status.usedBytes > 0 ? "<1%" : `${Math.round(quotaPercent)}%`}</em>
                 </div>
-              </div>
-              <div className="ov-vp-quick">
-                <button type="button" onClick={() => fileInputRef.current?.click()}><Upload size={16} /><span>{s.isVi ? "Thêm tài liệu" : "Add document"}</span><small>PDF · {s.isVi ? "Ảnh" : "Images"}</small></button>
-                <button type="button" onClick={() => { setNewFolderName(""); setShowCreateFolder(true); }}><FolderPlus size={16} /><span>{s.isVi ? "Thư mục mới" : "New folder"}</span><small>{s.isVi ? "Phân loại tài liệu" : "Organize documents"}</small></button>
-                <button type="button" onClick={() => setFilterTab("trash")}><Trash2 size={16} /><span>{s.trash}</span><small>{trashCount} {s.isVi ? "mục · tự xóa sau 30 ngày" : "items · auto-delete in 30 days"}</small></button>
-              </div>
-            </section>
+                <div
+                  className="ov-vpm-progress"
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(quotaPercent)}
+                >
+                  <i style={{ width: `${Math.max(quotaPercent, status.usedBytes ? 1.5 : 0)}%` }} />
+                </div>
+                <p className="ov-vpm-hero-counts">
+                  {activeItemCount} {s.isVi ? "tài liệu" : "documents"} · {allFolders.length}{" "}
+                  {s.isVi ? "thư mục" : "folders"} · ★ {favoriteCount} · {s.isVi ? "còn" : "left"}{" "}
+                  {(remainingBytes / (1024 * 1024 * 1024)).toFixed(1)} GB
+                </p>
+                <div className="ov-vpm-hero-meta">
+                  <span>
+                    <History size={14} />
+                    <span>
+                      <small>{s.isVi ? "Tự động khóa" : "Auto-lock"}</small>
+                      <strong>
+                        {s.isVi ? `Sau ${status.autoLockMinutes} phút` : `After ${status.autoLockMinutes} min`}
+                      </strong>
+                    </span>
+                  </span>
+                  <span>
+                    <KeyRound size={14} />
+                    <span>
+                      <small>{s.isVi ? "Khóa khôi phục" : "Recovery key"}</small>
+                      <strong>
+                        {status.hasRecoveryConfig
+                          ? s.isVi ? "Đã thiết lập" : "Set up"
+                          : s.isVi ? "Chưa thiết lập" : "Not set up"}
+                      </strong>
+                    </span>
+                  </span>
+                </div>
+              </section>
+
+              <section className="ov-vpm-folders" aria-label={s.folders}>
+                <div className="ov-vpm-section-head">
+                  <span>{s.isVi ? "Thư mục Vault+" : "Vault+ folders"}</span>
+                  <button
+                    type="button"
+                    onClick={() => { setNewFolderName(""); setShowCreateFolder(true); }}
+                    title={s.isVi ? "Tạo thư mục mới" : "New folder"}
+                    aria-label={s.isVi ? "Tạo thư mục mới" : "New folder"}
+                  >
+                    <FolderPlus size={16} />
+                  </button>
+                </div>
+                <div className="ov-vpm-folder-list ov-scroll">
+                  <button
+                    type="button"
+                    data-active={activeFolder === null && filterTab !== "trash"}
+                    onClick={() => { setActiveFolder(null); setFilterTab("all"); }}
+                  >
+                    <span className="ov-vpm-folder-icon" data-tone="accent"><Database size={17} /></span>
+                    <span>{s.isVi ? "Tất cả tài liệu" : "All documents"}</span>
+                    <em>{activeItemCount}</em>
+                  </button>
+                  {allFolders.map((folderName, index) => (
+                    <button
+                      key={folderName}
+                      type="button"
+                      data-active={activeFolder === folderName}
+                      onClick={() => { setActiveFolder(folderName); setFilterTab("all"); }}
+                    >
+                      <span className="ov-vpm-folder-icon" data-tone={index % 3}><Folder size={17} /></span>
+                      <span>{folderName}</span>
+                      <em>{folderCounts.get(folderName.toLowerCase()) ?? 0}</em>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    data-active={filterTab === "trash"}
+                    onClick={() => { setActiveFolder(null); setFilterTab("trash"); }}
+                  >
+                    <span className="ov-vpm-folder-icon" data-tone="danger"><Trash2 size={17} /></span>
+                    <span>{s.trash}</span>
+                    <em>{trashCount}</em>
+                  </button>
+                </div>
+              </section>
+
+              <section className="ov-vpm-quick" aria-label={s.isVi ? "Thao tác nhanh" : "Quick actions"}>
+                <div className="ov-vpm-section-head"><span>{s.isVi ? "Thao tác nhanh" : "Quick actions"}</span></div>
+                <div className="ov-vpm-quick-grid">
+                  <button type="button" onClick={() => fileInputRef.current?.click()}>
+                    <Upload size={16} />
+                    <span>{s.isVi ? "Tải tệp / Ảnh" : "Upload file / photo"}</span>
+                    <small>PDF/JPG/PNG · ≤ {Math.round((status.maxFileBytes || SAFE_MAX_FILE_BYTES) / (1024 * 1024))} MB</small>
+                  </button>
+                  <button type="button" onClick={() => { setNewFolderName(""); setShowCreateFolder(true); }}>
+                    <FolderPlus size={16} />
+                    <span>{s.isVi ? "Thư mục mới" : "New folder"}</span>
+                    <small>{s.isVi ? "Phân loại tài liệu" : "Organize documents"}</small>
+                  </button>
+                </div>
+              </section>
+            </aside>
+
+            <main className="ov-vpm-right">
             {showSettings ? (
               <div className="ov-vp-settings ov-card p-3.5 flex flex-col gap-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[13px] font-bold text-[var(--text-primary)]">
-                    {s.isVi ? "Cài Đặt Vault+" : "Vault+ Settings"}
+                    {s.isVi ? "Cài đặt Vault+" : "Vault+ Settings"}
                   </span>
                   <button
                     type="button"
@@ -1809,7 +1898,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             ) : null}
 
             {/* Search, Sort & List/Grid View Toolbar */}
-            <div className="ov-vp-toolbar flex items-center gap-1.5">
+            <div className="ov-vp-toolbar ov-vpm-toolbar flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
                 <Search
                   size={13.5}
@@ -1819,7 +1908,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={s.isVi ? "Tìm trong Vault+..." : "Search Vault+..."}
+                  placeholder={s.isVi ? "Tìm CCCD, hộ chiếu, tệp..." : "Search ID, passport, files..."}
                   className="ov-search-input h-[32px] py-1 text-[12.5px]"
                 />
               </div>
@@ -1879,7 +1968,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
             {/* Single-Line Borderless Filter Chip Strip (shown when at root) */}
             {!activeFolder ? (
-              <div className="ov-vp-chips ov-chip-strip">
+              <div className="ov-vp-chips ov-vpm-chips ov-chip-strip">
                 {(
                   [
                     { id: "all", label: s.allItems },
@@ -1931,18 +2020,18 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
             {/* Golden Folders Section (compact 2-column grid in both list & grid modes) */}
             {visibleFolders.length > 0 ? (
-              <div className="flex flex-col gap-1.5">
+              <div className="ov-vpm-folder-cards flex flex-col gap-1.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-0.5">
                   {s.folders} ({visibleFolders.length})
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className={viewMode === "grid" ? "grid grid-cols-2 gap-2" : "ov-vpm-folder-rows"}>
                   {visibleFolders.map((folderName) => {
                     const count = folderCounts.get(folderName.toLowerCase()) ?? 0;
                     const menuOpen = openFolderMenu === folderName;
                     return (
                       <div
                         key={folderName}
-                        className={`rounded-[10px] border-0 bg-[var(--surface-subtle)]/70 hover:bg-[var(--surface-hover)] hover:border-[var(--accent-border)] px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors relative ${
+                        className={`ov-vpm-folder-card rounded-[10px] border-0 bg-[var(--surface-subtle)]/70 hover:bg-[var(--surface-hover)] hover:border-[var(--accent-border)] px-2.5 py-2 flex items-center justify-between gap-1.5 transition-colors relative ${
                           menuOpen ? "z-20" : ""
                         }`}
                       >
@@ -2072,10 +2161,13 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                           }`}
                         >
                           <div
-                            className={`rounded-[8px] border-0/60 bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0 overflow-hidden ${
-                              isGrid ? "w-full h-24" : "w-9 h-9"
+                            className={`ov-vpm-thumb rounded-[8px] border-0/60 bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0 overflow-hidden ${
+                              isGrid ? "w-full h-24" : "w-11 h-11"
                             }`}
                           >
+                            <span className="ov-vpm-ext" data-pdf={isPdf}>
+                              {isPdf ? "PDF" : (item.metadata.fileName?.split(".").pop() || "IMG").slice(0, 4).toUpperCase()}
+                            </span>
                             {thumb ? (
                               <img src={thumb} alt="" className="w-full h-full object-cover" />
                             ) : isPdf ? (
@@ -2096,11 +2188,17 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                                 />
                               ) : null}
                             </div>
-                            <div className="text-[11.5px] text-[var(--text-secondary)] truncate">
-                              {catLabel} · {formatSize(item.metadata.originalSize)}
-                              {item.metadata.folderName && activeFolder === null
-                                ? ` · ${item.metadata.folderName}`
-                                : ""}
+                            <div className="ov-vpm-item-meta">
+                              <span>
+                                {formatSize(item.metadata.originalSize)}
+                                {formatSafeDate(item.updatedAt ?? item.createdAt, language)
+                                  ? ` · ${formatSafeDate(item.updatedAt ?? item.createdAt, language)}`
+                                  : ""}
+                                {item.metadata.folderName && activeFolder === null
+                                  ? ` · ${item.metadata.folderName}`
+                                  : ""}
+                              </span>
+                              <em data-category={item.category}>{catLabel}</em>
                             </div>
                           </div>
                         </button>
@@ -2112,7 +2210,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                             setOpenFolderMenu(null);
                             setOpenItemMenuId(menuOpen ? null : item.id);
                           }}
-                          className={`ov-icon-btn w-7 h-7 shrink-0 ${
+                          className={`ov-icon-btn ov-vpm-more w-7 h-7 shrink-0 ${
                             isGrid ? "absolute bottom-2 right-1.5" : ""
                           }`}
                           aria-label={s.itemOptions}
@@ -2238,6 +2336,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 })()}
               </div>
             ) : null}
+            </main>
           </div>
         )}
       </div>

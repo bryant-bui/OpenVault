@@ -31,6 +31,8 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
     let remoteLockedUntil: number | null;
     let remoteFailedAttempts: number;
     let remoteRecoveryRequired: boolean;
+    let requestedPaths: string[];
+    let forcedSafeError: { status: number; error: string; message: string } | null;
 
     beforeEach(() => {
       vi.restoreAllMocks();
@@ -40,6 +42,8 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
       remoteLockedUntil = null;
       remoteFailedAttempts = 0;
       remoteRecoveryRequired = false;
+      requestedPaths = [];
+      forcedSafeError = null;
 
       vi.stubGlobal("chrome", {
         storage: {
@@ -56,6 +60,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
         "fetch",
         vi.fn(async (url: string, init?: RequestInit) => {
           const path = new URL(url).pathname;
+          requestedPaths.push(path);
           if (path === "/api/openvault/safe/config") {
             if (!serverConfig) {
               return new Response(JSON.stringify({ initialized: false, maxFileBytes: 5242880 }), {
@@ -204,6 +209,15 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
           }
 
           if (path === "/api/openvault/safe/passcode") {
+            if (forcedSafeError) {
+              return new Response(JSON.stringify(forcedSafeError), { status: forcedSafeError.status });
+            }
+            if (remoteRecoveryRequired) {
+              return new Response(JSON.stringify({ error: "safe_recovery_required", message: "PIN attempts exhausted. Use Recovery Key flow instead." }), { status: 423 });
+            }
+            if (remoteLockedUntil && remoteLockedUntil > Date.now()) {
+              return new Response(JSON.stringify({ error: "safe_cooldown_active", message: "Too many failed PIN attempts. Cooldown active." }), { status: 429 });
+            }
             const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
             const pinVerifierHash = (body.pinVerifierHash as string | undefined) ?? null;
             serverConfig = {
@@ -212,6 +226,13 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
               passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
               pinVerifierHash,
               pinVerifierEnabled: Boolean(pinVerifierHash),
+              ...(body.recoverySalt
+                ? {
+                    recoverySalt: body.recoverySalt as string,
+                    recoveryKdfIterations: body.recoveryKdfIterations as number,
+                    recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey as string,
+                  }
+                : {}),
               revisionDate: new Date().toISOString(),
             };
             return new Response(
@@ -226,6 +247,12 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
 
           // H-BE-3 (integration): recovery moved to its own endpoint.
           if (path === "/api/openvault/safe/recover") {
+            if (forcedSafeError) {
+              return new Response(JSON.stringify(forcedSafeError), { status: forcedSafeError.status });
+            }
+            if (!remoteRecoveryRequired && !(remoteLockedUntil && remoteLockedUntil > Date.now())) {
+              return new Response(JSON.stringify({ error: "recovery_not_required", message: "Vault+ is not in recovery state. Use the passcode change endpoint instead." }), { status: 409 });
+            }
             const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
             const pinVerifierHash = (body.pinVerifierHash as string | undefined) ?? null;
             remoteFailedAttempts = 0;
@@ -365,6 +392,97 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
 
     const listed = await handleSafeMessage({ type: "SAFE_LIST_FOLDERS" }, deps);
     expect((listed as { ok: true; data: string[] }).data).toEqual(["Passports"]);
+  }, 30_000);
+
+  it("recovers in normal state via passcode endpoint and in cooldown via recover endpoint", async () => {
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        refreshToken: "rt",
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async <T>(op: (url: string, tok: string) => Promise<T>) =>
+        op("https://vault.openvault.test", "jwt-token"),
+    };
+
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    expect(setupRes.ok).toBe(true);
+    const { recoveryKey } = (setupRes as { ok: true; data: { recoveryKey: string } }).data;
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+
+    // Regression: forgot-PIN recovery while the safe is in the normal state
+    // must not call /recover (backend returns 409 recovery_not_required).
+    requestedPaths = [];
+    const normalRecover = await handleSafeMessage(
+      { type: "SAFE_RECOVER", recoveryKey, newPin: "135790", rotateRecoveryKey: true, masterPassword: "test-master-password" },
+      deps,
+    );
+    expect(normalRecover.ok).toBe(true);
+    expect(requestedPaths).toContain("/api/openvault/safe/passcode");
+    expect(requestedPaths).not.toContain("/api/openvault/safe/recover");
+    const rotatedKey = (normalRecover as { ok: true; data: { recoveryKey: string } }).data.recoveryKey;
+    expect(rotatedKey.startsWith("OVRK-")).toBe(true);
+    expect(rotatedKey).not.toBe(recoveryKey);
+
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    expect((await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "135790" }, deps)).ok).toBe(true);
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+
+    // Five failures enter cooldown; recovery then must use /recover, which
+    // is the endpoint allowed to clear the lockout counters.
+    for (let i = 0; i < 5; i++) {
+      expect((await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "000000" }, deps)).ok).toBe(false);
+    }
+    expect(remoteLockedUntil).toBeGreaterThan(Date.now());
+    requestedPaths = [];
+    const cooldownRecover = await handleSafeMessage(
+      { type: "SAFE_RECOVER", recoveryKey: rotatedKey, newPin: "975310", rotateRecoveryKey: false, masterPassword: "test-master-password" },
+      deps,
+    );
+    expect(cooldownRecover.ok).toBe(true);
+    expect(requestedPaths).toContain("/api/openvault/safe/recover");
+    expect(requestedPaths).not.toContain("/api/openvault/safe/passcode");
+    expect(remoteFailedAttempts).toBe(0);
+    expect(remoteLockedUntil).toBeNull();
+
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    expect((await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "975310" }, deps)).ok).toBe(true);
+  }, 30_000);
+
+  it("localizes backend recovery errors instead of leaking English messages", async () => {
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        refreshToken: "rt",
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async <T>(op: (url: string, tok: string) => Promise<T>) =>
+        op("https://vault.openvault.test", "jwt-token"),
+    };
+    await localArea.set({ ov_settings: { language: "vi", languageExplicit: true } });
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    const { recoveryKey } = (setupRes as { ok: true; data: { recoveryKey: string } }).data;
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    forcedSafeError = { status: 400, error: "invalid_password", message: "Master Password is incorrect" };
+    const res = await handleSafeMessage(
+      { type: "SAFE_RECOVER", recoveryKey, newPin: "135790", rotateRecoveryKey: false, masterPassword: "wrong" },
+      deps,
+    );
+    expect(res).toEqual({ ok: false, error: "Mật khẩu chính không đúng." });
   }, 30_000);
 
   it("supports verifier PIN change and legacy (no-verifier) fallback configs", async () => {

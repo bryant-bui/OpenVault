@@ -656,7 +656,7 @@ const VI: ExtStrings = {
   vaultPlusRecoveryRequiredTitle: "Đã Khóa PIN Sau 15 Lần Nhập Sai",
   vaultPlusRecoveryRequiredDesc: "Mở khóa bằng PIN đã bị vô hiệu hóa. Hãy dùng Recovery Key để đặt mã mới hoặc xóa toàn bộ dữ liệu Vault+.",
   vaultPlusRecoverCta: "Khôi Phục Bằng Recovery Key",
-  vaultPlusWipeCta: "Xóa Hoàn Toàn Dữ Liệu Vault+",
+  vaultPlusWipeCta: "Xóa hoàn toàn dữ liệu Vault+",
   vaultPlusAddDoc: "Thêm Tài Liệu",
   vaultPlusEmptyTitle: "Két Vault+ Chưa Có Tài Liệu",
   vaultPlusEmptyHint: "Kéo thả PDF hoặc ảnh (<= 5 MB) vào đây để mã hóa và lưu trữ an toàn.",

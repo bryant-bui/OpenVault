@@ -1,5 +1,5 @@
 import type { SafeDocumentCategory } from "@openvault/crypto-core";
-import { ApiError, normalizeServerUrl, parseErrorMessage, requestJson } from "./api.js";
+import { normalizeServerUrl, parseApiError, requestJson } from "./api.js";
 import type { SafeConfigDto, SafeItemDto } from "./safe-types.js";
 
 export async function apiGetSafeConfig(
@@ -106,8 +106,10 @@ export async function apiUpdateSafePasscode(
   );
 }
 
-// H-BE-3: separate recovery endpoint. This is the ONLY endpoint allowed to
-// clear the Safe lockout counters, and only after master-password re-auth.
+// H-BE-3: separate recovery endpoint for cooldown / recovery-required
+// states. It is the only endpoint allowed to clear the Safe lockout
+// counters, and only after master-password re-auth. In the normal state,
+// recovery-key PIN reset uses apiUpdateSafePasscode instead.
 export async function apiRecoverSafe(
   serverUrl: string,
   accessToken: string,
@@ -198,7 +200,7 @@ export async function apiUploadSafeBinary(
     body: buf.buffer,
   });
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    throw await parseApiError(res);
   }
   return (await res.json()) as SafeItemDto | { ok: boolean };
 }
@@ -223,7 +225,7 @@ export async function apiDownloadSafeBinary(
     signal,
   });
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    throw await parseApiError(res);
   }
   return new Uint8Array(await res.arrayBuffer());
 }

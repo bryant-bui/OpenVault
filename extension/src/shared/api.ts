@@ -9,10 +9,12 @@ import type { DeviceSessionInfo, R2BackupItem } from "./types.js";
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -46,7 +48,7 @@ export function isInsecureServerUrl(url: string): boolean {
   }
 }
 
-export async function parseErrorMessage(res: Response): Promise<string> {
+export async function parseApiError(res: Response): Promise<ApiError> {
   try {
     const body = (await res.json()) as {
       message?: string;
@@ -54,16 +56,23 @@ export async function parseErrorMessage(res: Response): Promise<string> {
       error?: string;
       ErrorModel?: { Message?: string };
     };
-    return (
+    const code = typeof body.error === "string" ? body.error : undefined;
+    return new ApiError(
+      res.status,
       body.ErrorModel?.Message ??
-      body.message ??
-      body.error_description ??
-      body.error ??
-      `HTTP ${res.status}`
+        body.message ??
+        body.error_description ??
+        body.error ??
+        `HTTP ${res.status}`,
+      code,
     );
   } catch {
-    return `HTTP ${res.status}`;
+    return new ApiError(res.status, `HTTP ${res.status}`);
   }
+}
+
+export async function parseErrorMessage(res: Response): Promise<string> {
+  return (await parseApiError(res)).message;
 }
 
 export async function requestJson<T>(
@@ -86,7 +95,7 @@ export async function requestJson<T>(
   });
 
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    throw await parseApiError(res);
   }
   if (res.status === 204) {
     return undefined as T;
@@ -494,7 +503,7 @@ export async function apiUploadClientEncryptedBackup(
     body: bodyBytes,
   });
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    throw await parseApiError(res);
   }
   return (await res.json()) as {
     key: string;
@@ -521,7 +530,7 @@ export async function apiDownloadR2Backup(
     body: JSON.stringify({ key, masterPasswordHash }),
   });
   if (!res.ok) {
-    throw new ApiError(res.status, await parseErrorMessage(res));
+    throw await parseApiError(res);
   }
   return new Uint8Array(await res.arrayBuffer());
 }
@@ -549,7 +558,7 @@ async function requestText(
   const res = await fetch(`${normalizeServerUrl(serverUrl)}${path}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  if (!res.ok) throw await parseApiError(res);
   return res.text();
 }
 
