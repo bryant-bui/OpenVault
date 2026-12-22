@@ -201,6 +201,11 @@ describe("OpenVault Extension — Manifest V3 & Asset Integrity", () => {
     expect(manifest.version).toBe(readRepoVersion());
     expect(manifest.background.service_worker).toBe("background.js");
     expect(manifest.action.default_popup).toBe("popup.html");
+    const styles = fs.readFileSync(path.join(EXT_ROOT, "src/ui/styles.css"), "utf8");
+    // Regression: viewport-based popup sizing collapses Chrome's action
+    // popup to 25x25 because its initial viewport is tiny.
+    expect(styles).toContain('html:has(>body[data-surface="popup"]){width:760px;height:580px;}');
+    expect(styles).not.toContain('body[data-surface="popup"]{width:min(760px,100vw)');
     expect(manifest.side_panel?.default_path).toBe("sidepanel.html");
     expect(manifest.permissions).toContain("sidePanel");
     expect(manifest.permissions).toContain("tabs");

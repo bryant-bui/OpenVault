@@ -20,6 +20,7 @@ import { isInsecureServerUrl } from "../../shared/api.js";
 import { DEFAULT_SERVER_URL } from "../../shared/constants.js";
 import type { AppLanguage } from "../../shared/i18n.js";
 import { AuthShell } from "../components/AuthShell.js";
+import { OnboardingScreen } from "./OnboardingScreen.js";
 import { sendBg } from "../components/bridge.js";
 
 interface AuthScreenProps {
@@ -372,73 +373,12 @@ export function AuthScreen({
   );
 
   if (mode === "onboarding") {
-    const features = [
-      {
-        icon: ShieldCheck,
-        title: isVi ? "Chỉ bạn mở được kho" : "Only you can open it",
-        body: isVi ? "Dữ liệu được mã hóa trước khi đồng bộ." : "Data is encrypted before it syncs.",
-      },
-      {
-        icon: Sparkles,
-        title: isVi ? "Tự điền nhanh" : "Fast autofill",
-        body: isVi ? "Mật khẩu, passkey và mã 2FA ngay trên trình duyệt." : "Passwords, passkeys and 2FA in your browser.",
-      },
-      {
-        icon: KeyRound,
-        title: "Vault+",
-        body: isVi ? "Giữ tài liệu quan trọng trong két riêng." : "Keep important documents in a separate safe.",
-      },
-      {
-        icon: RefreshCw,
-        title: isVi ? "Đồng bộ mọi thiết bị" : "Syncs everywhere",
-        body: isVi ? "Kho của bạn luôn sẵn sàng khi cần." : "Your vault is ready whenever you are.",
-      },
-    ];
     return (
-      <AuthShell
-        eyebrow={isVi ? "Chào mừng" : "Welcome"}
-        title={isVi ? "Bảo mật mọi tài khoản ngay trên trình duyệt" : "Protect every account in your browser"}
-        description={
-          isVi
-            ? "Chỉ bạn giữ chìa khóa mở kho của mình."
-            : "Only you hold the key to your vault."
-        }
-        heroFooter={
-          <button type="button" className="ov-auth-hero-link" onClick={() => leaveOnboarding("login")}>
-            {isVi ? "Bỏ qua" : "Skip"}
-          </button>
-        }
-      >
-        <div className="ov-auth-panel ov-auth-onboarding">
-          <div className="ov-auth-topline">
-            <span>{isVi ? "Trình quản lý mật khẩu mã nguồn mở" : "Open-source password manager"}</span>
-            <button type="button" className="ov-auth-link" onClick={() => leaveOnboarding("login")}>
-              {isVi ? "Đã có tài khoản? Đăng nhập" : "Already have an account? Sign in"}
-            </button>
-          </div>
-          <div className="ov-auth-feature-grid">
-            {features.map((feature) => {
-              const Icon = feature.icon;
-              return (
-                <article key={feature.title}>
-                  <span className="ov-auth-feature-icon"><Icon size={20} /></span>
-                  <h2>{feature.title}</h2>
-                  <p>{feature.body}</p>
-                </article>
-              );
-            })}
-          </div>
-          <div className="ov-auth-actions">
-            <button type="button" className="ov-btn-ghost ov-auth-secondary" onClick={() => leaveOnboarding("login")}>
-              {isVi ? "Đăng nhập" : "Sign in"}
-            </button>
-            <button type="button" className="ov-btn-primary ov-auth-primary" onClick={() => leaveOnboarding("register")}>
-              <span>{isVi ? "Tạo tài khoản mới" : "Create account"}</span>
-              <ArrowRight size={17} />
-            </button>
-          </div>
-        </div>
-      </AuthShell>
+      <OnboardingScreen
+        language={language}
+        onLogin={() => leaveOnboarding("login")}
+        onRegister={() => leaveOnboarding("register")}
+      />
     );
   }
 
