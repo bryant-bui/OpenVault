@@ -27,7 +27,8 @@ describe("vault+ settings page", () => {
   });
 
   it("keeps honest unlock, cooldown and memory rows without fake toggles", () => {
-    expect(panel).toContain("Mật khẩu chính không mở két trực tiếp");
+    expect(panel).toContain("Mật khẩu chính chỉ xác thực khi khôi phục");
+    expect(panel).toContain("credentialLabel");
     expect(panel).toContain("SAFE_COOLDOWN_AFTER_FAILS");
     expect(panel).toContain("SAFE_MAX_TOTAL_FAILS");
     expect(panel).toContain("Luôn bật");

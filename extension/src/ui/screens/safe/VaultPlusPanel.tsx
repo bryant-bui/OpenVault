@@ -233,6 +233,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     itemCount: 0,
     maxFileBytes: SAFE_MAX_FILE_BYTES,
     hasRecoveryConfig: false,
+    credentialType: null,
   });
   const [items, setItems] = useState<DecryptedSafeItem[]>([]);
   const [customFolders, setCustomFolders] = useState<string[]>([]);
@@ -251,8 +252,11 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockErr, setUnlockErr] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
-  const [unlockMode, setUnlockMode] = useState<"pin" | "master" | "recovery">("pin");
-  const [masterPw, setMasterPw] = useState("");
+  // Unlock kind comes from server metadata, never from this platform:
+  // a passphrase-created safe must not get a fake PIN/master tab, and
+  // an unknown legacy safe offers both real kinds.
+  const [unlockMode, setUnlockMode] = useState<"pin" | "passphrase" | "recovery">("pin");
+  const [passphrase, setPassphrase] = useState("");
   const [showMasterPw, setShowMasterPw] = useState(false);
   const pinInputRef = useRef<HTMLInputElement>(null);
   const pinInputId = useId();
@@ -531,8 +535,9 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       setUnlockErr(null);
       try {
         const nextStatus = await sendBg<SafeStatusResponse>({
-          type: "SAFE_UNLOCK_PIN",
-          pin: candidate,
+          type: "SAFE_UNLOCK_CREDENTIAL",
+          secret: candidate,
+          credentialType: "pin",
         });
         setPin("");
         setStatus(nextStatus);
@@ -549,6 +554,30 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     },
     [loadItems, loadStatus, unlockBusy],
   );
+
+  const submitUnlockPassphrase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (unlockBusy || passphrase.length < 8) return;
+    setUnlockBusy(true);
+    setUnlockErr(null);
+    try {
+      const nextStatus = await sendBg<SafeStatusResponse>({
+        type: "SAFE_UNLOCK_CREDENTIAL",
+        secret: passphrase,
+        credentialType: "passphrase",
+      });
+      setPassphrase("");
+      setStatus(nextStatus);
+      await loadItems();
+    } catch (err) {
+      setPassphrase("");
+      setShakeKey((k) => k + 1);
+      setUnlockErr(err instanceof Error ? err.message : "Incorrect passphrase");
+      await loadStatus(false);
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
 
   const handleRecoverSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1150,8 +1179,17 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
 
   const handleChangePin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{6}$/.test(changeCurPin) || !/^\d{6}$/.test(changeNewPin) || changeNewPin !== changeConfPin) {
-      onToast(s.isVi ? "Vui lòng nhập PIN 6 số hợp lệ." : "Enter valid matching 6-digit PINs.", "error");
+    const currentKind =
+      status.credentialType ?? (/^\d{6}$/.test(changeCurPin) ? "pin" : "passphrase");
+    const currentOk =
+      currentKind === "pin" ? /^\d{6}$/.test(changeCurPin) : changeCurPin.length >= 8;
+    if (!currentOk || !/^\d{6}$/.test(changeNewPin) || changeNewPin !== changeConfPin) {
+      onToast(
+        s.isVi
+          ? "Nhập đúng thông tin hiện tại và PIN mới 6 số khớp nhau."
+          : "Enter your current credential and matching new 6-digit PINs.",
+        "error",
+      );
       return;
     }
     if (!changeMasterPw) {
@@ -1164,8 +1202,13 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         type: "SAFE_CHANGE_PIN",
         currentPin: changeCurPin,
         newPin: changeNewPin,
+        currentSecret: changeCurPin,
+        currentCredentialType: currentKind,
+        newSecret: changeNewPin,
+        newCredentialType: "pin",
         masterPassword: changeMasterPw,
       });
+      void loadStatus(false);
       setChangeCurPin("");
       setChangeNewPin("");
       setChangeConfPin("");
@@ -1182,8 +1225,14 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const handleRegenerateRecoveryKey = async (e: React.FormEvent) => {
     e.preventDefault();
     if (regenBusy) return;
-    if (!/^\d{6}$/.test(regenCurPin)) {
-      setRegenErr(s.isVi ? "Nhập mã PIN hiện tại gồm 6 số." : "Enter your current 6-digit PIN.");
+    const regenKind =
+      status.credentialType ?? (/^\d{6}$/.test(regenCurPin) ? "pin" : "passphrase");
+    if (regenKind === "pin" ? !/^\d{6}$/.test(regenCurPin) : regenCurPin.length < 8) {
+      setRegenErr(
+        s.isVi
+          ? "Nhập đúng thông tin mở khóa Vault+ hiện tại."
+          : "Enter your current Vault+ credential.",
+      );
       return;
     }
     if (!regenMasterPw) {
@@ -1197,6 +1246,10 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         type: "SAFE_CHANGE_PIN",
         currentPin: regenCurPin,
         newPin: regenCurPin,
+        currentSecret: regenCurPin,
+        currentCredentialType: regenKind,
+        newSecret: regenCurPin,
+        newCredentialType: regenKind,
         masterPassword: regenMasterPw,
         rotateRecoveryKey: true,
       });
@@ -1506,6 +1559,27 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const activeItemCount = items.filter((item) => !item.deletedAt).length;
   const remainingBytes = Math.max(0, SAFE_QUOTA_BYTES - status.usedBytes);
   const isCoolingDown = Boolean(status.lockedUntilMs && status.lockedUntilMs > Date.now());
+  // Known type wins over the tab state; unknown legacy offers both.
+  const effectiveUnlockMode =
+    unlockMode === "recovery"
+      ? "recovery"
+      : status.credentialType === "pin"
+        ? "pin"
+        : status.credentialType === "passphrase"
+          ? "passphrase"
+          : unlockMode;
+  const credentialLabel =
+    status.credentialType === "passphrase"
+      ? s.isVi
+        ? "Mật khẩu Vault+"
+        : "Vault+ passphrase"
+      : status.credentialType === "pin"
+        ? s.isVi
+          ? "Mã PIN 6 số"
+          : "6-digit PIN"
+        : s.isVi
+          ? "PIN hoặc mật khẩu Vault+"
+          : "PIN or Vault+ passphrase";
   const addPendingBytes =
     addMode === "note"
       ? new TextEncoder().encode(noteText).byteLength
@@ -2538,18 +2612,18 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             </aside>
 
             <section className="ov-vpu-panel" aria-label={s.isVi ? "Xác thực mở khóa Vault+" : "Vault+ unlock"}>
-              {unlockMode !== "recovery" ? (
+              {effectiveUnlockMode !== "recovery" && !status.credentialType ? (
                 <div className="ov-vpu-segmented" role="tablist" aria-label={s.isVi ? "Chọn phương thức mở khóa" : "Unlock method"}>
-                  <button type="button" role="tab" aria-selected={unlockMode === "pin"} data-active={unlockMode === "pin"} disabled={status.recoveryRequired} onClick={() => setUnlockMode("pin")}>
+                  <button type="button" role="tab" aria-selected={effectiveUnlockMode === "pin"} data-active={effectiveUnlockMode === "pin"} disabled={status.recoveryRequired} onClick={() => setUnlockMode("pin")}>
                     <Lock size={15} /><span>{s.isVi ? "Mã PIN 6 số" : "6-digit PIN"}</span>
                   </button>
-                  <button type="button" role="tab" aria-selected={unlockMode === "master"} data-active={unlockMode === "master"} onClick={() => setUnlockMode("master")}>
-                    <KeyRound size={15} /><span>{s.isVi ? "Mật khẩu chính" : "Master password"}</span>
+                  <button type="button" role="tab" aria-selected={effectiveUnlockMode === "passphrase"} data-active={effectiveUnlockMode === "passphrase"} disabled={status.recoveryRequired} onClick={() => setUnlockMode("passphrase")}>
+                    <KeyRound size={15} /><span>{s.isVi ? "Mật khẩu Vault+" : "Vault+ passphrase"}</span>
                   </button>
                 </div>
               ) : null}
 
-              {unlockMode === "recovery" ? (
+              {effectiveUnlockMode === "recovery" ? (
                 <form className="ov-vpu-form" onSubmit={handleRecoverSubmit}>
                   <div className="ov-vpu-heading">
                     <h2>{s.isVi ? "Khôi phục bằng khóa" : "Recover with key"}</h2>
@@ -2583,30 +2657,40 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                     <span>{recoverBusy ? (s.isVi ? "Đang xác minh..." : "Verifying...") : s.isVi ? "Xác minh & mở khóa" : "Verify & unlock"}</span><ArrowRight size={17} />
                   </button>
                   <div className="ov-vpu-links">
-                    {!status.recoveryRequired ? <button type="button" onClick={() => setUnlockMode("pin")}>{s.isVi ? "Quay lại nhập PIN" : "Back to PIN"}</button> : null}
+                    {!status.recoveryRequired ? <button type="button" onClick={() => setUnlockMode(status.credentialType === "passphrase" ? "passphrase" : "pin")}>{s.isVi ? "Quay lại mở khóa" : "Back to unlock"}</button> : null}
                     <button type="button" data-danger="true" onClick={() => { setWipeMasterPw(recoverMasterPw); setShowWipeModal(true); }}>{s.isVi ? "Xóa két" : "Reset safe"}</button>
                   </div>
                 </form>
-              ) : unlockMode === "master" ? (
-                <div className="ov-vpu-form">
+              ) : effectiveUnlockMode === "passphrase" && !isCoolingDown ? (
+                <form className="ov-vpu-form" onSubmit={submitUnlockPassphrase}>
                   <div className="ov-vpu-heading">
-                    <h2>{s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}</h2>
-                    <p>{s.isVi ? "Mật khẩu chính không tự mở Vault+. Nó chỉ xác thực khi anh khôi phục bằng khóa hoặc xóa két; mở két thường ngày dùng mã PIN riêng." : "Your master password does not unlock Vault+ by itself. It only confirms recovery or reset; everyday unlock uses the Vault+ PIN."}</p>
+                    <h2>{s.isVi ? "Nhập mật khẩu Vault+" : "Enter Vault+ passphrase"}</h2>
+                    <p>{s.isVi ? "Két này mở bằng mật khẩu Vault+ riêng, không phải mật khẩu chính." : "This safe unlocks with its own Vault+ passphrase, not your master password."}</p>
                   </div>
+                  {status.failedAttempts > 0 ? (
+                    <div className="ov-vpu-attempts">
+                      {s.isVi
+                        ? `Còn ${SAFE_COOLDOWN_AFTER_FAILS - (status.failedAttempts % SAFE_COOLDOWN_AFTER_FAILS)} lần thử trước khi tạm khóa 15 phút · Tổng sai ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}`
+                        : `${SAFE_COOLDOWN_AFTER_FAILS - (status.failedAttempts % SAFE_COOLDOWN_AFTER_FAILS)} tries before a 15-minute wait · Total ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}`}
+                    </div>
+                  ) : null}
                   <label className="ov-vpu-field">
                     <KeyRound size={17} />
-                    <input type={showMasterPw ? "text" : "password"} value={masterPw} onChange={(e) => setMasterPw(e.target.value)} placeholder={s.isVi ? "Nhập mật khẩu chính..." : "Enter master password..."} autoComplete="current-password" autoFocus />
+                    <input type={showMasterPw ? "text" : "password"} value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setUnlockErr(null); }} placeholder={s.isVi ? "Nhập mật khẩu Vault+..." : "Enter Vault+ passphrase..."} autoComplete="current-password" autoFocus disabled={unlockBusy} />
                     <button type="button" onClick={() => setShowMasterPw((v) => !v)} aria-label={showMasterPw ? (s.isVi ? "Ẩn mật khẩu" : "Hide password") : (s.isVi ? "Hiện mật khẩu" : "Show password")}>{showMasterPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
                   </label>
-                  <button type="button" className="ov-vpu-primary" onClick={() => { setRecoverMasterPw(masterPw); setMasterPw(""); setUnlockMode("recovery"); }}>
-                    <span>{s.isVi ? "Tiếp tục khôi phục bằng khóa" : "Continue with recovery key"}</span><ArrowRight size={17} />
+                  {unlockBusy ? (
+                    <div className="ov-vpu-status"><Loader2 size={14} className="animate-spin" /><span>{s.unlocking}</span></div>
+                  ) : unlockErr ? <div className="ov-vpu-error" role="alert">{unlockErr}</div> : null}
+                  <button type="submit" disabled={unlockBusy || passphrase.length < 8} className="ov-vpu-primary">
+                    <span>{s.isVi ? "Mở khóa Vault+" : "Unlock Vault+"}</span><ArrowRight size={17} />
                   </button>
                   <div className="ov-vpu-note"><ShieldCheck size={16} /><span>{s.isVi ? "Giải mã ngay trên thiết bị này" : "Decryption stays on this device"}</span></div>
                   <div className="ov-vpu-links">
-                    <button type="button" onClick={() => { setMasterPw(""); setUnlockMode("pin"); }}>{s.isVi ? "Quay lại nhập PIN" : "Back to PIN"}</button>
-                    <button type="button" data-danger="true" onClick={() => { setWipeMasterPw(masterPw); setMasterPw(""); setShowWipeModal(true); }}>{s.isVi ? "Xóa két" : "Reset safe"}</button>
+                    <button type="button" onClick={() => setUnlockMode("recovery")}>{s.isVi ? "Quên mật khẩu Vault+?" : "Forgot Vault+ passphrase?"}</button>
+                    <button type="button" data-danger="true" onClick={() => setShowWipeModal(true)}>{s.isVi ? "Xóa két" : "Reset safe"}</button>
                   </div>
-                </div>
+                </form>
               ) : isCoolingDown && status.lockedUntilMs ? (
                 <div className="ov-vpu-form ov-vpu-cooldown">
                   <div className="ov-vpu-heading">
@@ -2725,7 +2809,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                         <Lock size={14} />
                         <span>
                           <small>{s.isVi ? "Mở khóa" : "Unlock"}</small>
-                          <strong>{s.isVi ? "Mã PIN 6 số" : "6-digit PIN"}</strong>
+                          <strong>{credentialLabel}</strong>
                         </span>
                       </span>
                       <span>
@@ -2749,8 +2833,8 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                     <button type="button" className="ov-vps-row-btn" onClick={() => setShowChangePinModal(true)}>
                       <span className="ov-vps-row-icon" data-tone="amber"><KeyRound size={16} /></span>
                       <span className="ov-vps-row-copy">
-                        <strong>{s.isVi ? "Đổi mã PIN" : "Change PIN"}</strong>
-                        <small>{s.isVi ? "Cần PIN hiện tại và mật khẩu chính" : "Needs current PIN and master password"}</small>
+                        <strong>{status.credentialType === "passphrase" ? (s.isVi ? "Đổi sang mã PIN" : "Change to PIN") : s.isVi ? "Đổi mã PIN" : "Change PIN"}</strong>
+                        <small>{s.isVi ? "Cần thông tin hiện tại và mật khẩu chính" : "Needs current credential and master password"}</small>
                       </span>
                       <ChevronRight size={16} />
                     </button>
@@ -2812,11 +2896,11 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                           <strong>{s.isVi ? "Phương thức mở khóa" : "Unlock method"}</strong>
                           <small>
                             {s.isVi
-                              ? "Mật khẩu chính không mở két trực tiếp, chỉ xác thực khi khôi phục hoặc xóa két"
-                              : "Master password does not unlock directly; it only confirms recovery or reset"}
+                              ? "Mật khẩu chính chỉ xác thực khi khôi phục, đổi thông tin mở khóa hoặc xóa két"
+                              : "Master password only confirms recovery, credential change, or reset"}
                           </small>
                         </span>
-                        <span className="ov-vps-pill">{s.isVi ? "Mã PIN 6 số" : "6-digit PIN"}</span>
+                        <span className="ov-vps-pill">{credentialLabel}</span>
                       </div>
                       <div className="ov-vps-row">
                         <span className="ov-vps-row-icon" data-tone="accent"><History size={17} /></span>
@@ -3852,22 +3936,40 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
           <form
             onSubmit={handleChangePin}
             className="ov-vps-modal"
-            aria-label={s.isVi ? "Đổi mã PIN Vault+" : "Change Vault+ PIN"}
+            aria-label={status.credentialType === "passphrase" ? (s.isVi ? "Đổi sang mã PIN Vault+" : "Change to Vault+ PIN") : s.isVi ? "Đổi mã PIN Vault+" : "Change Vault+ PIN"}
           >
             <div className="ov-vps-modal-head">
               <span className="ov-vps-row-icon" data-tone="amber"><KeyRound size={16} /></span>
-              <strong>{s.isVi ? "Đổi mã PIN Vault+" : "Change Vault+ PIN"}</strong>
+              <strong>{status.credentialType === "passphrase" ? (s.isVi ? "Đổi sang mã PIN Vault+" : "Change to Vault+ PIN") : s.isVi ? "Đổi mã PIN Vault+" : "Change Vault+ PIN"}</strong>
               <button type="button" className="ov-icon-btn w-7 h-7" onClick={() => setShowChangePinModal(false)} aria-label={s.close}>
                 <X size={15} />
               </button>
             </div>
             <input
               type="password"
-              inputMode="numeric"
-              maxLength={6}
+              inputMode={status.credentialType === "pin" ? "numeric" : undefined}
+              maxLength={status.credentialType === "pin" ? 6 : undefined}
               value={changeCurPin}
-              onChange={(e) => setChangeCurPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder={s.isVi ? "Mã PIN hiện tại" : "Current PIN"}
+              onChange={(e) =>
+                setChangeCurPin(
+                  status.credentialType === "pin"
+                    ? e.target.value.replace(/\D/g, "").slice(0, 6)
+                    : e.target.value,
+                )
+              }
+              placeholder={
+                status.credentialType === "passphrase"
+                  ? s.isVi
+                    ? "Mật khẩu Vault+ hiện tại"
+                    : "Current Vault+ passphrase"
+                  : status.credentialType === "pin"
+                    ? s.isVi
+                      ? "Mã PIN hiện tại"
+                      : "Current PIN"
+                    : s.isVi
+                      ? "PIN hoặc mật khẩu Vault+ hiện tại"
+                      : "Current PIN or Vault+ passphrase"
+              }
               className="ov-input text-[12.5px]"
               autoFocus
               required
@@ -3929,16 +4031,35 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   ? "Khóa hiện tại không xem lại được. Tạo khóa mới thì khóa cũ hết hiệu lực ngay khi máy chủ chấp nhận, và khóa mới chỉ hiện một lần để anh lưu lại."
                   : "The current key cannot be shown again. A new key replaces it as soon as the server accepts it, and is shown once for you to save."
                 : s.isVi
-                  ? "Vault+ chưa có khóa khôi phục. Tạo khóa để mở két khi quên PIN; khóa chỉ hiện một lần để anh lưu lại."
-                  : "Vault+ has no recovery key yet. Create one to recover if you forget the PIN; it is shown once for you to save."}
+                  ? "Vault+ chưa có khóa khôi phục. Tạo khóa để mở két khi quên thông tin mở khóa; khóa chỉ hiện một lần để anh lưu lại."
+                  : "Vault+ has no recovery key yet. Create one to recover if you forget your credential; it is shown once for you to save."}
             </p>
             <input
               type="password"
-              inputMode="numeric"
-              maxLength={6}
+              inputMode={status.credentialType === "pin" ? "numeric" : undefined}
+              maxLength={status.credentialType === "pin" ? 6 : undefined}
               value={regenCurPin}
-              onChange={(e) => { setRegenCurPin(e.target.value.replace(/\D/g, "").slice(0, 6)); setRegenErr(null); }}
-              placeholder={s.isVi ? "Mã PIN hiện tại" : "Current PIN"}
+              onChange={(e) => {
+                setRegenCurPin(
+                  status.credentialType === "pin"
+                    ? e.target.value.replace(/\D/g, "").slice(0, 6)
+                    : e.target.value,
+                );
+                setRegenErr(null);
+              }}
+              placeholder={
+                status.credentialType === "passphrase"
+                  ? s.isVi
+                    ? "Mật khẩu Vault+ hiện tại"
+                    : "Current Vault+ passphrase"
+                  : status.credentialType === "pin"
+                    ? s.isVi
+                      ? "Mã PIN hiện tại"
+                      : "Current PIN"
+                    : s.isVi
+                      ? "PIN hoặc mật khẩu Vault+ hiện tại"
+                      : "Current PIN or Vault+ passphrase"
+              }
               className="ov-input text-[12.5px]"
               autoFocus
               required

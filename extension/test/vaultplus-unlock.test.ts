@@ -22,14 +22,21 @@ describe("vault+ unlock page", () => {
     expect(panel).not.toContain("••••••••••••");
   });
 
-  it("keeps PIN, cooldown and recovery real; master password only confirms recovery/reset", () => {
-    expect(panel).toContain('type: "SAFE_UNLOCK_PIN"');
+  it("unlocks with the safe's real credential type; no fake master tab", () => {
+    expect(panel).toContain('type: "SAFE_UNLOCK_CREDENTIAL"');
+    expect(panel).toContain('credentialType: "pin"');
+    expect(panel).toContain('credentialType: "passphrase"');
     expect(panel).toContain("clean.length === SAFE_PIN_LENGTH");
     expect(panel).toContain("SafeCooldownTimer");
     expect(panel).toContain('type: "SAFE_RECOVER"');
     expect(panel).toContain("recoverMasterPw");
-    expect(panel).toContain("Mật khẩu chính không tự mở Vault+");
+    // Known type shows only its own form; unknown legacy offers both.
+    expect(panel).toContain("status.credentialType");
+    expect(panel).toContain("effectiveUnlockMode");
+    expect(panel).toContain("Nhập mật khẩu Vault+");
+    expect(panel).not.toContain('setUnlockMode("master")');
     expect(handler).not.toContain("SAFE_UNLOCK_MASTER");
+    expect(handler).toContain("unprotectSafeKeyWithPassphrase");
     expect(panel).toContain("status.recoveryRequired");
     expect(panel).toContain("loadError");
   });

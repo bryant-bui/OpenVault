@@ -4826,6 +4826,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultPlusEnterMasterPasswordDots => 'Enter master password...';
 
   @override
+  String get vaultPlusUnlockWithPin => 'Unlock with PIN';
+
+  @override
+  String get vaultPlusEnterPinDots => 'Enter 6-digit PIN...';
+
+  @override
+  String get vaultPlusEnterPassphraseDots => 'Enter Vault+ passphrase...';
+
+  @override
+  String get vaultPlusUnlockWithPinOrPassphrase =>
+      'Unlock with PIN or Vault+ passphrase';
+
+  @override
+  String get vaultPlusEnterPinOrPassphraseDots =>
+      'Enter PIN or Vault+ passphrase...';
+
+  @override
+  String get vaultPlusIncorrectPin => 'Incorrect Vault+ PIN';
+
+  @override
+  String get vaultPlusForgotPin => 'Forgot PIN?';
+
+  @override
+  String get vaultPlusCurrentPin => 'Current PIN';
+
+  @override
+  String get vaultPlusCurrentCredential => 'Current PIN or Vault+ passphrase';
+
+  @override
+  String get vaultPlusChangeToPassphrase => 'Change to Vault+ passphrase';
+
+  @override
   String settingsDeviceCount(int count) {
     return '$count devices';
   }

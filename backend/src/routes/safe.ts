@@ -48,6 +48,10 @@ export interface SafeConfigRow {
   // decides success/failure from the verifier and never hands the
   // wrapped key out via GET /safe/config.
   pin_verifier_hash: string | null;
+  // Which secret kind wraps the Safe key ('pin' | 'passphrase').
+  // NULL = legacy config predating the metadata: clients must treat
+  // it as unknown, never guess. UX metadata only (migration 0008).
+  credential_type: string | null;
   recovery_salt: string;
   recovery_kdf_iterations: number;
   recovery_encrypted_safe_key: string;
@@ -386,6 +390,10 @@ function serializeSafeConfig(
     passcodeSalt: isLockedOut ? null : row.passcode_salt,
     passcodeEncryptedSafeKey: withholdPasscodeKey ? null : row.passcode_encrypted_safe_key,
     pinVerifierEnabled,
+    credentialType:
+      row.credential_type === "pin" || row.credential_type === "passphrase"
+        ? row.credential_type
+        : null,
     recoverySalt: row.recovery_salt,
     recoveryKdfIterations: row.recovery_kdf_iterations,
     recoveryEncryptedSafeKey: row.recovery_encrypted_safe_key,
@@ -790,11 +798,11 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
       c.env.DB.prepare(
         `INSERT INTO personal_safe_configs (
           user_id, version, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism,
-          passcode_salt, passcode_encrypted_safe_key, pin_verifier_hash,
+          passcode_salt, passcode_encrypted_safe_key, pin_verifier_hash, credential_type,
           recovery_salt, recovery_kdf_iterations, recovery_encrypted_safe_key,
           auto_lock_minutes, failed_attempts, locked_until, recovery_required,
           revision_date, created_at, updated_at
-        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?, ?)`,
+        ) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, ?, ?, ?)`,
       ).bind(
         user.id,
         data.kdfType,
@@ -806,6 +814,7 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
         // Follow-up H-BE-4: store the verifier hash when the client
         // supplies one (new clients do); NULL keeps the legacy flow.
         data.pinVerifierHash ?? null,
+        data.credentialType ?? null,
         data.recoverySalt,
         data.recoveryKdfIterations,
         data.recoveryEncryptedSafeKey,
@@ -1077,6 +1086,22 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
     if (valid) {
       const changed = await resetSafePinCounters(c.env.DB, user.id, nowMs, nowIso);
       if (changed === 0) return lockedOutResponse();
+      // Legacy backfill: the verifier just proved the secret, so a
+      // client-reported credential type may fill a still-unknown
+      // (NULL) type. A known type is never overwritten here — only a
+      // credential change may relabel the wrapper.
+      let credentialType =
+        row.credential_type === "pin" || row.credential_type === "passphrase"
+          ? row.credential_type
+          : null;
+      if (credentialType === null && parsed.data.credentialType) {
+        await c.env.DB.prepare(
+          "UPDATE personal_safe_configs SET credential_type = ? WHERE user_id = ? AND credential_type IS NULL",
+        )
+          .bind(parsed.data.credentialType, user.id)
+          .run();
+        credentialType = parsed.data.credentialType;
+      }
       return c.json({
         ok: true,
         failedAttempts: 0,
@@ -1084,6 +1109,7 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
         recoveryRequired: false,
         passcodeEncryptedSafeKey: row.passcode_encrypted_safe_key,
         passcodeSalt: row.passcode_salt,
+        credentialType,
       });
     }
 
@@ -1299,7 +1325,7 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
       `UPDATE personal_safe_configs
        SET kdf_type = ?, kdf_iterations = ?, kdf_memory = ?, kdf_parallelism = ?,
            passcode_salt = ?, passcode_encrypted_safe_key = ?,
-           pin_verifier_hash = ?,
+           pin_verifier_hash = ?, credential_type = ?,
            recovery_salt = COALESCE(?, recovery_salt),
            recovery_kdf_iterations = COALESCE(?, recovery_kdf_iterations),
            recovery_encrypted_safe_key = COALESCE(?, recovery_encrypted_safe_key),
@@ -1315,6 +1341,9 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
       // Follow-up H-BE-4: upgrade (or clear) the PIN verifier on every
       // passcode change — the old PIN's verifier must not survive.
       data.pinVerifierHash ?? null,
+      // An old client that sends no type clears it to unknown rather
+      // than leaving the previous wrapper's label on the new secret.
+      data.credentialType ?? null,
       data.recoverySalt ?? null,
       data.recoveryKdfIterations ?? null,
       data.recoveryEncryptedSafeKey ?? null,
@@ -1473,7 +1502,7 @@ safeRoutes.post("/api/openvault/safe/recover", async (c) => {
       `UPDATE personal_safe_configs
        SET kdf_type = ?, kdf_iterations = ?, kdf_memory = ?, kdf_parallelism = ?,
            passcode_salt = ?, passcode_encrypted_safe_key = ?,
-           pin_verifier_hash = ?,
+           pin_verifier_hash = ?, credential_type = ?,
            recovery_salt = COALESCE(?, recovery_salt),
            recovery_kdf_iterations = COALESCE(?, recovery_kdf_iterations),
            recovery_encrypted_safe_key = COALESCE(?, recovery_encrypted_safe_key),
@@ -1490,6 +1519,7 @@ safeRoutes.post("/api/openvault/safe/recover", async (c) => {
       // Follow-up H-BE-4: recovery also (re)stores the verifier, so a
       // recovered config is verifier-enabled when the client supplies one.
       data.pinVerifierHash ?? null,
+      data.credentialType ?? null,
       data.recoverySalt ?? null,
       data.recoveryKdfIterations ?? null,
       data.recoveryEncryptedSafeKey ?? null,

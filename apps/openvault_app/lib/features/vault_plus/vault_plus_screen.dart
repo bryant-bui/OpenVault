@@ -1348,6 +1348,19 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final biometricReady = safe.biometricFetchEnabled;
     final showPassword = _showPasswordDrawer || !biometricReady;
     final scanning = _biometricBusy || safe.isBusy || safe.isCheckingConfig;
+    // Label follows the safe's real credential: a PIN safe must
+    // never ask for the master password (that was the bug).
+    final unlockLabel = switch (safe.credentialType) {
+      VaultPlusCredentialType.pin => l10n.vaultPlusUnlockWithPin,
+      VaultPlusCredentialType.passphrase => l10n.vaultPlusUnlockWithPassword,
+      VaultPlusCredentialType.unknown =>
+        l10n.vaultPlusUnlockWithPinOrPassphrase,
+    };
+    final unlockHint = switch (safe.credentialType) {
+      VaultPlusCredentialType.pin => l10n.vaultPlusEnterPinDots,
+      VaultPlusCredentialType.passphrase => l10n.vaultPlusEnterPassphraseDots,
+      VaultPlusCredentialType.unknown => l10n.vaultPlusEnterPinOrPassphraseDots,
+    };
 
     return ColoredBox(
       color: _vpBg,
@@ -1546,7 +1559,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               ? l10n.vaultPlusScanningFingerprint
                               : biometricReady
                               ? l10n.vaultPlusTapSensorToConfirm
-                              : l10n.vaultPlusUnlockWithPassword,
+                              : unlockLabel,
                           textAlign: TextAlign.center,
                           style: textTheme.bodyMedium?.copyWith(
                             color: ov.onSurfaceVariant,
@@ -1578,7 +1591,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               }
                             },
                             icon: const OvIcon(Symbols.key, size: 18),
-                            label: Text(l10n.vaultPlusUnlockWithPassword),
+                            label: Text(unlockLabel),
                             style: TextButton.styleFrom(
                               foregroundColor: ov.primaryContainer,
                               padding: const EdgeInsets.symmetric(
@@ -1628,6 +1641,14 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                 enableSuggestions: false,
                                                 textInputAction:
                                                     TextInputAction.go,
+                                                keyboardType:
+                                                    safe.credentialType.isPin
+                                                    ? TextInputType.number
+                                                    : TextInputType.text,
+                                                maxLength:
+                                                    safe.credentialType.isPin
+                                                    ? 6
+                                                    : null,
                                                 onSubmitted: (_) =>
                                                     _submitUnlock(),
                                                 decoration: InputDecoration(
@@ -1637,8 +1658,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                       InputBorder.none,
                                                   focusedBorder:
                                                       InputBorder.none,
-                                                  hintText: l10n
-                                                      .vaultPlusEnterMasterPasswordDots,
+                                                  hintText: unlockHint,
                                                   hintStyle: textTheme
                                                       .bodyMedium
                                                       ?.copyWith(
@@ -1729,7 +1749,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   child: Text(
-                                    l10n.vaultPlusForgotPassphrase,
+                                    safe.credentialType.isPin
+                                        ? l10n.vaultPlusForgotPin
+                                        : l10n.vaultPlusForgotPassphrase,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: textTheme.labelSmall,

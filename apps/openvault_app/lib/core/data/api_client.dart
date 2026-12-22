@@ -802,6 +802,7 @@ class OpenVaultApiClient {
     int? kdfParallelism,
     required String passcodeSalt,
     required String passcodeEncryptedSafeKey,
+    String? credentialType,
     String? pinVerifierHash,
     required String recoverySalt,
     required int recoveryKdfIterations,
@@ -818,6 +819,7 @@ class OpenVaultApiClient {
         'kdfParallelism': ?kdfParallelism,
         'passcodeSalt': passcodeSalt,
         'passcodeEncryptedSafeKey': passcodeEncryptedSafeKey,
+        'credentialType': ?credentialType,
         'pinVerifierHash': ?pinVerifierHash,
         'recoverySalt': recoverySalt,
         'recoveryKdfIterations': recoveryKdfIterations,
@@ -831,11 +833,53 @@ class OpenVaultApiClient {
   /// The server only returns the wrapped Safe key after the client
   /// proves the wrapping secret via its HMAC verifier; GET config
   /// withholds it. Never log the verifier.
-  Future<Map<String, dynamic>> verifySafeUnlockAttempt(String verifier) {
+  Future<Map<String, dynamic>> verifySafeUnlockAttempt(
+    String verifier, {
+    String? credentialType,
+  }) {
     return _requestJson(
       'POST',
       '/api/openvault/safe/unlock-attempt',
-      body: {'verifier': verifier},
+      body: {'verifier': verifier, 'credentialType': ?credentialType},
+    );
+  }
+
+  /// Replaces the Vault+ credential wrapper (PIN or passphrase).
+  /// [recover] selects the recovery endpoint, the only one allowed to
+  /// clear a cooldown/recovery lockout; normal changes use passcode.
+  Future<Map<String, dynamic>> updateSafeCredential({
+    required bool recover,
+    required String masterPasswordHash,
+    required int kdfType,
+    required int kdfIterations,
+    int? kdfMemory,
+    int? kdfParallelism,
+    required String passcodeSalt,
+    required String passcodeEncryptedSafeKey,
+    required String credentialType,
+    String? pinVerifierHash,
+    String? recoverySalt,
+    int? recoveryKdfIterations,
+    String? recoveryEncryptedSafeKey,
+  }) {
+    return _requestJson(
+      recover ? 'POST' : 'PUT',
+      recover ? '/api/openvault/safe/recover' : '/api/openvault/safe/passcode',
+      body: {
+        if (!recover) 'mode': 'change',
+        'masterPasswordHash': masterPasswordHash,
+        'kdfType': kdfType,
+        'kdfIterations': kdfIterations,
+        'kdfMemory': ?kdfMemory,
+        'kdfParallelism': ?kdfParallelism,
+        'passcodeSalt': passcodeSalt,
+        'passcodeEncryptedSafeKey': passcodeEncryptedSafeKey,
+        'credentialType': credentialType,
+        'pinVerifierHash': ?pinVerifierHash,
+        'recoverySalt': ?recoverySalt,
+        'recoveryKdfIterations': ?recoveryKdfIterations,
+        'recoveryEncryptedSafeKey': ?recoveryEncryptedSafeKey,
+      },
     );
   }
 

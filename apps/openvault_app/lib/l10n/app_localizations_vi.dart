@@ -4826,6 +4826,38 @@ class AppLocalizationsVi extends AppLocalizations {
   String get vaultPlusEnterMasterPasswordDots => 'Nhập mật khẩu chính...';
 
   @override
+  String get vaultPlusUnlockWithPin => 'Mở khóa bằng mã PIN';
+
+  @override
+  String get vaultPlusEnterPinDots => 'Nhập mã PIN 6 số...';
+
+  @override
+  String get vaultPlusEnterPassphraseDots => 'Nhập mật khẩu Vault+...';
+
+  @override
+  String get vaultPlusUnlockWithPinOrPassphrase =>
+      'Mở khóa bằng PIN hoặc mật khẩu Vault+';
+
+  @override
+  String get vaultPlusEnterPinOrPassphraseDots =>
+      'Nhập PIN hoặc mật khẩu Vault+...';
+
+  @override
+  String get vaultPlusIncorrectPin => 'Mã PIN Vault+ không đúng';
+
+  @override
+  String get vaultPlusForgotPin => 'Quên mã PIN?';
+
+  @override
+  String get vaultPlusCurrentPin => 'Mã PIN hiện tại';
+
+  @override
+  String get vaultPlusCurrentCredential => 'PIN hoặc mật khẩu Vault+ hiện tại';
+
+  @override
+  String get vaultPlusChangeToPassphrase => 'Đổi sang mật khẩu Vault+';
+
+  @override
   String settingsDeviceCount(int count) {
     return '$count thiết bị';
   }

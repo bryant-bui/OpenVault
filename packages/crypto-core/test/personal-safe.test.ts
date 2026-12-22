@@ -21,6 +21,7 @@ import {
   generateSafeKey,
   hexToBytes,
   parseRecoveryKey,
+  parseSafeCredentialType,
   createEphemeralSafeKeySession,
   deriveSafePinVerifier,
   isSafeConfigCacheable,
@@ -396,5 +397,15 @@ describe("@openvault/crypto-core — Vault+ PIN verifier (follow-up H-BE-4, spec
     await expect(
       deriveSafePinVerifier("123", record.saltB64, record.kdfConfig),
     ).rejects.toThrow();
+  });
+
+  it("credential type metadata parses strictly; unknown stays null", () => {
+    expect(parseSafeCredentialType("pin")).toBe("pin");
+    expect(parseSafeCredentialType("passphrase")).toBe("passphrase");
+    expect(parseSafeCredentialType(null)).toBeNull();
+    expect(parseSafeCredentialType(undefined)).toBeNull();
+    expect(parseSafeCredentialType("master")).toBeNull();
+    expect(parseSafeCredentialType("PIN")).toBeNull();
+    expect(parseSafeCredentialType(6)).toBeNull();
   });
 });
