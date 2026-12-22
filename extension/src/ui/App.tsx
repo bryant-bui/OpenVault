@@ -592,6 +592,8 @@ export function App() {
         <AuthScreen
           initialServerUrl={status.serverUrl}
           language={lang}
+          languageExplicit={status.settings.languageExplicit}
+          onSelectLanguage={(next) => handleUpdateSettings({ language: next })}
           onAuthenticated={loadStatus}
           onToast={showToast}
         />

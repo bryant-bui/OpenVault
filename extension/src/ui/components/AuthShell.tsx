@@ -9,6 +9,7 @@ interface AuthShellProps {
   heroTopAction?: ReactNode;
   heroNote?: ReactNode;
   heroFooter?: ReactNode;
+  contentTopRight?: ReactNode;
   shellClassName?: string;
   children: ReactNode;
 }
@@ -27,6 +28,7 @@ export function AuthShell({
   heroTopAction,
   heroNote,
   heroFooter,
+  contentTopRight,
   shellClassName,
   children,
 }: AuthShellProps) {
@@ -46,7 +48,10 @@ export function AuthShell({
         </div>
         {heroFooter ? <div className="ov-auth-hero-footer">{heroFooter}</div> : null}
       </section>
-      <section className="ov-auth-content ov-scroll">{children}</section>
+      <section className="ov-auth-content ov-scroll">
+        {contentTopRight ? <div className="ov-auth-content-top">{contentTopRight}</div> : null}
+        {children}
+      </section>
     </div>
   );
 }

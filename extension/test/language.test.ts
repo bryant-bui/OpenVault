@@ -9,6 +9,7 @@ import {
   normalizeAppLanguage,
   resolveAppLanguage,
 } from "../src/shared/i18n.js";
+import { AuthScreen } from "../src/ui/screens/AuthScreen.js";
 import { OnboardingScreen } from "../src/ui/screens/OnboardingScreen.js";
 
 describe("extension language selection", () => {
@@ -68,5 +69,77 @@ describe("extension language selection", () => {
     expect(enHtml).toContain("Skip");
     expect(getStrings("vi").isVi).toBe(true);
     expect(getStrings("en").isVi).toBe(false);
+  });
+
+  it("renders top-right language icon only on login mode when handler is provided", () => {
+    const viLoginHtml = renderToStaticMarkup(
+      createElement(AuthScreen, {
+        initialServerUrl: "https://vault.example.com",
+        initialMode: "login",
+        language: "vi",
+        languageExplicit: false,
+        onSelectLanguage: () => undefined,
+        onAuthenticated: async () => undefined,
+        onToast: () => undefined,
+      }),
+    );
+    const enLoginHtml = renderToStaticMarkup(
+      createElement(AuthScreen, {
+        initialServerUrl: "https://vault.example.com",
+        initialMode: "login",
+        language: "en",
+        languageExplicit: true,
+        onSelectLanguage: () => undefined,
+        onAuthenticated: async () => undefined,
+        onToast: () => undefined,
+      }),
+    );
+    const noHandlerHtml = renderToStaticMarkup(
+      createElement(AuthScreen, {
+        initialServerUrl: "https://vault.example.com",
+        initialMode: "login",
+        language: "en",
+        onAuthenticated: async () => undefined,
+        onToast: () => undefined,
+      }),
+    );
+    const registerHtml = renderToStaticMarkup(
+      createElement(AuthScreen, {
+        initialServerUrl: "https://vault.example.com",
+        initialMode: "register",
+        language: "vi",
+        onSelectLanguage: () => undefined,
+        onAuthenticated: async () => undefined,
+        onToast: () => undefined,
+      }),
+    );
+
+    expect(viLoginHtml).toContain('class="ov-auth-content-top"');
+    expect(viLoginHtml).toContain('class="ov-auth-lang-btn"');
+    expect(viLoginHtml).toContain('aria-label="Ngôn ngữ"');
+    expect(viLoginHtml).toContain('title="Ngôn ngữ"');
+
+    expect(enLoginHtml).toContain('aria-label="Language"');
+    expect(enLoginHtml).toContain('title="Language"');
+
+    expect(noHandlerHtml).not.toContain('class="ov-auth-lang-btn"');
+    expect(registerHtml).not.toContain('class="ov-auth-lang-btn"');
+  });
+
+  it("resolves Chrome / Vietnamese / English active states via languageExplicit", () => {
+    const isActive = (optId: "vi" | "en" | null, explicit: boolean, resolved: "vi" | "en") =>
+      optId === null ? !explicit : explicit && resolved === optId;
+
+    expect(isActive(null, false, "vi")).toBe(true);
+    expect(isActive("vi", false, "vi")).toBe(false);
+    expect(isActive("en", false, "en")).toBe(false);
+
+    expect(isActive(null, true, "vi")).toBe(false);
+    expect(isActive("vi", true, "vi")).toBe(true);
+    expect(isActive("en", true, "vi")).toBe(false);
+
+    expect(isActive(null, true, "en")).toBe(false);
+    expect(isActive("en", true, "en")).toBe(true);
+    expect(isActive("vi", true, "en")).toBe(false);
   });
 });

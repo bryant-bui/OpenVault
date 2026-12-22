@@ -176,6 +176,7 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
     String? errorMsg,
   ) {
     final textTheme = Theme.of(context).textTheme;
+    final currentLocaleCode = ref.watch(appLocaleProvider).languageCode;
     return Column(
       children: [
         Padding(
@@ -186,14 +187,29 @@ class _LoginRegisterScreenState extends ConsumerState<LoginRegisterScreen> {
             OvSpacing.gutterMd,
           ),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _GlassBackOrb(onTap: _handleBack),
-              Text(
-                'Zero-Knowledge',
-                style: textTheme.labelSmall?.copyWith(
-                  color: ov.onSurfaceVariant,
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: OvSpacing.gutterSm,
+                  ),
+                  child: Text(
+                    'Zero-Knowledge',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: ov.onSurfaceVariant,
+                    ),
+                  ),
                 ),
+              ),
+              _LoginLanguageButton(
+                currentCode: currentLocaleCode,
+                tooltip: context.l10n.settingsLanguage,
+                onSelect: (code) =>
+                    ref.read(appLocaleProvider.notifier).select(Locale(code)),
               ),
             ],
           ),
@@ -1731,6 +1747,82 @@ class _GlassBackOrb extends StatelessWidget {
         onTap: onTap,
         child: Center(
           child: OvIcon(Symbols.arrow_back, size: 20, color: ov.onSurface),
+        ),
+      ),
+    );
+  }
+}
+
+class _LoginLanguageButton extends StatelessWidget {
+  const _LoginLanguageButton({
+    required this.currentCode,
+    required this.tooltip,
+    required this.onSelect,
+  });
+
+  final String currentCode;
+  final String tooltip;
+  final ValueChanged<String> onSelect;
+
+  Future<void> _openLanguageSheet(BuildContext context) async {
+    final picked = await ovShowModalBottomSheet<String>(
+      context: context,
+      title: tooltip,
+      isScrollControlled: true,
+      useSafeArea: false,
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OvSheetOptionRow(
+              title: 'Tiếng Việt',
+              selected: currentCode == 'vi',
+              showCheck: true,
+              onTap: () => Navigator.of(sheetContext).pop('vi'),
+            ),
+            OvSheetOptionRow(
+              title: 'English',
+              selected: currentCode == 'en',
+              showCheck: true,
+              onTap: () => Navigator.of(sheetContext).pop('en'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null && picked != currentCode) {
+      onSelect(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ov = context.ov;
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        label: tooltip,
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Material(
+            color: ov.surfaceContainerLowest,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => _openLanguageSheet(context),
+              child: Center(
+                child: OvIcon(
+                  Symbols.language,
+                  size: 20,
+                  color: ov.onSurface,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

@@ -75,5 +75,8 @@ export const UserSquare2=make('UserSquare2');
 export const ZoomIn=make('ZoomIn');
 export const ZoomOut=make('ZoomOut');
 
+DATA['Languages']=[{"d":"M16.9897 8.95996H7.00977","opacity":0.4,"fill":false},{"d":"M12 7.28003V8.96002","opacity":0.4,"fill":false},{"d":"M14.5 8.93994C14.5 13.2399 11.14 16.7199 7 16.7199","opacity":0.4,"fill":false},{"d":"M17.0002 16.72C15.2002 16.72 13.6002 15.76 12.4502 14.25","opacity":0.4,"fill":false},{"d":"M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z","opacity":1,"fill":false}];
+export const Languages=make('Languages');
+
 DATA['X']=[{"d": "M12 22C17.5 22 22 17.5 22 12C22 6.5 17.5 2 12 2C6.5 2 2 6.5 2 12C2 17.5 6.5 22 12 22Z", "opacity": 1, "fill": false}, {"d": "M9.16992 14.8299L14.8299 9.16992", "opacity": 1, "fill": false}, {"d": "M14.8299 14.8299L9.16992 9.16992", "opacity": 1, "fill": false}];
 export const X=make('X');

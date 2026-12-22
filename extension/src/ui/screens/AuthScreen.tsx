@@ -13,6 +13,7 @@ import {
   Globe,
   Info,
   KeyRound,
+  Languages,
   Loader2,
   Lock,
   RefreshCw,
@@ -20,10 +21,14 @@ import {
   Sparkles,
   UserSquare2,
 } from "../components/twotone.js";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isInsecureServerUrl } from "../../shared/api.js";
 import { DEFAULT_SERVER_URL } from "../../shared/constants.js";
-import { getBrowserLanguage, type AppLanguage } from "../../shared/i18n.js";
+import {
+  getBrowserLanguage,
+  type AppLanguage,
+  type LanguagePreference,
+} from "../../shared/i18n.js";
 import { AuthShell } from "../components/AuthShell.js";
 import { OnboardingScreen } from "./OnboardingScreen.js";
 import { sendBg } from "../components/bridge.js";
@@ -34,6 +39,8 @@ interface AuthScreenProps {
   initialEmail?: string;
   onBackToUnlock?: () => void;
   language?: AppLanguage;
+  languageExplicit?: boolean;
+  onSelectLanguage?: (language: LanguagePreference) => Promise<void> | void;
   onAuthenticated: () => Promise<void>;
   onToast: (text: string, tone?: "info" | "success" | "error") => void;
 }
@@ -77,6 +84,8 @@ export function AuthScreen({
   initialEmail = "",
   onBackToUnlock,
   language = getBrowserLanguage(),
+  languageExplicit = false,
+  onSelectLanguage,
   onAuthenticated,
   onToast,
 }: AuthScreenProps) {
@@ -92,6 +101,16 @@ export function AuthScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLangMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [langMenuOpen]);
 
   const [recoveryScope, setRecoveryScope] = useState<"vault" | "vaultplus">("vault");
   const [recoveryKeyInput, setRecoveryKeyInput] = useState("");
@@ -984,10 +1003,71 @@ export function AuthScreen({
   }
 
   const isRegister = mode === "register";
+  const langLabel = isVi ? "Ngôn ngữ" : "Language";
+  const languageMenu =
+    !isRegister && onSelectLanguage ? (
+      <div className="ov-auth-lang">
+        <button
+          type="button"
+          className="ov-auth-lang-btn"
+          aria-label={langLabel}
+          title={langLabel}
+          aria-haspopup="listbox"
+          aria-expanded={langMenuOpen}
+          data-open={langMenuOpen}
+          onClick={() => setLangMenuOpen((v) => !v)}
+        >
+          <Languages size={17} aria-hidden="true" />
+        </button>
+        {langMenuOpen ? (
+          <>
+            <button
+              type="button"
+              className="ov-set-menu-scrim"
+              aria-label={isVi ? "Đóng" : "Close"}
+              onClick={() => setLangMenuOpen(false)}
+            />
+            <div className="ov-auth-lang-menu" role="listbox" aria-label={langLabel}>
+              {(
+                [
+                  { id: null, label: "Chrome" },
+                  { id: "vi", label: "Tiếng Việt" },
+                  { id: "en", label: "English" },
+                ] as const
+              ).map((opt) => {
+                const active =
+                  opt.id === null
+                    ? !languageExplicit
+                    : Boolean(languageExplicit) && language === opt.id;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    data-active={active}
+                    className="ov-auth-lang-item"
+                    onClick={() => {
+                      setLangMenuOpen(false);
+                      void onSelectLanguage(opt.id);
+                    }}
+                  >
+                    <span>{opt.label}</span>
+                    {active ? <Check size={14} aria-hidden="true" /> : null}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : null}
+      </div>
+    ) : undefined;
+
   return (
     <AuthShell
       eyebrow={isRegister ? (isVi ? "Bước 1 / 2" : "Step 1 / 2") : undefined}
       heroIcon={isRegister ? <UserSquare2 size={26} /> : <KeyRound size={26} />}
+      contentTopRight={languageMenu}
       heroTopAction={
         !isRegister ? (
           <button type="button" className="ov-auth-hero-pill" onClick={() => go("onboarding")}>
