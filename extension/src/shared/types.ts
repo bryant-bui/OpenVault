@@ -241,9 +241,17 @@ export type BgRequest =
       type: "REGISTER";
       serverUrl: string;
       email: string;
+      username?: string;
       name: string;
       masterPassword: string;
       masterPasswordHint?: string;
+    }
+  | {
+      type: "RECOVER_ACCOUNT";
+      serverUrl: string;
+      email: string;
+      recoveryKey: string;
+      newMasterPassword: string;
     }
   | {
       type: "LOGIN";

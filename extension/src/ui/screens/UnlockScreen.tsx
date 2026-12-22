@@ -1,6 +1,8 @@
-import { ArrowRight, Eye, EyeOff, Loader2 } from "../components/twotone.js";
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, ShieldCheck } from "../components/twotone.js";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { getStrings, type AppLanguage } from "../../shared/i18n.js";
+import { normalizeAvatarDataUrl } from "../../shared/media.js";
+import { AuthShell } from "../components/AuthShell.js";
 import { sendBg } from "../components/bridge.js";
 import { ConfirmDialog } from "../components/ConfirmDialog.js";
 import { OpenVaultLogo } from "../components/OpenVaultLogo.js";
@@ -18,12 +20,13 @@ interface UnlockScreenProps {
 }
 
 /**
- * Split Metallic Vault-Door Unlock Screen synchronized with Android `UnlockScreen.kt`:
- * - Top & bottom vault plates separated by a horizontal bevel seam
- * - Centered 90px Cobalt Keyhole Dial straddling the seam (rotates 90° clockwise & splits doors on unlock)
- * - Clean 3+3 PIN slots or single-row mật khẩu chính bar
+ * Group 1 unlock screens: Stitch two-column layout with the Android
+ * design system. PIN auto-submits on the final digit; master password
+ * uses a full-width primary action. Security behaviour is unchanged.
  */
 export function UnlockScreen({
+  email = "",
+  accountAvatarBase64,
   language = "en",
   pinEnabled,
   pinAvailableNow,
@@ -35,20 +38,18 @@ export function UnlockScreen({
   const s = getStrings(language);
   const safeSlotCount = pinLength >= 4 && pinLength <= 8 ? pinLength : 6;
   const useSegmentedBoxes = pinLength >= 4 && pinLength <= 8;
+  const avatarUrl = normalizeAvatarDataUrl(accountAvatarBase64);
 
   const [pinAvailable, setPinAvailable] = useState(pinAvailableNow);
   const [pinWiped, setPinWiped] = useState(false);
   const [remainingAttempts, setRemainingAttempts] = useState(pinRemainingAttempts);
   const [usePin, setUsePin] = useState(pinAvailableNow);
-
   const [pin, setPin] = useState("");
   const [pinFocused, setPinFocused] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
-  const [unlockPhase, setUnlockPhase] = useState<"idle" | "rotating" | "splitting">("idle");
-
+  const [unlocking, setUnlocking] = useState(false);
   const [masterPassword, setMasterPassword] = useState("");
   const [showMasterPassword, setShowMasterPassword] = useState(false);
-
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -58,7 +59,6 @@ export function UnlockScreen({
   const submittingRef = useRef(false);
   const errorId = useId();
   const pinInputId = useId();
-  const unlocking = unlockPhase !== "idle";
 
   useEffect(() => {
     setPinAvailable(pinAvailableNow);
@@ -68,23 +68,14 @@ export function UnlockScreen({
   }, [pinAvailableNow, pinRemainingAttempts]);
 
   useEffect(() => {
-    if (usePin) {
-      pinInputRef.current?.focus();
-    } else {
-      masterInputRef.current?.focus();
-    }
+    if (usePin) pinInputRef.current?.focus();
+    else masterInputRef.current?.focus();
   }, [usePin]);
 
-  const playKeyholeUnlockAndProceed = useCallback(async () => {
+  const finishUnlock = useCallback(async () => {
+    setUnlocking(true);
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) {
-      await onUnlocked();
-      return;
-    }
-    setUnlockPhase("rotating");
-    await new Promise((r) => window.setTimeout(r, 270));
-    setUnlockPhase("splitting");
-    await new Promise((r) => window.setTimeout(r, 300));
+    if (!reduced) await new Promise((r) => window.setTimeout(r, 240));
     await onUnlocked();
   }, [onUnlocked]);
 
@@ -97,14 +88,9 @@ export function UnlockScreen({
       try {
         await sendBg({ type: "UNLOCK_WITH_PIN", pin: candidatePin });
         setPin("");
-        await playKeyholeUnlockAndProceed();
+        await finishUnlock();
       } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : s.isVi
-              ? "Mã PIN không chính xác."
-              : "Incorrect PIN.";
+        const msg = err instanceof Error ? err.message : s.isVi ? "Mã PIN không chính xác." : "Incorrect PIN.";
         setError(msg);
         setShakeKey((k) => k + 1);
         setPin("");
@@ -115,37 +101,25 @@ export function UnlockScreen({
           setUsePin(false);
         } else {
           setRemainingAttempts((prev) => Math.max(0, prev - 1));
-          window.requestAnimationFrame(() => {
-            pinInputRef.current?.focus();
-          });
+          window.requestAnimationFrame(() => pinInputRef.current?.focus());
         }
       } finally {
         setLoading(false);
         submittingRef.current = false;
       }
     },
-    [playKeyholeUnlockAndProceed, s.isVi],
+    [finishUnlock, s.isVi],
   );
 
   const handlePinChange = (raw: string) => {
     if (loading || unlocking) return;
     setError(null);
-
     if (useSegmentedBoxes) {
-      const cleaned = raw.replace(/\s+/g, "").slice(0, safeSlotCount);
+      const cleaned = raw.replace(/\D/g, "").slice(0, safeSlotCount);
       setPin(cleaned);
-      if (cleaned.length === safeSlotCount) {
-        void submitPin(cleaned);
-      }
+      if (cleaned.length === safeSlotCount) void submitPin(cleaned);
     } else {
       setPin(raw);
-    }
-  };
-
-  const handlePinFormSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pin.length >= 4) {
-      void submitPin(pin);
     }
   };
 
@@ -157,19 +131,17 @@ export function UnlockScreen({
     try {
       await sendBg({ type: "UNLOCK", masterPassword });
       setMasterPassword("");
-      await playKeyholeUnlockAndProceed();
+      await finishUnlock();
     } catch (err) {
-      const msg =
+      setError(
         err instanceof Error
           ? err.message
           : s.isVi
             ? "Mật khẩu chính không đúng."
-            : "Incorrect master password.";
-      setError(msg);
+            : "Incorrect master password.",
+      );
       setShakeKey((k) => k + 1);
-      window.requestAnimationFrame(() => {
-        masterInputRef.current?.focus();
-      });
+      window.requestAnimationFrame(() => masterInputRef.current?.focus());
     } finally {
       setLoading(false);
     }
@@ -182,43 +154,96 @@ export function UnlockScreen({
   };
 
   const splitAfterIndex = safeSlotCount === 6 ? 2 : safeSlotCount === 8 ? 3 : -1;
+  const accountLabel = email || (s.isVi ? "Tài khoản OpenVault" : "OpenVault account");
 
   return (
-    <div className="ov-vault-door-shell" data-phase={unlockPhase}>
-      {/* Top Vault Door Plate (glides UP on unlock) */}
-      <div className="ov-vault-door-top" aria-hidden="true" />
-
-      {/* Centered Rotating Keyhole Dial right on the Horizontal Seam */}
-      <div className="ov-vault-door-dial" aria-hidden="true">
-        <OpenVaultLogo variant="dial" size={90} rotated={unlockPhase !== "idle"} />
-      </div>
-
-      {/* Bottom Vault Door Plate (glides DOWN on unlock) */}
-      <div className="ov-vault-door-bottom px-6 pb-6 pt-[72px]">
-        <div className="flex-1 flex flex-col items-center w-full max-w-[360px] mx-auto">
+    <>
+      <AuthShell
+        eyebrow={s.isVi ? "Kho đang khóa" : "Vault locked"}
+        title={s.isVi ? "Kho mật khẩu đã được khóa" : "Your vault is locked"}
+        description={
+          usePin
+            ? s.isVi
+              ? `Nhập mã PIN ${safeSlotCount} chữ số để tiếp tục.`
+              : `Enter your ${safeSlotCount}-digit PIN to continue.`
+            : s.isVi
+              ? "Nhập mật khẩu chính để mở kho và tiếp tục."
+              : "Enter your master password to open your vault."
+        }
+        heroNote={
+          <span className="ov-auth-account">
+            {avatarUrl ? <img src={avatarUrl} alt="" /> : <OpenVaultLogo variant="light" size={34} />}
+            <span>
+              <small>{s.isVi ? "Xin chào" : "Hello"}</small>
+              <strong>{accountLabel}</strong>
+            </span>
+          </span>
+        }
+        heroFooter={
+          <div className="ov-auth-hero-actions">
+            {usePin ? (
+              <button
+                type="button"
+                className="ov-auth-hero-link"
+                onClick={() => {
+                  setUsePin(false);
+                  setPin("");
+                  setError(null);
+                }}
+              >
+                {s.useMasterPassword}
+              </button>
+            ) : pinAvailable ? (
+              <button
+                type="button"
+                className="ov-auth-hero-link"
+                onClick={() => {
+                  setUsePin(true);
+                  setMasterPassword("");
+                  setError(null);
+                }}
+              >
+                {s.usePin(remainingAttempts)}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button type="button" className="ov-auth-hero-link" onClick={() => setConfirmLogout(true)}>
+              {s.signOut}
+            </button>
+          </div>
+        }
+      >
+        <div className="ov-auth-panel ov-unlock-panel">
           {pinEnabled && !pinAvailable && !pinWiped ? (
-            <div className="mb-3 px-3.5 py-2 rounded-[10px] text-[11.5px] bg-[var(--accent-soft)] text-[var(--accent)] text-center leading-snug w-full">
-              {s.pinRestartNotice}
-            </div>
+            <p className="ov-auth-notice">{s.pinRestartNotice}</p>
           ) : null}
+
+          <div className={`ov-unlock-mark ${unlocking ? "is-unlocking" : ""}`} aria-hidden="true">
+            <OpenVaultLogo size={72} rotated={unlocking} />
+          </div>
 
           {usePin ? (
             <form
-              onSubmit={handlePinFormSubmit}
-              className="flex flex-col items-center w-full gap-3.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (pin.length >= 4) void submitPin(pin);
+              }}
+              className="ov-unlock-form"
               noValidate
             >
-              <div className="text-[13px] font-medium text-[var(--text-secondary)] text-center">
-                {loading || unlocking
-                  ? s.unlocking
-                  : `${s.enterPinPrompt} (${safeSlotCount})`}
+              <div className="ov-auth-heading ov-unlock-heading">
+                <h2>{loading || unlocking ? s.unlocking : `${s.enterPinPrompt} (${safeSlotCount})`}</h2>
+                <p>
+                  {s.isVi
+                    ? "Nhập đủ số, kho sẽ tự mở."
+                    : "The vault opens as soon as the PIN is complete."}
+                </p>
               </div>
 
               {useSegmentedBoxes ? (
                 <div className="ov-pin-wrapper" onClick={() => pinInputRef.current?.focus()}>
-                  <label htmlFor={pinInputId} className="sr-only">
-                    {s.enterPinPrompt}
-                  </label>
+                  <label htmlFor={pinInputId} className="sr-only">{s.enterPinPrompt}</label>
                   <input
                     ref={pinInputRef}
                     id={pinInputId}
@@ -243,8 +268,7 @@ export function UnlockScreen({
                   >
                     {Array.from({ length: safeSlotCount }).map((_, idx) => {
                       const isFilled = idx < pin.length;
-                      const isActive =
-                        pinFocused && !loading && idx === Math.min(pin.length, safeSlotCount - 1);
+                      const isActive = pinFocused && !loading && idx === Math.min(pin.length, safeSlotCount - 1);
                       return (
                         <Fragment key={idx}>
                           <div
@@ -254,11 +278,7 @@ export function UnlockScreen({
                             data-error={error ? "true" : "false"}
                             data-loading={loading || unlocking ? "true" : "false"}
                           >
-                            {isFilled ? (
-                              <span className="ov-pin-dot" />
-                            ) : isActive ? (
-                              <span className="ov-pin-caret" />
-                            ) : null}
+                            {isFilled ? <span className="ov-pin-dot" /> : isActive ? <span className="ov-pin-caret" /> : null}
                           </div>
                           {idx === splitAfterIndex ? <div className="ov-pin-gap" /> : null}
                         </Fragment>
@@ -267,7 +287,7 @@ export function UnlockScreen({
                   </div>
                 </div>
               ) : (
-                <div className="w-full flex flex-col gap-2.5">
+                <>
                   <input
                     ref={pinInputRef}
                     id={pinInputId}
@@ -281,164 +301,92 @@ export function UnlockScreen({
                     aria-invalid={error ? "true" : "false"}
                     aria-describedby={error ? errorId : undefined}
                     onChange={(e) => handlePinChange(e.target.value)}
-                    className="ov-input font-mono-code text-center tracking-[0.25em] text-[15px] py-2.5"
+                    className="ov-input font-mono-code ov-unlock-pin-input"
                   />
-                  <button
-                    type="submit"
-                    disabled={loading || unlocking || pin.length < 4}
-                    className="ov-btn-primary w-full py-2.5"
-                  >
-                    {loading || unlocking ? s.unlocking : s.unlockHeading}
+                  <button type="submit" disabled={loading || unlocking || pin.length < 4} className="ov-btn-primary ov-auth-primary ov-auth-submit">
+                    <span>{loading || unlocking ? s.unlocking : s.unlockHeading}</span>
+                    <ArrowRight size={17} />
                   </button>
-                </div>
+                </>
               )}
 
-              <div className="min-h-[20px] flex items-center justify-center text-center" aria-live="polite">
+              <div className="ov-unlock-status" aria-live="polite">
                 {loading || unlocking ? (
-                  <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)]">
-                    <Loader2 size={13} className="animate-spin" />
-                    <span>{s.unlocking}</span>
-                  </span>
+                  <span><Loader2 size={14} className="animate-spin" /> {s.unlocking}</span>
                 ) : error ? (
-                  <span id={errorId} className="text-[12px] font-medium text-[var(--danger)]">
-                    {error}
-                  </span>
-                ) : null}
-              </div>
-
-              <div className="flex items-center gap-3 text-[12.5px] font-semibold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsePin(false);
-                    setPin("");
-                    setError(null);
-                  }}
-                  className="text-[var(--accent)] hover:underline bg-transparent border-0 cursor-pointer p-0"
-                >
-                  {s.useMasterPassword}
-                </button>
-                <span className="text-[var(--border-strong)]" aria-hidden="true">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setConfirmLogout(true)}
-                  className="text-[var(--text-secondary)] hover:text-[var(--danger)] bg-transparent border-0 cursor-pointer p-0 transition-colors"
-                >
-                  {s.signOut}
-                </button>
+                  <span id={errorId} className="is-error">{error}</span>
+                ) : (
+                  <span>{s.isVi ? `Còn ${remainingAttempts} lần thử` : `${remainingAttempts} attempts left`}</span>
+                )}
               </div>
             </form>
           ) : (
-            <form
-              onSubmit={handleMasterSubmit}
-              className="flex flex-col items-center gap-3.5 w-full"
-            >
-              {/* Single-row mật khẩu chính Bar with vertical divider + Cobalt arrow submit */}
-              <div
-                key={shakeKey}
-                data-error={error ? "true" : "false"}
-                className={`ov-master-unlock-bar ${shakeKey > 0 && error ? "ov-pin-shake" : ""}`}
-              >
-                <input
-                  ref={masterInputRef}
-                  type={showMasterPassword ? "text" : "password"}
-                  className="flex-1 min-w-0 h-full bg-transparent border-0 outline-none px-4 text-[14.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-                  placeholder={s.enterMasterPrompt}
-                  value={masterPassword}
-                  disabled={loading || unlocking}
-                  onChange={(e) => {
-                    setMasterPassword(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  autoFocus
-                  autoComplete="current-password"
-                  aria-invalid={error ? "true" : "false"}
-                  aria-describedby={error ? errorId : undefined}
-                />
-                {masterPassword ? (
+            <form onSubmit={handleMasterSubmit} className="ov-unlock-form">
+              <div className="ov-auth-heading ov-unlock-heading">
+                <h2>{s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}</h2>
+                <p>{s.isVi ? "Mật khẩu chỉ dùng để mở kho trên thiết bị này." : "It only unlocks the vault on this device."}</p>
+              </div>
+              <label className="ov-auth-field">
+                <span>{s.isVi ? "Mật khẩu chính" : "Master password"}</span>
+                <span
+                  key={shakeKey}
+                  className={`ov-auth-input-wrap ${shakeKey > 0 && error ? "ov-pin-shake is-error" : ""}`}
+                >
+                  <Lock size={16} />
+                  <input
+                    ref={masterInputRef}
+                    type={showMasterPassword ? "text" : "password"}
+                    value={masterPassword}
+                    disabled={loading || unlocking}
+                    onChange={(e) => {
+                      setMasterPassword(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    autoFocus
+                    autoComplete="current-password"
+                    placeholder={s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}
+                    aria-invalid={error ? "true" : "false"}
+                    aria-describedby={error ? errorId : undefined}
+                  />
                   <button
                     type="button"
                     onClick={() => setShowMasterPassword((v) => !v)}
-                    className="ov-icon-btn w-8 h-8 mr-1 shrink-0"
                     aria-label={showMasterPassword ? s.hidePassword : s.showPassword}
                   >
-                    {showMasterPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    {showMasterPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                   </button>
-                ) : null}
-                <div className="w-[1px] h-6 bg-[var(--border-strong)] shrink-0" aria-hidden="true" />
-                <button
-                  type="submit"
-                  disabled={loading || unlocking || !masterPassword}
-                  aria-label={s.unlockHeading}
-                  className="w-12 h-full bg-transparent border-0 flex items-center justify-center cursor-pointer shrink-0 disabled:cursor-default"
-                >
-                  {loading || unlocking ? (
-                    <Loader2 size={18} className="animate-spin text-[var(--accent)]" />
-                  ) : (
-                    <ArrowRight
-                      size={20}
-                      className={masterPassword ? "text-[var(--accent)]" : "text-[var(--text-muted)]"}
-                    />
-                  )}
-                </button>
+                </span>
+              </label>
+              <div className="ov-unlock-status" aria-live="polite">
+                {error ? <span id={errorId} className="is-error">{error}</span> : <span>{s.isVi ? "OpenVault đang khóa." : "OpenVault is locked."}</span>}
               </div>
-
-              <div className="min-h-[20px] text-center" aria-live="polite">
-                {error ? (
-                  <span id={errorId} className="text-[12.5px] font-medium text-[var(--danger)]">
-                    {error}
-                  </span>
-                ) : (
-                  <span className="text-[13px] text-[var(--text-secondary)]">
-                    {s.isVi ? "OpenVault đang khóa." : "OpenVault is locked."}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-center gap-3 text-[12.5px] font-semibold">
-                {pinAvailable ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setUsePin(true);
-                        setMasterPassword("");
-                        setError(null);
-                      }}
-                      className="text-[var(--accent)] hover:underline bg-transparent border-0 cursor-pointer p-0"
-                    >
-                      {s.usePin(remainingAttempts)}
-                    </button>
-                    <span className="text-[var(--border-strong)]" aria-hidden="true">
-                      ·
-                    </span>
-                  </>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => setConfirmLogout(true)}
-                  className="text-[var(--text-secondary)] hover:text-[var(--danger)] bg-transparent border-0 cursor-pointer p-0 transition-colors"
-                >
-                  {s.signOut}
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={loading || unlocking || !masterPassword}
+                className="ov-btn-primary ov-auth-primary ov-auth-submit"
+              >
+                {loading || unlocking ? <Loader2 size={17} className="animate-spin" /> : null}
+                <span>{loading || unlocking ? s.unlocking : s.isVi ? "Mở khóa kho" : "Unlock vault"}</span>
+                {!loading && !unlocking ? <ArrowRight size={17} /> : null}
+              </button>
             </form>
           )}
+
+          <p className="ov-unlock-local-note">
+            <ShieldCheck size={15} />
+            {s.isVi ? "Giải mã ngay trên thiết bị này" : "Decrypted on this device"}
+          </p>
         </div>
-      </div>
+      </AuthShell>
 
       <ConfirmDialog
         open={confirmLogout}
         title={s.signOutTitle}
         description={s.signOutDesc}
         confirmLabel={s.signOut}
-        onConfirm={() => {
-          void handleConfirmLogout();
-        }}
+        onConfirm={() => void handleConfirmLogout()}
         onCancel={() => setConfirmLogout(false)}
       />
-    </div>
+    </>
   );
 }

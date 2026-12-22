@@ -172,6 +172,7 @@ export async function apiRegister(
   serverUrl: string,
   payload: {
     email: string;
+    username?: string;
     name: string;
     masterPasswordHash: string;
     masterPasswordHint?: string;
@@ -191,6 +192,63 @@ export async function apiRegister(
   },
 ): Promise<{ id: string; email: string }> {
   return requestJson(serverUrl, "/identity/accounts/register/finish", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiSetRecoveryKit(
+  serverUrl: string,
+  accessToken: string,
+  payload: {
+    masterPasswordHash: string;
+    recoveryEncryptedKey: string;
+    recoverySalt: string;
+    recoveryKdfIterations: number;
+    recoveryVerifier: string;
+  },
+): Promise<{ ok: boolean; configured: boolean }> {
+  return requestJson(serverUrl, "/api/accounts/recovery-kit", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }, accessToken);
+}
+
+export interface RecoveryChallengeResponse {
+  recoverySalt?: string | null;
+  recoveryKdfIterations?: number | null;
+  recoveryEncryptedKey?: string;
+}
+
+export async function apiRecoveryChallenge(
+  serverUrl: string,
+  email: string,
+  recoveryVerifier?: string,
+): Promise<RecoveryChallengeResponse> {
+  return requestJson(serverUrl, "/api/accounts/recover/challenge", {
+    method: "POST",
+    body: JSON.stringify({
+      email: email.trim().toLowerCase(),
+      ...(recoveryVerifier ? { recoveryVerifier } : {}),
+    }),
+  });
+}
+
+export async function apiRecoverAccount(
+  serverUrl: string,
+  payload: {
+    email: string;
+    recoveryVerifier: string;
+    newMasterPasswordHash: string;
+    key: string;
+    kdf: KdfType;
+    kdfIterations: number;
+    kdfMemory?: number | null;
+    kdfParallelism?: number | null;
+    kdfSalt?: string;
+  },
+): Promise<{ ok: boolean }> {
+  return requestJson(serverUrl, "/api/accounts/recover", {
     method: "POST",
     body: JSON.stringify(payload),
   });

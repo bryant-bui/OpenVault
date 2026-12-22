@@ -1,8 +1,8 @@
-interface OpenVaultLogoProps { variant?: "crest"|"dial"; size?: number; rotated?: boolean; className?: string; }
+interface OpenVaultLogoProps { variant?: "crest"|"dial"|"light"; size?: number; rotated?: boolean; className?: string; }
 /** OpenVault 1A: royal-blue rounded square, white split O, center dot. */
-export function OpenVaultLogo({size=40,rotated=false,className=""}:OpenVaultLogoProps){
+export function OpenVaultLogo({variant="crest",size=40,rotated=false,className=""}:OpenVaultLogoProps){
   return <svg width={size} height={size} viewBox="0 0 100 100" fill="none" className={className} aria-hidden="true">
-    <rect x="2" y="2" width="96" height="96" rx="24" fill="#003BC3"/>
+    {variant!=="light" ? <rect x="2" y="2" width="96" height="96" rx="24" fill="#003BC3"/> : null}
     <g style={{transformOrigin:"50px 50px",transform:rotated?"rotate(90deg)":"rotate(0deg)",transition:"transform 270ms cubic-bezier(0.22,1,0.36,1)"}}>
       <path d="M43 20.5A32 32 0 1 0 43 79.5" stroke="#fff" strokeWidth="15" strokeLinecap="butt"/>
       <path d="M57 20.5A32 32 0 1 1 57 79.5" stroke="#fff" strokeWidth="15" strokeLinecap="butt"/>

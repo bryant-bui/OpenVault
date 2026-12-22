@@ -18,6 +18,7 @@ import {
   generateKdfSalt,
   generatePassword,
   generateProtectedRsaKeyPair,
+  generateRecoveryKey,
   generateTotp,
   generateUserSymmetricKey,
   prepareUniversalVaultImport,
@@ -48,8 +49,11 @@ import {
   apiLoginPassword,
   apiLogout,
   apiPrelogin,
+  apiRecoverAccount,
+  apiRecoveryChallenge,
   apiRefreshToken,
   apiRegister,
+  apiSetRecoveryKit,
   apiRestoreCipher,
   apiSoftDeleteCipher,
   apiSync,
@@ -994,6 +998,37 @@ function findMatchingPasskeys(
 
 // --- Message Handler ---
 
+const RECOVERY_KDF_ITERATIONS = 200_000;
+
+async function wrapRecoveryKit(userKey: SymmetricKey, formattedKey: string) {
+  const recoverySaltBytes = generateKdfSalt();
+  const recoverySalt = bytesToBase64(recoverySaltBytes);
+  const recoveryMasterKey = await deriveMasterKey(
+    formattedKey,
+    "ov-recovery-kit",
+    { kdf: 0, kdfIterations: RECOVERY_KDF_ITERATIONS },
+    recoverySaltBytes,
+  );
+  try {
+    const stretched = await stretchMasterKey(recoveryMasterKey);
+    const recoveryEncryptedKey = await protectSymmetricKey(userKey, stretched);
+    const recoveryVerifier = await deriveMasterPasswordHash(
+      recoveryMasterKey,
+      formattedKey,
+      1,
+    );
+    return {
+      recoveryEncryptedKey,
+      recoverySalt,
+      recoveryKdfIterations: RECOVERY_KDF_ITERATIONS,
+      recoveryVerifier,
+    };
+  } finally {
+    recoveryMasterKey.fill(0);
+    recoverySaltBytes.fill(0);
+  }
+}
+
 async function handleMessage(
   request: BgRequest,
   sender: chrome.runtime.MessageSender,
@@ -1070,8 +1105,10 @@ async function handleMessage(
       const protectedKey = await protectSymmetricKey(userKey, stretched);
       const rsa = await generateProtectedRsaKeyPair(userKey);
 
+      const username = request.username?.trim().toLowerCase() || undefined;
       await apiRegister(serverUrl, {
         email,
+        ...(username ? { username } : {}),
         name: request.name.trim() || email.split("@")[0] || "OpenVault User",
         masterPasswordHash,
         masterPasswordHint: request.masterPasswordHint?.trim() || undefined,
@@ -1090,6 +1127,7 @@ async function handleMessage(
       await setAccount({
         serverUrl,
         email,
+        username: token.username ?? username ?? null,
         name: request.name.trim() || null,
         kdfConfig,
         ...(kdfSaltB64 ? { kdfSaltB64 } : {}),
@@ -1106,13 +1144,151 @@ async function handleMessage(
         unlockedAtMs: Date.now(),
       });
 
+      let recoveryKey: string | null = null;
+      let recoveryKitConfigured = false;
+      try {
+        const generated = generateRecoveryKey();
+        try {
+          const kit = await wrapRecoveryKit(userKey, generated.formatted);
+          await apiSetRecoveryKit(serverUrl, token.access_token, {
+            masterPasswordHash,
+            ...kit,
+          });
+          recoveryKey = generated.formatted;
+          recoveryKitConfigured = true;
+        } finally {
+          generated.rawBytes.fill(0);
+        }
+      } catch {
+        // Account creation already succeeded. Never show a recovery key
+        // that the server did not accept; the UI tells the user to create
+        // one from Settings instead.
+        recoveryKey = null;
+        recoveryKitConfigured = false;
+      }
+
       await clearAllPinData();
       await syncEncryptedVaultFromServer(true);
       await scheduleAutoLock();
       await chrome.alarms.create(ALARMS.SYNC_POLL, { periodInMinutes: 0.5 });
       await refreshActiveTabBadge();
 
-      return { ok: true, data: { email, serverUrl } };
+      return { ok: true, data: { email, serverUrl, recoveryKey, recoveryKitConfigured } };
+    }
+
+    case "RECOVER_ACCOUNT": {
+      const serverUrl = normalizeServerUrl(request.serverUrl || DEFAULT_SERVER_URL);
+      const email = request.email.trim().toLowerCase();
+      const formattedKey = request.recoveryKey.trim().toUpperCase();
+      if (!email.includes("@") || !formattedKey.startsWith("OVRK-")) {
+        return { ok: false, error: "Email hoặc khóa khôi phục không đúng." };
+      }
+
+      const params = await apiRecoveryChallenge(serverUrl, email);
+      if (!params.recoverySalt) {
+        return { ok: false, error: "Email hoặc khóa khôi phục không đúng." };
+      }
+      const recoveryIterations = params.recoveryKdfIterations ?? RECOVERY_KDF_ITERATIONS;
+      const recoverySaltBytes = base64ToBytes(params.recoverySalt);
+      const recoveryMasterKey = await deriveMasterKey(
+        formattedKey,
+        "ov-recovery-kit",
+        { kdf: 0, kdfIterations: recoveryIterations },
+        recoverySaltBytes,
+      );
+      let userKey: SymmetricKey;
+      let recoveryVerifier: string;
+      try {
+        recoveryVerifier = await deriveMasterPasswordHash(
+          recoveryMasterKey,
+          formattedKey,
+          1,
+        );
+        const challenge = await apiRecoveryChallenge(serverUrl, email, recoveryVerifier);
+        if (!challenge.recoveryEncryptedKey) {
+          return { ok: false, error: "Email hoặc khóa khôi phục không đúng." };
+        }
+        const recoveryStretched = await stretchMasterKey(recoveryMasterKey);
+        userKey = await unprotectSymmetricKey(
+          challenge.recoveryEncryptedKey,
+          recoveryStretched,
+        );
+      } finally {
+        recoveryMasterKey.fill(0);
+        recoverySaltBytes.fill(0);
+      }
+
+      const kdfConfig = DEFAULT_ARGON2ID_CONFIG;
+      const kdfSalt = generateKdfSalt();
+      const kdfSaltB64 = bytesToBase64(kdfSalt);
+      const newMasterKey = await deriveMasterKey(
+        request.newMasterPassword,
+        email,
+        kdfConfig,
+        kdfSalt,
+      );
+      try {
+        const newMasterPasswordHash = await deriveMasterPasswordHash(
+          newMasterKey,
+          request.newMasterPassword,
+          1,
+        );
+        const newStretched = await stretchMasterKey(newMasterKey);
+        const newProtectedKey = await protectSymmetricKey(userKey, newStretched);
+        await apiRecoverAccount(serverUrl, {
+          email,
+          recoveryVerifier,
+          newMasterPasswordHash,
+          key: newProtectedKey,
+          kdf: kdfConfig.kdf,
+          kdfIterations: kdfConfig.kdfIterations,
+          kdfMemory: kdfConfig.kdfMemory,
+          kdfParallelism: kdfConfig.kdfParallelism,
+          kdfSalt: kdfSaltB64,
+        });
+
+        const deviceId = await getDeviceId();
+        const token = await apiLoginPassword(
+          serverUrl,
+          email,
+          newMasterPasswordHash,
+          deviceId,
+        );
+        const canonicalEmail = token.email?.trim().toLowerCase() || email;
+        await setAccount({
+          serverUrl,
+          email: canonicalEmail,
+          username: token.username ?? null,
+          name: null,
+          kdfConfig: {
+            kdf: token.Kdf,
+            kdfIterations: token.KdfIterations,
+            kdfMemory: token.KdfMemory,
+            kdfParallelism: token.KdfParallelism,
+          },
+          kdfSaltB64,
+          protectedKey: token.Key,
+          encryptedPrivateKey: token.PrivateKey,
+          lastRevisionMs: 0,
+          lastSyncAt: null,
+        });
+        await setRefreshToken(token.refresh_token);
+        await setSessionSecrets({
+          userKeyB64: bytesToBase64(userKey.raw),
+          accessToken: token.access_token,
+          accessTokenExpiresAtMs: Date.now() + token.expires_in * 1000,
+          unlockedAtMs: Date.now(),
+        });
+        await clearAllPinData();
+        await syncEncryptedVaultFromServer(true);
+        await scheduleAutoLock();
+        await chrome.alarms.create(ALARMS.SYNC_POLL, { periodInMinutes: 0.5 });
+        await refreshActiveTabBadge();
+        return { ok: true, data: { email: canonicalEmail, serverUrl } };
+      } finally {
+        newMasterKey.fill(0);
+        kdfSalt.fill(0);
+      }
     }
 
     case "LOGIN": {

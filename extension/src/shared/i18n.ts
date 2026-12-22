@@ -551,7 +551,7 @@ const VI: ExtStrings = {
   signOut: "Đăng Xuất",
   signOutTitle: "Đăng Xuất Khỏi OpenVault?",
   signOutDesc: "Bộ nhớ đệm mã hóa cục bộ trên trình duyệt này sẽ bị xóa sạch. Dữ liệu trên server vẫn an toàn.",
-  pinRestartNotice: "Trình duyệt vừa khởi động lại — nhập Master Password 1 lần, sau đó mã PIN sẽ tự kích hoạt lại.",
+  pinRestartNotice: "Trình duyệt vừa khởi động lại. Nhập mật khẩu chính một lần để dùng lại mã PIN.",
   settingsTitle: "Cài Đặt",
   settingsTabGeneral: "Giao diện",
   settingsTabAutofill: "Tự động điền",

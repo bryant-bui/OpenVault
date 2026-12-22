@@ -522,19 +522,13 @@ export function App() {
   if (!status.hasAccount) {
     return (
       <div className="flex-1 flex flex-col bg-[var(--bg)] overflow-hidden">
-        <div className="flex-1 flex flex-col max-w-[400px] w-full mx-auto min-h-0">
-          <AuthScreen
-            initialServerUrl={status.serverUrl}
-            language={lang}
-            onAuthenticated={loadStatus}
-            onToast={showToast}
-          />
-        </div>
-        {tourOpen ? (
-        <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />
-      ) : null}
-
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+        <AuthScreen
+          initialServerUrl={status.serverUrl}
+          language={lang}
+          onAuthenticated={loadStatus}
+          onToast={showToast}
+        />
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
     );
   }
