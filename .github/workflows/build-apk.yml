@@ -37,7 +37,14 @@ jobs:
         run: flutter test
       - name: Build release split APKs
         working-directory: apps/openvault_app
-        run: flutter build apk --release --split-per-abi
+        run: |
+          epoch="$(date +%s)"
+          suffix="$(TZ=Asia/Ho_Chi_Minh date -d "@$epoch" +%Y%m%d%H%M)"
+          build_number="$((epoch / 60 * 10))"
+          base_version="$(sed -n 's/^version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          version_name="$base_version.$suffix"
+          echo "versionName=$version_name buildNumber=$build_number"
+          flutter build apk --release --split-per-abi --build-name="$version_name" --build-number="$build_number" --dart-define=OPENVAULT_VERSION_NAME="$version_name" --dart-define=OPENVAULT_BUILD_NUMBER="$build_number"
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -132,7 +139,13 @@ jobs:
         working-directory: apps/openvault_app
         run: |
           flutter pub get
-          flutter build apk --release --split-per-abi
+          epoch="$(date +%s)"
+          suffix="$(TZ=Asia/Ho_Chi_Minh date -d "@$epoch" +%Y%m%d%H%M)"
+          build_number="$((epoch / 60 * 10))"
+          base_version="$(sed -n 's/^version:[[:space:]]*\([0-9][0-9.]*\).*/\1/p' pubspec.yaml | head -n 1)"
+          version_name="$base_version.$suffix"
+          echo "versionName=$version_name buildNumber=$build_number"
+          flutter build apk --release --split-per-abi --build-name="$version_name" --build-number="$build_number" --dart-define=OPENVAULT_VERSION_NAME="$version_name" --dart-define=OPENVAULT_BUILD_NUMBER="$build_number"
       - name: Download extension artifact
         uses: actions/download-artifact@v4
         with:

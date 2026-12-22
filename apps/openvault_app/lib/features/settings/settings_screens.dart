@@ -22,8 +22,14 @@ import '../../core/widgets/ov_animations.dart';
 import '../../core/widgets/ov_popup_dialog.dart';
 import '../../core/widgets/ov_icon.dart';
 
-const String kOpenVaultAppVersion = '1.0.0';
-const String kOpenVaultBuildNumber = '1';
+const String kOpenVaultAppVersion = String.fromEnvironment(
+  'OPENVAULT_VERSION_NAME',
+  defaultValue: '0.0.2',
+);
+const String kOpenVaultBuildNumber = String.fromEnvironment(
+  'OPENVAULT_BUILD_NUMBER',
+  defaultValue: 'dev',
+);
 
 /// Legacy per-row hues, kept only as call-site data: the row
 /// widgets render every decorative chip neutral grey/white
