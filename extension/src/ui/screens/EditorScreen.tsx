@@ -577,8 +577,8 @@ export function EditorScreen({
     : null;
 
   return (
-    <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0 bg-[var(--bg)]">
-      <header className="h-[46px] shrink-0 px-4 border-b border-[var(--border)] bg-[var(--surface)] flex items-center justify-between">
+    <form onSubmit={handleSubmit} className="ov-editor flex-1 flex flex-col min-h-0">
+      <header className="ov-editor-topbar shrink-0 flex items-center justify-between">
         <button
           type="button"
           onClick={onCancel}
@@ -602,10 +602,10 @@ export function EditorScreen({
         </button>
       </header>
 
-      <div className="flex-1 overflow-y-auto ov-scroll p-4">
-        <div className="flex flex-col gap-3.5 pb-6">
+      <div className="ov-editor-scroll flex-1 overflow-y-auto ov-scroll">
+        <div className="ov-editor-body flex flex-col gap-3.5 pb-6">
           {!isEditing ? (
-            <div className="flex flex-col gap-1.5">
+            <div className="ov-editor-types flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-[12px] font-bold text-[var(--text-secondary)]">
                   {s.itemTypeSelectLabel}

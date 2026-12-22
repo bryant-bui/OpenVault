@@ -525,18 +525,18 @@ function ensureOverlay(): ShadowOverlay {
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      box-shadow: 0 2px 6px rgba(5, 114, 236, 0.35);
+      box-shadow: none;
       transition: transform 110ms ease, box-shadow 110ms ease;
     }
     .ov-inline-trigger:hover {
       transform: scale(1.08);
-      box-shadow: 0 3px 10px rgba(5, 114, 236, 0.48);
+      box-shadow: none;
     }
     .ov-inline-trigger .ov-tip {
       position: absolute;
       bottom: calc(100% + 7px);
       right: -8px;
-      background: #0a101d;
+      background: #191B24;
       color: #ffffff;
       font-size: 11px;
       font-weight: 600;
@@ -555,7 +555,7 @@ function ensureOverlay(): ShadowOverlay {
       top: 100%;
       right: 14px;
       border: 5px solid transparent;
-      border-top-color: #0a101d;
+      border-top-color: #191B24;
     }
     .ov-inline-trigger:hover .ov-tip {
       opacity: 1;
@@ -568,10 +568,10 @@ function ensureOverlay(): ShadowOverlay {
       min-width: 274px;
       max-width: 350px;
       background: #ffffff;
-      color: #0a1a33;
+      color: #191B24;
       border: 0;
-      border-radius: 10px;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
+      border-radius: 16px;
+      box-shadow: 0 16px 40px rgba(25,27,36,0.18);
       overflow: hidden;
       animation: ovPop 130ms cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -581,7 +581,7 @@ function ensureOverlay(): ShadowOverlay {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: #64748b;
+      color: #45484F;
     }
     .ov-list { max-height: 248px; overflow-y: auto; padding: 5px; }
     .ov-item {
@@ -598,10 +598,10 @@ function ensureOverlay(): ShadowOverlay {
       cursor: pointer;
       transition: background 110ms ease;
     }
-    .ov-item:hover { background: #0572EC; color: #ffffff; }
-    .ov-item:hover .ov-sub { color: rgba(255, 255, 255, 0.85); }
-    .ov-item:hover .ov-badge { background: rgba(255, 255, 255, 0.22); color: #ffffff; }
-    .ov-item:hover .ov-code { color: #ffffff; }
+    .ov-item:hover { background: #EDF1FE; color: #191B24; }
+    .ov-item:hover .ov-sub { color: #45484F; }
+    .ov-item:hover .ov-badge { background: #ffffff; color: #2454E8; }
+    .ov-item:hover .ov-code { color: #003BC3; }
 
     .ov-avatar {
       width: 30px;
@@ -623,13 +623,13 @@ function ensureOverlay(): ShadowOverlay {
 
     .ov-meta { min-width: 0; flex: 1; }
     .ov-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ov-sub { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+    .ov-sub { font-size: 11.5px; color: #45484F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
     .ov-code {
-      font-family: "JetBrains Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+      font-family: "Red Hat Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
       font-size: 12.5px;
       font-weight: 700;
       letter-spacing: 0.04em;
-      color: #0572EC;
+      color: #2454E8;
       margin-top: 2px;
       white-space: nowrap;
       overflow: hidden;
@@ -640,8 +640,8 @@ function ensureOverlay(): ShadowOverlay {
       font-weight: 700;
       padding: 2px 6px;
       border-radius: 6px;
-      background: #ebf4ff;
-      color: #0572EC;
+      background: #EDF1FE;
+      color: #2454E8;
       flex-shrink: 0;
     }
     .ov-suggest-row {
@@ -654,8 +654,8 @@ function ensureOverlay(): ShadowOverlay {
       height: 28px;
       border: 0;
       border-radius: 7px;
-      background: #f1f5f9;
-      color: #334155;
+      background: #E2E1EE;
+      color: #191B24;
       cursor: pointer;
       font-size: 13px;
       display: flex;
@@ -664,9 +664,9 @@ function ensureOverlay(): ShadowOverlay {
       flex-shrink: 0;
       margin-right: 4px;
     }
-    .ov-refresh-btn:hover { background: #e2e8f0; }
-    .ov-divider { height: 1px; background: #e2e8f0; margin: 4px 8px; }
-    .ov-empty { padding: 12px 14px; font-size: 12px; color: #5b687c; text-align: center; line-height: 1.45; }
+    .ov-refresh-btn:hover { background: #E2E1EE; }
+    .ov-divider { height: 1px; background: #E2E1EE; margin: 4px 8px; }
+    .ov-empty { padding: 12px 14px; font-size: 12px; color: #45484F; text-align: center; line-height: 1.45; }
 
     /* Open-popup panel (H-EX-1): when the vault is locked the page NEVER
        asks for a Master Password/PIN — it only offers a button that opens
@@ -686,7 +686,7 @@ function ensureOverlay(): ShadowOverlay {
       width: 26px;
       height: 26px;
       border-radius: 8px;
-      background: #0b66d6;
+      background: #003BC3;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -695,34 +695,34 @@ function ensureOverlay(): ShadowOverlay {
     .ov-open-popup-title {
       font-size: 13.5px;
       font-weight: 700;
-      color: #0a1a33;
+      color: #191B24;
     }
     .ov-open-popup-email {
       font-size: 11.5px;
-      color: #5b687c;
+      color: #45484F;
     }
     .ov-open-popup-btn {
       width: 100%;
       border: 0;
       border-radius: 9px;
-      background: #0b66d6;
+      background: #003BC3;
       color: #fff;
       font-size: 13px;
       font-weight: 700;
       padding: 9px 10px;
       cursor: pointer;
     }
-    .ov-open-popup-btn:hover:not(:disabled) { background: #045DC2; }
+    .ov-open-popup-btn:hover:not(:disabled) { background: #003BC3; }
     .ov-open-popup-btn:disabled { opacity: 0.55; cursor: not-allowed; }
     .ov-open-popup-note {
       font-size: 11.5px;
-      color: #5b687c;
+      color: #45484F;
       line-height: 1.45;
       text-align: center;
     }
     .ov-open-popup-err {
       font-size: 12px;
-      color: #dc2626;
+      color: #BA1A1A;
       line-height: 1.4;
     }
 
@@ -734,10 +734,10 @@ function ensureOverlay(): ShadowOverlay {
       width: 330px;
       pointer-events: auto;
       background: #ffffff;
-      color: #0a1a33;
+      color: #191B24;
       border: 0;
-      border-radius: 12px;
-      padding: 14px 16px;
+      border-radius: 20px;
+      padding: 16px;
       box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       animation: ovPop 170ms cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -746,22 +746,22 @@ function ensureOverlay(): ShadowOverlay {
       width: 9px;
       height: 9px;
       border-radius: 999px;
-      background: #0572EC;
-      box-shadow: 0 0 0 3px rgba(5, 114, 236, 0.2);
+      background: #2454E8;
+      box-shadow: 0 0 0 3px #EDF1FE;
     }
-    .ov-banner-sub { font-size: 12px; color: #5b687c; margin-bottom: 12px; word-break: break-all; }
+    .ov-banner-sub { font-size: 12px; color: #45484F; margin-bottom: 12px; word-break: break-all; }
     .ov-actions { display: flex; gap: 8px; justify-content: flex-end; }
-    .ov-btn { border: 0; border-radius: 8px; padding: 7px 13px; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .ov-btn-primary { background: #0572EC; color: #ffffff; }
-    .ov-btn-primary:hover { background: #045DC2; }
-    .ov-btn-ghost { background: #f1f5f9; color: #334155; }
+    .ov-btn { border: 0; border-radius: 999px; padding: 8px 14px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .ov-btn-primary { background: #003BC3; color: #ffffff; }
+    .ov-btn-primary:hover { background: #2454E8; }
+    .ov-btn-ghost { background: #E2E1EE; color: #191B24; }
 
     .ov-toast {
       position: fixed;
       bottom: 20px;
       right: 20px;
       pointer-events: auto;
-      background: #0a1a33;
+      background: #191B24;
       color: #ffffff;
       padding: 9px 14px;
       border-radius: 10px;
@@ -780,10 +780,10 @@ function ensureOverlay(): ShadowOverlay {
       max-width: calc(100vw - 24px);
       pointer-events: auto;
       background: #ffffff;
-      color: #0a1a33;
+      color: #191B24;
       border: 0;
-      border-radius: 14px;
-      padding: 13px 14px 12px;
+      border-radius: 20px;
+      padding: 16px;
       box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       animation: ovPop 160ms cubic-bezier(0.16, 1, 0.3, 1);
       display: flex;
@@ -812,7 +812,7 @@ function ensureOverlay(): ShadowOverlay {
       align-items: center;
       justify-content: center;
       flex-shrink: 0;
-      box-shadow: 0 2px 6px rgba(5, 114, 236, 0.3);
+      box-shadow: none;
     }
     .ov-pk-title {
       font-size: 13.5px;
@@ -834,7 +834,7 @@ function ensureOverlay(): ShadowOverlay {
       border: 0;
       border-radius: 7px;
       background: transparent;
-      color: #64748b;
+      color: #45484F;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -842,7 +842,7 @@ function ensureOverlay(): ShadowOverlay {
       font-size: 15px;
       line-height: 1;
     }
-    .ov-pk-icon-btn:hover { background: #f1f5f9; color: #0a1a33; }
+    .ov-pk-icon-btn:hover { background: #E2E1EE; color: #191B24; }
     .ov-pk-list {
       display: flex;
       flex-direction: column;
@@ -856,14 +856,14 @@ function ensureOverlay(): ShadowOverlay {
       gap: 10px;
       padding: 10px 11px;
       border-radius: 11px;
-      background: #F4F5F7;
+      background: #EEF0F3;
       border: 0;
     }
     .ov-pk-site-icon {
       width: 34px;
       height: 34px;
       border-radius: 9px;
-      background: #111827;
+      background: #E8E9EA;
       color: #ffffff;
       font-size: 14px;
       font-weight: 700;
@@ -879,14 +879,14 @@ function ensureOverlay(): ShadowOverlay {
     .ov-pk-rp {
       font-size: 13px;
       font-weight: 700;
-      color: #0f172a;
+      color: #191B24;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .ov-pk-user {
       font-size: 11.5px;
-      color: #64748b;
+      color: #45484F;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -896,7 +896,7 @@ function ensureOverlay(): ShadowOverlay {
       border: 0;
       border-radius: 8px;
       padding: 7px 12px;
-      background: #7253ED;
+      background: #003BC3;
       color: #ffffff;
       font-size: 12px;
       font-weight: 600;
@@ -907,13 +907,13 @@ function ensureOverlay(): ShadowOverlay {
       flex-shrink: 0;
       transition: background 110ms ease, transform 80ms ease;
     }
-    .ov-pk-btn:hover:not(:disabled) { background: #5E3EE0; }
+    .ov-pk-btn:hover:not(:disabled) { background: #2454E8; }
     .ov-pk-btn:active:not(:disabled) { transform: scale(0.98); }
     .ov-pk-btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .ov-pk-warn {
       font-size: 11.5px;
-      color: #b45309;
-      background: #fffbeb;
+      color: #AD5F05;
+      background: #FEF3E2;
       border: 0;
       border-radius: 8px;
       padding: 7px 10px;
@@ -925,20 +925,20 @@ function ensureOverlay(): ShadowOverlay {
       padding: 0 10px;
       border-radius: 8px;
       border: 0;
-      background: #f8fafc;
-      color: #0f172a;
+      background: #E2E1EE;
+      color: #191B24;
       font-size: 12px;
       font-weight: 500;
       outline: none;
     }
     .ov-pk-target-select:focus {
-      border-color: #7253ED;
+      border-color: #003BC3;
       background: #ffffff;
     }
     .ov-pk-err {
       font-size: 11.5px;
-      color: #e11d48;
-      background: #fff1f2;
+      color: #BA1A1A;
+      background: #FFDAD6;
       border: 0;
       border-radius: 8px;
       padding: 7px 10px;
@@ -953,7 +953,7 @@ function ensureOverlay(): ShadowOverlay {
     }
     .ov-pk-domain {
       font-size: 11px;
-      color: #64748b;
+      color: #45484F;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -961,7 +961,7 @@ function ensureOverlay(): ShadowOverlay {
     .ov-pk-fallback-link {
       border: 0;
       background: transparent;
-      color: #64748b;
+      color: #45484F;
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -969,52 +969,52 @@ function ensureOverlay(): ShadowOverlay {
       border-radius: 6px;
       flex-shrink: 0;
     }
-    .ov-pk-fallback-link:hover { background: #f1f5f9; color: #0a1a33; }
+    .ov-pk-fallback-link:hover { background: #E2E1EE; color: #191B24; }
 
     @media (prefers-color-scheme: dark) {
       .ov-pk-card {
-        background: #161b24;
-        color: #f1f5f9;
-        border-color: #263144;
+        background: #1E202B;
+        color: #E2E1EE;
+        border-color: #282933;
         box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       }
-      .ov-pk-icon-btn { color: #94a3b8; }
-      .ov-pk-icon-btn:hover { background: #222a3a; color: #f1f5f9; }
+      .ov-pk-icon-btn { color: #C4C5D8; }
+      .ov-pk-icon-btn:hover { background: #282933; color: #E2E1EE; }
       .ov-pk-row {
         background: #1E202B;
         border-color: #3a3066;
       }
-      .ov-pk-site-icon { background: #2b3447; }
-      .ov-pk-rp { color: #f8fafc; }
-      .ov-pk-user, .ov-pk-domain, .ov-pk-fallback-link { color: #94a3b8; }
-      .ov-pk-fallback-link:hover { background: #222a3a; color: #f8fafc; }
-      .ov-pk-warn { background: #2b2111; border-color: #78350f; color: #fcd34d; }
-      .ov-pk-err { background: #2c141c; border-color: #881337; color: #fda4af; }
+      .ov-pk-site-icon { background: #3B4049; }
+      .ov-pk-rp { color: #E2E1EE; }
+      .ov-pk-user, .ov-pk-domain, .ov-pk-fallback-link { color: #C4C5D8; }
+      .ov-pk-fallback-link:hover { background: #282933; color: #E2E1EE; }
+      .ov-pk-warn { background: #362510; border-color: transparent; color: #FBBF24; }
+      .ov-pk-err { background: #93000A; border-color: transparent; color: #FFB4AB; }
       .ov-dropdown {
-        background: #161b24;
-        color: #f1f5f9;
-        border-color: #263144;
+        background: #1E202B;
+        color: #E2E1EE;
+        border-color: #282933;
         box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       }
-      .ov-header, .ov-sub, .ov-empty { color: #94a3b8; }
-      .ov-code { color: #60a5fa; }
-      .ov-badge { background: #172a4a; color: #60a5fa; }
-      .ov-divider { background: #263144; }
-      .ov-refresh-btn { background: #222a3a; color: #e2e8f0; }
-      .ov-refresh-btn:hover { background: #2d384c; }
+      .ov-header, .ov-sub, .ov-empty { color: #C4C5D8; }
+      .ov-code { color: #B7C4FF; }
+      .ov-badge { background: #282933; color: #B7C4FF; }
+      .ov-divider { background: #282933; }
+      .ov-refresh-btn { background: #282933; color: #E2E1EE; }
+      .ov-refresh-btn:hover { background: #33343E; }
       .ov-banner {
-        background: #161b24;
-        color: #f1f5f9;
-        border-color: #254880;
+        background: #1E202B;
+        color: #E2E1EE;
+        border-color: transparent;
         box-shadow: 0 12px 32px rgba(0,0,0,0.18);
       }
-      .ov-banner-sub { color: #94a3b8; }
-      .ov-btn-ghost { background: #222a3a; color: #e2e8f0; }
-      .ov-open-popup-title { color: #f1f5f9; }
-      .ov-open-popup-email, .ov-open-popup-note { color: #94a3b8; }
-      .ov-open-popup-err { color: #fb7185; }
-      .ov-pk-target-select { border-color: #334155; background: #1e2534; color: #f1f5f9; }
-      .ov-pk-target-select:focus { border-color: #8b5cf6; background: #161b24; }
+      .ov-banner-sub { color: #C4C5D8; }
+      .ov-btn-ghost { background: #282933; color: #E2E1EE; }
+      .ov-open-popup-title { color: #E2E1EE; }
+      .ov-open-popup-email, .ov-open-popup-note { color: #C4C5D8; }
+      .ov-open-popup-err { color: #FFB4AB; }
+      .ov-pk-target-select { border-color: #191B24; background: #191B24; color: #E2E1EE; }
+      .ov-pk-target-select:focus { border-color: #B7C4FF; background: #1E202B; }
     }
 
     @keyframes ovCaretBlink {
@@ -1552,7 +1552,7 @@ function showDropdownForContext(
       if (cond.prep.unlocked && cond.prep.matches.length > 0) {
         const pkHeader = document.createElement("div");
         pkHeader.className = "ov-header";
-        pkHeader.textContent = "Khóa truy cập (Passkey)";
+        pkHeader.textContent = "Passkey";
         list.appendChild(pkHeader);
 
         for (const match of cond.prep.matches) {
@@ -1612,7 +1612,7 @@ function showDropdownForContext(
     if (ctx.fieldKind === "totp" && ctx.totpMatches.length > 0) {
       const header = document.createElement("div");
       header.className = "ov-header";
-      header.textContent = "Mã xác thực 2FA (TOTP)";
+      header.textContent = "Mã 2FA";
       list.appendChild(header);
 
       for (const totpItem of ctx.totpMatches) {
@@ -1797,7 +1797,7 @@ function showSaveBanner(pending: PendingSaveCredential): void {
   const text = document.createElement("span");
   text.textContent = pending.existingCipherId
     ? `Cập nhật mật khẩu cho "${pending.existingCipherName || pending.title}"?`
-    : "Lưu mật khẩu vào OpenVault?";
+    : "Lưu mật khẩu này?";
   title.appendChild(dot);
   title.appendChild(text);
 
@@ -1811,7 +1811,7 @@ function showSaveBanner(pending: PendingSaveCredential): void {
   const dismissBtn = document.createElement("button");
   dismissBtn.type = "button";
   dismissBtn.className = "ov-btn ov-btn-ghost";
-  dismissBtn.textContent = "Bỏ qua";
+  dismissBtn.textContent = "Lúc khác";
   dismissBtn.addEventListener("click", async () => {
     banner.remove();
     await chrome.runtime.sendMessage({ type: "DISMISS_PENDING_SAVE" }).catch(() => undefined);
@@ -1820,10 +1820,10 @@ function showSaveBanner(pending: PendingSaveCredential): void {
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.className = "ov-btn ov-btn-primary";
-  saveBtn.textContent = pending.existingCipherId ? "Cập nhật" : "Lưu vào Vault";
+  saveBtn.textContent = pending.existingCipherId ? "Cập nhật" : "Lưu vào kho";
   saveBtn.addEventListener("click", async () => {
     saveBtn.disabled = true;
-    saveBtn.textContent = "Đang mã hóa...";
+    saveBtn.textContent = "Đang lưu...";
     try {
       const res = (await chrome.runtime.sendMessage({
         type: "SAVE_PENDING_CREDENTIAL",
@@ -1833,7 +1833,7 @@ function showSaveBanner(pending: PendingSaveCredential): void {
         res?.ok
           ? pending.existingCipherId
             ? "Đã cập nhật mật khẩu trong OpenVault"
-            : "Đã mã hóa và lưu vào OpenVault"
+            : "Đã lưu vào OpenVault"
           : "Không thể lưu tài khoản",
       );
     } catch {

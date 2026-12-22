@@ -31,6 +31,7 @@ import {
   Settings,
   Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
@@ -584,13 +585,14 @@ export function App() {
       ? s.weakOrReused
       : filterCategories.find((c) => c.id === filterKind)?.label ?? s.allItems;
 
+  const suggestedIds = new Set(matchingLogins.map((m) => m.id));
   const favoriteItems =
     !query && filterKind === "all" && selectedFolderId === null
-      ? filteredCiphers.filter((c) => c.favorite)
+      ? filteredCiphers.filter((c) => c.favorite && !suggestedIds.has(c.id ?? ""))
       : [];
   const otherItems =
     !query && filterKind === "all" && selectedFolderId === null
-      ? filteredCiphers.filter((c) => !c.favorite)
+      ? filteredCiphers.filter((c) => !c.favorite && !suggestedIds.has(c.id ?? ""))
       : filteredCiphers;
 
   const selectItem = (cipher: CipherPayload) => {
@@ -653,10 +655,7 @@ export function App() {
         {item.login?.totp ? (
           <span
             className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md shrink-0"
-            style={{
-              background: isSelected ? "rgba(255,255,255,0.22)" : "var(--accent-soft)",
-              color: isSelected ? "#ffffff" : "var(--accent)",
-            }}
+            style={{ background: "var(--surface)", color: "var(--accent)" }}
           >
             2FA
           </span>
@@ -670,48 +669,68 @@ export function App() {
     rightMode === "watchtower" ||
     rightMode === "vault-plus" ||
     rightMode === "settings";
-  const showLeftPane = !narrowWidth || (!mobileShowDetail && !isOverlayPanel);
+  const fullWidthPanel = rightMode === "editor" || rightMode === "watchtower";
+  const showLeftPane =
+    !fullWidthPanel && (!narrowWidth || (!mobileShowDetail && !isOverlayPanel));
   const showRightPane = !narrowWidth || mobileShowDetail || isOverlayPanel;
   const accountLabel = status.email?.split("@")[0] || "Account";
   const accountAvatarUrl = normalizeAvatarDataUrl(status.settings.accountAvatarBase64);
+  const activeCiphers = ciphers.filter((c) => !c.deletedDate);
+  const categoryCount = (id: FilterKind): number => {
+    switch (id) {
+      case "all": return activeCiphers.length;
+      case "favorites": return activeCiphers.filter((c) => c.favorite).length;
+      case "login": return activeCiphers.filter((c) => c.type === CipherType.Login).length;
+      case "totp": return activeCiphers.filter((c) => c.login?.totp).length;
+      case "passkey": return activeCiphers.filter((c) => (c.login?.fido2Credentials?.length ?? 0) > 0).length;
+      case "weak": return weakOrReusedIds.size;
+      case "card": return activeCiphers.filter((c) => c.type === CipherType.Card).length;
+      case "identity": return activeCiphers.filter((c) => c.type === CipherType.Identity).length;
+      case "trash": return ciphers.filter((c) => c.deletedDate).length;
+      case "software": return activeCiphers.filter((c) => c.type === CipherType.SecureNote && c.secureNote?.type === SecureNoteType.Software).length;
+      case "passport": return activeCiphers.filter((c) => c.type === CipherType.SecureNote && c.secureNote?.type === SecureNoteType.Passport).length;
+      case "idcard": return activeCiphers.filter((c) => c.type === CipherType.SecureNote && c.secureNote?.type === SecureNoteType.IdCard).length;
+      case "note": return activeCiphers.filter((c) => c.type === CipherType.SecureNote && ![SecureNoteType.Software, SecureNoteType.Passport, SecureNoteType.IdCard].includes(c.secureNote?.type ?? SecureNoteType.Generic)).length;
+    }
+  };
+  const quickChips: { id: FilterKind; label: string }[] = [
+    { id: "all", label: s.allItems },
+    { id: "favorites", label: "★" },
+    { id: "totp", label: "2FA" },
+  ];
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface)] relative">
+    <div className="ov-vault-shell flex-1 flex flex-col min-h-0 relative">
       {/* Clean Top Bar */}
-      <header className="h-[50px] shrink-0 border-b border-[var(--border)] bg-[var(--surface)] flex items-center">
+      <header className="ov-vault-topbar shrink-0 flex items-center">
         <div
-          className={`${
-            narrowWidth ? "px-2.5" : "w-[260px] shrink-0 px-3 border-r border-[var(--border)]"
-          } h-full flex items-center`}
+className="ov-vault-toolbar h-full flex items-center"
         >
           <button
             type="button"
             popoverTarget={accountPopoverId}
-            className="h-9 px-2 rounded-[9px] border-0 bg-transparent hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] inline-flex items-center gap-2 cursor-pointer transition-colors max-w-full"
+            className="ov-account-btn"
             title={s.settingsAndImport}
           >
             {accountAvatarUrl ? (
               <img
                 src={accountAvatarUrl}
                 alt="Account"
-                className="w-6 h-6 rounded-[7px] object-cover shrink-0"
+                className="ov-account-avatar"
               />
             ) : (
-              <OpenVaultLogo variant="crest" size={24} className="shrink-0" />
+              <OpenVaultLogo variant="crest" size={30} className="shrink-0" />
             )}
-            {!narrowWidth ? (
-              <span className="text-[13.5px] font-semibold truncate">{accountLabel}</span>
-            ) : null}
-            <ChevronDown size={15} className="text-[var(--text-muted)] shrink-0" />
+            <span className="sr-only">{accountLabel}</span>
           </button>
 
           <div
             id={accountPopoverId}
             ref={accountPopoverRef}
             popover="auto"
-            className="ov-popover"
+            className="ov-popover ov-account-menu"
           >
-            <div className="px-2.5 py-1.5 border-b border-[var(--border)] mb-1">
+            <div className="ov-account-menu-head">
               <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                 {status.email}
               </div>
@@ -728,7 +747,7 @@ export function App() {
                 void loadVault(true);
               }}
             >
-              <RefreshCw size={15} className={syncing ? "animate-spin text-[var(--accent)]" : ""} />
+              <span className="ov-menu-icon"><RefreshCw size={15} className={syncing ? "animate-spin text-[var(--accent)]" : ""} /></span>
               <span>{s.syncNow}</span>
             </button>
             <button
@@ -739,7 +758,7 @@ export function App() {
                 setGeneratorDrawerOpen(true);
               }}
             >
-              <Dices size={15} />
+              <span className="ov-menu-icon"><Dices size={15} /></span>
               <span>{s.passwordGenerator}</span>
             </button>
             <button
@@ -750,8 +769,8 @@ export function App() {
                 setRightMode("watchtower");
               }}
             >
-              <ShieldCheck size={15} />
-              <span>{s.watchtowerAlerts(weakOrReusedIds.size)}</span>
+              <span className="ov-menu-icon"><ShieldCheck size={15} /></span>
+              <span className="flex-1">{s.watchtower}</span>{weakOrReusedIds.size > 0 ? <span className="ov-menu-badge">{s.isVi ? `${weakOrReusedIds.size} cảnh báo` : `${weakOrReusedIds.size} alerts`}</span> : null}
             </button>
             <button
               type="button"
@@ -761,7 +780,7 @@ export function App() {
                 setRightMode("vault-plus");
               }}
             >
-              <VaultPlusLogo size={15} />
+              <span className="ov-menu-icon"><VaultPlusLogo size={15} /></span>
               <span>{s.vaultPlus}</span>
             </button>
             <button
@@ -772,27 +791,35 @@ export function App() {
                 setRightMode("settings");
               }}
             >
-              <Settings size={15} />
+              <span className="ov-menu-icon"><Settings size={15} /></span>
               <span>{s.settingsAndImport}</span>
             </button>
 
             <hr className="my-1 border-0 border-t border-[var(--border)]" />
             <button
               type="button"
-              className="ov-popover-item"
+              className="ov-popover-item" data-danger="true"
               onClick={() => {
                 accountPopoverRef.current?.hidePopover?.();
                 void handleLock();
               }}
             >
-              <Lock size={15} />
+              <span className="ov-menu-icon"><Lock size={15} /></span>
               <span>{s.lockVault}</span>
             </button>
           </div>
+          <span className="ov-toolbar-divider" aria-hidden="true" />
+          <nav className="ov-toolbar-nav" aria-label="OpenVault">
+            <button type="button" data-active={rightMode === "detail" || rightMode === "editor"} onClick={() => { setRightMode("detail"); setMobileShowDetail(false); }} title={s.allItems} aria-label={s.allItems}><Folder size={19} /></button>
+            <button type="button" data-active={rightMode === "watchtower"} onClick={() => setRightMode("watchtower")} title={s.watchtowerTitle} aria-label={s.watchtowerTitle}><ShieldCheck size={19} />{weakOrReusedIds.size > 0 ? <span className="ov-nav-dot" /> : null}</button>
+            <button type="button" data-active={rightMode === "vault-plus"} onClick={() => setRightMode("vault-plus")} title={s.vaultPlus} aria-label={s.vaultPlus}><VaultPlusLogo size={20} /></button>
+            <button type="button" data-active={generatorDrawerOpen} onClick={() => setGeneratorDrawerOpen(true)} title={s.passwordGenerator} aria-label={s.passwordGenerator}><KeyRound size={19} /></button>
+            <button type="button" data-active={rightMode === "settings"} onClick={() => setRightMode("settings")} title={s.settingsTitle} aria-label={s.settingsTitle}><Settings size={19} /></button>
+          </nav>
         </div>
 
         {/* Right Top Bar */}
-        <div className="flex-1 min-w-0 px-3 flex items-center gap-2">
+        <div className="ov-vault-searchbar flex-1 min-w-0 flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <Search
               size={15}
@@ -822,33 +849,7 @@ export function App() {
             ) : null}
           </div>
 
-          <button
-            type="button"
-            data-active={rightMode === "watchtower"}
-            onClick={() => setRightMode((m) => (m === "watchtower" ? "detail" : "watchtower"))}
-            className="ov-icon-btn w-8 h-8 relative shrink-0"
-            title={s.watchtowerTitle}
-            aria-label={s.watchtower}
-          >
-            <ShieldCheck size={18} />
-            {weakOrReusedIds.size > 0 ? (
-              <span
-                className="w-2 h-2 rounded-full absolute top-1.5 right-1.5"
-                style={{ background: "var(--danger)" }}
-              />
-            ) : null}
-          </button>
 
-          <button
-            type="button"
-            data-active={rightMode === "vault-plus"}
-            onClick={() => setRightMode((m) => (m === "vault-plus" ? "detail" : "vault-plus"))}
-            className="ov-icon-btn w-8 h-8 relative shrink-0"
-            title={s.vaultPlus}
-            aria-label={s.vaultPlus}
-          >
-            <VaultPlusLogo size={18} />
-          </button>
 
           <button
             type="button"
@@ -867,16 +868,6 @@ export function App() {
             <PanelRight size={17} />
           </button>
 
-          <button
-            type="button"
-            data-active={generatorDrawerOpen}
-            onClick={() => setGeneratorDrawerOpen((v) => !v)}
-            className="ov-icon-btn w-8 h-8 shrink-0"
-            title={s.passwordGenerator}
-            aria-label={s.passwordGenerator}
-          >
-            <Dices size={17} />
-          </button>
 
           <button
             type="button"
@@ -884,7 +875,7 @@ export function App() {
               setEditingCipher(null);
               setRightMode("editor");
             }}
-            className="ov-btn-primary h-[34px] px-3.5 inline-flex items-center gap-1.5 shrink-0"
+            className="ov-btn-primary ov-add-btn h-[36px] px-3.5 inline-flex items-center gap-1.5 shrink-0"
           >
             <Plus size={16} strokeWidth={2.4} />
             <span>{s.newItem}</span>
@@ -900,40 +891,48 @@ export function App() {
         </div>
       ) : null}
 
-      <div className="flex-1 flex min-h-0 relative overflow-hidden">
-        <nav className="ov-rail" aria-label="OpenVault">
-          <button type="button" data-active={rightMode==="detail"||rightMode==="editor"} onClick={()=>setRightMode("detail")} title={s.allItems}><Folder size={20}/></button>
-          <button type="button" data-active={rightMode==="watchtower"} onClick={()=>setRightMode("watchtower")} title="Watchtower"><ShieldCheck size={20}/></button>
-          <button type="button" data-active={rightMode==="vault-plus"} onClick={()=>setRightMode("vault-plus")} title="Vault+"><VaultPlusLogo size={22}/></button>
-          <button type="button" data-active={generatorDrawerOpen} onClick={()=>setGeneratorDrawerOpen(true)} title={s.passwordGenerator}><KeyRound size={20}/></button>
-          <span className="flex-1"/>
-          <button type="button" data-active={rightMode==="settings"} onClick={()=>setRightMode("settings")} title={s.settingsTitle}><Settings size={20}/></button>
-        </nav>
+      <div className="ov-vault-workspace flex-1 flex min-h-0 relative overflow-hidden">
         {showLeftPane ? (
           <div
-            className={`${
-              narrowWidth ? "flex-1" : "w-[260px] shrink-0 border-r border-[var(--border)]"
-            } flex flex-col min-h-0 bg-[var(--surface)]`}
+className="ov-vault-listpane flex flex-col min-h-0"
           >
-            <div className="h-[42px] shrink-0 px-2.5 border-b border-[var(--border)] flex items-center justify-between gap-1">
+            <div className="ov-filter-row shrink-0 flex items-center gap-1.5">
+              {quickChips.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  data-active={filterKind === chip.id && selectedFolderId === null}
+                  className="ov-filter-chip"
+                  onClick={() => {
+                    setFilterKind(chip.id);
+                    setSelectedFolderId(null);
+                    setRightMode("detail");
+                  }}
+                >
+                  {chip.label}
+                </button>
+              ))}
+              {selectedFolderId || !quickChips.some((c) => c.id === filterKind) ? (
+                <span className="ov-filter-chip ov-filter-chip-current">{currentFilterLabel}</span>
+              ) : null}
+              <span className="flex-1" />
               <button
                 type="button"
                 popoverTarget={filterPopoverId}
-                className="flex-1 min-w-0 h-8 px-2.5 rounded-[8px] border-0 bg-transparent hover:bg-[var(--surface-subtle)] text-[var(--text-primary)] flex items-center justify-between gap-1.5 cursor-pointer transition-colors"
+                className="ov-filter-tune"
+                title={s.isVi ? "Lọc theo loại / thư mục" : "Filter by type / folder"}
+                aria-label={s.isVi ? "Lọc theo loại / thư mục" : "Filter by type / folder"}
               >
-                <span className="inline-flex items-center gap-2 min-w-0">
-                  <LayoutGrid size={15} className="text-[var(--text-secondary)] shrink-0" />
-                  <span className="text-[13.5px] font-semibold truncate">{currentFilterLabel}</span>
-                </span>
-                <ChevronsUpDown size={15} className="text-[var(--text-muted)] shrink-0" />
+                <SlidersHorizontal size={16} />
               </button>
 
               <div
                 id={filterPopoverId}
                 ref={filterPopoverRef}
                 popover="auto"
-                className="ov-popover"
+                className="ov-popover ov-filter-menu"
               >
+                <div className="ov-menu-label">{s.isVi ? "Loại mục" : "Item type"}</div>
                 {filterCategories.map((cat) => {
                   const Icon = cat.icon;
                   const active = filterKind === cat.id && selectedFolderId === null;
@@ -950,8 +949,9 @@ export function App() {
                         filterPopoverRef.current?.hidePopover?.();
                       }}
                     >
-                      <Icon size={15} />
-                      <span className="truncate">{cat.label}</span>
+                      <span className="ov-menu-icon"><Icon size={15} /></span>
+                      <span className="truncate flex-1">{cat.label}</span>
+                      <span className="ov-menu-count">{categoryCount(cat.id)}</span>
                     </button>
                   );
                 })}
@@ -959,7 +959,7 @@ export function App() {
                 {folders.length > 0 ? (
                   <>
                     <hr className="my-1 border-0 border-t border-[var(--border)]" />
-                    <div className="px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <div className="ov-menu-label">
                       {s.folders}
                     </div>
                     {folders.map((folder) => {
@@ -977,8 +977,9 @@ export function App() {
                             filterPopoverRef.current?.hidePopover?.();
                           }}
                         >
-                          <Folder size={15} />
-                          <span className="truncate">{folder.name}</span>
+                          <span className="ov-menu-icon"><Folder size={15} /></span>
+                          <span className="truncate flex-1">{folder.name}</span>
+                          <span className="ov-menu-count">{activeCiphers.filter((c) => c.folderId === folder.id).length}</span>
                         </button>
                       );
                     })}
@@ -987,7 +988,7 @@ export function App() {
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto ov-scroll p-2">
+            <div className="ov-vault-list flex-1 overflow-y-auto ov-scroll">
               <div className="flex flex-col gap-1.5">
               {status.pendingSave ? (
                 <div className="p-2.5 rounded-[10px] border-0 bg-[var(--accent-soft)]">
@@ -1104,7 +1105,7 @@ export function App() {
 
         {/* Right Live Detail / Tool Pane */}
         {showRightPane ? (
-          <main className="flex-1 flex flex-col min-w-0 min-h-0 bg-[var(--surface)]">
+          <main className="ov-vault-main flex-1 flex flex-col min-w-0 min-h-0">
             {rightMode === "editor" ? (
               <EditorScreen
                 initialCipher={editingCipher}
@@ -1135,6 +1136,15 @@ export function App() {
                   setSelectedFolderId(null);
                   setRightMode("detail");
                   setMobileShowDetail(false);
+                }}
+                onOpenItem={(cipher) => {
+                  setSelectedCipherId(cipher.id ?? null);
+                  setRightMode("detail");
+                  setMobileShowDetail(true);
+                }}
+                onEditItem={(cipher) => {
+                  setEditingCipher(cipher);
+                  setRightMode("editor");
                 }}
                 onClose={() => setRightMode("detail")}
               />

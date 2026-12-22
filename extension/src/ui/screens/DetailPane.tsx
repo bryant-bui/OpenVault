@@ -145,9 +145,9 @@ export function DetailPane({
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg)]">
+    <div className="ov-detail flex-1 flex flex-col min-h-0">
       {/* Detail Context Top Bar */}
-      <div className="h-[44px] shrink-0 px-4 border-b border-[var(--border)] bg-[var(--surface)] flex items-center justify-between gap-2">
+      <div className="ov-detail-topbar shrink-0 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {showBackButton ? (
             <button
@@ -302,10 +302,10 @@ export function DetailPane({
       </div>
 
       {/* Scrollable Detail Body (scroll wrapper has NO flex-col so flex children never shrink/clip!) */}
-      <div className="flex-1 overflow-y-auto ov-scroll px-5 py-4">
-        <div className="flex flex-col gap-4 pb-6">
+      <div className="ov-detail-scroll flex-1 overflow-y-auto ov-scroll">
+        <div className="ov-detail-body flex flex-col gap-3 pb-6">
           {/* Header Hero */}
-          <div className="flex items-center gap-4">
+          <div className="ov-detail-hero flex items-center gap-4">
             <div className="relative shrink-0">
               <BrandAvatar
                 name={cipher.name}
@@ -334,8 +334,12 @@ export function DetailPane({
                   const kind = resolveVaultItemKind(cipher);
                   const meta = VAULT_ITEM_KIND_META[kind];
                   return (
-                    <span className="inline-block px-2 py-0.5 rounded-full text-[11.5px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)]">
+                    <span className="ov-detail-hero-sub">
                       {s.isVi ? meta.labelVi : meta.labelEn}
+                      {" · "}
+                      {folder?.name ?? s.personalVault}
+                      {hasPasskeys ? " · Passkey" : ""}
+                      {totpSecret ? " · 2FA" : ""}
                     </span>
                   );
                 })()}

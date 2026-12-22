@@ -4,8 +4,8 @@ import {
   estimatePasswordStrength,
   type CipherPayload,
 } from "@openvault/crypto-core";
-import { Fingerprint, Lock, ShieldCheck, X } from "../components/twotone.js";
-import { useEffect, useMemo, useState } from "react";
+import { Edit3, Fingerprint, Lock, ShieldCheck, X } from "../components/twotone.js";
+import { useMemo, useState } from "react";
 import { getStrings, type AppLanguage } from "../../shared/i18n.js";
 
 interface WatchtowerPanelProps {
@@ -13,6 +13,8 @@ interface WatchtowerPanelProps {
   language?: AppLanguage;
   onFilterWeak: () => void;
   onFilter2FA: () => void;
+  onOpenItem?: (cipher: CipherPayload) => void;
+  onEditItem?: (cipher: CipherPayload) => void;
   onClose: () => void;
 }
 
@@ -25,6 +27,8 @@ export function WatchtowerPanel({
   language = "en",
   onFilterWeak,
   onFilter2FA,
+  onOpenItem,
+  onEditItem,
   onClose,
 }: WatchtowerPanelProps) {
   const s = getStrings(language);
@@ -56,7 +60,7 @@ export function WatchtowerPanel({
     if (total === 0) {
       return {
         score: 1000,
-        label: s.isVi ? "SẴN SÀNG" : "READY",
+        label: s.isVi ? "Sẵn sàng" : "Ready",
         total: 0,
         weakCount: 0,
         reusedCount: 0,
@@ -72,12 +76,12 @@ export function WatchtowerPanel({
 
     const label = s.isVi
       ? score >= 850
-        ? "TUYỆT VỜI"
+        ? "Rất tốt"
         : score >= 700
-          ? "TỐT"
+          ? "Tốt"
           : score >= 500
-            ? "TRUNG BÌNH"
-            : "CẦN CẢI THIỆN"
+            ? "Trung bình"
+            : "Cần cải thiện"
       : score >= 850
         ? "FANTASTIC"
         : score >= 700
@@ -89,158 +93,146 @@ export function WatchtowerPanel({
     return { score, label, total, weakCount, reusedCount, totpCount, passkeyCount };
   }, [ciphers, s.isVi]);
 
-  // Smooth animated count-up & arc sweep (0 -> target score over 800ms)
-  const [animProgress, setAnimProgress] = useState(0);
-  useEffect(() => {
-    let rafId = 0;
-    const start = performance.now();
-    const duration = 820;
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      // Cubic ease-out
-      const eased = 1 - Math.pow(1 - t, 3);
-      setAnimProgress(eased);
-      if (t < 1) {
-        rafId = window.requestAnimationFrame(tick);
-      }
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [stats.score]);
-
-  const displayedScore = Math.round(stats.score * animProgress);
-  const progress = Math.max(0.02, Math.min(1, (stats.score / 1000) * animProgress));
-  const arcRadius = 46;
-  const arcLength = Math.PI * arcRadius;
-  const dashOffset = arcLength * (1 - progress);
+  const displayedScore = stats.score;
+  const progress = Math.max(0.02, Math.min(1, stats.score / 1000));
   const gaugeColor =
-    stats.score >= 800
-      ? "#16A34A"
-      : stats.score >= 600
-        ? "#D97706"
-        : "#E11D48";
+    stats.score >= 800 ? "var(--success)" : stats.score >= 600 ? "var(--warning)" : "var(--danger)";
+
+  const [actionFilter, setActionFilter] = useState<"all" | "weak" | "totp" | "passkey">("all");
+  const actionItems = useMemo(() => {
+    const logins = ciphers.filter((c) => !c.deletedDate && c.type === CipherType.Login);
+    const counts = new Map<string, number>();
+    for (const c of logins) {
+      const pw = c.login?.password ?? "";
+      if (pw) counts.set(pw, (counts.get(pw) ?? 0) + 1);
+    }
+    type Row = { cipher: CipherPayload; kind: "weak" | "totp" | "passkey"; label: string; hint: string };
+    const rows: Row[] = [];
+    for (const c of logins) {
+      const pw = c.login?.password ?? "";
+      const reused = pw ? (counts.get(pw) ?? 0) : 0;
+      if (pw && estimatePasswordStrength(pw).score <= 1) {
+        rows.push({ cipher: c, kind: "weak", label: s.isVi ? "Mật khẩu yếu" : "Weak password", hint: c.login?.username ?? "" });
+      } else if (reused > 1) {
+        rows.push({ cipher: c, kind: "weak", label: s.isVi ? `Trùng ×${reused}` : `Reused ×${reused}`, hint: c.login?.username ?? "" });
+      }
+      if (!c.login?.totp) {
+        rows.push({ cipher: c, kind: "totp", label: s.isVi ? "Chưa bật 2FA" : "No 2FA yet", hint: c.login?.username ?? "" });
+      }
+      if (!(c.login?.fido2Credentials && c.login.fido2Credentials.length > 0)) {
+        rows.push({ cipher: c, kind: "passkey", label: s.isVi ? "Chưa có Passkey" : "No passkey yet", hint: c.login?.username ?? "" });
+      }
+    }
+    return rows;
+  }, [ciphers, s.isVi]);
+  const visibleActions = actionItems.filter((r) => actionFilter === "all" || r.kind === actionFilter);
+  const riskCount = stats.weakCount + stats.reusedCount;
+  const safeCount = Math.max(0, stats.total - riskCount);
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg)]">
-      <div className="px-4 py-2.5 border-b border-[var(--border)] bg-[var(--surface)] flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={16} className="text-[var(--accent)]" />
-          <h2 className="text-[14px] font-bold m-0">{s.watchtowerTitle}</h2>
+    <div className="ov-watchtower flex-1 flex flex-col min-h-0">
+      <div className="ov-watch-head shrink-0 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="ov-menu-icon"><ShieldCheck size={16} /></span>
+          <h2 className="text-[15px] font-bold m-0">{s.watchtowerTitle}</h2>
+          <span className="ov-watch-count">{stats.total} {s.isVi ? "mục đăng nhập" : "logins"}</span>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="ov-icon-btn w-7 h-7"
-          aria-label={s.close}
-        >
+        <button type="button" onClick={onClose} className="ov-icon-btn w-8 h-8" aria-label={s.close}>
           <X size={15} />
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto ov-scroll p-4">
-        <div className="flex flex-col gap-3.5 pb-4">
-        <div className="ov-card p-4 flex items-center justify-between gap-4">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 text-[14.5px] font-bold text-[var(--text-primary)]">
-              <ShieldCheck size={16} className="text-[var(--success)]" />
-              <span>{s.vaultHealthScore}</span>
-            </div>
-            <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed mt-1 mb-0">
-              {s.watchtowerLocalNote(stats.total)}
-            </p>
-          </div>
-
-          <div className="relative w-[124px] h-[78px] flex flex-col items-center justify-end shrink-0">
-            <svg width="116" height="66" viewBox="0 0 116 66" className="overflow-visible">
-              <defs>
-                <linearGradient id="ovWatchtowerGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#10B981" />
-                  <stop offset="55%" stopColor="#2DD4BF" />
-                  <stop offset="100%" stopColor={gaugeColor === "#16A34A" ? "#2563EB" : gaugeColor} />
-                </linearGradient>
-              </defs>
-              <path
-                d="M 12 58 A 46 46 0 0 1 104 58"
-                fill="none"
-                stroke="var(--border)"
-                strokeWidth="10"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 12 58 A 46 46 0 0 1 104 58"
-                fill="none"
-                stroke={stats.score >= 800 ? "url(#ovWatchtowerGrad)" : gaugeColor}
-                strokeWidth="10"
-                strokeLinecap="round"
-                strokeDasharray={arcLength}
-                strokeDashoffset={dashOffset}
+      <div className="ov-watch-body flex-1 min-h-0">
+        <section className="ov-watch-score ov-card">
+          <div className="ov-watch-score-label">{s.vaultHealthScore}</div>
+          <div className="ov-watch-ring">
+            <svg width="132" height="132" viewBox="0 0 132 132" aria-hidden="true">
+              <circle cx="66" cy="66" r="54" fill="none" stroke="var(--surface-subtle)" strokeWidth="11" />
+              <circle
+                cx="66" cy="66" r="54" fill="none"
+                stroke={gaugeColor} strokeWidth="11" strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 54}
+                strokeDashoffset={2 * Math.PI * 54 * (1 - progress)}
+                transform="rotate(-90 66 66)"
               />
             </svg>
-            <div className="absolute bottom-0 text-center">
-              <div className="text-[24px] font-extrabold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
-                {displayedScore}
-              </div>
-              <div className="text-[9px] font-bold tracking-wider uppercase text-[var(--text-muted)] mt-0.5">
-                {stats.label}
-              </div>
+            <div className="ov-watch-ring-center">
+              <div className="ov-watch-score-num">{displayedScore}</div>
+              <div className="ov-watch-score-max">/ 1000</div>
+              <div className="ov-watch-score-tag">{stats.label}</div>
             </div>
           </div>
-        </div>
+          <div className="ov-watch-stats">
+            <div><strong>{safeCount}</strong><span>{s.isVi ? "An toàn" : "Safe"}</span></div>
+            <div><strong>{riskCount}</strong><span>{s.isVi ? "Rủi ro" : "At risk"}</span></div>
+            <div><strong>{stats.totpCount + stats.passkeyCount}</strong><span>2FA · Passkey</span></div>
+          </div>
+          <p className="ov-watch-note">{s.watchtowerLocalNote(stats.total)}</p>
+          <div className="ov-watch-quick">
+            <button type="button" onClick={onFilterWeak} className="ov-btn-ghost px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5">
+              <Lock size={13} />{s.weakAndReusedCard} ({riskCount})
+            </button>
+            <button type="button" onClick={onFilter2FA} className="ov-btn-ghost px-3 py-1.5 text-[12px] inline-flex items-center gap-1.5">
+              <Fingerprint size={13} />{s.twoFaAndPasskeyCard} ({stats.totpCount + stats.passkeyCount})
+            </button>
+          </div>
+        </section>
 
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={onFilterWeak}
-            className="ov-card p-4 text-left cursor-pointer hover:border-[var(--border-strong)] transition-colors flex flex-col gap-2"
-          >
-            <div className="flex items-start justify-between">
-              <span className="text-[28px] font-extrabold leading-none text-[var(--text-primary)]">
-                {stats.weakCount + stats.reusedCount}
-              </span>
-              <span
-                className="w-9 h-9 rounded-[10px] flex items-center justify-center"
-                style={{ background: "var(--danger-soft)", color: "var(--danger)" }}
+        <section className="ov-watch-actions ov-card">
+          <div className="ov-watch-actions-head">
+            <span>{s.isVi ? "Cần xử lý" : "Needs attention"}</span>
+            <span className="ov-menu-count">{visibleActions.length}</span>
+          </div>
+          <div className="ov-filter-row">
+            {([
+              ["all", s.allItems],
+              ["weak", s.isVi ? "Yếu / trùng" : "Weak / reused"],
+              ["totp", "2FA"],
+              ["passkey", "Passkey"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                data-active={actionFilter === id}
+                className="ov-filter-chip"
+                onClick={() => setActionFilter(id)}
               >
-                <Lock size={17} />
-              </span>
-            </div>
-            <div>
-              <div className="text-[13px] font-bold text-[var(--text-primary)]">
-                {s.weakAndReusedCard}
-              </div>
-              <p className="text-[11.5px] text-[var(--text-secondary)] m-0 mt-0.5 leading-snug">
-                {s.weakReusedSummary(stats.weakCount, stats.reusedCount)}
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="ov-watch-list ov-scroll">
+            {visibleActions.length === 0 ? (
+              <p className="ov-watch-empty">
+                {s.isVi ? "Không còn mục nào cần xử lý ở mục này." : "Nothing left to fix here."}
               </p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={onFilter2FA}
-            className="ov-card p-4 text-left cursor-pointer hover:border-[var(--border-strong)] transition-colors flex flex-col gap-2"
-          >
-            <div className="flex items-start justify-between">
-              <span className="text-[28px] font-extrabold leading-none text-[var(--text-primary)]">
-                {stats.totpCount + stats.passkeyCount}
-              </span>
-              <span
-                className="w-9 h-9 rounded-[10px] flex items-center justify-center"
-                style={{ background: "var(--passkey-soft)", color: "var(--passkey)" }}
-              >
-                <Fingerprint size={18} />
-              </span>
-            </div>
-            <div>
-              <div className="text-[13px] font-bold text-[var(--text-primary)]">
-                {s.twoFaAndPasskeyCard}
-              </div>
-              <p className="text-[11.5px] text-[var(--text-secondary)] m-0 mt-0.5 leading-snug">
-                {s.twoFaPasskeySummary(stats.totpCount, stats.passkeyCount)}
-              </p>
-            </div>
-          </button>
-        </div>
-        </div>
+            ) : (
+              visibleActions.map((row, i) => (
+                <div key={`${row.cipher.id ?? row.cipher.name}-${row.kind}-${i}`} className="ov-watch-row">
+                  <button
+                    type="button"
+                    className="ov-watch-row-main"
+                    onClick={() => onOpenItem?.(row.cipher)}
+                  >
+                    <span className="ov-watch-row-name">{row.cipher.name}</span>
+                    <span className="ov-watch-row-sub">
+                      <span className={`ov-watch-tag is-${row.kind}`}>{row.label}</span>
+                      {row.hint ? <span className="truncate">{row.hint}</span> : null}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ov-btn-ghost px-2.5 py-1 text-[11.5px] inline-flex items-center gap-1 shrink-0"
+                    onClick={() => onEditItem?.(row.cipher)}
+                  >
+                    <Edit3 size={12} />
+                    {s.isVi ? "Sửa ngay" : "Fix now"}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );
