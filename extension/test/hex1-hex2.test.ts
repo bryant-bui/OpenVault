@@ -62,3 +62,27 @@ describe("H-EX-2 — background never trusts request.url", () => {
     }
   });
 });
+
+describe("Ponytail #3 & #11 — passive poll auto-lock and clipboard expectedText", () => {
+  const worker = read("src/background/service-worker.ts");
+  const app = read("src/ui/App.tsx");
+  const auth = read("src/ui/screens/AuthScreen.tsx");
+  const safePanel = read("src/ui/screens/safe/VaultPlusPanel.tsx");
+
+  it("#3: passive GET_VAULT skips scheduleAutoLock, LOCK/AUTO_LOCK broadcast OV_VAULT_LOCKED, App clears plaintext", () => {
+    expect(worker).toContain("getUnlockedKey(!request.passive)");
+    expect(worker).toContain('OV_VAULT_LOCKED');
+    expect(app).toContain("passive: silent");
+    expect(app).toContain('msg?.type === "OV_VAULT_LOCKED"');
+  });
+
+  it("#11: UI and context-menu secret copies record expectedText for timed clipboard clear", () => {
+    expect(worker).toContain("request.expectedText");
+    expect(worker).toContain("[SESSION_KEYS.CLIPBOARD_EXPECTED]: pw");
+    expect(app).toContain("expectedText: text");
+    expect(auth).toContain("expectedText: vaultPlusRecoveredKey");
+    expect(auth).toContain("expectedText: createdRecoveryKey");
+    expect(safePanel).toContain("expectedText: recoverySheetKey");
+    expect(safePanel).toContain("expectedText: notesDraft");
+  });
+});

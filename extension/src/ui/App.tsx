@@ -247,14 +247,28 @@ export function App() {
     async (forceSync = false, silent = false) => {
       if (!silent) setSyncing(true);
       try {
-        const vault = await sendBg<DecryptedVault>({ type: "GET_VAULT", forceSync });
+        const vault = await sendBg<DecryptedVault>({
+          type: "GET_VAULT",
+          forceSync,
+          passive: silent,
+        });
         setCiphers(vault.ciphers);
         setFolders(vault.folders);
         setStatus((prev) => ({ ...prev, lastSyncAt: vault.lastSyncAt }));
         return true;
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "";
+        if (/khóa|locked/i.test(msg)) {
+          setCiphers([]);
+          setFolders([]);
+          setSelectedCipherId(null);
+          setRightMode("detail");
+          setGeneratorDrawerOpen(false);
+          setStatus((prev) => ({ ...prev, unlocked: false }));
+          return false;
+        }
         if (!silent) {
-          showToast(err instanceof Error ? err.message : "Could not sync vault", "error");
+          showToast(msg || "Could not sync vault", "error");
         }
         return false;
       } finally {
@@ -296,6 +310,13 @@ export function App() {
     const onMessage = (msg: { type?: string }) => {
       if (msg?.type === "OV_VAULT_UPDATED") {
         void loadVault(false, true);
+      } else if (msg?.type === "OV_VAULT_LOCKED") {
+        setCiphers([]);
+        setFolders([]);
+        setSelectedCipherId(null);
+        setRightMode("detail");
+        setGeneratorDrawerOpen(false);
+        void loadStatus();
       }
     };
     chrome.runtime.onMessage.addListener(onMessage);
@@ -430,7 +451,7 @@ export function App() {
       try {
         await navigator.clipboard.writeText(text);
         showToast(label, "success");
-        void sendBg({ type: "SCHEDULE_CLIPBOARD_CLEAR" }).catch(() => undefined);
+        void sendBg({ type: "SCHEDULE_CLIPBOARD_CLEAR", expectedText: text }).catch(() => undefined);
         void sendBg({ type: "TOUCH_ACTIVITY" }).catch(() => undefined);
       } catch {
         showToast(s.isVi ? "Không thể ghi vào bộ nhớ tạm" : "Clipboard access denied", "error");

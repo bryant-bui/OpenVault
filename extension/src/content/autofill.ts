@@ -2492,7 +2492,7 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
             userName: req.userName,
             userDisplayName: req.userDisplayName,
             discoverable: req.discoverable,
-            crossOrigin: req.crossOrigin,
+            crossOrigin: window.top !== window.self,
             targetCipherId: selectedTargetId === "__new__" ? null : selectedTargetId,
           })
           .catch(() => null)) as BgResponse<SerializedCreateResponseData> | null;
@@ -2675,7 +2675,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
               challengeB64Url: req.challengeB64Url,
               cipherId: match.cipherId,
               credentialId: match.credentialId,
-              crossOrigin: req.crossOrigin,
+              crossOrigin: window.top !== window.self,
             })
             .catch(() => null)) as BgResponse<SerializedGetResponseData> | null;
 

@@ -179,10 +179,25 @@ export function scoreUriMatch(
   }
 
   if (matchMode === 2) {
-    // Starts-with: page URL must start with the stored URL string.
-    const storedNorm = (storedUri ?? "").trim();
-    const pageNorm = pageUrl.trim();
-    if (!storedNorm || !pageNorm.startsWith(storedNorm)) return none;
+    // Starts-with: hostname and port must match exactly, and the stored
+    // path/query/hash must be a prefix of the page path/query/hash.
+    const toUrl = (u: string): URL | null => {
+      try {
+        const trimmed = u.trim();
+        if (!trimmed) return null;
+        return new URL(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ? trimmed : `https://${trimmed}`);
+      } catch {
+        return null;
+      }
+    };
+    const pageParsed = toUrl(pageUrl);
+    const storedParsed = toUrl(storedUri ?? "");
+    if (!pageParsed || !storedParsed) return none;
+    if (pageParsed.hostname.toLowerCase() !== storedParsed.hostname.toLowerCase()) return none;
+    if (pageParsed.port !== storedParsed.port) return none;
+    const storedSuffix = `${storedParsed.pathname}${storedParsed.search}${storedParsed.hash}`;
+    const pageSuffix = `${pageParsed.pathname}${pageParsed.search}${pageParsed.hash}`;
+    if (!pageSuffix.startsWith(storedSuffix)) return none;
     return { score: 100, schemeWarning };
   }
 
@@ -282,10 +297,6 @@ export function findMatchingLoginCipher(
   allowSubdomain = true,
 ): CipherPayload | null {
   const activeLogins = ciphers.filter((c) => !c.deletedDate && c.type === 1 && c.login && c.id);
-  if (preferredCipherId) {
-    const preferred = activeLogins.find((c) => c.id === preferredCipherId);
-    if (preferred) return preferred;
-  }
 
   const domainMatches = findMatchingLogins(activeLogins, pageUrl, allowSubdomain);
   if (domainMatches.length === 0) return null;
@@ -295,6 +306,21 @@ export function findMatchingLoginCipher(
     .filter((c): c is CipherPayload => Boolean(c));
 
   const cleanUser = username.trim().toLowerCase();
+  const inputLocal = cleanUser ? getEmailLocalPart(cleanUser) : "";
+
+  if (preferredCipherId) {
+    const preferred = domainCiphers.find((c) => c.id === preferredCipherId);
+    if (preferred) {
+      const prefIds = getCandidateIdentifiers(preferred);
+      const userCompatible =
+        !cleanUser ||
+        !preferred.login?.username?.trim() ||
+        prefIds.includes(cleanUser) ||
+        (Boolean(inputLocal) && prefIds.some((id) => getEmailLocalPart(id) === inputLocal));
+      if (userCompatible) return preferred;
+    }
+  }
+
   if (!cleanUser) {
     return domainCiphers.length === 1 ? domainCiphers[0]! : null;
   }
@@ -304,7 +330,6 @@ export function findMatchingLoginCipher(
   if (exact) return exact;
 
   // Tier 2: Email local-part match ("octocat" <-> "octocat@example.com")
-  const inputLocal = getEmailLocalPart(cleanUser);
   if (inputLocal) {
     const localMatch = domainCiphers.find((c) =>
       getCandidateIdentifiers(c).some((id) => getEmailLocalPart(id) === inputLocal),

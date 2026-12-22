@@ -2374,7 +2374,10 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 className="ov-btn-ghost flex-1 py-2 inline-flex items-center justify-center gap-1.5 text-[12.5px]"
                 onClick={() => {
                   void navigator.clipboard.writeText(recoverySheetKey);
-                  void sendBg({ type: "SCHEDULE_CLIPBOARD_CLEAR" }).catch(() => undefined);
+                  void sendBg({
+                    type: "SCHEDULE_CLIPBOARD_CLEAR",
+                    expectedText: recoverySheetKey,
+                  }).catch(() => undefined);
                   onToast(s.isVi ? "Đã sao chép Recovery Key." : "Copied Recovery Key.", "success");
                 }}
               >
@@ -3699,6 +3702,10 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   type="button"
                   onClick={() => {
                     void navigator.clipboard.writeText(notesDraft);
+                    void sendBg({
+                      type: "SCHEDULE_CLIPBOARD_CLEAR",
+                      expectedText: notesDraft,
+                    }).catch(() => undefined);
                     onToast(s.isVi ? "Đã sao chép ghi chú." : "Notes copied.", "success");
                   }}
                   className="ov-btn-ghost px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1"

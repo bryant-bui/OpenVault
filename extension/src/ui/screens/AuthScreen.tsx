@@ -439,6 +439,10 @@ export function AuthScreen({
     if (!vaultPlusRecoveredKey) return;
     try {
       await navigator.clipboard.writeText(vaultPlusRecoveredKey);
+      void sendBg({
+        type: "SCHEDULE_CLIPBOARD_CLEAR",
+        expectedText: vaultPlusRecoveredKey,
+      }).catch(() => undefined);
       onToast(isVi ? "Đã sao chép khóa khôi phục Vault+." : "Vault+ recovery key copied.", "success");
     } catch {
       onToast(isVi ? "Không sao chép được. Hãy chép lại thủ công." : "Copy failed. Write it down manually.", "error");
@@ -449,6 +453,10 @@ export function AuthScreen({
     if (!createdRecoveryKey) return;
     try {
       await navigator.clipboard.writeText(createdRecoveryKey);
+      void sendBg({
+        type: "SCHEDULE_CLIPBOARD_CLEAR",
+        expectedText: createdRecoveryKey,
+      }).catch(() => undefined);
       onToast(isVi ? "Đã sao chép khóa khôi phục." : "Recovery key copied.", "success");
     } catch {
       onToast(isVi ? "Không sao chép được. Hãy chép lại thủ công." : "Copy failed. Write it down manually.", "error");

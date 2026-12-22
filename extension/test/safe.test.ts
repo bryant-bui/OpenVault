@@ -568,4 +568,45 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
       expect(res.error).toBe("SESSION_EXPIRED");
     }
   });
+
+  it("Ponytail E4: SAFE_RECOVER calls unlockMainVaultIfLocked when main vault is locked and localizes failures", async () => {
+    const { ApiError } = await import("../src/shared/api.js");
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    let unlockCalledWith = "";
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async () => {
+        throw new Error("Vault đang khóa.");
+      },
+      unlockMainVaultIfLocked: async (masterPassword: string) => {
+        unlockCalledWith = masterPassword;
+        throw new ApiError(401, "Master password is incorrect.", "invalid_password");
+      },
+    };
+
+    const res = await handleSafeMessage(
+      {
+        type: "SAFE_RECOVER",
+        recoveryKey: "OVRK-AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-0000-1111",
+        newPin: "654321",
+        rotateRecoveryKey: false,
+        masterPassword: "WrongPassword!1",
+      },
+      deps,
+    );
+    expect(unlockCalledWith).toBe("WrongPassword!1");
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.toLowerCase()).toMatch(/master password|mật khẩu chính/);
+    }
+  });
 });

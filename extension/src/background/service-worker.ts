@@ -102,7 +102,7 @@ import {
   type SerializedGetResponseData,
 } from "../shared/passkey-bridge.js";
 import { getBrowserLanguage, resolveAppLanguage } from "../shared/i18n.js";
-import { resolveSenderPageUrl } from "../shared/sender-url.js";
+import { resolvePasskeyCrossOrigin, resolveSenderPageUrl } from "../shared/sender-url.js";
 import { resolveKdfSalt } from "../shared/kdf-salt.js";
 import type {
   AutofillContextResponse,
@@ -246,6 +246,10 @@ async function setAccount(account: StoredAccount | null): Promise<void> {
   await chrome.storage.local.set({ [LOCAL_KEYS.ACCOUNT]: account });
 }
 
+function notifyVaultLocked(): void {
+  chrome.runtime.sendMessage({ type: "OV_VAULT_LOCKED" }).catch(() => undefined);
+}
+
 async function getSessionSecrets(): Promise<SessionSecrets | null> {
   const res = await chrome.storage.session.get(SESSION_KEYS.SECRETS);
   const secrets = (res[SESSION_KEYS.SECRETS] as SessionSecrets | undefined) ?? null;
@@ -258,6 +262,7 @@ async function getSessionSecrets(): Promise<SessionSecrets | null> {
       chrome.storage.session.remove(SESSION_KEYS.PENDING_SAVE),
       chrome.storage.session.remove(SESSION_KEYS.BASIC_AUTH_ATTEMPTS),
     ]);
+    notifyVaultLocked();
     return null;
   }
   return secrets;
@@ -398,17 +403,69 @@ async function scheduleAutoLock(): Promise<void> {
   }
 }
 
-async function getUnlockedKey(): Promise<{ key: SymmetricKey; secrets: SessionSecrets; account: StoredAccount }> {
+async function getUnlockedKey(
+  touchActivity = true,
+): Promise<{ key: SymmetricKey; secrets: SessionSecrets; account: StoredAccount }> {
   const [account, secrets] = await Promise.all([getAccount(), getSessionSecrets()]);
   if (!account || !secrets) {
     throw new Error("Vault đang khóa. Vui lòng mở khóa trước.");
   }
-  await scheduleAutoLock();
+  if (touchActivity) {
+    await scheduleAutoLock();
+  }
   return {
     key: splitSymmetricKey(base64ToBytes(secrets.userKeyB64)),
     secrets,
     account,
   };
+}
+
+/**
+ * Allows Vault+ recovery (`SAFE_RECOVER` from AuthScreen while the main vault
+ * is locked) to authenticate the user with the master password they just
+ * entered, establishing a valid main-vault session before calling Safe APIs.
+ */
+async function unlockMainVaultIfLocked(masterPassword: string): Promise<void> {
+  const existing = await getSessionSecrets();
+  if (existing?.accessToken) return;
+  const account = await getAccount();
+  if (!account) {
+    throw new ApiError(401, "Chưa đăng nhập.", "invalid_password");
+  }
+  const masterKey = await deriveMasterKey(
+    masterPassword,
+    account.email,
+    account.kdfConfig,
+    resolveKdfSalt(undefined, account.kdfSaltB64),
+  );
+  try {
+    const stretched = await stretchMasterKey(masterKey);
+    let userKey: SymmetricKey;
+    try {
+      userKey = await unprotectSymmetricKey(account.protectedKey, stretched);
+    } catch {
+      throw new ApiError(401, "Mật khẩu chính không đúng.", "invalid_password");
+    }
+    const mpHash = await deriveMasterPasswordHash(masterKey, masterPassword, 1);
+    const token = await apiLoginPassword(
+      account.serverUrl,
+      account.email,
+      mpHash,
+      await getDeviceId(),
+    );
+    await setRefreshToken(token.refresh_token);
+    await setSessionSecrets({
+      userKeyB64: bytesToBase64(userKey.raw),
+      accessToken: token.access_token,
+      accessTokenExpiresAtMs: Date.now() + token.expires_in * 1000,
+      unlockedAtMs: Date.now(),
+    });
+    await resetUnlockFailures();
+    await scheduleAutoLock();
+    await refreshActiveTabBadge();
+  } finally {
+    masterKey.fill(0);
+  }
 }
 
 const SERVER_SESSION_EXPIRED_ERROR =
@@ -972,13 +1029,13 @@ function verifySenderPasskeyOrigin(
   sender: chrome.runtime.MessageSender,
 ): boolean {
   if (!isValidRpIdForOrigin(rpId, claimedOrigin)) return false;
-  if (sender.url) {
-    try {
-      const senderOrigin = new URL(sender.url).origin;
-      if (senderOrigin !== claimedOrigin) return false;
-    } catch {
-      return false;
-    }
+  // Fail closed: require Chrome-attested sender.url for all passkey operations.
+  if (!sender.url) return false;
+  try {
+    const senderOrigin = new URL(sender.url).origin;
+    if (senderOrigin !== claimedOrigin) return false;
+  } catch {
+    return false;
   }
   return true;
 }
@@ -1621,6 +1678,7 @@ async function handleMessage(
       await clearLockSessionData();
       await chrome.alarms.clear(ALARMS.AUTO_LOCK);
       await refreshActiveTabBadge();
+      notifyVaultLocked();
       return { ok: true, data: { locked: true } };
     }
 
@@ -1654,7 +1712,7 @@ async function handleMessage(
     }
 
     case "GET_VAULT": {
-      const { key, account } = await getUnlockedKey();
+      const { key, account } = await getUnlockedKey(!request.passive);
       let cache = await getVaultCache();
       if (request.forceSync || !cache) {
         try {
@@ -2391,6 +2449,10 @@ async function handleMessage(
       }
       if (typeof request.copyText === "string") {
         await writeClipboardViaOffscreen(request.copyText);
+      } else if (typeof request.expectedText === "string") {
+        await chrome.storage.session.set({
+          [SESSION_KEYS.CLIPBOARD_EXPECTED]: request.expectedText,
+        });
       }
       await scheduleClipboardClear();
       return { ok: true, data: { scheduled: true } };
@@ -2492,7 +2554,8 @@ async function handleMessage(
         decrypted.ciphers,
         pending.url,
         pending.username,
-        pending.existingCipherId ?? pending.preferredCipherId,
+        pending.existingCipherId ?? null,
+        (await getSettings()).allowSubdomainAutofill,
       );
 
       if (matchedCipher?.id && matchedCipher.login) {
@@ -2610,7 +2673,7 @@ async function handleMessage(
         type: "webauthn.create",
         challenge: request.challengeB64Url,
         origin: request.origin,
-        crossOrigin: Boolean(request.crossOrigin),
+        crossOrigin: resolvePasskeyCrossOrigin(request.origin, sender),
       });
 
       const created = await createPasskeyCredential({
@@ -2785,7 +2848,7 @@ async function handleMessage(
         type: "webauthn.get",
         challenge: request.challengeB64Url,
         origin: request.origin,
-        crossOrigin: Boolean(request.crossOrigin),
+        crossOrigin: resolvePasskeyCrossOrigin(request.origin, sender),
       });
 
       const signed = await signPasskeyAssertion(credential, utf8ToBytes(clientDataJson));
@@ -2848,6 +2911,7 @@ async function handleMessage(
       return handleSafeMessage(request as SafeBgRequest, {
         getAccount,
         withValidAccessToken,
+        unlockMainVaultIfLocked,
       });
     }
   }
@@ -2884,6 +2948,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
       await clearSafeSession();
       await clearLockSessionData();
       await refreshActiveTabBadge();
+      notifyVaultLocked();
     } else if (alarm.name === ALARMS.SAFE_AUTO_LOCK) {
       await clearSafeSession();
     } else if (alarm.name === ALARMS.CLEAR_CLIPBOARD) {
@@ -3075,6 +3140,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
           message: "Đã tạo và sao chép mật khẩu mạnh 20 ký tự",
         }, { frameId: 0 })
         .catch(() => undefined);
+      await chrome.storage.session.set({ [SESSION_KEYS.CLIPBOARD_EXPECTED]: pw });
       await scheduleClipboardClear();
     }
   })();

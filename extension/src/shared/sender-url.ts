@@ -34,5 +34,22 @@ export async function resolveSenderPageUrl(
   if (frameId === 0) {
     return sender.tab?.url ?? sender.url ?? null;
   }
-  return sender.url ?? sender.tab?.url ?? null;
+  return sender.url ?? null;
+}
+
+/**
+ * Computes WebAuthn `clientDataJSON.crossOrigin` from Chrome-attested sender
+ * metadata instead of trusting the page-supplied value.
+ */
+export function resolvePasskeyCrossOrigin(
+  claimedOrigin: string,
+  sender: chrome.runtime.MessageSender,
+): boolean {
+  if ((sender.frameId ?? 0) === 0) return false;
+  if (!sender.tab?.url) return true;
+  try {
+    return new URL(sender.tab.url).origin !== claimedOrigin;
+  } catch {
+    return true;
+  }
 }

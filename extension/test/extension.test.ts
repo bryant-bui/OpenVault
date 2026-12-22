@@ -457,4 +457,60 @@ describe("OpenVault Extension — Recovery Codes Flexible Pairs, Legacy Migratio
     );
     expect(pkSingleFallback.recommendedId).toBe("work-1");
   });
+
+  it("Ponytail E5 & E6: starts-with rejects prefix domains; findMatchingLoginCipher guards preferredCipherId & allowSubdomain", () => {
+    expect(
+      scoreUriMatch("https://bank.com.evil.com/login", "https://bank.com", { match: 2 }).score,
+    ).toBe(0);
+    expect(
+      scoreUriMatch("https://bank.com:8443/login", "https://bank.com", { match: 2 }).score,
+    ).toBe(0);
+    expect(
+      scoreUriMatch("https://bank.com/app/settings", "https://bank.com/app", { match: 2 }).score,
+    ).toBe(100);
+    expect(
+      scoreUriMatch("https://bank.com/login", "http://bank.com", { match: 2 }),
+    ).toEqual({ score: 100, schemeWarning: true });
+
+    const ciphers: CipherPayload[] = [
+      {
+        id: "alice-1",
+        type: CipherType.Login,
+        name: "Site Alice",
+        favorite: false,
+        login: {
+          username: "alice@example.com",
+          password: "pw-a",
+          uris: [{ uri: "https://example.com" }],
+        },
+      },
+      {
+        id: "bob-1",
+        type: CipherType.Login,
+        name: "Site Bob",
+        favorite: false,
+        login: {
+          username: "bob@example.com",
+          password: "pw-b",
+          uris: [{ uri: "https://example.com" }],
+        },
+      },
+    ];
+
+    // Mismatched username must NOT overwrite preferredCipherId (alice-1).
+    expect(
+      findMatchingLoginCipher(ciphers, "https://example.com/login", "bob@example.com", "alice-1")?.id,
+    ).toBe("bob-1");
+    expect(
+      findMatchingLoginCipher(ciphers, "https://example.com/login", "charlie@example.com", "alice-1"),
+    ).toBeNull();
+    // Different origin must NOT match preferredCipherId.
+    expect(
+      findMatchingLoginCipher(ciphers, "https://other.example/login", "alice@example.com", "alice-1"),
+    ).toBeNull();
+    // allowSubdomain=false must NOT match parent domain.
+    expect(
+      findMatchingLoginCipher(ciphers, "https://admin.example.com/login", "alice@example.com", null, false),
+    ).toBeNull();
+  });
 });

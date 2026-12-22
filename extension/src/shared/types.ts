@@ -305,7 +305,7 @@ export type BgRequest =
   | { type: "DISABLE_PIN" }
   | { type: "LOCK" }
   | { type: "LOGOUT"; allDevices?: boolean }
-  | { type: "GET_VAULT"; forceSync?: boolean }
+  | { type: "GET_VAULT"; forceSync?: boolean; passive?: boolean }
   | { type: "WATCHTOWER_SCAN"; prefixes: string[]; hosts: string[] }
   | { type: "SAVE_CIPHER"; cipher: CipherPayload }
   | { type: "DELETE_CIPHER"; id: string; permanent?: boolean }
@@ -359,7 +359,7 @@ export type BgRequest =
   | { type: "REVOKE_BASIC_AUTH_HOST"; host: string }
   | { type: "GENERATE_INLINE_PASSWORD" }
   | { type: "NOTIFY_LOGIN_FILLED"; cipherId: string }
-  | { type: "SCHEDULE_CLIPBOARD_CLEAR"; copyText?: string }
+  | { type: "SCHEDULE_CLIPBOARD_CLEAR"; copyText?: string; expectedText?: string }
   | { type: "AUTOFILL_IN_TAB"; tabId: number; cipherId?: string }
   | { type: "CAPTURE_LOGIN_SUBMIT"; payload: Omit<PendingSaveCredential, "detectedAt"> }
   | { type: "DISMISS_PENDING_SAVE" }

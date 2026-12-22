@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveSenderPageUrl } from "../src/shared/sender-url.js";
+import { resolvePasskeyCrossOrigin, resolveSenderPageUrl } from "../src/shared/sender-url.js";
 
 /**
  * H-EX-2 PoC (unit): the background must derive the page URL from
@@ -52,5 +52,40 @@ describe("H-EX-2 — resolveSenderPageUrl trusts only the sender", () => {
   it("returns null when no trustworthy URL exists — callers must refuse to match", async () => {
     const sender = { frameId: 0 } as unknown as chrome.runtime.MessageSender;
     await expect(resolveSenderPageUrl(sender, fakeNav() as never)).resolves.toBeNull();
+  });
+
+  it("Ponytail #10: subframe without getFrame or sender.url returns null (never top tab URL)", async () => {
+    const sender = {
+      tab: { id: 7, url: "https://top.example/" },
+      frameId: 3,
+    } as unknown as chrome.runtime.MessageSender;
+    const failingNav = { getFrame: vi.fn(async () => null) };
+    await expect(resolveSenderPageUrl(sender, failingNav as never)).resolves.toBeNull();
+  });
+
+  it("Ponytail #10: resolvePasskeyCrossOrigin computes crossOrigin from sender metadata", () => {
+    expect(
+      resolvePasskeyCrossOrigin("https://example.com", {
+        frameId: 0,
+        tab: { url: "https://example.com/" },
+      } as unknown as chrome.runtime.MessageSender),
+    ).toBe(false);
+    expect(
+      resolvePasskeyCrossOrigin("https://iframe.example", {
+        frameId: 2,
+        tab: { url: "https://top.example/" },
+      } as unknown as chrome.runtime.MessageSender),
+    ).toBe(true);
+    expect(
+      resolvePasskeyCrossOrigin("https://example.com", {
+        frameId: 2,
+        tab: { url: "https://example.com/page" },
+      } as unknown as chrome.runtime.MessageSender),
+    ).toBe(false);
+    expect(
+      resolvePasskeyCrossOrigin("https://iframe.example", {
+        frameId: 2,
+      } as unknown as chrome.runtime.MessageSender),
+    ).toBe(true);
   });
 });

@@ -94,6 +94,7 @@ export interface SafeHostDeps {
   withValidAccessToken: <T>(
     op: (serverUrl: string, accessToken: string) => Promise<T>,
   ) => Promise<T>;
+  unlockMainVaultIfLocked?: (masterPassword: string) => Promise<void>;
 }
 
 export async function getSafeSessionSecrets(): Promise<SafeSessionSecrets | null> {
@@ -725,9 +726,19 @@ export async function handleSafeMessage(
       validateSafePin(request.newPin);
       const language = await getSafeUiLanguage();
       const vi = language === "vi";
-      // H-CR-2: wrapped keys come fresh from the server, never from cache.
-      await fetchAndMergeConfig(deps, true).catch(() => undefined);
-      const cfg = await fetchServerSafeConfig(deps);
+      let cfg: SafeConfigDto | null;
+      try {
+        // When invoked from AuthScreen while the main vault is locked,
+        // authenticate the main vault using the supplied master password first.
+        if (deps.unlockMainVaultIfLocked) {
+          await deps.unlockMainVaultIfLocked(request.masterPassword);
+        }
+        // H-CR-2: wrapped keys come fresh from the server, never from cache.
+        await fetchAndMergeConfig(deps, true).catch(() => undefined);
+        cfg = await fetchServerSafeConfig(deps);
+      } catch (err) {
+        return { ok: false, error: localizedSafeError(err, language) };
+      }
       if (!cfg?.initialized || !cfg.recoveryEncryptedSafeKey || !cfg.recoverySalt) {
         return { ok: false, error: vi ? "Không tìm thấy thông tin khôi phục Vault+." : "Vault+ recovery information was not found." };
       }
