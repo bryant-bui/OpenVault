@@ -45,6 +45,8 @@ import {
   apiGetRevisionDate,
   apiHardDeleteCipher,
   apiImportVault,
+  apiDeleteR2Backup,
+  apiListDevices,
   apiListR2Backups,
   apiLoginPassword,
   apiLogout,
@@ -53,6 +55,7 @@ import {
   apiRecoveryChallenge,
   apiRefreshToken,
   apiRegister,
+  apiRevokeDevice,
   apiSetRecoveryKit,
   apiRestoreCipher,
   apiSoftDeleteCipher,
@@ -2031,6 +2034,43 @@ async function handleMessage(
       await getUnlockedKey();
       const result = await withValidAccessToken((url, token) => apiListR2Backups(url, token));
       return { ok: true, data: result.backups };
+    }
+
+    case "DELETE_R2_BACKUP": {
+      await getUnlockedKey();
+      const result = await withValidAccessToken((url, token) =>
+        apiDeleteR2Backup(url, token, request.key),
+      );
+      return { ok: true, data: result };
+    }
+
+    case "LIST_DEVICES": {
+      await getUnlockedKey();
+      const [result, stored] = await Promise.all([
+        withValidAccessToken((url, token) => apiListDevices(url, token)),
+        chrome.storage.local.get(LOCAL_KEYS.DEVICE_ID),
+      ]);
+      const ownDeviceId = stored[LOCAL_KEYS.DEVICE_ID] as string | undefined;
+      const devices = (result.data ?? []).map((device) => ({
+        ...device,
+        isCurrent: Boolean(ownDeviceId && device.deviceId === ownDeviceId),
+      }));
+      return { ok: true, data: devices };
+    }
+
+    case "REVOKE_DEVICE": {
+      await getUnlockedKey();
+      const result = await withValidAccessToken((url, token) =>
+        apiRevokeDevice(url, token, request.sessionId),
+      );
+      return { ok: true, data: result };
+    }
+
+    case "CLEAR_CACHE": {
+      // Only the local encrypted vault cache. Account, PIN, settings and
+      // every server copy stay untouched; the next vault load re-syncs.
+      await chrome.storage.local.remove(LOCAL_KEYS.VAULT_CACHE);
+      return { ok: true, data: { cleared: true } };
     }
 
     case "UPDATE_SETTINGS": {

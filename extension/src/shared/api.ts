@@ -5,7 +5,7 @@ import type {
   KdfConfig,
   KdfType,
 } from "@openvault/crypto-core";
-import type { R2BackupItem } from "./types.js";
+import type { DeviceSessionInfo, R2BackupItem } from "./types.js";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -434,6 +434,39 @@ export async function apiListR2Backups(
   accessToken: string,
 ): Promise<{ backups: R2BackupItem[] }> {
   return requestJson(serverUrl, "/api/openvault/backups", { method: "GET" }, accessToken);
+}
+
+export async function apiDeleteR2Backup(
+  serverUrl: string,
+  accessToken: string,
+  key: string,
+): Promise<{ ok: boolean }> {
+  return requestJson(
+    serverUrl,
+    "/api/openvault/backup/delete",
+    { method: "POST", body: JSON.stringify({ key }) },
+    accessToken,
+  );
+}
+
+export async function apiListDevices(
+  serverUrl: string,
+  accessToken: string,
+): Promise<{ data: Array<Omit<DeviceSessionInfo, "isCurrent">> }> {
+  return requestJson(serverUrl, "/api/accounts/devices", { method: "GET" }, accessToken);
+}
+
+export async function apiRevokeDevice(
+  serverUrl: string,
+  accessToken: string,
+  sessionId: string,
+): Promise<{ ok: boolean; revokedSessionId: string }> {
+  return requestJson(
+    serverUrl,
+    `/api/accounts/devices/${encodeURIComponent(sessionId)}`,
+    { method: "DELETE" },
+    accessToken,
+  );
 }
 
 export async function apiUploadClientEncryptedBackup(

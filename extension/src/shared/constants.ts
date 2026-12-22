@@ -76,6 +76,7 @@ export const DEFAULT_SETTINGS = {
   // L-EX-2: OFF by default — fetching a favicon tells Google (S2) every
   // domain stored in the vault. Users can opt in explicitly in Settings.
   showFavicons: false,
+  showWatchtowerBadge: true,
   // null = follow Chrome UI language until the user explicitly chooses one.
   language: null as "en" | "vi" | null,
   languageExplicit: false,

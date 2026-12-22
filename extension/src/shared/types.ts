@@ -50,6 +50,8 @@ export interface ExtensionSettings {
   // General UX
   promptSaveCredentials: boolean;
   showFavicons: boolean;
+  /** Red warning dot on the Watchtower toolbar icon. */
+  showWatchtowerBadge: boolean;
   /** Resolved UI language; null in stored settings means follow Chrome. */
   language: "en" | "vi" | null;
   /** True only after the user picks a language in Settings. */
@@ -215,6 +217,18 @@ export interface R2BackupItem {
   keyFingerprint?: string;
 }
 
+export interface DeviceSessionInfo {
+  sessionId: string;
+  deviceId: string | null;
+  deviceLabel: string | null;
+  deviceType: number | null;
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  firstLoginAt: string;
+  isCurrent: boolean;
+}
+
 export type DefaultManagerControlStatus =
   | "controlled_by_this_extension"
   | "controllable_by_this_extension"
@@ -324,6 +338,11 @@ export type BgRequest =
   | { type: "RESTORE_CLIENT_ENCRYPTED_BACKUP"; envelopeB64?: string; envelopeJson?: string }
   | { type: "TRIGGER_R2_BACKUP" }
   | { type: "LIST_R2_BACKUPS" }
+  | { type: "DELETE_R2_BACKUP"; key: string }
+  | { type: "LIST_DEVICES" }
+  | { type: "REVOKE_DEVICE"; sessionId: string }
+  /** Remove only the local encrypted vault cache; server data is untouched. */
+  | { type: "CLEAR_CACHE" }
   | { type: "UPDATE_SETTINGS"; settings: Partial<ExtensionSettings> }
   | { type: "SET_ACCOUNT_AVATAR"; avatarBase64: string | null }
   | { type: "GET_MATCHES_FOR_URL"; url: string }

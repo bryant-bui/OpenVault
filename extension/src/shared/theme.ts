@@ -18,7 +18,7 @@ export function readColorSchemePreference(): ColorSchemePreference {
   try { const v=localStorage.getItem(STORAGE_KEY); if(v==="dark"||v==="light"||v==="system") return v; } catch {}
   return "system";
 }
-export function getResolvedSystemScheme(): "light"|"dark" { return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; }
+export function getResolvedSystemScheme(): "light"|"dark" { try { return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; } catch { return "light"; } }
 export function resolveColorScheme(pref: ColorSchemePreference): "light"|"dark" { return pref==="system" ? getResolvedSystemScheme() : pref; }
 export function applyColorScheme(pref: ColorSchemePreference): void {
   const resolved=resolveColorScheme(pref);

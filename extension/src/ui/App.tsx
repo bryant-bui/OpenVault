@@ -737,7 +737,10 @@ export function App() {
     rightMode === "vault-plus" ||
     rightMode === "settings";
   const fullWidthPanel =
-    rightMode === "editor" || rightMode === "watchtower" || rightMode === "vault-plus";
+    rightMode === "editor" ||
+    rightMode === "watchtower" ||
+    rightMode === "vault-plus" ||
+    rightMode === "settings";
   const showLeftPane =
     !fullWidthPanel && (!narrowWidth || (!mobileShowDetail && !isOverlayPanel));
   const showRightPane = !narrowWidth || mobileShowDetail || isOverlayPanel;
@@ -843,7 +846,7 @@ export function App() {
   );
 
   return (
-    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"} data-watchtower={rightMode === "watchtower"}>
+    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"} data-watchtower={rightMode === "watchtower"} data-settings={rightMode === "settings"}>
       {accountMenuOpen || filterMenuOpen ? (
         <button
           type="button"
@@ -886,7 +889,7 @@ export function App() {
             </button>
             <button type="button" data-active={rightMode === "watchtower"} onClick={() => { setAccountMenuOpen(false); setRightMode("watchtower"); }} title={s.watchtowerTitle} aria-label={s.watchtowerTitle}>
               <ShieldAlert size={19} />
-              {weakOrReusedIds.size > 0 ? <span className="ov-nav-dot" /> : null}
+              {weakOrReusedIds.size > 0 && status.settings.showWatchtowerBadge ? <span className="ov-nav-dot" /> : null}
               {rightMode === "watchtower" ? <span className="ov-nav-underline" /> : null}
             </button>
             <button type="button" data-active={rightMode === "vault-plus"} onClick={() => { setAccountMenuOpen(false); setRightMode("vault-plus"); }} title={s.vaultPlus} aria-label={s.vaultPlus}>
@@ -1320,6 +1323,12 @@ export function App() {
             ) : rightMode === "settings" ? (
               <SettingsScreen
                 email={status.email ?? ""}
+                accountName={status.accountName}
+                serverUrl={status.serverUrl}
+                itemCount={activeCiphers.length}
+                onSyncNow={async () => {
+                  await handleSyncNow();
+                }}
                 lastSyncAt={status.lastSyncAt}
                 settings={status.settings}
                 pinEnabled={status.pinEnabled}
