@@ -530,7 +530,9 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         children: [
                           _OvSettingsNavRow(
                             icon: Symbols.key,
-                            title: l10n.vaultPlusChangeMasterPassphrase,
+                            title: safe.credentialType.isPin
+                                ? l10n.vaultPlusChangeToPassphrase
+                                : l10n.vaultPlusChangeMasterPassphrase,
                             subtitle: l10n.vaultPlusReWrapSafeKeyWithANew,
                             onTap: () =>
                                 context.push('/vault-plus/change-passphrase'),
@@ -1141,7 +1143,14 @@ class _VaultPlusChangePassphraseScreenState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _OvFlatField(
-                        label: l10n.vaultPlusCurrentPassphrase,
+                        label: switch (safe.credentialType) {
+                          VaultPlusCredentialType.pin =>
+                            l10n.vaultPlusCurrentPin,
+                          VaultPlusCredentialType.passphrase =>
+                            l10n.vaultPlusCurrentPassphrase,
+                          VaultPlusCredentialType.unknown =>
+                            l10n.vaultPlusCurrentCredential,
+                        },
                         controller: _currentCtrl,
                         icon: Symbols.lock,
                         obscureText: _obscure,
@@ -2343,7 +2352,14 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _OvFlatField(
-                        label: l10n.vaultPlusMasterPassword,
+                        label: switch (safe.credentialType) {
+                          VaultPlusCredentialType.pin =>
+                            l10n.vaultPlusCurrentPin,
+                          VaultPlusCredentialType.passphrase =>
+                            l10n.vaultPlusCurrentPassphrase,
+                          VaultPlusCredentialType.unknown =>
+                            l10n.vaultPlusCurrentCredential,
+                        },
                         controller: _passCtrl,
                         icon: Symbols.lock,
                         obscureText: _obscure,

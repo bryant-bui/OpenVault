@@ -3,6 +3,7 @@ import type {
   FolderPayload,
   KdfConfig,
   PinProtectedRecord,
+  SafeCredentialType,
   SafeDocumentCategory,
 } from "@openvault/crypto-core";
 
@@ -405,6 +406,11 @@ export type BgRequest =
   | { type: "SAFE_SETUP"; pin: string }
   | { type: "SAFE_UNLOCK_PIN"; pin: string }
   | {
+      type: "SAFE_UNLOCK_CREDENTIAL";
+      secret: string;
+      credentialType: SafeCredentialType;
+    }
+  | {
       type: "SAFE_RECOVER";
       recoveryKey: string;
       newPin: string;
@@ -419,6 +425,13 @@ export type BgRequest =
       type: "SAFE_CHANGE_PIN";
       currentPin: string;
       newPin: string;
+      // Generalised credential change: when set, these replace
+      // currentPin/newPin (e.g. current passphrase -> new PIN, or
+      // keeping a passphrase while rotating the recovery key).
+      currentSecret?: string;
+      currentCredentialType?: SafeCredentialType;
+      newSecret?: string;
+      newCredentialType?: SafeCredentialType;
       // When true, also generate a fresh Vault+ recovery key in the same
       // authenticated passcode update. The old key stops working only
       // after the server accepts the new wrapped key.

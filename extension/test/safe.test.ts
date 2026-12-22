@@ -99,6 +99,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
               kdfParallelism: body.kdfParallelism as number | null,
               passcodeSalt: body.passcodeSalt as string,
               passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+              credentialType: (body.credentialType as "pin" | "passphrase" | undefined) ?? null,
               pinVerifierHash,
               pinVerifierEnabled: Boolean(pinVerifierHash),
               recoverySalt: body.recoverySalt as string,
@@ -152,7 +153,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
                 { status: 429 },
               );
             }
-            const body = JSON.parse(String(init?.body)) as { success?: boolean; verifier?: string };
+            const body = JSON.parse(String(init?.body)) as { success?: boolean; verifier?: string; credentialType?: "pin" | "passphrase" };
             let isSuccess = false;
             if (serverConfig.pinVerifierHash) {
               if (!body.verifier) {
@@ -172,11 +173,15 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
             }
 
             if (isSuccess) {
+              if (body.verifier && !serverConfig.credentialType && body.credentialType) {
+                serverConfig = { ...serverConfig, credentialType: body.credentialType };
+              }
               remoteFailedAttempts = 0;
               remoteLockedUntil = null;
               return new Response(
                 JSON.stringify({
                   ok: true,
+                  credentialType: serverConfig.credentialType ?? null,
                   failedAttempts: 0,
                   lockedUntilMs: null,
                   recoveryRequired: false,
@@ -224,6 +229,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
               ...serverConfig!,
               passcodeSalt: body.passcodeSalt as string,
               passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+              credentialType: (body.credentialType as "pin" | "passphrase" | undefined) ?? null,
               pinVerifierHash,
               pinVerifierEnabled: Boolean(pinVerifierHash),
               ...(body.recoverySalt
@@ -262,6 +268,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
               ...serverConfig!,
               passcodeSalt: body.passcodeSalt as string,
               passcodeEncryptedSafeKey: body.passcodeEncryptedSafeKey as string,
+              credentialType: (body.credentialType as "pin" | "passphrase" | undefined) ?? null,
               pinVerifierHash,
               pinVerifierEnabled: Boolean(pinVerifierHash),
               ...(body.recoverySalt
@@ -290,6 +297,127 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
       }),
     );
   });
+
+  it("passphrase-created safe (Android) unlocks with passphrase; PIN mismatch burns no attempt; unknown backfills", async () => {
+    const crypto = await import("@openvault/crypto-core");
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        refreshToken: "rt",
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async <T>(op: (url: string, tok: string) => Promise<T>) =>
+        op("https://vault.openvault.test", "jwt-token"),
+    };
+    const kdf = { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 } as const;
+    const safeKey = crypto.generateSafeKey();
+    const recovery = crypto.generateRecoveryKey();
+    const wrapped = await crypto.protectSafeKeyWithPassphrase(
+      safeKey,
+      "vault-passphrase-2026",
+      kdf,
+    );
+    const recWrapped = await crypto.protectSafeKeyWithRecoveryKey(safeKey, recovery.formatted);
+    const verifier = await crypto.deriveSafePinVerifier(
+      "vault-passphrase-2026",
+      wrapped.saltB64,
+      wrapped.kdfConfig,
+      "passphrase",
+    );
+    const pinVerifierHash = await crypto.sha256HexBytes(crypto.utf8ToBytes(verifier));
+    serverConfig = {
+      initialized: true,
+      version: 1,
+      kdfType: wrapped.kdfConfig.kdf,
+      kdfIterations: wrapped.kdfConfig.kdfIterations,
+      kdfMemory: wrapped.kdfConfig.kdfMemory ?? null,
+      kdfParallelism: wrapped.kdfConfig.kdfParallelism ?? null,
+      passcodeSalt: wrapped.saltB64,
+      passcodeEncryptedSafeKey: wrapped.encryptedSafeKey,
+      credentialType: "passphrase",
+      pinVerifierHash,
+      pinVerifierEnabled: true,
+      recoverySalt: recWrapped.saltB64,
+      recoveryKdfIterations: recWrapped.iterations,
+      recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+      autoLockMinutes: 3,
+      failedAttempts: 0,
+      lockedUntilMs: null,
+      recoveryRequired: false,
+      usedBytes: 0,
+      itemCount: 0,
+      maxFileBytes: 5242880,
+      revisionDate: new Date().toISOString(),
+    };
+
+    const status = (await handleSafeMessage(
+      { type: "SAFE_GET_STATUS", forceSync: true },
+      deps,
+    )) as { ok: true; data: SafeStatusResponse };
+    expect(status.data.credentialType).toBe("passphrase");
+
+    // Wrong-kind attempt is rejected locally, no lockout attempt burned.
+    const pinTry = await handleSafeMessage(
+      { type: "SAFE_UNLOCK_CREDENTIAL", secret: "135790", credentialType: "pin" },
+      deps,
+    );
+    expect(pinTry.ok).toBe(false);
+    expect(remoteFailedAttempts).toBe(0);
+
+    const ok = await handleSafeMessage(
+      {
+        type: "SAFE_UNLOCK_CREDENTIAL",
+        secret: "vault-passphrase-2026",
+        credentialType: "passphrase",
+      },
+      deps,
+    );
+    expect(ok.ok).toBe(true);
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+
+    // Legacy unknown type: proved passphrase unlock backfills it.
+    serverConfig = { ...serverConfig, credentialType: null };
+    const legacy = await handleSafeMessage(
+      {
+        type: "SAFE_UNLOCK_CREDENTIAL",
+        secret: "vault-passphrase-2026",
+        credentialType: "passphrase",
+      },
+      deps,
+    );
+    expect(legacy.ok).toBe(true);
+    expect(serverConfig.credentialType).toBe("passphrase");
+
+    // Change current passphrase -> new PIN syncs type pin.
+    const change = await handleSafeMessage(
+      {
+        type: "SAFE_CHANGE_PIN",
+        currentPin: "",
+        newPin: "135790",
+        currentSecret: "vault-passphrase-2026",
+        currentCredentialType: "passphrase",
+        newSecret: "135790",
+        newCredentialType: "pin",
+        masterPassword: "test-master-password",
+      },
+      deps,
+    );
+    expect(change.ok).toBe(true);
+    expect(serverConfig.credentialType).toBe("pin");
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    const pinOk = await handleSafeMessage(
+      { type: "SAFE_UNLOCK_CREDENTIAL", secret: "135790", credentialType: "pin" },
+      deps,
+    );
+    expect(pinOk.ok).toBe(true);
+  }, 30_000);
 
   it("provides full EN/VI i18n strings for Vault+", () => {
     const en = getStrings("en");

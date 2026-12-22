@@ -1,4 +1,11 @@
-import type { KdfType, SafeDocumentCategory, SafeItemMetadata } from "@openvault/crypto-core";
+import type {
+  KdfType,
+  SafeCredentialType,
+  SafeDocumentCategory,
+  SafeItemMetadata,
+} from "@openvault/crypto-core";
+
+export type { SafeCredentialType };
 
 export interface SafeConfigDto {
   initialized: boolean;
@@ -10,6 +17,11 @@ export interface SafeConfigDto {
   passcodeSalt?: string | null;
   passcodeEncryptedSafeKey?: string | null;
   pinVerifierEnabled?: boolean;
+  /**
+   * Which secret wraps the Safe key. Null/absent = legacy config,
+   * unknown: offer both PIN and passphrase, never assume.
+   */
+  credentialType?: SafeCredentialType | null;
   recoverySalt?: string | null;
   recoveryKdfIterations?: number;
   recoveryEncryptedSafeKey?: string | null;
@@ -76,6 +88,8 @@ export interface SafeStatusResponse {
   itemCount: number;
   maxFileBytes: number;
   hasRecoveryConfig: boolean;
+  /** Null = unknown legacy type (offer both unlock kinds). */
+  credentialType: SafeCredentialType | null;
 }
 
 export interface DecryptedSafeItem {

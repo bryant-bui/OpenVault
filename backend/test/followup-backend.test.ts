@@ -110,6 +110,7 @@ async function setupSafe(
   accessToken: string,
   pin = "135790",
   withVerifier = true,
+  credentialType?: "pin" | "passphrase",
 ) {
   const authHeaders = {
     Authorization: `Bearer ${accessToken}`,
@@ -137,6 +138,7 @@ async function setupSafe(
       passcodeSalt: pinWrapped.saltB64,
       passcodeEncryptedSafeKey: pinWrapped.encryptedSafeKey,
       ...(pinVerifierHash ? { pinVerifierHash } : {}),
+      ...(credentialType ? { credentialType } : {}),
       recoverySalt: recWrapped.saltB64,
       recoveryKdfIterations: recWrapped.iterations,
       recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
@@ -297,6 +299,130 @@ describe("OpenVault Backend — follow-up: PIN verifier, races, client-encrypted
       body: JSON.stringify({ success: true }),
     });
     expect((((await okRes.json()) as { failedAttempts: number }).failedAttempts)).toBe(0);
+  });
+
+  it("credential type: setup roundtrip, legacy null, verifier backfill once, old-client change clears", async () => {
+    const { accessToken, masterPasswordHash } = await registerAndLogin(
+      "cred-type@openvault.test",
+    );
+    const authHeaders = {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    };
+    const getType = async () =>
+      ((await (await apiFetch("/api/openvault/safe/config", { headers: authHeaders })).json()) as {
+        credentialType: string | null;
+      }).credentialType;
+
+    // Legacy setup (old client, no type) -> unknown (null), never guessed.
+    const { safeKey, pinWrapped, verifier } = await setupSafe(accessToken);
+    expect(await getType()).toBeNull();
+
+    // Wrong verifier must not backfill.
+    const wrongVerifier = await deriveSafePinVerifier(
+      "135791",
+      pinWrapped.saltB64,
+      pinWrapped.kdfConfig,
+    );
+    const wrong = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ verifier: wrongVerifier, credentialType: "pin" }),
+    });
+    expect(((await wrong.json()) as { ok: boolean }).ok).toBe(false);
+    expect(await getType()).toBeNull();
+
+    // Proved unlock backfills the kind that actually worked.
+    const ok = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ verifier, credentialType: "pin" }),
+    });
+    const okBody = (await ok.json()) as { ok: boolean; credentialType: string | null };
+    expect(okBody.ok).toBe(true);
+    expect(okBody.credentialType).toBe("pin");
+    expect(await getType()).toBe("pin");
+
+    // A later conflicting claim never overwrites a known type.
+    await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ verifier, credentialType: "passphrase" }),
+    });
+    expect(await getType()).toBe("pin");
+
+    // Invalid type is rejected.
+    const invalid = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ verifier, credentialType: "master" }),
+    });
+    expect(invalid.status).toBe(400);
+
+    // Passcode change with explicit type (Android passphrase) syncs it.
+    const { protectSafeKeyWithPassphrase } = await import("@openvault/crypto-core");
+    const passWrapped = await protectSafeKeyWithPassphrase(
+      safeKey,
+      "vault-passphrase-2026",
+      pinWrapped.kdfConfig,
+    );
+    const passVerifier = await deriveSafePinVerifier(
+      "vault-passphrase-2026",
+      passWrapped.saltB64,
+      passWrapped.kdfConfig,
+      "passphrase",
+    );
+    const change = await apiFetch("/api/openvault/safe/passcode", {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        mode: "change",
+        masterPasswordHash,
+        kdfType: passWrapped.kdfConfig.kdf,
+        kdfIterations: passWrapped.kdfConfig.kdfIterations,
+        passcodeSalt: passWrapped.saltB64,
+        passcodeEncryptedSafeKey: passWrapped.encryptedSafeKey,
+        credentialType: "passphrase",
+        pinVerifierHash: await sha256HexBytes(utf8ToBytes(passVerifier)),
+      }),
+    });
+    expect(change.status).toBe(200);
+    expect(await getType()).toBe("passphrase");
+
+    // Old client change without a type clears it to unknown instead
+    // of leaving a stale label on the new wrapper.
+    const pin2 = await protectSafeKeyWithPin(safeKey, "246810", pinWrapped.kdfConfig);
+    const pin2Verifier = await deriveSafePinVerifier(
+      "246810",
+      pin2.saltB64,
+      pin2.kdfConfig,
+    );
+    const oldChange = await apiFetch("/api/openvault/safe/passcode", {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({
+        mode: "change",
+        masterPasswordHash,
+        kdfType: pin2.kdfConfig.kdf,
+        kdfIterations: pin2.kdfConfig.kdfIterations,
+        passcodeSalt: pin2.saltB64,
+        passcodeEncryptedSafeKey: pin2.encryptedSafeKey,
+        pinVerifierHash: await sha256HexBytes(utf8ToBytes(pin2Verifier)),
+      }),
+    });
+    expect(oldChange.status).toBe(200);
+    expect(await getType()).toBeNull();
+  });
+
+  it("credential type: PIN setup stores pin for other platforms", async () => {
+    const { accessToken } = await registerAndLogin("cred-pin@openvault.test");
+    await setupSafe(accessToken, "135790", true, "pin");
+    const cfg = (await (
+      await apiFetch("/api/openvault/safe/config", {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
+    ).json()) as { credentialType: string | null };
+    expect(cfg.credentialType).toBe("pin");
   });
 
   it("M-BE-8 MAX_USERS: two concurrent registrations with MAX_USERS=1 yield exactly one account", async () => {

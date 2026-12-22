@@ -197,6 +197,7 @@ export async function runEncryptedR2Backup(
       kdfParallelism: sc.kdf_parallelism,
       passcodeSalt: sc.passcode_salt,
       passcodeEncryptedSafeKey: sc.passcode_encrypted_safe_key,
+      credentialType: sc.credential_type ?? null,
       recoverySalt: sc.recovery_salt,
       recoveryKdfIterations: sc.recovery_kdf_iterations,
       recoveryEncryptedSafeKey: sc.recovery_encrypted_safe_key,

@@ -8842,6 +8842,66 @@ abstract class AppLocalizations {
   /// **'Nhập mật khẩu chính...'**
   String get vaultPlusEnterMasterPasswordDots;
 
+  /// No description provided for @vaultPlusUnlockWithPin.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mở khóa bằng mã PIN'**
+  String get vaultPlusUnlockWithPin;
+
+  /// No description provided for @vaultPlusEnterPinDots.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập mã PIN 6 số...'**
+  String get vaultPlusEnterPinDots;
+
+  /// No description provided for @vaultPlusEnterPassphraseDots.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập mật khẩu Vault+...'**
+  String get vaultPlusEnterPassphraseDots;
+
+  /// No description provided for @vaultPlusUnlockWithPinOrPassphrase.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mở khóa bằng PIN hoặc mật khẩu Vault+'**
+  String get vaultPlusUnlockWithPinOrPassphrase;
+
+  /// No description provided for @vaultPlusEnterPinOrPassphraseDots.
+  ///
+  /// In vi, this message translates to:
+  /// **'Nhập PIN hoặc mật khẩu Vault+...'**
+  String get vaultPlusEnterPinOrPassphraseDots;
+
+  /// No description provided for @vaultPlusIncorrectPin.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mã PIN Vault+ không đúng'**
+  String get vaultPlusIncorrectPin;
+
+  /// No description provided for @vaultPlusForgotPin.
+  ///
+  /// In vi, this message translates to:
+  /// **'Quên mã PIN?'**
+  String get vaultPlusForgotPin;
+
+  /// No description provided for @vaultPlusCurrentPin.
+  ///
+  /// In vi, this message translates to:
+  /// **'Mã PIN hiện tại'**
+  String get vaultPlusCurrentPin;
+
+  /// No description provided for @vaultPlusCurrentCredential.
+  ///
+  /// In vi, this message translates to:
+  /// **'PIN hoặc mật khẩu Vault+ hiện tại'**
+  String get vaultPlusCurrentCredential;
+
+  /// No description provided for @vaultPlusChangeToPassphrase.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đổi sang mật khẩu Vault+'**
+  String get vaultPlusChangeToPassphrase;
+
   /// No description provided for @settingsDeviceCount.
   ///
   /// In vi, this message translates to:

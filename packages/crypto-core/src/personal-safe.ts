@@ -31,6 +31,23 @@ export const OVSF_TAG_BYTES = 16;
 export const OVSF_OVERHEAD_BYTES = OVSF_HEADER_BYTES + OVSF_TAG_BYTES; // 34 bytes
 
 export const SAFE_PIN_LENGTH = 6;
+
+/**
+ * Which secret kind wraps the Safe key. The wrapped-key record itself
+ * cannot encode this (PIN and passphrase share the KDF/wrapping), so
+ * it is stored as server metadata (`credentialType` in the safe
+ * config, migration 0008) and every client must label its unlock
+ * prompt from it. `null`/absent = legacy config, type unknown:
+ * clients must offer both kinds and never assume their own platform's
+ * default — that assumption asked Android users for a master password
+ * on PIN-created safes (and vice versa on the Extension).
+ */
+export type SafeCredentialType = "pin" | "passphrase";
+
+/** Parses untrusted config metadata; anything else is unknown (null). */
+export function parseSafeCredentialType(value: unknown): SafeCredentialType | null {
+  return value === "pin" || value === "passphrase" ? value : null;
+}
 export const SAFE_COOLDOWN_AFTER_FAILS = 5;
 export const SAFE_COOLDOWN_MS = 15 * 60 * 1000;
 export const SAFE_MAX_TOTAL_FAILS = 15;
@@ -282,7 +299,8 @@ async function pbkdf2Sha256Raw(
 /**
  * Derives the Safe-key wrapping key from a Vault+ PIN (6 digits) or a
  * passphrase. The KDF input is just bytes — PIN vs passphrase only differ in
- * validation, so a record does not record which kind was used; the caller
+ * validation, so the record cannot record which kind was used; the kind
+ * travels as `SafeCredentialType` config metadata instead, and the caller
  * must pass the same secret kind back at unlock time.
  *
  * `forNewAccount` (audit L-CR-2): when true, the KDF config must meet the
@@ -293,7 +311,7 @@ async function deriveSafePinWrappingKey(
   pin: string,
   saltBytes: Uint8Array,
   kdfConfig: KdfConfig,
-  kind: "pin" | "passphrase" = "pin",
+  kind: SafeCredentialType = "pin",
   forNewAccount = false,
 ): Promise<SymmetricKey> {
   if (kind === "passphrase") {
@@ -472,7 +490,7 @@ export async function deriveSafePinVerifier(
   pin: string,
   saltB64: string,
   kdfConfig: KdfConfig,
-  kind: "pin" | "passphrase" = "pin",
+  kind: SafeCredentialType = "pin",
 ): Promise<string> {
   const salt = base64ToBytes(saltB64);
   const wrappingKey = await deriveSafePinWrappingKey(pin, salt, kdfConfig, kind);

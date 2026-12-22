@@ -444,6 +444,7 @@ class AuthNotifier extends Notifier<AuthState> {
     } catch (_) {}
     return null;
   }
+
   Future<void> get prefsReady => _loadPrefsFuture ?? Future<void>.value();
   bool get isRemoteAuthenticated =>
       isRemoteServerUrl(state.serverUrl) &&
@@ -6602,10 +6603,40 @@ List<String> vaultPlusCacheEvictions(
   return evictions;
 }
 
-/// Vault+ State — strictly 0% Mobile PIN. Passphrase + Biometric + 15-min cooldown + OVSF v1.
+/// Which secret wraps the Vault+ Safe key, as stored in server config
+/// metadata (`credentialType`, migration 0008). The wrapper itself
+/// cannot encode this: Android creates a passphrase, the Extension a
+/// 6-digit PIN, and both share the same KDF/wrapping. [unknown] is a
+/// legacy config predating the metadata — the UI must offer both
+/// kinds and never assume this platform's default. That assumption
+/// asked for a master password on PIN-created safes.
+enum VaultPlusCredentialType {
+  pin,
+  passphrase,
+  unknown;
+
+  static VaultPlusCredentialType parse(Object? value) => switch (value) {
+    'pin' => VaultPlusCredentialType.pin,
+    'passphrase' => VaultPlusCredentialType.passphrase,
+    _ => VaultPlusCredentialType.unknown,
+  };
+
+  /// Wire value, or null for [unknown] (never sent as a claim).
+  String? get wireName => switch (this) {
+    VaultPlusCredentialType.pin => 'pin',
+    VaultPlusCredentialType.passphrase => 'passphrase',
+    VaultPlusCredentialType.unknown => null,
+  };
+
+  bool get isPin => this == VaultPlusCredentialType.pin;
+}
+
+/// Vault+ State — credential kind from server metadata (PIN or
+/// passphrase) + fingerprint after first credential + cooldown + OVSF v1.
 class VaultPlusState {
   const VaultPlusState({
     this.isConfigured = false,
+    this.credentialType = VaultPlusCredentialType.unknown,
     this.configStatusKnown = false,
     this.isCheckingConfig = false,
     this.isUnlocked = false,
@@ -6640,6 +6671,10 @@ class VaultPlusState {
   });
 
   final bool isConfigured;
+
+  /// Secret kind wrapping the Safe key; [VaultPlusCredentialType.unknown]
+  /// until the server config (or a proved unlock) says otherwise.
+  final VaultPlusCredentialType credentialType;
 
   /// False until the server (or local mode) has actually confirmed
   /// whether a Vault+ safe exists. While unknown the UI must show a
@@ -6723,6 +6758,7 @@ class VaultPlusState {
 
   VaultPlusState copyWith({
     bool? isConfigured,
+    VaultPlusCredentialType? credentialType,
     bool? configStatusKnown,
     bool? isCheckingConfig,
     bool? isUnlocked,
@@ -6756,6 +6792,7 @@ class VaultPlusState {
   }) {
     return VaultPlusState(
       isConfigured: isConfigured ?? this.isConfigured,
+      credentialType: credentialType ?? this.credentialType,
       configStatusKnown: configStatusKnown ?? this.configStatusKnown,
       isCheckingConfig: isCheckingConfig ?? this.isCheckingConfig,
       isUnlocked: isUnlocked ?? this.isUnlocked,
@@ -6813,6 +6850,14 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   static const _biometricBlobKey = 'ov_vault_plus_biometric_v1';
   static const _biometricPrefKey = 'ov_vault_plus_biometric_enabled';
 
+  /// Hash of the passcode salt the biometric blob was cached under.
+  /// The salt is public config metadata; its hash only detects that
+  /// the credential wrapper changed (e.g. PIN created on the
+  /// Extension) so a stale fingerprint blob is dropped and the new
+  /// credential must be proved once before fingerprint works again.
+  static const _credentialSaltHashPrefKey = 'ov_vault_plus_cred_salt_hash_v1';
+  Future<void>? _credentialSaltCheck;
+
   Future<void> _loadBiometricPref() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -6857,6 +6902,22 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     if (!state.biometricFetchEnabled) return;
     _biometricCachedSafeKeyB64 = safeKey;
     unawaited(_persistBiometricBlob());
+  }
+
+  /// Records the current wrapper salt; on any change (including the
+  /// first run after this metadata shipped, when no hash is stored)
+  /// the biometric blob is dropped fail-closed. Callers that just
+  /// proved the credential re-cache the blob after awaiting this.
+  Future<void> _noteCredentialSalt(String? saltB64) async {
+    if (saltB64 == null || saltB64.isEmpty) return;
+    try {
+      final hash = crypto.sha256.convert(utf8.encode(saltB64)).toString();
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getString(_credentialSaltHashPrefKey) == hash) return;
+      _biometricCachedSafeKeyB64 = null;
+      await _deleteBiometricBlob();
+      await prefs.setString(_credentialSaltHashPrefKey, hash);
+    } catch (_) {}
   }
 
   String? _recoveryEncryptedSafeKey;
@@ -9070,11 +9131,35 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
 
     int? cfgInt(String key) => (cfg[key] as num?)?.toInt();
-    _passphraseSaltB64 = cfgString('passcodeSalt') ?? _passphraseSaltB64;
+    final nextSalt = cfgString('passcodeSalt');
+    final saltChanged =
+        nextSalt != null &&
+        _passphraseSaltB64 != null &&
+        nextSalt != _passphraseSaltB64;
+    if (saltChanged) {
+      // Credential was replaced on another device: the remembered
+      // secret and any withheld-mode wrapped key are stale. Keeping
+      // them rejected the correct new PIN locally / unwrapped with
+      // the old wrapper.
+      _passphraseVerifier = null;
+      if (cfgString('passcodeEncryptedSafeKey') == null) {
+        _encryptedSafeKey = null;
+      }
+    }
+    _passphraseSaltB64 = nextSalt ?? _passphraseSaltB64;
+    if (nextSalt != null) {
+      _credentialSaltCheck = _noteCredentialSalt(nextSalt);
+      unawaited(_credentialSaltCheck);
+    }
     // In verifier mode the wrapped key is withheld (null): keep any
     // previously obtained copy instead of erasing it.
     _encryptedSafeKey =
         cfgString('passcodeEncryptedSafeKey') ?? _encryptedSafeKey;
+    final credentialType = VaultPlusCredentialType.parse(cfg['credentialType']);
+    if (credentialType != VaultPlusCredentialType.unknown &&
+        credentialType != state.credentialType) {
+      state = state.copyWith(credentialType: credentialType);
+    }
     _recoverySaltB64 = cfgString('recoverySalt') ?? _recoverySaltB64;
     _recoveryEncryptedSafeKey =
         cfgString('recoveryEncryptedSafeKey') ?? _recoveryEncryptedSafeKey;
@@ -9227,6 +9312,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             kdfIterations: 600000,
             passcodeSalt: passSaltB64,
             passcodeEncryptedSafeKey: passEncSafeKey,
+            credentialType: VaultPlusCredentialType.passphrase.wireName,
             pinVerifierHash: verifierRes['verifierHashHex']?.toString(),
             recoverySalt: recSaltB64,
             recoveryKdfIterations: 100000,
@@ -9259,6 +9345,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
 
       _safeKeyB64 = safeKey;
+      await _noteCredentialSalt(passSaltB64);
+      if (!ref.mounted) return false;
       _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
       if (!biometricEnabled) unawaited(_deleteBiometricBlob());
       _recoverySaltB64 = recSaltB64;
@@ -9276,6 +9364,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       unawaited(clearOfflineCache());
       state = state.copyWith(
         isConfigured: true,
+        credentialType: VaultPlusCredentialType.passphrase,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
@@ -9308,16 +9397,136 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     state = state.copyWith(recoveryConfirmed: true);
   }
 
+  /// Persists a new credential wrapper + type on the server.
+  /// Previously Android change/recovery only mutated RAM, so the old
+  /// secret kept working on every other device and the new one died
+  /// on restart — the cross-platform half of the credential bug.
+  /// Returns false only for a local (non-remote) account.
+  Future<bool> _persistCredentialChange({
+    required String saltB64,
+    required String encryptedSafeKey,
+    required String newSecret,
+    String? recoverySalt,
+    String? recoveryEncryptedSafeKey,
+    bool recoveryFlow = false,
+  }) async {
+    final auth = ref.read(authStateProvider.notifier);
+    if (!auth.isRemoteAuthenticated) return false;
+    final masterPasswordHash = auth._localMasterVerifier;
+    if (masterPasswordHash == null || masterPasswordHash.isEmpty) {
+      throw StateError('wrong_master_password');
+    }
+    final verifierRes = await RustCryptoBridge.instance.callAsync(
+      'derive_safe_pin_verifier',
+      {
+        'secret': newSecret,
+        'saltB64': saltB64,
+        'config': const {'kdf': 0, 'kdfIterations': 600000},
+        'isPassphrase': true,
+      },
+    );
+    if (!ref.mounted) throw StateError('vault_plus_key_unavailable');
+    Future<Map<String, dynamic>> submit(bool recover) =>
+        auth.api.updateSafeCredential(
+          recover: recover,
+          masterPasswordHash: masterPasswordHash,
+          kdfType: 0,
+          kdfIterations: 600000,
+          passcodeSalt: saltB64,
+          passcodeEncryptedSafeKey: encryptedSafeKey,
+          credentialType: VaultPlusCredentialType.passphrase.wireName!,
+          pinVerifierHash: verifierRes['verifierHashHex']?.toString(),
+          recoverySalt: recoverySalt,
+          recoveryKdfIterations: recoverySalt == null ? null : 100000,
+          recoveryEncryptedSafeKey: recoveryEncryptedSafeKey,
+        );
+    // Backend state decides the endpoint; retry once across it when
+    // state changed between the config read and submit (same rule
+    // as the Extension recovery flow).
+    final primaryRecover =
+        recoveryFlow && (state.isInCooldown || state.failedAttempts >= 15);
+    try {
+      final cfg = await submit(primaryRecover);
+      if (ref.mounted) _captureSafeConfig(cfg);
+    } on ApiException catch (e) {
+      final code = e.payload?['error']?.toString();
+      final crossRetry =
+          (primaryRecover && code == 'recovery_not_required') ||
+          (!primaryRecover &&
+              (code == 'safe_recovery_required' ||
+                  code == 'safe_cooldown_active'));
+      if (!crossRetry) rethrow;
+      final cfg = await submit(!primaryRecover);
+      if (ref.mounted) _captureSafeConfig(cfg);
+    }
+    _safeKdfType = 0;
+    _safeKdfIterations = 600000;
+    _safeKdfMemory = null;
+    _safeKdfParallelism = null;
+    _pinVerifierEnabled = true;
+    return true;
+  }
+
+  /// Verifies the current credential before a change when it was not
+  /// proved this session (e.g. fingerprint unlock, then change).
+  Future<bool> _verifyCurrentCredential(String current) async {
+    if (_passphraseVerifier != null) return current == _passphraseVerifier;
+    final auth = ref.read(authStateProvider.notifier);
+    final salt = _passphraseSaltB64;
+    if (!auth.isRemoteAuthenticated || !_pinVerifierEnabled || salt == null) {
+      // Local sandbox with no proved credential: fail closed unless
+      // the wrapped key is in RAM and unwraps to the active Safe key.
+      final wrapped = _encryptedSafeKey;
+      if (wrapped == null || _safeKeyB64 == null) return false;
+      try {
+        final res = await RustCryptoBridge.instance.callAsync(
+          'unprotect_safe_key_with_passphrase',
+          {
+            'encryptedSafeKey': wrapped,
+            'passphrase': current,
+            'saltB64': salt,
+            'config': _safeKdfConfig,
+            'isPassphrase': !RegExp(r'^\d{6}$').hasMatch(current),
+          },
+        );
+        return res['safeKeyB64']?.toString() == _safeKeyB64;
+      } catch (_) {
+        return false;
+      }
+    }
+    var secret = current;
+    var isPassphrase = !state.credentialType.isPin;
+    if (state.credentialType == VaultPlusCredentialType.unknown &&
+        auth.userKeyB64 != null &&
+        await auth.verifyMasterPassword(current)) {
+      secret = auth.userKeyB64!;
+      isPassphrase = true;
+    }
+    final verifierRes = await RustCryptoBridge.instance.callAsync(
+      'derive_safe_pin_verifier',
+      {
+        'secret': secret,
+        'saltB64': salt,
+        'config': _safeKdfConfig,
+        'isPassphrase': isPassphrase,
+      },
+    );
+    if (!ref.mounted) return false;
+    final kind = state.credentialType.isPin
+        ? VaultPlusCredentialType.pin
+        : VaultPlusCredentialType.passphrase;
+    final resp = await auth.api.verifySafeUnlockAttempt(
+      verifierRes['verifierB64'].toString(),
+      credentialType: kind.wireName,
+    );
+    return resp['ok'] == true;
+  }
+
   Future<bool> changePassphrase(
     String currentPassphrase,
     String newPassphrase,
   ) async {
     if (state.isBusy) return false;
-    if (_passphraseVerifier != null &&
-        currentPassphrase != _passphraseVerifier) {
-      state = state.copyWith(lastError: 'current_passphrase_mismatch');
-      return false;
-    }
     if (newPassphrase.length < 8) {
       state = state.copyWith(lastError: 'passphrase_too_short');
       return false;
@@ -9332,6 +9541,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         state = state.copyWith(isBusy: false, lastError: 'safe_locked');
         return false;
       }
+      if (!await _verifyCurrentCredential(currentPassphrase)) {
+        if (ref.mounted) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'current_passphrase_mismatch',
+          );
+        }
+        return false;
+      }
+      if (!ref.mounted) return false;
       final protected = await bridge.callAsync(
         'protect_safe_key_with_passphrase',
         {
@@ -9342,12 +9561,31 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         },
       );
       if (!ref.mounted) return false;
+      final newSalt = protected['saltB64']?.toString() ?? '';
+      final newWrapped = protected['encryptedSafeKey']?.toString() ?? '';
+      if (newSalt.isEmpty || newWrapped.isEmpty) {
+        throw StateError('vault_plus_key_unavailable');
+      }
+      // Server first: local state only swaps once the new wrapper
+      // and its credential type are accepted everywhere.
+      await _persistCredentialChange(
+        saltB64: newSalt,
+        encryptedSafeKey: newWrapped,
+        newSecret: newPassphrase,
+      );
+      if (!ref.mounted) return false;
+      await _noteCredentialSalt(newSalt);
+      if (!ref.mounted) return false;
       _safeKeyB64 = safeKey;
       _cacheSafeKeyForBiometric(safeKey);
-      _passphraseSaltB64 = protected['saltB64']?.toString();
-      _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
+      _passphraseSaltB64 = newSalt;
+      _encryptedSafeKey = newWrapped;
       _passphraseVerifier = newPassphrase;
-      state = state.copyWith(isBusy: false, clearError: true);
+      state = state.copyWith(
+        isBusy: false,
+        clearError: true,
+        credentialType: VaultPlusCredentialType.passphrase,
+      );
       return true;
     } catch (e) {
       if (ref.mounted) {
@@ -9368,14 +9606,39 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       return false;
     }
     final trimmedKey = recoveryKey.trim();
-    if (_recoveryEncryptedSafeKey == null ||
-        _recoverySaltB64 == null ||
-        trimmedKey.isEmpty) {
+    if (trimmedKey.isEmpty) {
       state = state.copyWith(lastError: 'invalid_recovery_key');
       return false;
     }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
+      // Cold start / credential changed elsewhere: recovery material
+      // and lockout state must come from the server, not stale RAM.
+      final auth = ref.read(authStateProvider.notifier);
+      if (auth.isRemoteAuthenticated) {
+        final cfg = await auth.api.fetchSafeConfig();
+        if (!ref.mounted) return false;
+        if (_safeConfigInitialized(cfg)) {
+          _captureSafeConfig(cfg);
+          final lockedUntilMs = (cfg['lockedUntilMs'] as num?)?.toInt();
+          state = state.copyWith(
+            failedAttempts:
+                (cfg['failedAttempts'] as num?)?.toInt() ??
+                state.failedAttempts,
+            cooldownUntil: lockedUntilMs == null
+                ? null
+                : DateTime.fromMillisecondsSinceEpoch(lockedUntilMs),
+            clearCooldown: lockedUntilMs == null,
+          );
+        }
+      }
+      if (_recoveryEncryptedSafeKey == null || _recoverySaltB64 == null) {
+        state = state.copyWith(
+          isBusy: false,
+          lastError: 'invalid_recovery_key',
+        );
+        return false;
+      }
       final bridge = RustCryptoBridge.instance;
       late final String safeKey;
       try {
@@ -9417,13 +9680,15 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         },
       );
       if (!ref.mounted) return false;
-      _safeKeyB64 = safeKey;
-      _cacheSafeKeyForBiometric(safeKey);
-      _passphraseSaltB64 = protected['saltB64']?.toString();
-      _encryptedSafeKey = protected['encryptedSafeKey']?.toString();
-      _passphraseVerifier = newPassphrase;
+      final newSalt = protected['saltB64']?.toString() ?? '';
+      final newWrapped = protected['encryptedSafeKey']?.toString() ?? '';
+      if (newSalt.isEmpty || newWrapped.isEmpty) {
+        throw StateError('vault_plus_key_unavailable');
+      }
 
       String? nextKey = state.safeRecoveryCode;
+      String? nextRecoverySalt;
+      String? nextRecoveryWrapped;
       if (regenerateKey) {
         final rec = bridge.call('generate_recovery_key');
         nextKey = rec['formatted']?.toString();
@@ -9437,14 +9702,37 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             },
           );
           if (!ref.mounted) return false;
-          _recoverySaltB64 = recWrapped['saltB64']?.toString();
-          _recoveryEncryptedSafeKey = recWrapped['encryptedSafeKey']
-              ?.toString();
+          nextRecoverySalt = recWrapped['saltB64']?.toString();
+          nextRecoveryWrapped = recWrapped['encryptedSafeKey']?.toString();
         }
+      }
+      // Server first (clears lockout only via the recovery endpoint
+      // when cooling down / recovery-required): a local-only reset
+      // left the old PIN/passphrase alive on other devices.
+      await _persistCredentialChange(
+        saltB64: newSalt,
+        encryptedSafeKey: newWrapped,
+        newSecret: newPassphrase,
+        recoverySalt: nextRecoverySalt,
+        recoveryEncryptedSafeKey: nextRecoveryWrapped,
+        recoveryFlow: true,
+      );
+      if (!ref.mounted) return false;
+      await _noteCredentialSalt(newSalt);
+      if (!ref.mounted) return false;
+      _safeKeyB64 = safeKey;
+      _cacheSafeKeyForBiometric(safeKey);
+      _passphraseSaltB64 = newSalt;
+      _encryptedSafeKey = newWrapped;
+      _passphraseVerifier = newPassphrase;
+      if (nextRecoverySalt != null) _recoverySaltB64 = nextRecoverySalt;
+      if (nextRecoveryWrapped != null) {
+        _recoveryEncryptedSafeKey = nextRecoveryWrapped;
       }
       final cached = await _restoreMetadataCacheAndOutbox(safeKey);
       state = state.copyWith(
         isConfigured: true,
+        credentialType: VaultPlusCredentialType.passphrase,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
@@ -9638,10 +9926,26 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     if (biometricFetchEnabled == true) unawaited(_persistBiometricBlob());
   }
 
+  /// Unlocks with the safe's own credential: a 6-digit PIN when the
+  /// server metadata says PIN, the Vault+ passphrase when it says
+  /// passphrase, and either (plus the legacy master-password secret)
+  /// while the type is still unknown. The name is historical.
   Future<bool> unlockWithPassphrase(String passphrase) async {
     if (state.isBusy) return false;
     if (state.isInCooldown) {
       state = state.copyWith(lastError: 'cooldown_active');
+      return false;
+    }
+    final knownType = state.credentialType;
+    final typedIsPin = RegExp(r'^\d{6}$').hasMatch(passphrase);
+    // Wrong shape for the known kind never reaches the server, so a
+    // mislabelled prompt cannot burn lockout attempts.
+    if ((knownType.isPin && !typedIsPin) ||
+        (knownType == VaultPlusCredentialType.passphrase &&
+            (passphrase.length < 8 || passphrase.length > 128))) {
+      state = state.copyWith(
+        lastError: knownType.isPin ? 'wrong_pin' : 'wrong_passphrase',
+      );
       return false;
     }
     if (_passphraseVerifier != null && passphrase != _passphraseVerifier) {
@@ -9651,7 +9955,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         cooldownUntil: state.lockOnFailedAttempts && attempts >= 5
             ? DateTime.now().add(const Duration(minutes: 15))
             : null,
-        lastError: 'wrong_passphrase',
+        lastError: knownType.isPin ? 'wrong_pin' : 'wrong_passphrase',
       );
       return false;
     }
@@ -9700,7 +10004,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // until the master check has decided which secret applies.
       Future<Map<String, dynamic>>? speculativeKdf;
       final specSalt = _passphraseSaltB64;
-      final specIsPassphrase = !RegExp(r'^\d{6}$').hasMatch(passphrase);
+      final specIsPassphrase = switch (state.credentialType) {
+        VaultPlusCredentialType.pin => false,
+        VaultPlusCredentialType.passphrase => true,
+        VaultPlusCredentialType.unknown => !RegExp(
+          r'^\d{6}$',
+        ).hasMatch(passphrase),
+      };
       if (specSalt != null && specSalt.isNotEmpty) {
         if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
           speculativeKdf = RustCryptoBridge.instance.callAsync(
@@ -9731,15 +10041,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
       // Legacy Android Vault+ wraps the Safe key with a secret
       // derived from the main vault user key, and the user proves
-      // the master password. Flutter-created Vault+ wraps it with
-      // the typed Vault+ passphrase. A typed master password that
-      // verifies against the account selects the legacy secret;
-      // anything else is treated as the Vault+ passphrase. (If a
-      // Vault+ passphrase happened to equal the master password,
-      // the legacy secret wins and the attempt fails closed.)
+      // the master password. Those configs predate credential-type
+      // metadata, so master substitution applies ONLY while the type
+      // is unknown: a known PIN safe must never try the master
+      // password (that was the reported bug — it burned an attempt
+      // and reported the master password wrong), and a known
+      // passphrase safe uses the typed passphrase even if it happens
+      // to equal the master password.
       var secret = passphrase;
       final userKeyB64 = auth.userKeyB64;
       final masterVerified =
+          state.credentialType == VaultPlusCredentialType.unknown &&
           userKeyB64 != null &&
           userKeyB64.isNotEmpty &&
           await auth.verifyMasterPassword(passphrase);
@@ -9766,7 +10078,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
 
       var wrappedKey = _encryptedSafeKey;
       var saltB64 = _passphraseSaltB64;
-      final secretIsPassphrase = !RegExp(r'^\d{6}$').hasMatch(secret);
+      final provenType = masterVerified
+          ? VaultPlusCredentialType.passphrase
+          : switch (state.credentialType) {
+              VaultPlusCredentialType.pin => VaultPlusCredentialType.pin,
+              VaultPlusCredentialType.passphrase =>
+                VaultPlusCredentialType.passphrase,
+              VaultPlusCredentialType.unknown =>
+                typedIsPin
+                    ? VaultPlusCredentialType.pin
+                    : VaultPlusCredentialType.passphrase,
+            };
+      final secretIsPassphrase =
+          provenType == VaultPlusCredentialType.passphrase;
       if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
         // Verifier mode: GET config withholds the wrapped key. Prove
         // the secret to the server; only then does it release it.
@@ -9789,6 +10113,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         final verifierMs = lap();
         final resp = await auth.api.verifySafeUnlockAttempt(
           verifierRes['verifierB64'].toString(),
+          credentialType: provenType.wireName,
         );
         debugPrint(
           'Vault+ unlock timing: verifierKdfMs=$verifierMs '
@@ -9807,6 +10132,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
                 : null,
             lastError: resp['recoveryRequired'] == true
                 ? 'vault_plus_recovery_required'
+                : provenType.isPin
+                ? 'wrong_pin'
                 : 'wrong_passphrase',
           );
           return false;
@@ -9846,10 +10173,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       final safeKey = res['safeKeyB64']?.toString() ?? '';
       if (safeKey.isEmpty) throw StateError('vault_plus_key_unavailable');
       _safeKeyB64 = safeKey;
+      // Credential proved: drop any stale fingerprint blob first,
+      // then cache this Safe key so fingerprint works from now on.
+      await _noteCredentialSalt(saltB64);
+      if (!ref.mounted) return false;
+      _passphraseVerifier = passphrase;
       _cacheSafeKeyForBiometric(safeKey);
       final cached = await _restoreMetadataCacheAndOutbox(safeKey);
       state = state.copyWith(
         isConfigured: true,
+        credentialType: provenType,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
@@ -9882,6 +10215,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               ? 'vault_plus_recovery_required'
               : e.statusCode == 429
               ? 'cooldown_active'
+              : state.credentialType.isPin
+              ? 'wrong_pin'
               : 'wrong_passphrase',
         );
       }
@@ -9907,6 +10242,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
     _biometricUnlockInFlight = true;
     try {
+      // A wrapper changed on another device must drop the stale blob
+      // before any fingerprint read can use it.
+      await _credentialSaltCheck;
       String? safeKey;
       if (!authenticated && _biometricStorageKeyUnlockedThisProcess) {
         final passed = await NativeAndroidBridge.authenticateFingerprint(

@@ -214,7 +214,7 @@ void main() {
       expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
 
       for (var i = 0; i < 5; i++) {
-        expect(await safe.unlockWithPassphrase('wrong'), isFalse);
+        expect(await safe.unlockWithPassphrase('wrong-passphrase'), isFalse);
       }
       expect(container.read(vaultPlusStateProvider).isInCooldown, isTrue);
     },

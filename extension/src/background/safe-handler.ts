@@ -18,16 +18,21 @@ import {
   generateFileKey,
   generateRecoveryKey,
   generateSafeKey,
+  parseSafeCredentialType,
+  protectSafeKeyWithPassphrase,
   protectSafeKeyWithPin,
   protectSafeKeyWithRecoveryKey,
   sha256HexBytes,
   splitSymmetricKey,
+  unprotectSafeKeyWithPassphrase,
   unprotectSafeKeyWithPin,
   unprotectSafeKeyWithRecoveryKey,
   utf8ToBytes,
+  validateSafePassphrase,
   validateSafePin,
   zeroize,
   type KdfConfig,
+  type SafeCredentialType,
   type SymmetricKey,
 } from "@openvault/crypto-core";
 import { ApiError } from "../shared/api.js";
@@ -70,6 +75,7 @@ export type SafeBgRequest = Extract<
       | "SAFE_GET_STATUS"
       | "SAFE_SETUP"
       | "SAFE_UNLOCK_PIN"
+      | "SAFE_UNLOCK_CREDENTIAL"
       | "SAFE_RECOVER"
       | "SAFE_CHANGE_PIN"
       | "SAFE_UPDATE_SETTINGS"
@@ -284,7 +290,7 @@ async function scheduleSafeAutoLock(autoLockMinutes: number): Promise<number> {
 async function touchSafeSession(): Promise<{ key: SymmetricKey; secrets: SafeSessionSecrets }> {
   const secrets = await getSafeSessionSecrets();
   if (!secrets) {
-    throw new Error("Vault+ đang khóa. Vui lòng nhập mã PIN 6 số.");
+    throw new Error("Vault+ đang khóa. Vui lòng mở khóa lại.");
   }
   const expiresAtMs = await scheduleSafeAutoLock(secrets.autoLockMinutes);
   const updated: SafeSessionSecrets = { ...secrets, expiresAtMs };
@@ -365,6 +371,7 @@ function buildStatusResponse(
     itemCount: cfg?.itemCount ?? 0,
     maxFileBytes: cfg?.maxFileBytes ?? SAFE_MAX_FILE_BYTES,
     hasRecoveryConfig: merged.hasRecoveryConfig ?? Boolean(cfg?.recoveryEncryptedSafeKey),
+    credentialType: parseSafeCredentialType(cfg?.credentialType),
   };
 }
 
@@ -386,31 +393,75 @@ async function fetchAndMergeConfig(
 }
 
 async function computePinVerifierHashHex(
-  pin: string,
+  secret: string,
   saltB64: string,
   kdfConfig: KdfConfig,
+  kind: SafeCredentialType = "pin",
 ): Promise<string> {
-  const verifier = await deriveSafePinVerifier(pin, saltB64, kdfConfig);
+  const verifier = await deriveSafePinVerifier(secret, saltB64, kdfConfig, kind);
   return sha256HexBytes(utf8ToBytes(verifier));
+}
+
+/** The wrapper kind is metadata, not platform: dispatch on it exactly. */
+function validateSafeCredential(secret: string, kind: SafeCredentialType): void {
+  if (kind === "pin") validateSafePin(secret);
+  else validateSafePassphrase(secret);
+}
+
+async function protectSafeKeyWithCredential(
+  safeKey: SymmetricKey,
+  secret: string,
+  kind: SafeCredentialType,
+) {
+  return kind === "pin"
+    ? protectSafeKeyWithPin(safeKey, secret, DEFAULT_SAFE_KDF_CONFIG)
+    : protectSafeKeyWithPassphrase(safeKey, secret, DEFAULT_SAFE_KDF_CONFIG);
+}
+
+async function unprotectSafeKeyWithCredential(
+  encryptedSafeKey: string,
+  secret: string,
+  saltB64: string,
+  kdfConfig: KdfConfig,
+  kind: SafeCredentialType,
+): Promise<SymmetricKey> {
+  return kind === "pin"
+    ? unprotectSafeKeyWithPin(encryptedSafeKey, secret, saltB64, kdfConfig)
+    : unprotectSafeKeyWithPassphrase(encryptedSafeKey, secret, saltB64, kdfConfig);
 }
 
 function formatPinFailureMessage(
   failedAttempts: number,
   lockedUntilMs: number | null,
   recoveryRequired: boolean,
+  kind: SafeCredentialType = "pin",
+  vi = true,
 ): string {
   if (recoveryRequired) {
-    return "Đã nhập sai 15 lần. Bắt buộc dùng Recovery Key hoặc xóa toàn bộ Vault+.";
+    return vi
+      ? "Đã nhập sai 15 lần. Bắt buộc dùng khóa khôi phục hoặc xóa toàn bộ Vault+."
+      : "15 incorrect attempts. Use your recovery key or reset Vault+.";
   }
   if (lockedUntilMs && lockedUntilMs > Date.now()) {
-    return "Nhập sai 5 lần. Đã tạm khóa 15 phút.";
+    return vi
+      ? "Nhập sai 5 lần. Đã tạm khóa 15 phút."
+      : "5 incorrect attempts. Locked for 15 minutes.";
   }
-  return `Mã PIN Vault+ không đúng (đã sai ${failedAttempts}/${SAFE_MAX_TOTAL_FAILS} lần).`;
+  if (kind === "passphrase") {
+    return vi
+      ? `Mật khẩu Vault+ không đúng (đã sai ${failedAttempts}/${SAFE_MAX_TOTAL_FAILS} lần).`
+      : `Incorrect Vault+ passphrase (${failedAttempts}/${SAFE_MAX_TOTAL_FAILS} attempts).`;
+  }
+  return vi
+    ? `Mã PIN Vault+ không đúng (đã sai ${failedAttempts}/${SAFE_MAX_TOTAL_FAILS} lần).`
+    : `Incorrect Vault+ PIN (${failedAttempts}/${SAFE_MAX_TOTAL_FAILS} attempts).`;
 }
 
 async function applyServerPinFailure(
   currentLockout: SafeLockoutState,
   remote: { failedAttempts: number; lockedUntilMs: number | null; recoveryRequired: boolean },
+  kind: SafeCredentialType = "pin",
+  vi = true,
 ): Promise<{ message: string; lockout: SafeLockoutState }> {
   const nextFailed = remote.failedAttempts;
   const nextRecovery = Boolean(remote.recoveryRequired);
@@ -433,7 +484,7 @@ async function applyServerPinFailure(
   await setLocalLockout(nextState);
 
   return {
-    message: formatPinFailureMessage(nextFailed, nextLockedUntil, nextRecovery),
+    message: formatPinFailureMessage(nextFailed, nextLockedUntil, nextRecovery, kind, vi),
     lockout: nextState,
   };
 }
@@ -441,6 +492,8 @@ async function applyServerPinFailure(
 async function handlePinFailure(
   deps: SafeHostDeps,
   currentLockout: SafeLockoutState,
+  kind: SafeCredentialType = "pin",
+  vi = true,
 ): Promise<{ message: string; lockout: SafeLockoutState }> {
   let nextFailed = currentLockout.failedAttempts + 1;
   let nextRecovery = nextFailed >= SAFE_MAX_TOTAL_FAILS;
@@ -475,7 +528,7 @@ async function handlePinFailure(
   await setLocalLockout(nextState);
 
   return {
-    message: formatPinFailureMessage(nextFailed, nextLockedUntil, nextRecovery),
+    message: formatPinFailureMessage(nextFailed, nextLockedUntil, nextRecovery, kind, vi),
     lockout: nextState,
   };
 }
@@ -538,6 +591,7 @@ export async function handleSafeMessage(
             kdfParallelism: pinWrapped.kdfConfig.kdfParallelism,
             passcodeSalt: pinWrapped.saltB64,
             passcodeEncryptedSafeKey: pinWrapped.encryptedSafeKey,
+            credentialType: "pin",
             pinVerifierHash,
             recoverySalt: recWrapped.saltB64,
             recoveryKdfIterations: recWrapped.iterations,
@@ -561,7 +615,10 @@ export async function handleSafeMessage(
           recoveryRequired: false,
           cachedRevisionDate: created.revisionDate ?? null,
           // H-CR-2: cache metadata only — the wrapped key stays server-side.
-          cachedConfig: stripSafeConfigSecrets(created),
+          cachedConfig: stripSafeConfigSecrets({
+            ...created,
+            credentialType: parseSafeCredentialType(created.credentialType) ?? "pin",
+          }),
           hasRecoveryConfig: Boolean(created.recoveryEncryptedSafeKey),
         };
         await setLocalLockout(merged);
@@ -578,8 +635,13 @@ export async function handleSafeMessage(
       }
     }
 
-    case "SAFE_UNLOCK_PIN": {
-      validateSafePin(request.pin);
+    case "SAFE_UNLOCK_PIN":
+    case "SAFE_UNLOCK_CREDENTIAL": {
+      const secret = request.type === "SAFE_UNLOCK_PIN" ? request.pin : request.secret;
+      const credentialType: SafeCredentialType =
+        request.type === "SAFE_UNLOCK_PIN" ? "pin" : request.credentialType;
+      validateSafeCredential(secret, credentialType);
+      const vi = (await getSafeUiLanguage()) === "vi";
       // H-CR-2: the wrapped Safe key is NEVER taken from the local cache.
       // Lockout state may come from local metadata, but the key itself is
       // fetched from the server on every attempt, so the server-side
@@ -627,6 +689,22 @@ export async function handleSafeMessage(
       if (!cfg?.initialized) {
         return { ok: false, error: "Vault+ chưa sẵn sàng hoặc đang bị khóa tạm thời." };
       }
+      // Known type + wrong kind: fail closed WITHOUT burning an
+      // unlock attempt — the prompt was mislabelled, not the secret.
+      const knownType = parseSafeCredentialType(cfg.credentialType);
+      if (knownType && knownType !== credentialType) {
+        return {
+          ok: false,
+          error:
+            knownType === "pin"
+              ? vi
+                ? "Vault+ này mở bằng mã PIN 6 số."
+                : "This Vault+ unlocks with a 6-digit PIN."
+              : vi
+                ? "Vault+ này mở bằng mật khẩu Vault+."
+                : "This Vault+ unlocks with its Vault+ passphrase.",
+        };
+      }
 
       const kdfConfig = {
         kdf: cfg.kdfType ?? KdfType.Argon2id,
@@ -642,11 +720,11 @@ export async function handleSafeMessage(
         if (!cfg.passcodeSalt) {
           return { ok: false, error: "Vault+ chưa sẵn sàng hoặc đang bị khóa tạm thời." };
         }
-        const verifier = await deriveSafePinVerifier(request.pin, cfg.passcodeSalt, kdfConfig);
+        const verifier = await deriveSafePinVerifier(secret, cfg.passcodeSalt, kdfConfig, credentialType);
         let verifyRes;
         try {
           verifyRes = await deps.withValidAccessToken((url, token) =>
-            apiVerifySafePin(url, token, verifier),
+            apiVerifySafePin(url, token, verifier, credentialType),
           );
         } catch (err) {
           if (err instanceof ApiError && (err.status === 423 || err.status === 429)) {
@@ -656,7 +734,7 @@ export async function handleSafeMessage(
           throw err;
         }
         if (!verifyRes.ok) {
-          const failure = await applyServerPinFailure(lockout, verifyRes);
+          const failure = await applyServerPinFailure(lockout, verifyRes, credentialType, vi);
           return { ok: false, error: failure.message };
         }
         const wrappedKey = verifyRes.passcodeEncryptedSafeKey;
@@ -664,22 +742,23 @@ export async function handleSafeMessage(
         if (!wrappedKey || !saltB64) {
           return { ok: false, error: "Máy chủ không trả về khóa Vault+." };
         }
-        safeKey = await unprotectSafeKeyWithPin(wrappedKey, request.pin, saltB64, kdfConfig);
+        safeKey = await unprotectSafeKeyWithCredential(wrappedKey, secret, saltB64, kdfConfig, credentialType);
       } else {
         // Legacy mode (no server verifier configured yet)
         if (!cfg.passcodeEncryptedSafeKey || !cfg.passcodeSalt) {
           return { ok: false, error: "Vault+ chưa sẵn sàng hoặc đang bị khóa tạm thời." };
         }
         try {
-          safeKey = await unprotectSafeKeyWithPin(
+          safeKey = await unprotectSafeKeyWithCredential(
             cfg.passcodeEncryptedSafeKey,
-            request.pin,
+            secret,
             cfg.passcodeSalt,
             kdfConfig,
+            credentialType,
           );
         } catch (err) {
           if (err instanceof MacVerificationError) {
-            const failure = await handlePinFailure(deps, lockout);
+            const failure = await handlePinFailure(deps, lockout, credentialType, vi);
             return { ok: false, error: failure.message };
           }
           throw err;
@@ -714,6 +793,9 @@ export async function handleSafeMessage(
           failedAttempts: 0,
           lockedUntilMs: null,
           recoveryRequired: false,
+          cachedConfig: lockout.cachedConfig
+            ? { ...lockout.cachedConfig, credentialType }
+            : lockout.cachedConfig,
         };
         await setLocalLockout(nextLockout);
         return { ok: true, data: buildStatusResponse(nextLockout, secrets) };
@@ -793,6 +875,7 @@ export async function handleSafeMessage(
           kdfParallelism: pinWrapped.kdfConfig.kdfParallelism,
           passcodeSalt: pinWrapped.saltB64,
           passcodeEncryptedSafeKey: pinWrapped.encryptedSafeKey,
+          credentialType: "pin" as const,
           pinVerifierHash,
           ...(recWrapped
             ? {
@@ -871,7 +954,10 @@ export async function handleSafeMessage(
           lockedUntilMs: null,
           recoveryRequired: false,
           cachedRevisionDate: updatedCfg.revisionDate ?? null,
-          cachedConfig: stripSafeConfigSecrets(updatedCfg),
+          cachedConfig: stripSafeConfigSecrets({
+            ...updatedCfg,
+            credentialType: parseSafeCredentialType(updatedCfg.credentialType) ?? "pin",
+          }),
           hasRecoveryConfig: Boolean(updatedCfg.recoveryEncryptedSafeKey),
         };
         await setLocalLockout(nextLockout);
@@ -891,8 +977,12 @@ export async function handleSafeMessage(
     }
 
     case "SAFE_CHANGE_PIN": {
-      validateSafePin(request.currentPin);
-      validateSafePin(request.newPin);
+      const currentSecret = request.currentSecret ?? request.currentPin;
+      const credentialType: SafeCredentialType = request.currentCredentialType ?? "pin";
+      const newSecret = request.newSecret ?? request.newPin;
+      const newCredentialType: SafeCredentialType = request.newCredentialType ?? "pin";
+      validateSafeCredential(currentSecret, credentialType);
+      validateSafeCredential(newSecret, newCredentialType);
       const language = await getSafeUiLanguage();
       const vi = language === "vi";
       const { key: activeSafeKey } = await touchSafeSession();
@@ -907,13 +997,13 @@ export async function handleSafeMessage(
       };
       if (cfg?.pinVerifierEnabled) {
         if (!cfg.passcodeSalt) {
-          return { ok: false, error: vi ? "Không thể xác minh mã PIN hiện tại." : "Could not verify the current PIN." };
+          return { ok: false, error: vi ? "Không thể xác minh thông tin mở khóa hiện tại." : "Could not verify the current Vault+ credential." };
         }
-        const verifier = await deriveSafePinVerifier(request.currentPin, cfg.passcodeSalt, currentKdf);
+        const verifier = await deriveSafePinVerifier(currentSecret, cfg.passcodeSalt, currentKdf, credentialType);
         let verifyRes;
         try {
           verifyRes = await deps.withValidAccessToken((url, token) =>
-            apiVerifySafePin(url, token, verifier),
+            apiVerifySafePin(url, token, verifier, credentialType),
           );
         } catch (err) {
           if (err instanceof ApiError && (err.status === 423 || err.status === 429)) {
@@ -923,25 +1013,26 @@ export async function handleSafeMessage(
           throw err;
         }
         if (!verifyRes.ok) {
-          const failure = await applyServerPinFailure(lockout, verifyRes);
+          const failure = await applyServerPinFailure(lockout, verifyRes, credentialType, vi);
           return { ok: false, error: failure.message };
         }
       } else {
         if (!cfg?.passcodeEncryptedSafeKey || !cfg.passcodeSalt) {
-          return { ok: false, error: vi ? "Không thể xác minh mã PIN hiện tại." : "Could not verify the current PIN." };
+          return { ok: false, error: vi ? "Không thể xác minh thông tin mở khóa hiện tại." : "Could not verify the current Vault+ credential." };
         }
 
         try {
-          const verified = await unprotectSafeKeyWithPin(
+          const verified = await unprotectSafeKeyWithCredential(
             cfg.passcodeEncryptedSafeKey,
-            request.currentPin,
+            currentSecret,
             cfg.passcodeSalt,
             currentKdf,
+            credentialType,
           );
           zeroize(verified.encKey, verified.macKey, verified.raw);
         } catch (err) {
           if (err instanceof MacVerificationError) {
-            const failure = await handlePinFailure(deps, lockout);
+            const failure = await handlePinFailure(deps, lockout, credentialType, vi);
             return { ok: false, error: failure.message };
           }
           throw err;
@@ -950,14 +1041,15 @@ export async function handleSafeMessage(
 
       const rotatedRecovery = request.rotateRecoveryKey ? generateRecoveryKey() : null;
       try {
-        const wrapped = await protectSafeKeyWithPin(activeSafeKey, request.newPin, DEFAULT_SAFE_KDF_CONFIG);
+        const wrapped = await protectSafeKeyWithCredential(activeSafeKey, newSecret, newCredentialType);
         const recWrapped = rotatedRecovery
           ? await protectSafeKeyWithRecoveryKey(activeSafeKey, rotatedRecovery.formatted)
           : null;
         const pinVerifierHash = await computePinVerifierHashHex(
-          request.newPin,
+          newSecret,
           wrapped.saltB64,
           wrapped.kdfConfig,
+          newCredentialType,
         );
         // H-BE-3 (integration): backend PUT /api/openvault/safe/passcode
         // requires re-auth with the CURRENT master password hash. The master
@@ -986,6 +1078,7 @@ export async function handleSafeMessage(
             kdfParallelism: wrapped.kdfConfig.kdfParallelism,
             passcodeSalt: wrapped.saltB64,
             passcodeEncryptedSafeKey: wrapped.encryptedSafeKey,
+            credentialType: newCredentialType,
             pinVerifierHash,
             ...(recWrapped
               ? {
@@ -1001,7 +1094,11 @@ export async function handleSafeMessage(
           lockedUntilMs: null,
           recoveryRequired: false,
           cachedRevisionDate: updatedCfg.revisionDate ?? null,
-          cachedConfig: stripSafeConfigSecrets(updatedCfg),
+          cachedConfig: stripSafeConfigSecrets({
+            ...updatedCfg,
+            credentialType:
+              parseSafeCredentialType(updatedCfg.credentialType) ?? newCredentialType,
+          }),
           hasRecoveryConfig: Boolean(updatedCfg.recoveryEncryptedSafeKey),
         });
         return {

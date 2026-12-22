@@ -28,6 +28,14 @@ export const pinVerifierHashSchema = z
   .length(64)
   .regex(/^[0-9a-f]{64}$/, "pinVerifierHash must be a lowercase SHA-256 hex digest");
 
+/**
+ * Which secret kind wraps the Safe key: a 6-digit PIN (Extension) or a
+ * long passphrase (Android). Optional for old clients; absent on a
+ * credential change clears the stored type back to unknown (NULL)
+ * instead of leaving a stale label on the new wrapper.
+ */
+export const safeCredentialTypeSchema = z.enum(["pin", "passphrase"]);
+
 export const safeSetupSchema = z.object({
   kdfType: z.union([z.literal(0), z.literal(1)]).default(1),
   kdfIterations: z.number().int().min(1).max(2_000_000),
@@ -35,6 +43,7 @@ export const safeSetupSchema = z.object({
   kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
   passcodeSalt: saltB64Schema,
   passcodeEncryptedSafeKey: cipherStringSchema,
+  credentialType: safeCredentialTypeSchema.optional(),
   pinVerifierHash: pinVerifierHashSchema.optional(),
   recoverySalt: saltB64Schema,
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).default(100_000),
@@ -60,6 +69,7 @@ export const safePasscodeUpdateSchema = z.object({
   // change) and the config falls back to the legacy flow until a newer
   // client supplies a verifier again.
   pinVerifierHash: pinVerifierHashSchema.optional(),
+  credentialType: safeCredentialTypeSchema.optional(),
   recoverySalt: saltB64Schema.optional(),
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).optional(),
   recoveryEncryptedSafeKey: cipherStringSchema.optional(),
@@ -77,6 +87,7 @@ export const safeRecoverSchema = z.object({
   passcodeSalt: saltB64Schema,
   passcodeEncryptedSafeKey: cipherStringSchema,
   pinVerifierHash: pinVerifierHashSchema.optional(),
+  credentialType: safeCredentialTypeSchema.optional(),
   recoverySalt: saltB64Schema.optional(),
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).optional(),
   recoveryEncryptedSafeKey: cipherStringSchema.optional(),
@@ -106,6 +117,10 @@ export const safeUnlockAttemptSchema = z
   .object({
     success: z.boolean().optional(),
     verifier: pinVerifierB64Schema.optional(),
+    // Backfill hint for legacy configs whose credential type is still
+    // unknown: stored only when the verifier proves the secret, and
+    // only while the stored type is NULL. Ignored otherwise.
+    credentialType: safeCredentialTypeSchema.optional(),
   })
   .refine((d) => (d.success !== undefined) !== (d.verifier !== undefined), {
     message: "Exactly one of 'success' (legacy) or 'verifier' must be provided",

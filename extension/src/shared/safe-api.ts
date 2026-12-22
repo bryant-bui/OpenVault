@@ -1,4 +1,4 @@
-import type { SafeDocumentCategory } from "@openvault/crypto-core";
+import type { SafeCredentialType, SafeDocumentCategory } from "@openvault/crypto-core";
 import { normalizeServerUrl, parseApiError, requestJson } from "./api.js";
 import type { SafeConfigDto, SafeItemDto } from "./safe-types.js";
 
@@ -24,6 +24,7 @@ export async function apiSetupSafe(
     kdfParallelism?: number | null;
     passcodeSalt: string;
     passcodeEncryptedSafeKey: string;
+    credentialType?: SafeCredentialType;
     pinVerifierHash?: string;
     recoverySalt: string;
     recoveryKdfIterations: number;
@@ -61,6 +62,7 @@ export async function apiVerifySafePin(
   serverUrl: string,
   accessToken: string,
   verifier: string,
+  credentialType?: SafeCredentialType,
 ): Promise<{
   ok: boolean;
   failedAttempts: number;
@@ -68,11 +70,17 @@ export async function apiVerifySafePin(
   recoveryRequired: boolean;
   passcodeEncryptedSafeKey?: string;
   passcodeSalt?: string;
+  credentialType?: SafeCredentialType | null;
 }> {
   return requestJson(
     serverUrl,
     "/api/openvault/safe/unlock-attempt",
-    { method: "POST", body: JSON.stringify({ verifier }) },
+    {
+      method: "POST",
+      // credentialType only backfills a still-unknown legacy type
+      // after the verifier proves the secret (see backend).
+      body: JSON.stringify({ verifier, ...(credentialType ? { credentialType } : {}) }),
+    },
     accessToken,
   );
 }
@@ -92,6 +100,7 @@ export async function apiUpdateSafePasscode(
     kdfParallelism?: number | null;
     passcodeSalt: string;
     passcodeEncryptedSafeKey: string;
+    credentialType?: SafeCredentialType;
     pinVerifierHash?: string;
     recoverySalt?: string;
     recoveryKdfIterations?: number;
@@ -121,6 +130,7 @@ export async function apiRecoverSafe(
     kdfParallelism?: number | null;
     passcodeSalt: string;
     passcodeEncryptedSafeKey: string;
+    credentialType?: SafeCredentialType;
     pinVerifierHash?: string;
     recoverySalt?: string;
     recoveryKdfIterations?: number;

@@ -30,13 +30,14 @@ String localizeVaultPlusError(
   'current_passphrase_mismatch' => l10n.vaultPlusCurrentPassphraseDoesNotMatch,
   'invalid_recovery_key' => l10n.vaultPlusInvalidRecoveryKey,
   'wrong_passphrase' => l10n.vaultPlusIncorrectVaultPassphrase,
+  'wrong_pin' => l10n.vaultPlusIncorrectPin,
   'cooldown_active' => l10n.vaultPlusCooldownActive15MinLockAfter,
   'biometric_failed' =>
     l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
   'vault_plus_already_configured' =>
     l10n.localeName.startsWith('vi')
-        ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng mật khẩu Vault+ cũ.'
-        : 'Vault+ is already set up on the server. Unlock with your existing Vault+ passphrase.',
+        ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng PIN hoặc mật khẩu Vault+ cũ.'
+        : 'Vault+ is already set up on the server. Unlock with your existing PIN or Vault+ passphrase.',
   'safe_folder_sync_failed' =>
     l10n.localeName.startsWith('vi')
         ? 'Không đồng bộ được thư mục với máy chủ. Kiểm tra kết nối rồi thử lại.'
@@ -65,6 +66,10 @@ String localizeVaultPlusError(
     l10n.localeName.startsWith('vi')
         ? 'Không lưu được thay đổi trên máy này. Thay đổi đã được hoàn lại.'
         : 'Could not store the change on this device. It was reverted.',
+  'vault_plus_recovery_required' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Nhập sai quá nhiều lần. Hãy khôi phục bằng khóa khôi phục.'
+        : 'Too many wrong attempts. Recover with your recovery key.',
   'safe_locked' =>
     l10n.localeName.startsWith('vi')
         ? 'Vault+ đang khoá. Hãy mở khoá rồi thử lại.'
