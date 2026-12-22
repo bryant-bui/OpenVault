@@ -1,0 +1,4 @@
+# Flutter regenerates these files with LF; keep Git from reporting CRLF-only noise on Windows.
+apps/openvault_app/**/generated_plugin_registrant.* text eol=lf
+apps/openvault_app/**/generated_plugins.cmake text eol=lf
+apps/openvault_app/**/GeneratedPluginRegistrant.swift text eol=lf
