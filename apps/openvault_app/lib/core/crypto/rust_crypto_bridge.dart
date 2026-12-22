@@ -52,7 +52,21 @@ class RustCryptoBridge {
   final _OvCoreFreeDart _free;
 
   static DynamicLibrary _openDefaultLibrary() {
-    if (Platform.isAndroid || Platform.isLinux) {
+    if (Platform.isAndroid) {
+      return DynamicLibrary.open('libopenvault_core.so');
+    }
+    if (Platform.isLinux) {
+      final candidates = <String>[
+        '${Directory.current.path}/../../crates/openvault-core/target/release/libopenvault_core.so',
+        '${Directory.current.path}/../../crates/openvault-core/target/debug/libopenvault_core.so',
+        '${Directory.current.path}/crates/openvault-core/target/release/libopenvault_core.so',
+        '${Directory.current.path}/crates/openvault-core/target/debug/libopenvault_core.so',
+      ];
+      for (final path in candidates) {
+        if (File(path).existsSync()) {
+          return DynamicLibrary.open(path);
+        }
+      }
       return DynamicLibrary.open('libopenvault_core.so');
     }
     if (Platform.isIOS || Platform.isMacOS) {

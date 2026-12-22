@@ -26,6 +26,22 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Build Rust crypto core for tests and Android
+        run: |
+          cargo build --release --manifest-path crates/openvault-core/Cargo.toml
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)}}"
+          (cd crates/openvault-core && cargo ndk -P 28 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../../apps/openvault_app/android/app/src/main/jniLibs build --release)
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "apps/openvault_app/android/app/src/main/jniLibs/$abi/libopenvault_core.so"
+          done
       - name: Install Flutter dependencies
         working-directory: apps/openvault_app
         run: flutter pub get
@@ -34,6 +50,8 @@ jobs:
         run: flutter analyze
       - name: Run Flutter tests
         working-directory: apps/openvault_app
+        env:
+          LD_LIBRARY_PATH: ${{ github.workspace }}/crates/openvault-core/target/release
         run: flutter test
       - name: Build release split APKs
         working-directory: apps/openvault_app
@@ -45,6 +63,11 @@ jobs:
           version_name="$base_version.$suffix"
           echo "versionName=$version_name buildNumber=$build_number"
           flutter build apk --release --split-per-abi --build-name="$version_name" --build-number="$build_number" --dart-define=OPENVAULT_VERSION_NAME="$version_name" --dart-define=OPENVAULT_BUILD_NUMBER="$build_number"
+      - name: Verify Rust library in split APKs
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l "apps/openvault_app/build/app/outputs/flutter-apk/app-$abi-release.apk" | grep -q "lib/$abi/libopenvault_core.so"
+          done
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -98,6 +121,22 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Build Rust crypto core for tests and Android
+        run: |
+          cargo build --release --manifest-path crates/openvault-core/Cargo.toml
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -n 1)}}"
+          (cd crates/openvault-core && cargo ndk -P 28 -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../../apps/openvault_app/android/app/src/main/jniLibs build --release)
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "apps/openvault_app/android/app/src/main/jniLibs/$abi/libopenvault_core.so"
+          done
       - name: Configure release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -146,6 +185,11 @@ jobs:
           version_name="$base_version.$suffix"
           echo "versionName=$version_name buildNumber=$build_number"
           flutter build apk --release --split-per-abi --build-name="$version_name" --build-number="$build_number" --dart-define=OPENVAULT_VERSION_NAME="$version_name" --dart-define=OPENVAULT_BUILD_NUMBER="$build_number"
+      - name: Verify Rust library in signed split APKs
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -l "apps/openvault_app/build/app/outputs/flutter-apk/app-$abi-release.apk" | grep -q "lib/$abi/libopenvault_core.so"
+          done
       - name: Download extension artifact
         uses: actions/download-artifact@v4
         with:
