@@ -846,7 +846,7 @@ export function App() {
   );
 
   return (
-    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"} data-watchtower={rightMode === "watchtower"} data-settings={rightMode === "settings"}>
+    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"} data-watchtower={rightMode === "watchtower"} data-settings={rightMode === "settings"} data-vaultplus={rightMode === "vault-plus"}>
       {accountMenuOpen || filterMenuOpen ? (
         <button
           type="button"
@@ -1441,3 +1441,4 @@ export function App() {
     </div>
   );
 }
+

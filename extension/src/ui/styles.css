@@ -2347,3 +2347,86 @@ body[data-surface="sidepanel"]{min-width:0;width:100%;}
   .ov-set-accent-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .ov-set-account-hero-top{flex-wrap:wrap}
 }
+
+
+/* ===== Vault+ Unlock page (Stitch 2026-12-22, Android system) ===== */
+.ov-vault-shell[data-vaultplus="true"]{display:grid;grid-template-columns:276px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr);column-gap:12px;row-gap:8px}
+.ov-vault-shell[data-vaultplus="true"] .ov-vault-leftcol{grid-column:1;grid-row:1;height:44px;width:276px;flex-basis:276px}
+.ov-vault-shell[data-vaultplus="true"] .ov-vault-toolbar{width:276px}
+.ov-vault-shell[data-vaultplus="true"] .ov-vault-rightcol{grid-column:1/-1;grid-row:2;min-height:0}
+.ov-vp-shell{position:relative;min-height:0}
+.ov-vp-header{position:absolute;top:-52px;left:288px;right:0;height:44px;padding:0!important;margin:0!important;background:transparent!important;border-radius:0}
+.ov-vpu-head-chip{background:rgba(245,158,11,.16);color:#B45309}
+:root[data-theme="dark"] .ov-vpu-head-chip{color:#FBBF24}
+.ov-vpu-locked-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:rgba(245,158,11,.16);color:#92400E;font-size:10px;font-weight:700;white-space:nowrap}
+.ov-vpu-locked-pill i{width:6px;height:6px;border-radius:999px;background:#D97706}
+:root[data-theme="dark"] .ov-vpu-locked-pill{color:#FCD34D}
+.ov-vpu-normal-vault{height:32px;padding:0 12px;border:0;border-radius:999px;background:var(--surface);color:var(--text-secondary);font:inherit;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;cursor:pointer;box-shadow:0 10px 24px -14px rgba(27,43,104,.25)}
+.ov-vpu-normal-vault:hover{color:var(--accent)}
+.ov-vp-body:has(.ov-vpu-stage){padding:0;overflow:hidden}
+.ov-vpu-stage{height:100%;min-height:0;display:flex;gap:16px}
+.ov-vpu-hero{position:relative;overflow:hidden;width:276px;flex:0 0 276px;border-radius:16px;background:var(--accent-solid);color:#fff;padding:16px;display:flex;flex-direction:column;justify-content:space-between;gap:16px}
+.ov-vpu-hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(255,255,255,.20) 1.1px,transparent 1.2px);background-size:16px 16px;opacity:.5;pointer-events:none}
+.ov-vpu-hero>*{position:relative;z-index:1}
+.ov-vpu-hero-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.ov-vpu-hero-brand{display:inline-flex;align-items:center;gap:8px;font-size:16px}
+.ov-vpu-hero-logo{width:32px;height:32px;border-radius:9px;background:rgba(255,255,255,.18);display:inline-flex;align-items:center;justify-content:center}
+.ov-vpu-hero-pill{padding:4px 8px;border-radius:999px;background:rgba(255,255,255,.18);font-size:10px;font-weight:700;white-space:nowrap}
+.ov-vpu-hero-copy{margin:auto 0;display:flex;flex-direction:column;gap:12px}
+.ov-vpu-hero-lock{width:48px;height:48px;border-radius:14px;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center}
+.ov-vpu-hero-copy h2{margin:0;font-size:20px;line-height:1.3;font-weight:800;text-wrap:balance}
+.ov-vpu-hero-copy p{margin:0;font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.86)}
+.ov-vpu-hero-foot{padding-top:12px;border-top:1px solid rgba(255,255,255,.28)}
+.ov-vpu-hero-foot button{padding:0;border:0;background:transparent;color:#fff;font:inherit;font-size:12px;font-weight:700;cursor:pointer;text-align:left}
+.ov-vpu-hero-foot button:hover{text-decoration:underline}
+.ov-vpu-panel{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;padding:12px 16px;overflow-y:auto}
+.ov-vpu-segmented{width:100%;max-width:312px;padding:4px;border-radius:999px;background:var(--surface);display:grid;grid-template-columns:1fr 1fr;gap:4px;flex-shrink:0;box-shadow:0 10px 24px -16px rgba(27,43,104,.28)}
+.ov-vpu-segmented button{height:32px;border:0;border-radius:999px;background:transparent;color:var(--text-secondary);font:inherit;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.ov-vpu-segmented button[data-active="true"]{background:var(--accent-solid);color:#fff}
+.ov-vpu-segmented button:disabled{opacity:.45;cursor:not-allowed}
+.ov-vpu-form{width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center;gap:16px}
+.ov-vpu-heading{text-align:center;display:flex;flex-direction:column;gap:5px}
+.ov-vpu-heading h2{margin:0;font-size:20px;line-height:1.25;font-weight:800;color:var(--text-primary)}
+.ov-vpu-heading p{margin:0;font-size:12.5px;line-height:1.55;color:var(--text-secondary)}
+.ov-vpu-attempts{font-size:11.5px;font-weight:600;color:var(--warning);text-align:center}
+.ov-vpu-pin .ov-pin-slot{width:44px;height:48px;border-radius:14px;border:0;background:var(--surface);box-shadow:0 8px 20px -14px rgba(27,43,104,.35)}
+.ov-vpu-pin .ov-pin-slot[data-active="true"]{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 24%,transparent)}
+.ov-vpu-pin .ov-pin-slot[data-error="true"]{box-shadow:0 0 0 3px var(--danger-soft)}
+.ov-vpu-primary{width:100%;max-width:312px;height:44px;border:0;border-radius:999px;background:var(--accent-solid);color:#fff;font:inherit;font-size:12.5px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+.ov-vpu-primary:hover:not(:disabled){filter:brightness(1.06)}
+.ov-vpu-primary:disabled{opacity:.45;cursor:not-allowed}
+.ov-vpu-note{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary)}
+.ov-vpu-note svg{color:var(--accent)}
+.ov-vpu-links{display:flex;align-items:center;gap:18px}
+.ov-vpu-links button{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.ov-vpu-links button[data-danger="true"]{color:var(--text-secondary)}
+.ov-vpu-links button[data-danger="true"]:hover{color:var(--danger)}
+.ov-vpu-error{font-size:12px;font-weight:600;color:var(--danger);text-align:center}
+.ov-vpu-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--accent)}
+.ov-vpu-field{width:100%;max-width:312px;height:48px;padding:0 8px 0 12px;border-radius:14px;background:var(--surface);display:flex;align-items:center;gap:8px;box-shadow:0 8px 20px -14px rgba(27,43,104,.35);color:var(--accent)}
+.ov-vpu-field input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--text-primary);font:inherit;font-size:13px}
+.ov-vpu-field button{width:32px;height:32px;border:0;border-radius:999px;background:transparent;color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ov-vpu-field button:hover{color:var(--accent);background:var(--accent-soft)}
+.ov-vpu-recovery-key{width:100%;max-width:312px;padding:12px;border:0;border-radius:14px;background:var(--surface);color:var(--text-primary);font-size:12px;line-height:1.5;resize:none;outline:0;box-shadow:0 8px 20px -14px rgba(27,43,104,.35)}
+.ov-vpu-pin-pair{width:100%;max-width:312px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ov-vpu-pin-pair input{height:42px;border:0;border-radius:12px;background:var(--surface);color:var(--text-primary);font:inherit;font-size:12px;text-align:center;outline:0;box-shadow:0 8px 20px -14px rgba(27,43,104,.30)}
+.ov-vpu-check{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary);cursor:pointer}
+.ov-vpu-cooldown .font-mono-code{font-size:34px}
+@media(max-width:700px){
+  .ov-vault-shell[data-vaultplus="true"]{display:flex;flex-direction:column}
+  .ov-vault-shell[data-vaultplus="true"] .ov-vault-leftcol{height:auto;width:100%;flex:0 0 auto}
+  .ov-vault-shell[data-vaultplus="true"] .ov-vault-toolbar{width:100%;max-width:100%;box-sizing:border-box}
+  .ov-vault-shell[data-vaultplus="true"] .ov-vault-rightcol{flex:1;min-height:0;width:100%}
+  .ov-vp-header{position:static;height:auto;padding:2px 0 8px!important;flex-wrap:wrap}
+  .ov-vpu-stage{flex-direction:column;gap:10px;overflow-y:auto}
+  .ov-vpu-hero{width:100%;flex:0 0 auto;padding:14px;gap:10px}
+  .ov-vpu-hero-copy{margin:0;flex-direction:row;align-items:center;gap:10px}
+  .ov-vpu-hero-lock{width:40px;height:40px;flex:0 0 40px}
+  .ov-vpu-hero-copy h2{font-size:16px}
+  .ov-vpu-hero-copy p{display:none}
+  .ov-vpu-hero-foot{padding-top:8px}
+  .ov-vpu-panel{justify-content:flex-start;padding:8px 4px 16px;overflow:visible}
+  .ov-vpu-pin .ov-pin-slots{gap:5px}
+  .ov-vpu-pin .ov-pin-slot{width:38px;height:44px}
+  .ov-vpu-pin .ov-pin-gap{width:6px}
+}

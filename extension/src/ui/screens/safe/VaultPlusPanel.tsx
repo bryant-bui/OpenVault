@@ -13,17 +13,20 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
   Check,
   Copy,
   Download,
   Edit3,
   Eye,
+  EyeOff,
   FileText,
   Folder,
   FolderInput,
   FolderPlus,
   Image as ImageIcon,
   Info,
+  KeyRound,
   LayoutGrid,
   LayoutList,
   Loader2,
@@ -35,6 +38,7 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Star,
   StickyNote,
   Trash2,
@@ -225,11 +229,13 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockErr, setUnlockErr] = useState<string | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
+  const [unlockMode, setUnlockMode] = useState<"pin" | "master" | "recovery">("pin");
+  const [masterPw, setMasterPw] = useState("");
+  const [showMasterPw, setShowMasterPw] = useState(false);
   const pinInputRef = useRef<HTMLInputElement>(null);
   const pinInputId = useId();
 
   // Recovery / Wipe modal states
-  const [showRecoverModal, setShowRecoverModal] = useState(false);
   const [recoverKeyInput, setRecoverKeyInput] = useState("");
   const [recoverMasterPw, setRecoverMasterPw] = useState("");
   const [recoverNewPin, setRecoverNewPin] = useState("");
@@ -436,6 +442,12 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     };
   }, [items, status.unlocked]);
 
+  useEffect(() => {
+    if (status.initialized && !status.unlocked && status.recoveryRequired) {
+      setUnlockMode("recovery");
+    }
+  }, [status.initialized, status.unlocked, status.recoveryRequired]);
+
   const handleClosePreview = useCallback(() => setPreviewItemId(null), []);
   const handleSafeLockedFromModal = useCallback(() => {
     void loadStatus(false);
@@ -520,7 +532,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         rotateRecoveryKey: recoverRotate,
         masterPassword: recoverMasterPw,
       });
-      setShowRecoverModal(false);
+      setUnlockMode("pin");
       setRecoverKeyInput("");
       setRecoverMasterPw("");
       setRecoverNewPin("");
@@ -1076,12 +1088,15 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
           </div>
         ) : (
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-[9px] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
-              <VaultPlusLogo size={18} />
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${status.unlocked ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "ov-vpu-head-chip"}`}>
+              <VaultPlusLogo size={20} />
             </div>
             <div className="min-w-0">
-              <div className="text-[14.5px] font-bold text-[var(--text-primary)] leading-tight">
-                {s.vaultPlus}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[14.5px] font-bold text-[var(--text-primary)] leading-tight">{s.vaultPlus}</span>
+                {!status.unlocked && status.initialized ? (
+                  <span className="ov-vpu-locked-pill"><i />{s.isVi ? "Đang khóa" : "Locked"}</span>
+                ) : null}
               </div>
               <div className="text-[11.5px] text-[var(--text-secondary)] truncate flex items-center gap-1 mt-0.5">
                 {status.unlocked ? (
@@ -1098,7 +1113,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                     </span>
                   </>
                 ) : (
-                  s.vaultPlusSubtitle
+                  s.isVi ? "Két riêng tư Zero-Knowledge" : "Zero-knowledge private safe"
                 )}
               </div>
             </div>
@@ -1173,9 +1188,16 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
               </button>
             </>
           ) : null}
-          <button type="button" className="ov-icon-btn w-7 h-7" onClick={onClose} title={s.close}>
-            <X size={16} />
-          </button>
+          {!status.unlocked && status.initialized ? (
+            <button type="button" className="ov-vpu-normal-vault" onClick={onClose}>
+              <ArrowLeft size={14} />
+              <span>{s.isVi ? "Kho thường" : "Main vault"}</span>
+            </button>
+          ) : (
+            <button type="button" className="ov-icon-btn w-7 h-7" onClick={onClose} title={s.close}>
+              <X size={16} />
+            </button>
+          )}
         </div>
       </div>
 
@@ -1354,166 +1376,182 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
             </div>
           </form>
         ) : !status.unlocked ? (
-          <div className="ov-vp-locked max-w-[420px] mx-auto flex flex-col items-center gap-3.5 text-center">
-            <div
-              className={`w-14 h-14 rounded-[16px] flex items-center justify-center ${
-                status.recoveryRequired
-                  ? "bg-[var(--danger-soft)] text-[var(--danger)]"
-                  : "bg-[var(--accent-soft)] text-[var(--accent)]"
-              }`}
-            >
-              {status.recoveryRequired ? <ShieldAlert size={28} /> : <VaultPlusLogo size={28} />}
-            </div>
-
-            <div className="text-[16px] font-bold text-[var(--text-primary)]">
-              {status.recoveryRequired
-                ? s.vaultPlusRecoveryRequiredTitle
-                : isCoolingDown
-                  ? s.vaultPlusCooldownTitle
-                  : s.vaultPlusLockedTitle}
-            </div>
-
-            {status.recoveryRequired ? (
-              <div className="ov-card p-3.5 w-full flex flex-col gap-2.5 text-left">
-                <p className="text-[12.5px] text-[var(--text-secondary)] m-0 leading-relaxed">
-                  {s.vaultPlusRecoveryRequiredDesc}
+          <div className="ov-vpu-stage">
+            <aside className="ov-vpu-hero">
+              <div className="ov-vpu-hero-top">
+                <span className="ov-vpu-hero-brand">
+                  <span className="ov-vpu-hero-logo"><VaultPlusLogo size={24} /></span>
+                  <strong>Vault+</strong>
+                </span>
+                <span className="ov-vpu-hero-pill">
+                  {s.isVi ? `Tự khóa ${status.autoLockMinutes} phút` : `Auto-lock ${status.autoLockMinutes} min`}
+                </span>
+              </div>
+              <div className="ov-vpu-hero-copy">
+                <span className="ov-vpu-hero-lock">
+                  {status.recoveryRequired ? <ShieldAlert size={26} /> : <Lock size={26} />}
+                </span>
+                <h2>{status.recoveryRequired ? s.vaultPlusRecoveryRequiredTitle : s.isVi ? "Két Vault+ đang được khóa" : "Vault+ safe is locked"}</h2>
+                <p>
+                  {status.recoveryRequired
+                    ? s.vaultPlusRecoveryRequiredDesc
+                    : s.isVi
+                      ? `Tài liệu chỉ được giải mã trên thiết bị này, giữ mở khi chuyển tab và tự khóa sau ${status.autoLockMinutes} phút.`
+                      : `Documents decrypt only on this device, stay unlocked across tabs, and auto-lock after ${status.autoLockMinutes} minutes.`}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setShowRecoverModal(true)}
-                  className="ov-btn-primary py-2 text-[12.5px]"
-                >
-                  {s.vaultPlusRecoverCta}
+              </div>
+              <div className="ov-vpu-hero-foot">
+                <button type="button" onClick={() => { setPin(""); setUnlockErr(null); setUnlockMode("recovery"); }}>
+                  {s.isVi ? "Khôi phục bằng khóa bảo mật" : "Recover with recovery key"}
                 </button>
-                <div className="ov-vp-setting-note">
-                  <span>{s.isVi ? "Mở khóa trên Extension bằng mã PIN 6 số. Vân tay chỉ dùng trên Android." : "Extension unlock uses a 6-digit PIN. Fingerprint is Android-only."}</span>
-                  <span>{s.isVi ? "Vault+ giữ mở khi chuyển tab và tự khóa theo thời gian đã chọn." : "Vault+ stays unlocked across tabs and auto-locks on your timer."}</span>
+              </div>
+            </aside>
+
+            <section className="ov-vpu-panel" aria-label={s.isVi ? "Xác thực mở khóa Vault+" : "Vault+ unlock"}>
+              {unlockMode !== "recovery" ? (
+                <div className="ov-vpu-segmented" role="tablist" aria-label={s.isVi ? "Chọn phương thức mở khóa" : "Unlock method"}>
+                  <button type="button" role="tab" aria-selected={unlockMode === "pin"} data-active={unlockMode === "pin"} disabled={status.recoveryRequired} onClick={() => setUnlockMode("pin")}>
+                    <Lock size={15} /><span>{s.isVi ? "Mã PIN 6 số" : "6-digit PIN"}</span>
+                  </button>
+                  <button type="button" role="tab" aria-selected={unlockMode === "master"} data-active={unlockMode === "master"} onClick={() => setUnlockMode("master")}>
+                    <KeyRound size={15} /><span>{s.isVi ? "Mật khẩu chính" : "Master password"}</span>
+                  </button>
                 </div>
-                <button type="button" className="ov-btn-ghost py-1.5 text-[12px] inline-flex items-center justify-center gap-1" onClick={() => setShowRecoverModal(true)}>
-                  <span>{s.isVi ? "Khôi phục bằng khóa" : "Recover with key"}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowWipeModal(true)}
-                  className="ov-btn-ghost py-2 text-[12.5px] text-[var(--danger)] border-[var(--danger)]/40"
-                >
-                  {s.vaultPlusWipeCta}
-                </button>
-              </div>
-            ) : isCoolingDown && status.lockedUntilMs ? (
-              <div className="ov-card p-4 w-full flex flex-col items-center gap-2">
-                <SafeCooldownTimer
-                  lockedUntilMs={status.lockedUntilMs}
-                  onExpired={() => void loadStatus(true)}
-                />
-                <p className="text-[12px] text-[var(--text-secondary)] m-0">
-                  {s.isVi
-                    ? `Đã sai ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS} lần. Vui lòng chờ hết thời gian hoặc khôi phục bằng Recovery Key.`
-                    : `Failed ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}. Wait for timer or use Recovery Key.`}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setShowRecoverModal(true)}
-                  className="text-[12.5px] font-semibold text-[var(--accent)] bg-transparent border-0 cursor-pointer mt-1"
-                >
-                  {s.vaultPlusRecoverCta}
-                </button>
-              </div>
-            ) : (
-              <>
-                <p className="text-[12.5px] text-[var(--text-secondary)] m-0">
-                  {s.vaultPlusEnterPin}
-                </p>
-                {status.failedAttempts > 0 ? (
-                  <div className="text-[11.5px] text-[var(--warning)] font-medium">
-                    {s.isVi
-                      ? `Còn ${SAFE_COOLDOWN_AFTER_FAILS - (status.failedAttempts % SAFE_COOLDOWN_AFTER_FAILS)} lần thử trước khi tạm khóa 15p · Tổng sai ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}`
-                      : `${SAFE_COOLDOWN_AFTER_FAILS - (status.failedAttempts % SAFE_COOLDOWN_AFTER_FAILS)} tries before 15m wait · Total ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}`}
-                  </div>
-                ) : null}
+              ) : null}
 
-                <div className="ov-pin-wrapper" onClick={() => pinInputRef.current?.focus()}>
-                  <input
-                    ref={pinInputRef}
-                    id={pinInputId}
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={SAFE_PIN_LENGTH}
-                    value={pin}
-                    disabled={unlockBusy}
+              {unlockMode === "recovery" ? (
+                <form className="ov-vpu-form" onSubmit={handleRecoverSubmit}>
+                  <div className="ov-vpu-heading">
+                    <h2>{s.isVi ? "Khôi phục bằng khóa" : "Recover with key"}</h2>
+                    <p>{s.isVi ? "Nhập khóa khôi phục, mật khẩu chính để xác thực và đặt mã PIN mới." : "Enter your recovery key, master password to confirm, and a new PIN."}</p>
+                  </div>
+                  <textarea
+                    value={recoverKeyInput}
+                    onChange={(e) => { setRecoverKeyInput(e.target.value); setRecoverErr(null); }}
+                    placeholder="OVRK-XXXX-XXXX-XXXX-XXXX"
+                    aria-label={s.isVi ? "Khóa khôi phục Vault+" : "Vault+ recovery key"}
+                    className="ov-vpu-recovery-key font-mono-code"
+                    rows={2}
                     autoFocus
-                    onFocus={() => setPinFocused(true)}
-                    onBlur={() => setPinFocused(false)}
-                    onChange={(e) => {
-                      const clean = e.target.value.replace(/\D/g, "").slice(0, SAFE_PIN_LENGTH);
-                      setPin(clean);
-                      setUnlockErr(null);
-                      if (clean.length === SAFE_PIN_LENGTH) {
-                        void submitUnlockPin(clean);
-                      }
-                    }}
-                    className="ov-pin-native-input"
+                    required
                   />
-                  <div
-                    key={shakeKey}
-                    className={`ov-pin-slots ${shakeKey > 0 && unlockErr ? "ov-pin-shake" : ""}`}
-                    aria-hidden="true"
-                  >
-                    {Array.from({ length: SAFE_PIN_LENGTH }).map((_, idx) => {
-                      const isFilled = idx < pin.length;
-                      const isActive =
-                        pinFocused && !unlockBusy && idx === Math.min(pin.length, SAFE_PIN_LENGTH - 1);
-                      return (
-                        <Fragment key={idx}>
-                          <div
-                            className="ov-pin-slot"
-                            data-active={isActive ? "true" : "false"}
-                            data-filled={isFilled ? "true" : "false"}
-                            data-error={unlockErr ? "true" : "false"}
-                            data-loading={unlockBusy ? "true" : "false"}
-                          >
-                            {isFilled ? (
-                              <span className="ov-pin-dot" />
-                            ) : isActive ? (
-                              <span className="ov-pin-caret" />
-                            ) : null}
-                          </div>
-                          {idx === 2 ? <div className="ov-pin-gap" /> : null}
-                        </Fragment>
-                      );
-                    })}
+                  <label className="ov-vpu-field">
+                    <KeyRound size={17} />
+                    <input type={showMasterPw ? "text" : "password"} value={recoverMasterPw} onChange={(e) => { setRecoverMasterPw(e.target.value); setRecoverErr(null); }} placeholder={s.isVi ? "Mật khẩu chính để xác thực" : "Master password to confirm"} autoComplete="current-password" required />
+                    <button type="button" onClick={() => setShowMasterPw((v) => !v)} aria-label={showMasterPw ? (s.isVi ? "Ẩn mật khẩu" : "Hide password") : (s.isVi ? "Hiện mật khẩu" : "Show password")}>{showMasterPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+                  </label>
+                  <div className="ov-vpu-pin-pair">
+                    <input type="password" inputMode="numeric" maxLength={6} value={recoverNewPin} onChange={(e) => setRecoverNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={s.isVi ? "PIN mới (6 số)" : "New PIN (6 digits)"} aria-label={s.isVi ? "Mã PIN mới" : "New PIN"} required />
+                    <input type="password" inputMode="numeric" maxLength={6} value={recoverConfirmPin} onChange={(e) => setRecoverConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder={s.vaultPlusConfirmPin} aria-label={s.vaultPlusConfirmPin} required />
+                  </div>
+                  <label className="ov-vpu-check">
+                    <input type="checkbox" checked={recoverRotate} onChange={(e) => setRecoverRotate(e.target.checked)} />
+                    <span>{s.isVi ? "Tạo khóa khôi phục mới sau khi khôi phục" : "Create a new recovery key after recovery"}</span>
+                  </label>
+                  {recoverErr ? <div className="ov-vpu-error" role="alert">{recoverErr}</div> : null}
+                  <button type="submit" disabled={recoverBusy} className="ov-vpu-primary">
+                    <span>{recoverBusy ? (s.isVi ? "Đang xác minh..." : "Verifying...") : s.isVi ? "Xác minh & mở khóa" : "Verify & unlock"}</span><ArrowRight size={17} />
+                  </button>
+                  <div className="ov-vpu-links">
+                    {!status.recoveryRequired ? <button type="button" onClick={() => setUnlockMode("pin")}>{s.isVi ? "Quay lại nhập PIN" : "Back to PIN"}</button> : null}
+                    <button type="button" data-danger="true" onClick={() => { setWipeMasterPw(recoverMasterPw); setShowWipeModal(true); }}>{s.isVi ? "Xóa két" : "Reset safe"}</button>
+                  </div>
+                </form>
+              ) : unlockMode === "master" ? (
+                <div className="ov-vpu-form">
+                  <div className="ov-vpu-heading">
+                    <h2>{s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}</h2>
+                    <p>{s.isVi ? "Mật khẩu chính không tự mở Vault+. Nó chỉ xác thực khi anh khôi phục bằng khóa hoặc xóa két; mở két thường ngày dùng mã PIN riêng." : "Your master password does not unlock Vault+ by itself. It only confirms recovery or reset; everyday unlock uses the Vault+ PIN."}</p>
+                  </div>
+                  <label className="ov-vpu-field">
+                    <KeyRound size={17} />
+                    <input type={showMasterPw ? "text" : "password"} value={masterPw} onChange={(e) => setMasterPw(e.target.value)} placeholder={s.isVi ? "Nhập mật khẩu chính..." : "Enter master password..."} autoComplete="current-password" autoFocus />
+                    <button type="button" onClick={() => setShowMasterPw((v) => !v)} aria-label={showMasterPw ? (s.isVi ? "Ẩn mật khẩu" : "Hide password") : (s.isVi ? "Hiện mật khẩu" : "Show password")}>{showMasterPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
+                  </label>
+                  <button type="button" className="ov-vpu-primary" onClick={() => { setRecoverMasterPw(masterPw); setMasterPw(""); setUnlockMode("recovery"); }}>
+                    <span>{s.isVi ? "Tiếp tục khôi phục bằng khóa" : "Continue with recovery key"}</span><ArrowRight size={17} />
+                  </button>
+                  <div className="ov-vpu-note"><ShieldCheck size={16} /><span>{s.isVi ? "Giải mã ngay trên thiết bị này" : "Decryption stays on this device"}</span></div>
+                  <div className="ov-vpu-links">
+                    <button type="button" onClick={() => { setMasterPw(""); setUnlockMode("pin"); }}>{s.isVi ? "Quay lại nhập PIN" : "Back to PIN"}</button>
+                    <button type="button" data-danger="true" onClick={() => { setWipeMasterPw(masterPw); setMasterPw(""); setShowWipeModal(true); }}>{s.isVi ? "Xóa két" : "Reset safe"}</button>
                   </div>
                 </div>
-
-                {unlockBusy ? (
-                  <div className="text-[12px] text-[var(--accent)] inline-flex items-center gap-1.5">
-                    <Loader2 size={13} className="animate-spin" />
-                    <span>{s.unlocking}</span>
+              ) : isCoolingDown && status.lockedUntilMs ? (
+                <div className="ov-vpu-form ov-vpu-cooldown">
+                  <div className="ov-vpu-heading">
+                    <h2>{s.vaultPlusCooldownTitle}</h2>
+                    <p>{s.isVi ? `Đã sai ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS} lần. Chờ hết thời gian hoặc khôi phục bằng khóa.` : `Failed ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}. Wait or recover with your key.`}</p>
                   </div>
-                ) : unlockErr ? (
-                  <div className="text-[12px] text-[var(--danger)]">{unlockErr}</div>
-                ) : null}
-
-                <div className="flex items-center gap-3 text-[12px]">
-                  <button
-                    type="button"
-                    onClick={() => setShowRecoverModal(true)}
-                    className="text-[var(--accent)] font-semibold bg-transparent border-0 cursor-pointer"
-                  >
-                    {s.isVi ? "Quên PIN?" : "Forgot PIN?"}
-                  </button>
-                  <span className="text-[var(--border-strong)]">·</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowWipeModal(true)}
-                    className="text-[var(--text-secondary)] hover:text-[var(--danger)] bg-transparent border-0 cursor-pointer"
-                  >
-                    {s.isVi ? "Xóa Két" : "Reset Vault+"}
+                  <SafeCooldownTimer lockedUntilMs={status.lockedUntilMs} onExpired={() => void loadStatus(true)} />
+                  <button type="button" className="ov-vpu-primary" onClick={() => setUnlockMode("recovery")}>
+                    <span>{s.isVi ? "Khôi phục bằng khóa" : "Recover with key"}</span><ArrowRight size={17} />
                   </button>
                 </div>
-              </>
-            )}
+              ) : (
+                <div className="ov-vpu-form">
+                  <div className="ov-vpu-heading">
+                    <h2>{s.isVi ? "Nhập mã PIN (6)" : "Enter PIN (6)"}</h2>
+                    <p>{s.isVi ? "Nhập 6 chữ số PIN riêng của Vault+ để mở khóa." : "Enter your 6-digit Vault+ PIN to unlock."}</p>
+                  </div>
+                  {status.failedAttempts > 0 ? (
+                    <div className="ov-vpu-attempts">
+                      {s.isVi
+                        ? `Còn ${SAFE_COOLDOWN_AFTER_FAILS - (status.failedAttempts % SAFE_COOLDOWN_AFTER_FAILS)} lần thử trước khi tạm khóa 15 phút · Tổng sai ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}`
+                        : `${SAFE_COOLDOWN_AFTER_FAILS - (status.failedAttempts % SAFE_COOLDOWN_AFTER_FAILS)} tries before a 15-minute wait · Total ${status.failedAttempts}/${SAFE_MAX_TOTAL_FAILS}`}
+                    </div>
+                  ) : null}
+                  <div className="ov-pin-wrapper ov-vpu-pin" onClick={() => pinInputRef.current?.focus()}>
+                    <input
+                      ref={pinInputRef}
+                      id={pinInputId}
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={SAFE_PIN_LENGTH}
+                      value={pin}
+                      disabled={unlockBusy}
+                      autoFocus
+                      aria-label={s.isVi ? "Mã PIN Vault+ 6 số" : "6-digit Vault+ PIN"}
+                      onFocus={() => setPinFocused(true)}
+                      onBlur={() => setPinFocused(false)}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/\D/g, "").slice(0, SAFE_PIN_LENGTH);
+                        setPin(clean);
+                        setUnlockErr(null);
+                        if (clean.length === SAFE_PIN_LENGTH) void submitUnlockPin(clean);
+                      }}
+                      className="ov-pin-native-input"
+                    />
+                    <div key={shakeKey} className={`ov-pin-slots ${shakeKey > 0 && unlockErr ? "ov-pin-shake" : ""}`} aria-hidden="true">
+                      {Array.from({ length: SAFE_PIN_LENGTH }).map((_, idx) => {
+                        const isFilled = idx < pin.length;
+                        const isActive = pinFocused && !unlockBusy && idx === Math.min(pin.length, SAFE_PIN_LENGTH - 1);
+                        return (
+                          <Fragment key={idx}>
+                            <div className="ov-pin-slot" data-active={isActive} data-filled={isFilled} data-error={Boolean(unlockErr)} data-loading={unlockBusy}>
+                              {isFilled ? <span className="ov-pin-dot" /> : isActive ? <span className="ov-pin-caret" /> : null}
+                            </div>
+                            {idx === 2 ? <div className="ov-pin-gap" /> : null}
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {unlockBusy ? (
+                    <div className="ov-vpu-status"><Loader2 size={14} className="animate-spin" /><span>{s.unlocking}</span></div>
+                  ) : unlockErr ? <div className="ov-vpu-error" role="alert">{unlockErr}</div> : null}
+                  <button type="button" disabled={unlockBusy || pin.length !== SAFE_PIN_LENGTH} className="ov-vpu-primary" onClick={() => void submitUnlockPin(pin)}>
+                    <span>{s.isVi ? "Mở khóa Vault+" : "Unlock Vault+"}</span><ArrowRight size={17} />
+                  </button>
+                  <div className="ov-vpu-note"><ShieldCheck size={16} /><span>{s.isVi ? "Giải mã ngay trên thiết bị này" : "Decryption stays on this device"}</span></div>
+                  <div className="ov-vpu-links">
+                    <button type="button" onClick={() => setUnlockMode("recovery")}>{s.isVi ? "Quên PIN?" : "Forgot PIN?"}</button>
+                    <button type="button" data-danger="true" onClick={() => setShowWipeModal(true)}>{s.isVi ? "Xóa két" : "Reset safe"}</button>
+                  </div>
+                </div>
+              )}
+            </section>
           </div>
         ) : (
           /* Unlocked Vault+ Workspace (Synchronized with commit f269f53!) */
@@ -2581,90 +2619,6 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         onCancel={() => setDeletingItem(null)}
       />
 
-      {/* Recovery Key Modal */}
-      {showRecoverModal ? (
-        <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleRecoverSubmit}
-            className="w-full max-w-[360px] bg-[var(--surface)] border-0 rounded-[14px] p-4 flex flex-col gap-2.5"
-          >
-            <div className="text-[14.5px] font-bold text-[var(--text-primary)]">
-              {s.vaultPlusRecoverCta}
-            </div>
-            <input
-              type="text"
-              value={recoverKeyInput}
-              onChange={(e) => {
-                setRecoverKeyInput(e.target.value);
-                setRecoverErr(null);
-              }}
-              placeholder="OVRK-XXXX-XXXX-..."
-              className="ov-input font-mono-code text-[12px]"
-              required
-            />
-            <input
-              type="password"
-              value={recoverMasterPw}
-              onChange={(e) => {
-                setRecoverMasterPw(e.target.value);
-                setRecoverErr(null);
-              }}
-              placeholder={s.isVi ? "mật khẩu chính (để xác thực)" : "mật khẩu chính (to confirm)"}
-              className="ov-input text-[12.5px]"
-              required
-            />
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={recoverNewPin}
-              onChange={(e) => setRecoverNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder={s.isVi ? "Mã PIN mới (6 số)" : "New 6-Digit PIN"}
-              className="ov-input text-[12.5px] text-center"
-              required
-            />
-            <input
-              type="password"
-              inputMode="numeric"
-              maxLength={6}
-              value={recoverConfirmPin}
-              onChange={(e) => setRecoverConfirmPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              placeholder={s.vaultPlusConfirmPin}
-              className="ov-input text-[12.5px] text-center"
-              required
-            />
-            <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
-              <input
-                type="checkbox"
-                checked={recoverRotate}
-                onChange={(e) => setRecoverRotate(e.target.checked)}
-              />
-              <span>
-                {s.isVi ? "Tạo Recovery Key mới sau khi khôi phục" : "Rotate Recovery Key"}
-              </span>
-            </label>
-            {recoverErr ? <div className="text-[12px] text-[var(--danger)]">{recoverErr}</div> : null}
-            <div className="flex justify-end gap-2 mt-1">
-              <button
-                type="button"
-                onClick={() => setShowRecoverModal(false)}
-                className="ov-btn-ghost px-3 py-1.5 text-[12px]"
-              >
-                {s.cancel}
-              </button>
-              <button
-                type="submit"
-                disabled={recoverBusy}
-                className="ov-btn-primary px-3 py-1.5 text-[12px]"
-              >
-                {recoverBusy ? <Loader2 size={12} className="animate-spin inline mr-1" /> : null}
-                {s.isVi ? "Khôi phục" : "Recover"}
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
       {/* Nuclear Wipe Modal */}
       {showWipeModal ? (
         <div className="ov-vp-modal fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -2725,3 +2679,4 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     </div>
   );
 }
+
