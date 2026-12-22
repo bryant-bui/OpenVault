@@ -1886,7 +1886,7 @@ void main() {
         const VaultPlusChangePassphraseScreen(),
         container: container,
       );
-      expect(find.text('Đổi mật khẩu Vault+'), findsOneWidget);
+      expect(find.text('Bật mở bằng mật khẩu chính'), findsOneWidget);
 
       await pumpViScreen(
         tester,
@@ -2080,7 +2080,7 @@ void main() {
       await tester.tap(find.text('Xóa vĩnh viễn'));
       await tester.pump();
       expect(container.read(vaultPlusStateProvider).isConfigured, isTrue);
-      expect(find.text('Mật khẩu Vault+ không đúng'), findsOneWidget);
+      expect(find.text('Mật khẩu chính không đúng.'), findsOneWidget);
     },
   );
 

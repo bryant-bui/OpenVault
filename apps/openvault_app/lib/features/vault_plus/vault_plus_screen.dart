@@ -787,7 +787,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     setState(() => _setupError = null);
     final ok = await ref
         .read(vaultPlusStateProvider.notifier)
-        .setupPassphrase(
+        .setupWithMasterPassword(
           _passCtrl.text,
           biometricEnabled: _setupBiometric,
           requireRecoveryConfirmation: true,
@@ -859,7 +859,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 ov,
                 Symbols.shield_lock,
                 l10n.vaultPlusSetupTitle,
-                l10n.vaultPlusCreateAnIndependentPassphraseForYour,
+                l10n.localeName.startsWith('vi')
+                    ? 'Vault+ mở bằng mật khẩu chính của tài khoản và vân tay. Nhập mật khẩu chính để tạo két.'
+                    : 'Vault+ unlocks with your account master password and fingerprint. Enter your master password to create it.',
               ),
               const SizedBox(height: OvSpacing.gutterLg),
               Container(height: 1, color: ov.onPrimary.withValues(alpha: 0.2)),
@@ -886,21 +888,21 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _OvFlatField(
-                    label: l10n.vaultPlusPassphraseLabel,
+                    label: l10n.masterPassword,
                     controller: _passCtrl,
                     icon: Symbols.key,
                     obscureText: _obscure,
-                    hintText: l10n.vaultPlusAtLeast12Characters,
+                    hintText: l10n.vaultPlusEnterMasterPasswordDots,
                     badgeText: strengthText.isNotEmpty ? strengthText : null,
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
                   _OvFlatField(
-                    label: l10n.vaultPlusConfirmPassphrase,
+                    label: l10n.authConfirmMasterPassword,
                     controller: _confirmCtrl,
                     icon: Symbols.check_circle,
                     obscureText: _obscure,
-                    hintText: l10n.vaultPlusReEnterMasterPassphrase,
+                    hintText: l10n.vaultPlusEnterMasterPasswordDots,
                     onSubmitted: (_) => _submitSetup(),
                   ),
                   const SizedBox(height: OvSpacing.gutterLg),
@@ -1315,7 +1317,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     if (!await _ensureConfigKnown()) return;
     final ok = await ref
         .read(vaultPlusStateProvider.notifier)
-        .unlockWithPassphrase(_passCtrl.text);
+        .unlockWithMasterPassword(_passCtrl.text);
     if (!mounted) return;
     if (ok) {
       _passCtrl.clear();
@@ -1348,19 +1350,10 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
     final biometricReady = safe.biometricFetchEnabled;
     final showPassword = _showPasswordDrawer || !biometricReady;
     final scanning = _biometricBusy || safe.isBusy || safe.isCheckingConfig;
-    // Label follows the safe's real credential: a PIN safe must
-    // never ask for the master password (that was the bug).
-    final unlockLabel = switch (safe.credentialType) {
-      VaultPlusCredentialType.pin => l10n.vaultPlusUnlockWithPin,
-      VaultPlusCredentialType.passphrase => l10n.vaultPlusUnlockWithPassword,
-      VaultPlusCredentialType.unknown =>
-        l10n.vaultPlusUnlockWithPinOrPassphrase,
-    };
-    final unlockHint = switch (safe.credentialType) {
-      VaultPlusCredentialType.pin => l10n.vaultPlusEnterPinDots,
-      VaultPlusCredentialType.passphrase => l10n.vaultPlusEnterPassphraseDots,
-      VaultPlusCredentialType.unknown => l10n.vaultPlusEnterPinOrPassphraseDots,
-    };
+    // Android Vault+ is master password + fingerprint only. A PIN
+    // exists solely on the Extension and is never shown here.
+    final unlockLabel = l10n.vaultPlusUnlockWithPassword;
+    final unlockHint = l10n.vaultPlusEnterMasterPasswordDots;
 
     return ColoredBox(
       color: _vpBg,
@@ -1572,6 +1565,19 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                             localizeVaultPlusError(safe.lastError!, l10n),
                           ),
                         ],
+                        if (safe.needsMasterMigration) ...[
+                          const SizedBox(height: OvSpacing.gutterLg),
+                          Text(
+                            l10n.localeName.startsWith('vi')
+                                ? 'Vault+ này chưa bật mở bằng mật khẩu chính. Hãy thử mật khẩu chính, dùng vân tay/khóa khôi phục, hoặc bật trên Extension.'
+                                : 'Master-password unlock is not enabled for this Vault+ yet. Try your master password, use fingerprint/recovery key, or enable it from the Extension.',
+                            textAlign: TextAlign.center,
+                            style: textTheme.bodySmall?.copyWith(
+                              color: ov.onSurfaceVariant,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: OvSpacing.gutterXl),
                         Center(
                           child: TextButton.icon(
@@ -1642,13 +1648,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                                 textInputAction:
                                                     TextInputAction.go,
                                                 keyboardType:
-                                                    safe.credentialType.isPin
-                                                    ? TextInputType.number
-                                                    : TextInputType.text,
-                                                maxLength:
-                                                    safe.credentialType.isPin
-                                                    ? 6
-                                                    : null,
+                                                    TextInputType.text,
                                                 onSubmitted: (_) =>
                                                     _submitUnlock(),
                                                 decoration: InputDecoration(
@@ -1749,9 +1749,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   child: Text(
-                                    safe.credentialType.isPin
-                                        ? l10n.vaultPlusForgotPin
-                                        : l10n.vaultPlusForgotPassphrase,
+                                    l10n.vaultPlusRecoverWithRecoveryKey,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: textTheme.labelSmall,

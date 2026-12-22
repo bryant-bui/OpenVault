@@ -29,15 +29,19 @@ String localizeVaultPlusError(
   'passphrase_too_short' => l10n.vaultPlusPassphraseMustBeAtLeast8,
   'current_passphrase_mismatch' => l10n.vaultPlusCurrentPassphraseDoesNotMatch,
   'invalid_recovery_key' => l10n.vaultPlusInvalidRecoveryKey,
-  'wrong_passphrase' => l10n.vaultPlusIncorrectVaultPassphrase,
-  'wrong_pin' => l10n.vaultPlusIncorrectPin,
+  'wrong_passphrase' => l10n.settingsIncorrectMasterPassword,
+  'wrong_master_password' => l10n.settingsIncorrectMasterPassword,
+  'vault_plus_master_migration_required' =>
+    l10n.localeName.startsWith('vi')
+        ? 'Vault+ này chưa bật mở bằng mật khẩu chính. Hãy dùng vân tay hoặc khóa khôi phục, hoặc mở trên Extension để bật mật khẩu chính.'
+        : 'This Vault+ does not have master-password unlock yet. Use fingerprint or your recovery key, or enable it from the Extension.',
   'cooldown_active' => l10n.vaultPlusCooldownActive15MinLockAfter,
   'biometric_failed' =>
     l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
   'vault_plus_already_configured' =>
     l10n.localeName.startsWith('vi')
-        ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng PIN hoặc mật khẩu Vault+ cũ.'
-        : 'Vault+ is already set up on the server. Unlock with your existing PIN or Vault+ passphrase.',
+        ? 'Vault+ đã được thiết lập trên máy chủ. Hãy mở khoá bằng mật khẩu chính hoặc vân tay.'
+        : 'Vault+ is already set up on the server. Unlock with your master password or fingerprint.',
   'safe_folder_sync_failed' =>
     l10n.localeName.startsWith('vi')
         ? 'Không đồng bộ được thư mục với máy chủ. Kiểm tra kết nối rồi thử lại.'

@@ -1336,7 +1336,7 @@ void main() {
       isTrue,
     );
 
-    expect(await vp.setupPassphrase('VaultPlus!Passphrase99'), isTrue);
+    expect(await vp.setupWithMasterPassword('SafeMasterPassword!1'), isTrue);
     expect(backend.safeConfig, isNotNull);
 
     final plainBytes = Uint8List.fromList(
@@ -1526,7 +1526,7 @@ void main() {
       ),
       isTrue,
     );
-    expect(await vp.setupPassphrase('VaultPlus!Passphrase99'), isTrue);
+    expect(await vp.setupWithMasterPassword('SafeMasterPassword!1'), isTrue);
 
     // Failed blob upload cleans up the created server item (no orphan 0-byte row)
     backend.failSafeBlobUpload = true;

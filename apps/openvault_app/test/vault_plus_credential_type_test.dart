@@ -9,7 +9,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues({});
 
-  test('credential type parses strictly; legacy stays unknown', () {
+  test('legacy credential type parses strictly; unknown stays unknown', () {
     expect(VaultPlusCredentialType.parse('pin'), VaultPlusCredentialType.pin);
     expect(
       VaultPlusCredentialType.parse('passphrase'),
@@ -20,61 +20,78 @@ void main() {
       VaultPlusCredentialType.unknown,
     );
     expect(
-      VaultPlusCredentialType.parse('master'),
-      VaultPlusCredentialType.unknown,
-    );
-    expect(VaultPlusCredentialType.pin.wireName, 'pin');
-    expect(VaultPlusCredentialType.passphrase.wireName, 'passphrase');
-    expect(VaultPlusCredentialType.unknown.wireName, isNull);
-    expect(
       const VaultPlusState().credentialType,
       VaultPlusCredentialType.unknown,
     );
+    expect(const VaultPlusState().hasMasterWrapper, isFalse);
+    expect(const VaultPlusState().hasPinWrapper, isFalse);
     expect(
-      const VaultPlusState()
-          .copyWith(credentialType: VaultPlusCredentialType.pin)
-          .credentialType,
-      VaultPlusCredentialType.pin,
+      const VaultPlusState(isConfigured: true).needsMasterMigration,
+      isTrue,
+    );
+    expect(
+      const VaultPlusState(
+        isConfigured: true,
+        hasMasterWrapper: true,
+      ).needsMasterMigration,
+      isFalse,
     );
   });
 
   test(
-    'Android setup records passphrase type; wrong shape burns no attempt',
+    'Android setup creates master wrapper; PIN entry never unlocks or burns',
     () async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final notifier = container.read(vaultPlusStateProvider.notifier);
-      expect(await notifier.setupPassphrase('Correct-Horse-2026'), isTrue);
       expect(
-        container.read(vaultPlusStateProvider).credentialType,
-        VaultPlusCredentialType.passphrase,
+        await notifier.setupWithMasterPassword('Correct-Horse-2026'),
+        isTrue,
       );
+      final setupState = container.read(vaultPlusStateProvider);
+      expect(setupState.hasMasterWrapper, isTrue);
+      expect(setupState.hasPinWrapper, isFalse);
+      expect(setupState.needsMasterMigration, isFalse);
       notifier.lockSafe();
       final before = container.read(vaultPlusStateProvider).failedAttempts;
-      // 6-digit PIN shape against a known passphrase safe: local reject.
-      expect(await notifier.unlockWithPassphrase('135790'), isFalse);
-      final state = container.read(vaultPlusStateProvider);
-      expect(state.lastError, 'wrong_passphrase');
+      // A 6-digit PIN is rejected locally on Android, no attempt burned.
+      expect(await notifier.unlockWithMasterPassword('135790'), isFalse);
+      var state = container.read(vaultPlusStateProvider);
+      expect(state.lastError, 'wrong_master_password');
       expect(state.failedAttempts, before);
-      // Correct passphrase still unlocks.
-      expect(await notifier.unlockWithPassphrase('Correct-Horse-2026'), isTrue);
+      expect(state.isUnlocked, isFalse);
+      // Master password unlocks.
+      expect(
+        await notifier.unlockWithMasterPassword('Correct-Horse-2026'),
+        isTrue,
+      );
+      state = container.read(vaultPlusStateProvider);
+      expect(state.isUnlocked, isTrue);
     },
   );
 
-  test('unlock UI labels follow credential type, never master for PIN', () {
-    final screen = File('lib/features/vault_plus/vault_plus_screen.dart')
-        .readAsStringSync();
-    expect(screen, contains('vaultPlusUnlockWithPin'));
-    expect(screen, contains('vaultPlusEnterPinDots'));
-    expect(screen, contains('vaultPlusEnterPassphraseDots'));
-    expect(screen, contains('vaultPlusEnterPinOrPassphraseDots'));
-    expect(screen, isNot(contains('vaultPlusEnterMasterPasswordDots')));
-    final repo = File('lib/core/data/vault_repository.dart').readAsStringSync();
-    // Master substitution only while type unknown; PIN uses isPassphrase=false.
-    expect(repo, contains('VaultPlusCredentialType.pin => false'));
-    expect(
-      repo,
-      contains('state.credentialType == VaultPlusCredentialType.unknown'),
-    );
-  });
+  test(
+    'Android UI never shows PIN entry/labels; master + fingerprint only',
+    () {
+      final screen = File('lib/features/vault_plus/vault_plus_screen.dart')
+          .readAsStringSync();
+      expect(screen, contains('vaultPlusEnterMasterPasswordDots'));
+      expect(screen, contains('unlockWithMasterPassword'));
+      expect(screen, contains('setupWithMasterPassword'));
+      expect(screen, isNot(contains('vaultPlusUnlockWithPin')));
+      expect(screen, isNot(contains('vaultPlusEnterPinDots')));
+      expect(screen, isNot(contains('vaultPlusForgotPin')));
+      expect(screen, isNot(contains('TextInputType.number')));
+      final subscreens = File(
+        'lib/features/vault_plus/vault_plus_subscreens.dart',
+      ).readAsStringSync();
+      expect(subscreens, isNot(contains('vaultPlusCurrentPin')));
+      expect(subscreens, isNot(contains('vaultPlusChangeToPassphrase')));
+      expect(subscreens, contains('enableMasterWrapper'));
+      final repo = File('lib/core/data/vault_repository.dart')
+          .readAsStringSync();
+      expect(repo, contains('vault_plus_master_migration_required'));
+      expect(repo, contains("wrapper: useMasterWrapper ? 'master' : null"));
+    },
+  );
 }

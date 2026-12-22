@@ -804,6 +804,7 @@ class OpenVaultApiClient {
     required String passcodeEncryptedSafeKey,
     String? credentialType,
     String? pinVerifierHash,
+    Map<String, dynamic>? wrappers,
     required String recoverySalt,
     required int recoveryKdfIterations,
     required String recoveryEncryptedSafeKey,
@@ -821,6 +822,7 @@ class OpenVaultApiClient {
         'passcodeEncryptedSafeKey': passcodeEncryptedSafeKey,
         'credentialType': ?credentialType,
         'pinVerifierHash': ?pinVerifierHash,
+        'wrappers': ?wrappers,
         'recoverySalt': recoverySalt,
         'recoveryKdfIterations': recoveryKdfIterations,
         'recoveryEncryptedSafeKey': recoveryEncryptedSafeKey,
@@ -836,11 +838,40 @@ class OpenVaultApiClient {
   Future<Map<String, dynamic>> verifySafeUnlockAttempt(
     String verifier, {
     String? credentialType,
+    String? wrapper,
   }) {
     return _requestJson(
       'POST',
       '/api/openvault/safe/unlock-attempt',
-      body: {'verifier': verifier, 'credentialType': ?credentialType},
+      body: {
+        'verifier': verifier,
+        'credentialType': ?credentialType,
+        'wrapper': ?wrapper,
+      },
+    );
+  }
+
+  /// Add/replace one dual wrapper ('master' on Android; the PIN
+  /// wrapper is Extension-only and Android never sends it).
+  Future<Map<String, dynamic>> putSafeWrapper({
+    required String kind,
+    required String masterPasswordHash,
+    required Map<String, dynamic> wrapper,
+  }) {
+    return _requestJson(
+      'PUT',
+      '/api/openvault/safe/wrappers/$kind',
+      body: {'masterPasswordHash': masterPasswordHash, 'wrapper': wrapper},
+    );
+  }
+
+  /// Wipe Vault+ server-side (config, wrappers, items, blobs).
+  /// Master-password re-auth required.
+  Future<Map<String, dynamic>> resetSafe({required String masterPasswordHash}) {
+    return _requestJson(
+      'DELETE',
+      '/api/openvault/safe/reset',
+      body: {'masterPasswordHash': masterPasswordHash},
     );
   }
 
@@ -858,6 +889,7 @@ class OpenVaultApiClient {
     required String passcodeEncryptedSafeKey,
     required String credentialType,
     String? pinVerifierHash,
+    Map<String, dynamic>? wrappers,
     String? recoverySalt,
     int? recoveryKdfIterations,
     String? recoveryEncryptedSafeKey,
@@ -876,6 +908,7 @@ class OpenVaultApiClient {
         'passcodeEncryptedSafeKey': passcodeEncryptedSafeKey,
         'credentialType': credentialType,
         'pinVerifierHash': ?pinVerifierHash,
+        'wrappers': ?wrappers,
         'recoverySalt': ?recoverySalt,
         'recoveryKdfIterations': ?recoveryKdfIterations,
         'recoveryEncryptedSafeKey': ?recoveryEncryptedSafeKey,

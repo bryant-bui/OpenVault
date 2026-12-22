@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
-import '../../core/crypto/rust_crypto_bridge.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
 import '../../core/widgets/dot_wave_background.dart';
@@ -513,8 +512,9 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                         _OvToggleCard(
                           icon: Symbols.fingerprint,
                           title: l10n.vaultPlusBiometricUnlock,
-                          subtitle: l10n
-                              .vaultPlusUseBiometricsInsteadOfTypingPassphrase,
+                          subtitle: l10n.localeName.startsWith('vi')
+                              ? 'Mở Vault+ bằng vân tay thay vì nhập mật khẩu chính'
+                              : 'Unlock Vault+ with fingerprint instead of typing your master password',
                           value: safe.biometricFetchEnabled,
                           onChanged: (v) async {
                             await notifier.updateSettings(
@@ -544,20 +544,27 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                       color: ov.surfaceContainerLowest,
                       child: Column(
                         children: [
-                          _OvSettingsNavRow(
-                            icon: Symbols.key,
-                            title: safe.credentialType.isPin
-                                ? l10n.vaultPlusChangeToPassphrase
-                                : l10n.vaultPlusChangeMasterPassphrase,
-                            subtitle: l10n.vaultPlusReWrapSafeKeyWithANew,
-                            onTap: () =>
-                                context.push('/vault-plus/change-passphrase'),
-                          ),
-                          Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: ov.outlineVariant.withValues(alpha: 0.4),
-                          ),
+                          // Only when master unlock is not enabled
+                          // yet (legacy safe): no passphrase-change
+                          // row exists on Android anymore.
+                          if (safe.needsMasterMigration) ...[
+                            _OvSettingsNavRow(
+                              icon: Symbols.key,
+                              title: l10n.localeName.startsWith('vi')
+                                  ? 'Bật mở bằng mật khẩu chính'
+                                  : 'Enable master-password unlock',
+                              subtitle: l10n.localeName.startsWith('vi')
+                                  ? 'Nhập mật khẩu chính để Android mở Vault+ không cần Extension'
+                                  : 'Enter your master password so Android can unlock Vault+',
+                              onTap: () =>
+                                  context.push('/vault-plus/change-passphrase'),
+                            ),
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: ov.outlineVariant.withValues(alpha: 0.4),
+                            ),
+                          ],
                           _OvSettingsNavRow(
                             icon: Symbols.vpn_key,
                             title: l10n.vaultPlusEmergencyRecoveryKey,
@@ -922,14 +929,10 @@ class _VaultPlusChangePassphraseScreenState
 
   Future<void> _submit() async {
     if (ref.read(vaultPlusStateProvider).isBusy) return;
-    if (_newCtrl.text != _confirmCtrl.text) {
-      setState(() => _localError = context.l10n.vaultPlusPassphrasesDoNotMatch);
-      return;
-    }
     setState(() => _localError = null);
     final ok = await ref
         .read(vaultPlusStateProvider.notifier)
-        .changePassphrase(_currentCtrl.text, _newCtrl.text);
+        .enableMasterWrapper(_newCtrl.text);
     if (ok && mounted) {
       if (context.canPop()) {
         context.pop();
@@ -945,12 +948,6 @@ class _VaultPlusChangePassphraseScreenState
     final textTheme = Theme.of(context).textTheme;
     final l10n = context.l10n;
     final safe = ref.watch(vaultPlusStateProvider);
-    final rawLevel = _newCtrl.text.isEmpty
-        ? ''
-        : (RustCryptoBridge.instance.call('classify_password_strength', {
-                'password': _newCtrl.text,
-              })['strength']?.toString() ??
-              '');
     final error =
         _localError ??
         (safe.lastError == null
@@ -1125,7 +1122,9 @@ class _VaultPlusChangePassphraseScreenState
                                   const SizedBox(width: OvSpacing.gutterMd),
                                   Expanded(
                                     child: Text(
-                                      l10n.vaultPlusChangeVaultPassphrase,
+                                      l10n.localeName.startsWith('vi')
+                                          ? 'Bật mở bằng mật khẩu chính'
+                                          : 'Enable master-password unlock',
                                       style: textTheme.headlineMedium?.copyWith(
                                         color: Colors.white,
                                       ),
@@ -1135,7 +1134,9 @@ class _VaultPlusChangePassphraseScreenState
                               ),
                               const SizedBox(height: OvSpacing.gutterMd),
                               Text(
-                                l10n.vaultPlusUpdateYourSafePassphraseSafeKeyIs,
+                                l10n.localeName.startsWith('vi')
+                                    ? 'Nhập mật khẩu chính của tài khoản. Sau đó Android mở Vault+ bằng mật khẩu chính hoặc vân tay.'
+                                    : 'Enter your account master password. Android will then unlock Vault+ with your master password or fingerprint.',
                                 style: textTheme.bodyMedium?.copyWith(
                                   color: Colors.white.withValues(alpha: 0.90),
                                   height: 1.45,
@@ -1159,17 +1160,11 @@ class _VaultPlusChangePassphraseScreenState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _OvFlatField(
-                        label: switch (safe.credentialType) {
-                          VaultPlusCredentialType.pin =>
-                            l10n.vaultPlusCurrentPin,
-                          VaultPlusCredentialType.passphrase =>
-                            l10n.vaultPlusCurrentPassphrase,
-                          VaultPlusCredentialType.unknown =>
-                            l10n.vaultPlusCurrentCredential,
-                        },
-                        controller: _currentCtrl,
-                        icon: Symbols.lock,
+                        label: l10n.masterPassword,
+                        controller: _newCtrl,
+                        icon: Symbols.key,
                         obscureText: _obscure,
+                        onSubmitted: (_) => _submit(),
                         trailing: IconButton(
                           tooltip: _obscure
                               ? l10n.autofillShowPassword
@@ -1188,25 +1183,6 @@ class _VaultPlusChangePassphraseScreenState
                             color: ov.onSurfaceVariant,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: OvSpacing.gutterLg),
-                      _OvFlatField(
-                        label: l10n.vaultPlusNewPassphrase,
-                        controller: _newCtrl,
-                        icon: Symbols.key,
-                        obscureText: _obscure,
-                        badgeText: rawLevel.isNotEmpty
-                            ? localizeStrengthLevel(rawLevel, l10n)
-                            : null,
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: OvSpacing.gutterLg),
-                      _OvFlatField(
-                        label: l10n.vaultPlusConfirmNewPassphrase,
-                        controller: _confirmCtrl,
-                        icon: Symbols.check_circle,
-                        obscureText: _obscure,
-                        onSubmitted: (_) => _submit(),
                       ),
                       if (error != null) ...[
                         const SizedBox(height: OvSpacing.gutterLg),
@@ -1229,7 +1205,9 @@ class _VaultPlusChangePassphraseScreenState
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              l10n.vaultPlusUpdatePassphrase,
+                              l10n.localeName.startsWith('vi')
+                                  ? 'Bật mật khẩu chính'
+                                  : 'Enable master password',
                               style: textTheme.titleMedium?.copyWith(
                                 color: ov.onPrimary,
                               ),
@@ -2143,7 +2121,7 @@ class _VaultPlusRecoverScreenState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _passwordField(
-                        label: l10n.vaultPlusNewMasterPassphrase,
+                        label: l10n.masterPassword,
                         controller: _newCtrl,
                         obscure: _obscureNew,
                         onToggleObscure: () =>
@@ -2151,7 +2129,7 @@ class _VaultPlusRecoverScreenState
                       ),
                       const SizedBox(height: OvSpacing.gutterLg),
                       _passwordField(
-                        label: l10n.vaultPlusConfirmNewPassphrase,
+                        label: l10n.authConfirmMasterPassword,
                         controller: _confirmCtrl,
                         obscure: _obscureConfirm,
                         onToggleObscure: () =>
@@ -2368,14 +2346,7 @@ class _VaultPlusDeleteScreenState extends ConsumerState<VaultPlusDeleteScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _OvFlatField(
-                        label: switch (safe.credentialType) {
-                          VaultPlusCredentialType.pin =>
-                            l10n.vaultPlusCurrentPin,
-                          VaultPlusCredentialType.passphrase =>
-                            l10n.vaultPlusCurrentPassphrase,
-                          VaultPlusCredentialType.unknown =>
-                            l10n.vaultPlusCurrentCredential,
-                        },
+                        label: l10n.masterPassword,
                         controller: _passCtrl,
                         icon: Symbols.lock,
                         obscureText: _obscure,
@@ -2506,9 +2477,7 @@ class _OvFlatField extends StatelessWidget {
     required this.controller,
     required this.icon,
     this.obscureText = false,
-    this.badgeText,
     this.trailing,
-    this.onChanged,
     this.onSubmitted,
   });
 
@@ -2516,9 +2485,7 @@ class _OvFlatField extends StatelessWidget {
   final TextEditingController controller;
   final IconData icon;
   final bool obscureText;
-  final String? badgeText;
   final Widget? trailing;
-  final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
   @override
@@ -2552,7 +2519,6 @@ class _OvFlatField extends StatelessWidget {
                 child: TextField(
                   controller: controller,
                   obscureText: obscureText,
-                  onChanged: onChanged,
                   onSubmitted: onSubmitted,
                   decoration: InputDecoration(
                     border: InputBorder.none,
@@ -2564,23 +2530,6 @@ class _OvFlatField extends StatelessWidget {
                   ),
                 ),
               ),
-              if (badgeText != null) ...[
-                const SizedBox(width: OvSpacing.gutterSm),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: ov.successSoft,
-                    borderRadius: BorderRadius.circular(OvRadius.full),
-                  ),
-                  child: Text(
-                    badgeText!,
-                    style: textTheme.labelSmall?.copyWith(color: ov.success),
-                  ),
-                ),
-              ],
               ?trailing,
             ],
           ),

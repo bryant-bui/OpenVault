@@ -6709,13 +6709,14 @@ List<String> vaultPlusCacheEvictions(
   return evictions;
 }
 
-/// Which secret wraps the Vault+ Safe key, as stored in server config
-/// metadata (`credentialType`, migration 0008). The wrapper itself
-/// cannot encode this: Android creates a passphrase, the Extension a
-/// 6-digit PIN, and both share the same KDF/wrapping. [unknown] is a
-/// legacy config predating the metadata — the UI must offer both
-/// kinds and never assume this platform's default. That assumption
-/// asked for a master password on PIN-created safes.
+/// Legacy single-wrapper kind from server config metadata
+/// (`credentialType`, migration 0008). Since migration 0009 the Safe
+/// key has dual wrappers: master password (Android + Extension) and
+/// PIN (Extension ONLY — Android never uses or shows a PIN). This
+/// enum now only describes an unmigrated legacy wrapper so Android
+/// can tell a PIN-only safe (needs migration via Extension/recovery)
+/// from a passphrase safe (master password may unlock + migrate).
+/// It must never drive an Android PIN prompt.
 enum VaultPlusCredentialType {
   pin,
   passphrase,
@@ -6743,6 +6744,8 @@ class VaultPlusState {
   const VaultPlusState({
     this.isConfigured = false,
     this.credentialType = VaultPlusCredentialType.unknown,
+    this.hasMasterWrapper = false,
+    this.hasPinWrapper = false,
     this.configStatusKnown = false,
     this.isCheckingConfig = false,
     this.isUnlocked = false,
@@ -6778,9 +6781,20 @@ class VaultPlusState {
 
   final bool isConfigured;
 
-  /// Secret kind wrapping the Safe key; [VaultPlusCredentialType.unknown]
-  /// until the server config (or a proved unlock) says otherwise.
+  /// Legacy wrapper kind; [VaultPlusCredentialType.unknown] until the
+  /// server config says otherwise. Migration metadata only.
   final VaultPlusCredentialType credentialType;
+
+  /// Dual wrappers (migration 0009). Android unlocks with the master
+  /// wrapper (+ fingerprint); [hasPinWrapper] only tells the UI a PIN
+  /// exists on the Extension — Android never prompts for it.
+  final bool hasMasterWrapper;
+  final bool hasPinWrapper;
+
+  /// Configured safe without a master wrapper yet: Android master
+  /// unlock needs migration (Extension PIN unlock + master prompt,
+  /// legacy passphrase equal to master, or recovery key).
+  bool get needsMasterMigration => isConfigured && !hasMasterWrapper;
 
   /// False until the server (or local mode) has actually confirmed
   /// whether a Vault+ safe exists. While unknown the UI must show a
@@ -6865,6 +6879,8 @@ class VaultPlusState {
   VaultPlusState copyWith({
     bool? isConfigured,
     VaultPlusCredentialType? credentialType,
+    bool? hasMasterWrapper,
+    bool? hasPinWrapper,
     bool? configStatusKnown,
     bool? isCheckingConfig,
     bool? isUnlocked,
@@ -6899,6 +6915,8 @@ class VaultPlusState {
     return VaultPlusState(
       isConfigured: isConfigured ?? this.isConfigured,
       credentialType: credentialType ?? this.credentialType,
+      hasMasterWrapper: hasMasterWrapper ?? this.hasMasterWrapper,
+      hasPinWrapper: hasPinWrapper ?? this.hasPinWrapper,
       configStatusKnown: configStatusKnown ?? this.configStatusKnown,
       isCheckingConfig: isCheckingConfig ?? this.isCheckingConfig,
       isUnlocked: isUnlocked ?? this.isUnlocked,
@@ -7086,6 +7104,22 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   int? _safeKdfParallelism;
   bool _pinVerifierEnabled = false;
   int _recoveryKdfIterations = 100000;
+
+  // Master wrapper (migration 0009) salt/KDF from server config.
+  // The wrapped key itself is withheld by GET config and only
+  // released by a successful wrapper unlock-attempt.
+  String? _masterWrapperSaltB64;
+  int _masterKdfType = 0;
+  int _masterKdfIterations = 600000;
+  int? _masterKdfMemory;
+  int? _masterKdfParallelism;
+
+  Map<String, dynamic> get _masterKdfConfig => {
+    'kdf': _masterKdfType,
+    'kdfIterations': _masterKdfIterations,
+    'kdfMemory': _masterKdfMemory,
+    'kdfParallelism': _masterKdfParallelism,
+  };
 
   /// Decrypted thumbnails, RAM only; cleared on lock/sign-out.
   final Map<String, Uint8List> _thumbCache = {};
@@ -9294,8 +9328,41 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       }
     }
     _passphraseSaltB64 = nextSalt ?? _passphraseSaltB64;
-    if (nextSalt != null) {
-      _credentialSaltCheck = _noteCredentialSalt(nextSalt);
+    // Dual wrappers (migration 0009): capture master wrapper
+    // salt/KDF + presence flags. Fingerprint invalidation follows
+    // the MASTER wrapper salt (legacy salt when unmigrated), so a
+    // PIN-only change on the Extension does not drop Android
+    // fingerprint, while a master/credential change does.
+    String? masterSalt;
+    final wrappers = cfg['wrappers'];
+    if (wrappers is Map) {
+      final master = wrappers['master'];
+      if (master is Map) {
+        masterSalt = master['salt']?.toString();
+        if (masterSalt != null && masterSalt.isEmpty) masterSalt = null;
+        _masterWrapperSaltB64 = masterSalt ?? _masterWrapperSaltB64;
+        _masterKdfType = (master['kdfType'] as num?)?.toInt() ?? _masterKdfType;
+        _masterKdfIterations =
+            (master['kdfIterations'] as num?)?.toInt() ?? _masterKdfIterations;
+        _masterKdfMemory =
+            (master['kdfMemory'] as num?)?.toInt() ?? _masterKdfMemory;
+        _masterKdfParallelism =
+            (master['kdfParallelism'] as num?)?.toInt() ??
+            _masterKdfParallelism;
+      }
+      final hasMaster = cfg['hasMasterWrapper'] == true || master != null;
+      final hasPin = cfg['hasPinWrapper'] == true || wrappers['pin'] != null;
+      if (hasMaster != state.hasMasterWrapper ||
+          hasPin != state.hasPinWrapper) {
+        state = state.copyWith(
+          hasMasterWrapper: hasMaster,
+          hasPinWrapper: hasPin,
+        );
+      }
+    }
+    final noteSalt = masterSalt ?? nextSalt;
+    if (noteSalt != null) {
+      _credentialSaltCheck = _noteCredentialSalt(noteSalt);
       unawaited(_credentialSaltCheck);
     }
     // In verifier mode the wrapped key is withheld (null): keep any
@@ -9376,9 +9443,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   static bool _safeConfigInitialized(Map<String, dynamic> cfg) =>
       cfg['initialized'] == true || cfg['configured'] == true;
 
-  /// Initializes Vault+ using a strong passphrase (>= 8 chars, recommended >= 20) — zero PIN.
-  /// Runs heavy PBKDF2 key wrapping on a background Isolate to avoid Android ANR.
-  Future<bool> setupPassphrase(
+  /// Initializes Vault+ wrapped with the account MASTER PASSWORD
+  /// (Android never uses a PIN and no longer creates a separate
+  /// Vault+ passphrase). Remote accounts must prove the entered
+  /// password is the master password before anything is created.
+  /// Runs heavy PBKDF2 key wrapping on a background Isolate.
+  Future<bool> setupWithMasterPassword(
     String passphrase, {
     bool biometricEnabled = false,
     bool requireRecoveryConfirmation = false,
@@ -9394,11 +9464,25 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
     if (_failIfRemoteSessionExpired()) return false;
     if (passphrase.length < 8) {
-      state = state.copyWith(lastError: 'passphrase_too_short');
+      state = state.copyWith(lastError: 'wrong_master_password');
       return false;
     }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
+      // The setup secret IS the account master password: prove it
+      // before creating a safe Android could never unlock again.
+      final authCheck = ref.read(authStateProvider.notifier);
+      if (authCheck.isRemoteAuthenticated &&
+          !await authCheck.verifyMasterPassword(passphrase)) {
+        if (ref.mounted) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'wrong_master_password',
+          );
+        }
+        return false;
+      }
+      if (!ref.mounted) return false;
       // Refresh first: a stale local state (fresh install, cleared RAM,
       // setup already done on this/another device) must not re-run
       // setup over an existing Vault+. The server would 409
@@ -9461,6 +9545,15 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             passcodeEncryptedSafeKey: passEncSafeKey,
             credentialType: VaultPlusCredentialType.passphrase.wireName,
             pinVerifierHash: verifierRes['verifierHashHex']?.toString(),
+            wrappers: {
+              'master': {
+                'kdfType': 0,
+                'kdfIterations': 600000,
+                'salt': passSaltB64,
+                'encryptedSafeKey': passEncSafeKey,
+                'verifierHash': verifierRes['verifierHashHex']?.toString(),
+              },
+            },
             recoverySalt: recSaltB64,
             recoveryKdfIterations: 100000,
             recoveryEncryptedSafeKey: recEncSafeKey,
@@ -9511,6 +9604,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       _recoverySaltB64 = recSaltB64;
       _recoveryEncryptedSafeKey = recEncSafeKey;
       _passphraseSaltB64 = passSaltB64;
+      _masterWrapperSaltB64 = passSaltB64;
+      _masterKdfType = 0;
+      _masterKdfIterations = 600000;
+      _masterKdfMemory = null;
+      _masterKdfParallelism = null;
       _encryptedSafeKey = passEncSafeKey;
       _passphraseVerifier = passphrase;
       _safeKdfType = 0;
@@ -9524,6 +9622,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(
         isConfigured: true,
         credentialType: VaultPlusCredentialType.passphrase,
+        hasMasterWrapper: true,
+        hasPinWrapper: false,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
@@ -9555,6 +9655,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       return false;
     }
   }
+
+  /// Historical name; the secret is the master password now.
+  Future<bool> setupPassphrase(
+    String passphrase, {
+    bool biometricEnabled = false,
+    bool requireRecoveryConfirmation = false,
+  }) => setupWithMasterPassword(
+    passphrase,
+    biometricEnabled: biometricEnabled,
+    requireRecoveryConfirmation: requireRecoveryConfirmation,
+  );
 
   void confirmRecoveryBackup() {
     state = state.copyWith(recoveryConfirmed: true);
@@ -9599,6 +9710,20 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           passcodeEncryptedSafeKey: encryptedSafeKey,
           credentialType: VaultPlusCredentialType.passphrase.wireName!,
           pinVerifierHash: verifierRes['verifierHashHex']?.toString(),
+          // Android credential changes always (re)establish the
+          // master wrapper and replace the wrapper set: recovery /
+          // change from Android revokes any Extension PIN wrapper,
+          // which must be re-added on the Extension. The legacy
+          // fields above mirror this master wrapper for old clients.
+          wrappers: {
+            'master': {
+              'kdfType': 0,
+              'kdfIterations': 600000,
+              'salt': saltB64,
+              'encryptedSafeKey': encryptedSafeKey,
+              'verifierHash': verifierRes['verifierHashHex']?.toString(),
+            },
+          },
           recoverySalt: recoverySalt,
           recoveryKdfIterations: recoverySalt == null ? null : 100000,
           recoveryEncryptedSafeKey: recoveryEncryptedSafeKey,
@@ -9626,16 +9751,134 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _safeKdfIterations = 600000;
     _safeKdfMemory = null;
     _safeKdfParallelism = null;
+    _masterWrapperSaltB64 = saltB64;
+    _masterKdfType = 0;
+    _masterKdfIterations = 600000;
+    _masterKdfMemory = null;
+    _masterKdfParallelism = null;
     _pinVerifierEnabled = true;
+    if (ref.mounted) {
+      state = state.copyWith(hasMasterWrapper: true, hasPinWrapper: false);
+    }
     return true;
+  }
+
+  /// Adds/replaces the master wrapper for an unlocked safe whose
+  /// master wrapper is missing or stale (legacy passphrase safe,
+  /// fingerprint/recovery unlock, account master password changed).
+  /// The entered password must be the account master password.
+  /// Used by Settings migration and by auto-migration after a legacy
+  /// unlock proved the entered secret is the master password.
+  Future<bool> enableMasterWrapper(
+    String masterPassword, {
+    bool masterAlreadyVerified = false,
+  }) async {
+    final safeKey = _safeKeyB64;
+    if (safeKey == null) {
+      state = state.copyWith(lastError: 'safe_locked');
+      return false;
+    }
+    if (RegExp(r'^\d{6}$').hasMatch(masterPassword) ||
+        masterPassword.length < 8) {
+      state = state.copyWith(lastError: 'wrong_master_password');
+      return false;
+    }
+    final auth = ref.read(authStateProvider.notifier);
+    if (!masterAlreadyVerified &&
+        auth.isRemoteAuthenticated &&
+        !await auth.verifyMasterPassword(masterPassword)) {
+      if (ref.mounted) {
+        state = state.copyWith(lastError: 'wrong_master_password');
+      }
+      return false;
+    }
+    if (!ref.mounted) return false;
+    try {
+      final protected = await RustCryptoBridge.instance.callAsync(
+        'protect_safe_key_with_passphrase',
+        {
+          'safeKeyB64': safeKey,
+          'passphrase': masterPassword,
+          'config': const {'kdf': 0, 'kdfIterations': 600000},
+          'forNewAccount': true,
+        },
+      );
+      if (!ref.mounted) return false;
+      final salt = protected['saltB64']?.toString() ?? '';
+      final wrapped = protected['encryptedSafeKey']?.toString() ?? '';
+      if (salt.isEmpty || wrapped.isEmpty) return false;
+      final verifierRes = await RustCryptoBridge.instance.callAsync(
+        'derive_safe_pin_verifier',
+        {
+          'secret': masterPassword,
+          'saltB64': salt,
+          'config': const {'kdf': 0, 'kdfIterations': 600000},
+          'isPassphrase': true,
+        },
+      );
+      if (!ref.mounted) return false;
+      if (auth.isRemoteAuthenticated) {
+        final masterPasswordHash = auth._localMasterVerifier;
+        if (masterPasswordHash == null || masterPasswordHash.isEmpty) {
+          state = state.copyWith(lastError: 'wrong_master_password');
+          return false;
+        }
+        // PUT one wrapper: a legacy PIN wrapper is preserved
+        // server-side as the PIN wrapper; legacy mirror becomes
+        // master. Other wrappers are untouched.
+        final cfg = await auth.api.putSafeWrapper(
+          kind: 'master',
+          masterPasswordHash: masterPasswordHash,
+          wrapper: {
+            'kdfType': 0,
+            'kdfIterations': 600000,
+            'salt': salt,
+            'encryptedSafeKey': wrapped,
+            'verifierHash': verifierRes['verifierHashHex']?.toString(),
+          },
+        );
+        if (!ref.mounted) return false;
+        _captureSafeConfig(cfg);
+      }
+      _masterWrapperSaltB64 = salt;
+      _masterKdfType = 0;
+      _masterKdfIterations = 600000;
+      _masterKdfMemory = null;
+      _masterKdfParallelism = null;
+      _passphraseSaltB64 = salt;
+      _encryptedSafeKey = wrapped;
+      _passphraseVerifier = masterPassword;
+      _safeKdfType = 0;
+      _safeKdfIterations = 600000;
+      _safeKdfMemory = null;
+      _safeKdfParallelism = null;
+      _pinVerifierEnabled = auth.isRemoteAuthenticated;
+      await _noteCredentialSalt(salt);
+      if (!ref.mounted) return false;
+      _cacheSafeKeyForBiometric(safeKey);
+      state = state.copyWith(
+        credentialType: VaultPlusCredentialType.passphrase,
+        hasMasterWrapper: true,
+        clearError: true,
+      );
+      return true;
+    } catch (e) {
+      if (ref.mounted) state = state.copyWith(lastError: e.toString());
+      return false;
+    }
   }
 
   /// Verifies the current credential before a change when it was not
   /// proved this session (e.g. fingerprint unlock, then change).
   Future<bool> _verifyCurrentCredential(String current) async {
+    // Android never accepts a PIN, even to prove the current
+    // credential of a legacy PIN-only safe.
+    if (RegExp(r'^\d{6}$').hasMatch(current)) return false;
     if (_passphraseVerifier != null) return current == _passphraseVerifier;
     final auth = ref.read(authStateProvider.notifier);
-    final salt = _passphraseSaltB64;
+    final salt = state.hasMasterWrapper
+        ? (_masterWrapperSaltB64 ?? _passphraseSaltB64)
+        : _passphraseSaltB64;
     if (!auth.isRemoteAuthenticated || !_pinVerifierEnabled || salt == null) {
       // Local sandbox with no proved credential: fail closed unless
       // the wrapped key is in RAM and unwraps to the active Safe key.
@@ -9648,8 +9891,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
             'encryptedSafeKey': wrapped,
             'passphrase': current,
             'saltB64': salt,
-            'config': _safeKdfConfig,
-            'isPassphrase': !RegExp(r'^\d{6}$').hasMatch(current),
+            'config': state.hasMasterWrapper
+                ? _masterKdfConfig
+                : _safeKdfConfig,
+            'isPassphrase': true,
           },
         );
         return res['safeKeyB64']?.toString() == _safeKeyB64;
@@ -9657,8 +9902,12 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         return false;
       }
     }
+    if (state.credentialType.isPin && !state.hasMasterWrapper) {
+      // PIN-only legacy safe: no Android credential exists to prove.
+      return false;
+    }
     var secret = current;
-    var isPassphrase = !state.credentialType.isPin;
+    var isPassphrase = true;
     if (state.credentialType == VaultPlusCredentialType.unknown &&
         auth.userKeyB64 != null &&
         await auth.verifyMasterPassword(current)) {
@@ -9670,40 +9919,41 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       {
         'secret': secret,
         'saltB64': salt,
-        'config': _safeKdfConfig,
+        'config': state.hasMasterWrapper ? _masterKdfConfig : _safeKdfConfig,
         'isPassphrase': isPassphrase,
       },
     );
     if (!ref.mounted) return false;
-    final kind = state.credentialType.isPin
-        ? VaultPlusCredentialType.pin
-        : VaultPlusCredentialType.passphrase;
     final resp = await auth.api.verifySafeUnlockAttempt(
       verifierRes['verifierB64'].toString(),
-      credentialType: kind.wireName,
+      credentialType: VaultPlusCredentialType.passphrase.wireName,
+      wrapper: state.hasMasterWrapper ? 'master' : null,
     );
     return resp['ok'] == true;
   }
 
+  /// Historical name. Android has no Vault+ passphrase to change:
+  /// this now (re)establishes the MASTER wrapper. [currentPassphrase]
+  /// must prove the existing credential (never a PIN — Android does
+  /// not accept PINs) and [newPassphrase] must be the account master
+  /// password. Settings UI calls [enableMasterWrapper] directly.
   Future<bool> changePassphrase(
     String currentPassphrase,
     String newPassphrase,
   ) async {
     if (state.isBusy) return false;
-    if (newPassphrase.length < 8) {
-      state = state.copyWith(lastError: 'passphrase_too_short');
+    if (RegExp(r'^\d{6}$').hasMatch(currentPassphrase) ||
+        RegExp(r'^\d{6}$').hasMatch(newPassphrase) ||
+        newPassphrase.length < 8) {
+      state = state.copyWith(lastError: 'wrong_master_password');
+      return false;
+    }
+    if (_safeKeyB64 == null) {
+      state = state.copyWith(lastError: 'safe_locked');
       return false;
     }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
-      final bridge = RustCryptoBridge.instance;
-      // Fail closed: generating a fresh Safe key here would orphan
-      // every existing encrypted document.
-      final safeKey = _safeKeyB64;
-      if (safeKey == null) {
-        state = state.copyWith(isBusy: false, lastError: 'safe_locked');
-        return false;
-      }
       if (!await _verifyCurrentCredential(currentPassphrase)) {
         if (ref.mounted) {
           state = state.copyWith(
@@ -9714,42 +9964,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         return false;
       }
       if (!ref.mounted) return false;
-      final protected = await bridge.callAsync(
-        'protect_safe_key_with_passphrase',
-        {
-          'safeKeyB64': safeKey,
-          'passphrase': newPassphrase,
-          'config': const {'kdf': 0, 'kdfIterations': 600000},
-          'forNewAccount': true,
-        },
-      );
-      if (!ref.mounted) return false;
-      final newSalt = protected['saltB64']?.toString() ?? '';
-      final newWrapped = protected['encryptedSafeKey']?.toString() ?? '';
-      if (newSalt.isEmpty || newWrapped.isEmpty) {
-        throw StateError('vault_plus_key_unavailable');
-      }
-      // Server first: local state only swaps once the new wrapper
-      // and its credential type are accepted everywhere.
-      await _persistCredentialChange(
-        saltB64: newSalt,
-        encryptedSafeKey: newWrapped,
-        newSecret: newPassphrase,
-      );
-      if (!ref.mounted) return false;
-      await _noteCredentialSalt(newSalt);
-      if (!ref.mounted) return false;
-      _safeKeyB64 = safeKey;
-      _cacheSafeKeyForBiometric(safeKey);
-      _passphraseSaltB64 = newSalt;
-      _encryptedSafeKey = newWrapped;
-      _passphraseVerifier = newPassphrase;
-      state = state.copyWith(
-        isBusy: false,
-        clearError: true,
-        credentialType: VaultPlusCredentialType.passphrase,
-      );
-      return true;
+      final ok = await enableMasterWrapper(newPassphrase);
+      if (ref.mounted) state = state.copyWith(isBusy: false);
+      return ok;
     } catch (e) {
       if (ref.mounted) {
         state = state.copyWith(isBusy: false, lastError: e.toString());
@@ -9758,14 +9975,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
+  /// Recovery-key unlock. [newPassphrase] is the account MASTER
+  /// PASSWORD (historical parameter name): recovery establishes the
+  /// master wrapper and revokes any Extension PIN wrapper, which
+  /// must be re-added on the Extension.
   Future<bool> recoverWithKey({
     required String recoveryKey,
     required String newPassphrase,
     bool regenerateKey = true,
   }) async {
     if (state.isBusy) return false;
-    if (newPassphrase.length < 8) {
-      state = state.copyWith(lastError: 'passphrase_too_short');
+    if (RegExp(r'^\d{6}$').hasMatch(newPassphrase) ||
+        newPassphrase.length < 8) {
+      state = state.copyWith(lastError: 'wrong_master_password');
       return false;
     }
     final trimmedKey = recoveryKey.trim();
@@ -9775,6 +9997,18 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
     state = state.copyWith(isBusy: true, clearError: true);
     try {
+      final authMasterCheck = ref.read(authStateProvider.notifier);
+      if (authMasterCheck.isRemoteAuthenticated &&
+          !await authMasterCheck.verifyMasterPassword(newPassphrase)) {
+        if (ref.mounted) {
+          state = state.copyWith(
+            isBusy: false,
+            lastError: 'wrong_master_password',
+          );
+        }
+        return false;
+      }
+      if (!ref.mounted) return false;
       // Cold start / credential changed elsewhere: recovery material
       // and lockout state must come from the server, not stale RAM.
       final auth = ref.read(authStateProvider.notifier);
@@ -9896,6 +10130,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       state = state.copyWith(
         isConfigured: true,
         credentialType: VaultPlusCredentialType.passphrase,
+        hasMasterWrapper: true,
+        hasPinWrapper: false,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
@@ -10016,12 +10252,29 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
   }
 
+  /// Wipes Vault+. [confirmPassphrase] is the account MASTER
+  /// PASSWORD (historical name) — never a PIN or Vault+ passphrase.
+  /// Remote accounts delete server-side first (config, wrappers,
+  /// items, blobs) so the safe cannot resurrect on next sync.
   Future<bool> resetVaultPlus({required String confirmPassphrase}) async {
     if (!state.isConfigured ||
         confirmPassphrase.isEmpty ||
-        _passphraseVerifier == null ||
+        RegExp(r'^\d{6}$').hasMatch(confirmPassphrase)) {
+      state = state.copyWith(lastError: 'wrong_master_password');
+      return false;
+    }
+    final auth = ref.read(authStateProvider.notifier);
+    if (auth.isRemoteAuthenticated) {
+      if (!await auth.verifyMasterPassword(confirmPassphrase)) {
+        if (ref.mounted) {
+          state = state.copyWith(lastError: 'wrong_master_password');
+        }
+        return false;
+      }
+      if (!ref.mounted) return false;
+    } else if (_passphraseVerifier == null ||
         confirmPassphrase != _passphraseVerifier) {
-      state = state.copyWith(lastError: 'wrong_passphrase');
+      state = state.copyWith(lastError: 'wrong_master_password');
       return false;
     }
     if (await _metadataOutboxFileExists()) {
@@ -10033,12 +10286,27 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       return false;
     }
+    if (auth.isRemoteAuthenticated) {
+      final masterPasswordHash = auth._localMasterVerifier;
+      if (masterPasswordHash == null || masterPasswordHash.isEmpty) {
+        state = state.copyWith(lastError: 'wrong_master_password');
+        return false;
+      }
+      try {
+        await auth.api.resetSafe(masterPasswordHash: masterPasswordHash);
+      } catch (e) {
+        if (ref.mounted) state = state.copyWith(lastError: e.toString());
+        return false;
+      }
+      if (!ref.mounted) return false;
+    }
     _metadataRetryTimer?.cancel();
     _safeMetadataBase = null;
     _metadataOutboxBase = null;
     _metadataOutboxDesired = null;
     _metadataBlobPendingDocIds = {};
     _safeKeyB64 = null;
+    _masterWrapperSaltB64 = null;
     _biometricCachedSafeKeyB64 = null;
     _recoveryEncryptedSafeKey = null;
     _recoverySaltB64 = null;
@@ -10109,36 +10377,40 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     );
   }
 
-  /// Unlocks with the safe's own credential: a 6-digit PIN when the
-  /// server metadata says PIN, the Vault+ passphrase when it says
-  /// passphrase, and either (plus the legacy master-password secret)
-  /// while the type is still unknown. The name is historical.
-  Future<bool> unlockWithPassphrase(String passphrase) async {
+  /// Unlocks Vault+ with the account MASTER PASSWORD only.
+  /// Android never accepts a PIN: a 6-digit entry is rejected
+  /// locally without burning a server attempt. Paths:
+  ///  - master wrapper present: verifier proof against it;
+  ///  - legacy passphrase/unknown: entered master password against
+  ///    the legacy wrapper (unknown also tries the legacy user-key
+  ///    secret after master verification), then auto-migrates a
+  ///    master wrapper when the entered secret is the master;
+  ///  - legacy PIN-only: no Android credential exists — migration
+  ///    required (Extension PIN unlock or recovery key), no attempt
+  ///    is burned trying the master password against a PIN wrapper.
+  Future<bool> unlockWithMasterPassword(String passphrase) async {
     if (state.isBusy) return false;
     if (state.isInCooldown) {
       state = state.copyWith(lastError: 'cooldown_active');
       return false;
     }
-    final knownType = state.credentialType;
-    final typedIsPin = RegExp(r'^\d{6}$').hasMatch(passphrase);
-    // Wrong shape for the known kind never reaches the server, so a
-    // mislabelled prompt cannot burn lockout attempts.
-    if ((knownType.isPin && !typedIsPin) ||
-        (knownType == VaultPlusCredentialType.passphrase &&
-            (passphrase.length < 8 || passphrase.length > 128))) {
-      state = state.copyWith(
-        lastError: knownType.isPin ? 'wrong_pin' : 'wrong_passphrase',
-      );
+    if (RegExp(r'^\d{6}$').hasMatch(passphrase) ||
+        passphrase.length < 8 ||
+        passphrase.length > 128) {
+      state = state.copyWith(lastError: 'wrong_master_password');
       return false;
     }
-    if (_passphraseVerifier != null && passphrase != _passphraseVerifier) {
+    final authTop = ref.read(authStateProvider.notifier);
+    if (!authTop.isRemoteAuthenticated &&
+        _passphraseVerifier != null &&
+        passphrase != _passphraseVerifier) {
       final attempts = state.failedAttempts + 1;
       state = state.copyWith(
         failedAttempts: attempts,
         cooldownUntil: state.lockOnFailedAttempts && attempts >= 5
             ? DateTime.now().add(const Duration(minutes: 15))
             : null,
-        lastError: knownType.isPin ? 'wrong_pin' : 'wrong_passphrase',
+        lastError: 'wrong_master_password',
       );
       return false;
     }
@@ -10166,7 +10438,11 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           _safeConfigCapturedAt != null &&
           DateTime.now().difference(_safeConfigCapturedAt!) <
               const Duration(minutes: 5) &&
-          (_passphraseSaltB64?.isNotEmpty ?? false);
+          ((_passphraseSaltB64?.isNotEmpty ?? false) ||
+              (_masterWrapperSaltB64?.isNotEmpty ?? false)) &&
+          // A PIN-only safe may have been migrated on the Extension
+          // since the cached config; always re-check before refusing.
+          !(state.credentialType.isPin && !state.hasMasterWrapper);
       if (auth.isRemoteAuthenticated && !configFresh) {
         // Refresh KDF/verifier parameters: a cold start has none in
         // RAM, and legacy configs differ from Flutter-created ones.
@@ -10175,6 +10451,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         if (_safeConfigInitialized(cfg)) _captureSafeConfig(cfg);
       }
       final configMs = lap();
+      if (auth.isRemoteAuthenticated &&
+          state.credentialType.isPin &&
+          !state.hasMasterWrapper) {
+        state = state.copyWith(
+          isBusy: false,
+          lastError: 'vault_plus_master_migration_required',
+        );
+        return false;
+      }
+      final useMasterWrapper = state.hasMasterWrapper;
+      final activeKdfConfig = useMasterWrapper
+          ? _masterKdfConfig
+          : _safeKdfConfig;
 
       // Speculative parallel KDF: the typed secret is almost always
       // the Vault+ passphrase, but that is only known after the
@@ -10186,23 +10475,19 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // sent to the server or unlocked from a speculative result
       // until the master check has decided which secret applies.
       Future<Map<String, dynamic>>? speculativeKdf;
-      final specSalt = _passphraseSaltB64;
-      final specIsPassphrase = switch (state.credentialType) {
-        VaultPlusCredentialType.pin => false,
-        VaultPlusCredentialType.passphrase => true,
-        VaultPlusCredentialType.unknown => !RegExp(
-          r'^\d{6}$',
-        ).hasMatch(passphrase),
-      };
+      final specSalt = useMasterWrapper
+          ? (_masterWrapperSaltB64 ?? _passphraseSaltB64)
+          : _passphraseSaltB64;
       if (specSalt != null && specSalt.isNotEmpty) {
-        if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
+        if (auth.isRemoteAuthenticated &&
+            (_pinVerifierEnabled || useMasterWrapper)) {
           speculativeKdf = RustCryptoBridge.instance.callAsync(
             'derive_safe_pin_verifier',
             {
               'secret': passphrase,
               'saltB64': specSalt,
-              'config': _safeKdfConfig,
-              'isPassphrase': specIsPassphrase,
+              'config': activeKdfConfig,
+              'isPassphrase': true,
             },
           );
         } else if (_encryptedSafeKey != null && _encryptedSafeKey!.isNotEmpty) {
@@ -10212,8 +10497,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               'encryptedSafeKey': _encryptedSafeKey,
               'passphrase': passphrase,
               'saltB64': specSalt,
-              'config': _safeKdfConfig,
-              'isPassphrase': specIsPassphrase,
+              'config': activeKdfConfig,
+              'isPassphrase': true,
             },
           );
         }
@@ -10234,6 +10519,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       var secret = passphrase;
       final userKeyB64 = auth.userKeyB64;
       final masterVerified =
+          !useMasterWrapper &&
           state.credentialType == VaultPlusCredentialType.unknown &&
           userKeyB64 != null &&
           userKeyB64.isNotEmpty &&
@@ -10259,22 +10545,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       if (!ref.mounted) return false;
 
+      // Local sandbox keeps the wrapped key in RAM; remote verifier
+      // mode replaces it with the server-released copy below.
       var wrappedKey = _encryptedSafeKey;
-      var saltB64 = _passphraseSaltB64;
-      final provenType = masterVerified
-          ? VaultPlusCredentialType.passphrase
-          : switch (state.credentialType) {
-              VaultPlusCredentialType.pin => VaultPlusCredentialType.pin,
-              VaultPlusCredentialType.passphrase =>
-                VaultPlusCredentialType.passphrase,
-              VaultPlusCredentialType.unknown =>
-                typedIsPin
-                    ? VaultPlusCredentialType.pin
-                    : VaultPlusCredentialType.passphrase,
-            };
-      final secretIsPassphrase =
-          provenType == VaultPlusCredentialType.passphrase;
-      if (auth.isRemoteAuthenticated && _pinVerifierEnabled) {
+      var saltB64 = useMasterWrapper
+          ? (_masterWrapperSaltB64 ?? _passphraseSaltB64)
+          : _passphraseSaltB64;
+      const provenType = VaultPlusCredentialType.passphrase;
+      const secretIsPassphrase = true;
+      if (auth.isRemoteAuthenticated &&
+          (_pinVerifierEnabled || useMasterWrapper)) {
         // Verifier mode: GET config withholds the wrapped key. Prove
         // the secret to the server; only then does it release it.
         if (saltB64 == null || saltB64.isEmpty) {
@@ -10287,7 +10567,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
                   {
                     'secret': secret,
                     'saltB64': saltB64,
-                    'config': _safeKdfConfig,
+                    'config': activeKdfConfig,
                     'isPassphrase': secretIsPassphrase,
                   },
                 ));
@@ -10297,6 +10577,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         final resp = await auth.api.verifySafeUnlockAttempt(
           verifierRes['verifierB64'].toString(),
           credentialType: provenType.wireName,
+          wrapper: useMasterWrapper ? 'master' : null,
         );
         debugPrint(
           'Vault+ unlock timing: verifierKdfMs=$verifierMs '
@@ -10315,16 +10596,23 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
                 : null,
             lastError: resp['recoveryRequired'] == true
                 ? 'vault_plus_recovery_required'
-                : provenType.isPin
-                ? 'wrong_pin'
-                : 'wrong_passphrase',
+                : 'wrong_master_password',
           );
           return false;
         }
-        wrappedKey = resp['passcodeEncryptedSafeKey']?.toString();
-        saltB64 = resp['passcodeSalt']?.toString() ?? saltB64;
-        _encryptedSafeKey = wrappedKey;
-        _passphraseSaltB64 = saltB64;
+        wrappedKey =
+            resp['encryptedSafeKey']?.toString() ??
+            resp['passcodeEncryptedSafeKey']?.toString();
+        saltB64 =
+            resp['salt']?.toString() ??
+            resp['passcodeSalt']?.toString() ??
+            saltB64;
+        if (useMasterWrapper) {
+          _masterWrapperSaltB64 = saltB64;
+        } else {
+          _encryptedSafeKey = wrappedKey;
+          _passphraseSaltB64 = saltB64;
+        }
       }
 
       // Fail closed: never invent a Safe key. A random key unlocks
@@ -10344,7 +10632,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
                   'encryptedSafeKey': wrappedKey,
                   'passphrase': secret,
                   'saltB64': saltB64,
-                  'config': _safeKdfConfig,
+                  'config': activeKdfConfig,
                   'isPassphrase': secretIsPassphrase,
                 },
               ));
@@ -10360,12 +10648,32 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       // then cache this Safe key so fingerprint works from now on.
       await _noteCredentialSalt(saltB64);
       if (!ref.mounted) return false;
-      _passphraseVerifier = passphrase;
+      // Auto-migration: a legacy unlock whose entered secret IS the
+      // account master password establishes the master wrapper now,
+      // so future Android unlocks use it directly. Failure is
+      // non-fatal: the safe is unlocked and Settings can retry.
+      var migratedMaster = useMasterWrapper;
+      if (auth.isRemoteAuthenticated && !useMasterWrapper) {
+        final enteredIsMaster =
+            masterVerified || await auth.verifyMasterPassword(passphrase);
+        if (!ref.mounted) return false;
+        if (enteredIsMaster) {
+          migratedMaster = await enableMasterWrapper(
+            passphrase,
+            masterAlreadyVerified: true,
+          );
+          if (!ref.mounted) return false;
+        }
+      }
+      _passphraseVerifier = (migratedMaster || !auth.isRemoteAuthenticated)
+          ? passphrase
+          : null;
       _cacheSafeKeyForBiometric(safeKey);
       final cached = await _restoreMetadataCacheAndOutbox(safeKey);
       state = state.copyWith(
         isConfigured: true,
         credentialType: provenType,
+        hasMasterWrapper: migratedMaster || state.hasMasterWrapper,
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
@@ -10398,9 +10706,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
               ? 'vault_plus_recovery_required'
               : e.statusCode == 429
               ? 'cooldown_active'
-              : state.credentialType.isPin
-              ? 'wrong_pin'
-              : 'wrong_passphrase',
+              : e.payload?['error'] == 'wrapper_not_configured'
+              ? 'vault_plus_master_migration_required'
+              : 'wrong_master_password',
         );
       }
       return false;
@@ -10411,6 +10719,10 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       return false;
     }
   }
+
+  /// Historical name; Android unlock is master-password only.
+  Future<bool> unlockWithPassphrase(String passphrase) =>
+      unlockWithMasterPassword(passphrase);
 
   /// Biometric unlock (fail-closed) with exactly one fingerprint
   /// prompt: explicit when the key is warm in RAM, otherwise the
