@@ -56,7 +56,10 @@ import {
   apiSetRecoveryKit,
   apiRestoreCipher,
   apiSoftDeleteCipher,
+  apiSecurityIndex,
   apiSync,
+  apiWatchtowerPhishingDomains,
+  apiWatchtowerPwnedRange,
   apiTriggerR2Backup,
   apiUpdateCipher,
   apiUpdateFolder,
@@ -114,6 +117,7 @@ import type {
   StoredVaultCache,
   TotpAutofillCandidate,
   VaultStatusResponse,
+  WatchtowerScanResponse,
 } from "../shared/types.js";
 import {
   clearSafeAllLocal,
@@ -1659,6 +1663,74 @@ async function handleMessage(
       const updatedAccount = (await getAccount()) ?? account;
       const decrypted = await decryptVaultCache(cache, key, updatedAccount.lastSyncAt);
       return { ok: true, data: decrypted };
+    }
+
+
+    case "WATCHTOWER_SCAN": {
+      // Manual Watchtower scan. Privacy: the panel sends only 5-char SHA-1
+      // prefixes (HIBP k-anonymity via the user's own server proxy) and saved
+      // hosts for local matching. Passwords, full hashes, suffixes and URLs
+      // never leave the extension; phishing/index matching happens here.
+      const prefixes = [...new Set(request.prefixes.map((p) => p.toUpperCase()))]
+        .filter((p) => /^[0-9A-F]{5}$/.test(p)).slice(0, 2000);
+      const hosts = [...new Set(request.hosts.map((h) => h.trim().toLowerCase()))]
+        .filter((h) => /^[a-z0-9.-]+$/.test(h) && h.includes(".")).slice(0, 2000);
+      const data: WatchtowerScanResponse = {
+        ranges: {}, phishingHosts: [], twoFaHosts: [], passkeyHosts: [],
+        hibpOk: false, phishingOk: false, indexOk: false,
+      };
+      await withValidAccessToken(async (serverUrl, accessToken) => {
+        const jobs: Promise<void>[] = [];
+        jobs.push((async () => {
+          try {
+            for (let i = 0; i < prefixes.length; i += 8) {
+              const batch = prefixes.slice(i, i + 8);
+              const texts = await Promise.all(batch.map((p) =>
+                apiWatchtowerPwnedRange(serverUrl, accessToken, p)));
+              batch.forEach((p, j) => { data.ranges[p] = texts[j] ?? ""; });
+            }
+            data.hibpOk = true;
+          } catch { data.hibpOk = false; }
+        })());
+        jobs.push((async () => {
+          try {
+            const text = await apiWatchtowerPhishingDomains(serverUrl, accessToken);
+            const listed = new Set(text.split(/\r?\n/).map((d) => d.trim().toLowerCase()).filter(Boolean));
+            data.phishingHosts = hosts.filter((host) => {
+              let candidate = host.startsWith("www.") ? host.slice(4) : host;
+              while (candidate.includes(".")) {
+                if (listed.has(candidate)) return true;
+                candidate = candidate.slice(candidate.indexOf(".") + 1);
+                if (!candidate.includes(".")) break;
+              }
+              return false;
+            });
+            data.phishingOk = true;
+          } catch { data.phishingOk = false; }
+        })());
+        jobs.push((async () => {
+          try {
+            const index = await apiSecurityIndex(serverUrl, accessToken);
+            const known = (table: Record<string, unknown> | undefined) => {
+              const out = new Set<string>();
+              if (!table) return [];
+              for (const host of hosts) {
+                let candidate = host;
+                while (candidate.includes(".")) {
+                  if (table[candidate]) { out.add(candidate); break; }
+                  candidate = candidate.slice(candidate.indexOf(".") + 1);
+                }
+              }
+              return [...out];
+            };
+            data.twoFaHosts = known(index.twoFa);
+            data.passkeyHosts = known(index.passkeys);
+            data.indexOk = true;
+          } catch { data.indexOk = false; }
+        })());
+        await Promise.all(jobs);
+      });
+      return { ok: true, data };
     }
 
     case "SAVE_CIPHER": {

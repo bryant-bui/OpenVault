@@ -843,7 +843,7 @@ export function App() {
   );
 
   return (
-    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"}>
+    <div className="ov-vault-shell flex-1 flex min-h-0 relative" data-editor={rightMode === "editor"} data-watchtower={rightMode === "watchtower"}>
       {accountMenuOpen || filterMenuOpen ? (
         <button
           type="button"
@@ -1294,22 +1294,7 @@ export function App() {
               <WatchtowerPanel
                 ciphers={ciphers}
                 language={lang}
-                onFilterWeak={() => {
-                  setFilterKind("weak");
-                  setSelectedFolderId(null);
-                  setSelectedItemKind(null);
-                  setSelectedFolderId(null);
-                  setRightMode("detail");
-                  setMobileShowDetail(false);
-                }}
-                onFilter2FA={() => {
-                  setFilterKind("totp");
-                  setSelectedFolderId(null);
-                  setSelectedItemKind(null);
-                  setSelectedFolderId(null);
-                  setRightMode("detail");
-                  setMobileShowDetail(false);
-                }}
+                showFavicons={status.settings.showFavicons}
                 onOpenItem={(cipher) => {
                   setSelectedCipherId(cipher.id ?? null);
                   setRightMode("detail");
@@ -1318,6 +1303,10 @@ export function App() {
                 onEditItem={(cipher) => {
                   setEditingCipher(cipher);
                   setRightMode("editor");
+                }}
+                onOpenGenerator={() => {
+                  setGeneratorUse(null);
+                  setGeneratorDrawerOpen(true);
                 }}
                 onClose={() => setRightMode("detail")}
               />

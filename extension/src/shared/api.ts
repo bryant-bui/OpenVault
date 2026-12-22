@@ -506,3 +506,42 @@ export async function apiLogout(
     accessToken,
   );
 }
+
+
+async function requestText(
+  serverUrl: string,
+  path: string,
+  accessToken: string,
+): Promise<string> {
+  const res = await fetch(`${normalizeServerUrl(serverUrl)}${path}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) throw new ApiError(res.status, await parseErrorMessage(res));
+  return res.text();
+}
+
+/** HIBP k-anonymity proxy: only the 5-char SHA-1 prefix leaves the device. */
+export function apiWatchtowerPwnedRange(
+  serverUrl: string, accessToken: string, prefix5: string,
+): Promise<string> {
+  return requestText(serverUrl, `/api/watchtower/pwned-range/${prefix5}`, accessToken);
+}
+
+/** Generic public phishing list; matching happens locally in the extension. */
+export function apiWatchtowerPhishingDomains(
+  serverUrl: string, accessToken: string,
+): Promise<string> {
+  return requestText(serverUrl, "/api/watchtower/phishing-domains", accessToken);
+}
+
+export interface SecurityIndexResponse {
+  twoFa?: Record<string, { methods?: string[]; doc?: string }>;
+  passkeys?: Record<string, { passwordless?: string; mfa?: string; doc?: string }>;
+}
+
+export function apiSecurityIndex(
+  serverUrl: string, accessToken: string,
+): Promise<SecurityIndexResponse> {
+  return requestJson<SecurityIndexResponse>(
+    serverUrl, "/api/directories/security-index", {}, accessToken);
+}

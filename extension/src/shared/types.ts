@@ -240,6 +240,16 @@ export interface VaultStatusResponse {
   defaultManagerControl?: DefaultManagerControlStatus;
 }
 
+export interface WatchtowerScanResponse {
+  ranges: Record<string, string>;
+  phishingHosts: string[];
+  twoFaHosts: string[];
+  passkeyHosts: string[];
+  hibpOk: boolean;
+  phishingOk: boolean;
+  indexOk: boolean;
+}
+
 export type BgRequest =
   | { type: "GET_STATUS" }
   | {
@@ -282,6 +292,7 @@ export type BgRequest =
   | { type: "LOCK" }
   | { type: "LOGOUT"; allDevices?: boolean }
   | { type: "GET_VAULT"; forceSync?: boolean }
+  | { type: "WATCHTOWER_SCAN"; prefixes: string[]; hosts: string[] }
   | { type: "SAVE_CIPHER"; cipher: CipherPayload }
   | { type: "DELETE_CIPHER"; id: string; permanent?: boolean }
   | { type: "RESTORE_CIPHER"; id: string }
