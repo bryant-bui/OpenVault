@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  CheckCircle2,
   Copy,
   Database,
   Eye,
@@ -93,6 +94,7 @@ export function AuthScreen({
   const [recoverySaved, setRecoverySaved] = useState(false);
   const [setupPin, setSetupPin] = useState("");
   const [setupPinConfirm, setSetupPinConfirm] = useState("");
+  const [registeredAccount, setRegisteredAccount] = useState<{ email: string; serverUrl: string } | null>(null);
 
   const strength = estimatePasswordStrength(masterPassword);
   const serverUrlInsecure = isInsecureServerUrl(serverUrl);
@@ -153,6 +155,18 @@ export function AuthScreen({
   const handleRegisterStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (registeredAccount) {
+      if (registeredAccount.email === email.trim() && registeredAccount.serverUrl === serverUrl) {
+        go("register-step2");
+      } else {
+        setError(
+          isVi
+            ? "Tài khoản đã được tạo. Hãy hoàn tất bước 2 hoặc đăng nhập bằng tài khoản đó."
+            : "This account was already created. Finish step 2 or sign in with it.",
+        );
+      }
+      return;
+    }
     if (!validateServer()) return;
     const cleanUsername = username.trim().toLowerCase();
     if (!email.trim() || !masterPassword) {
@@ -192,6 +206,7 @@ export function AuthScreen({
       });
       setMasterPassword("");
       setConfirmPassword("");
+      setRegisteredAccount({ email: email.trim(), serverUrl });
       setCreatedRecoveryKey(result.recoveryKey);
       setRecoveryKitConfigured(result.recoveryKitConfigured);
       setRecoverySaved(false);
@@ -379,6 +394,71 @@ export function AuthScreen({
     </label>
   );
 
+
+  const strengthLabel = !masterPassword
+    ? ""
+    : isVi
+      ? ["Yếu", "Khá", "Tốt", "Mạnh", "Rất mạnh"][strength.score]
+      : ["Weak", "Fair", "Good", "Strong", "Excellent"][strength.score];
+  const strengthBars = !masterPassword ? 0 : Math.min(4, strength.score + 1);
+  const strengthColor =
+    strength.score <= 1 ? "var(--danger)" : strength.score === 2 ? "var(--warning)" : "var(--success)";
+
+  const pinBoxes = (
+    label: string,
+    value: string,
+    setValue: (value: string) => void,
+    idPrefix: string,
+  ) => (
+    <div className="ov-auth-field">
+      <span>{label}</span>
+      <div className="ov-register-pin-row">
+        {Array.from({ length: 6 }, (_, index) => (
+          <input
+            key={index}
+            id={`${idPrefix}-${index}`}
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={1}
+            aria-label={`${label} ${index + 1}`}
+            value={value[index] ?? ""}
+            onChange={(e) => {
+              const digit = e.target.value.replace(/\D/g, "").slice(-1);
+              const next = (value.slice(0, index) + digit + value.slice(index + 1)).slice(0, 6);
+              setValue(next);
+              if (digit && index < 5) document.getElementById(`${idPrefix}-${index + 1}`)?.focus();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Backspace" && !value[index] && index > 0) {
+                document.getElementById(`${idPrefix}-${index - 1}`)?.focus();
+              }
+            }}
+            onPaste={(e) => {
+              e.preventDefault();
+              setValue(e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6));
+            }}
+          />
+        ))}
+      </div>
+    </div>
+  );
+
+  const registerHeroNote = (
+    <span className="ov-auth-hero-check ov-auth-hero-check-stack ov-register-hero-checks">
+      <span>
+        <CheckCircle2 size={15} />
+        {isVi ? "Mã hóa ngay trên thiết bị này" : "Encrypted on this device"}
+      </span>
+      <span>
+        <CheckCircle2 size={15} />
+        {isVi
+          ? "Mất cả mật khẩu chính và khóa khôi phục thì không lấy lại được kho"
+          : "If you lose both the master password and recovery key, the vault cannot be recovered"}
+      </span>
+    </span>
+  );
+
   if (mode === "onboarding") {
     return (
       <OnboardingScreen
@@ -393,31 +473,57 @@ export function AuthScreen({
     return (
       <AuthShell
         eyebrow={isVi ? "Bước 2 / 2" : "Step 2 / 2"}
-        title={isVi ? "Mã PIN và khóa khôi phục" : "PIN and recovery key"}
+        heroIcon={<UserSquare2 size={26} />}
+        title={isVi ? "Khởi tạo kho mật khẩu mới" : "Create your new vault"}
         description={
           isVi
-            ? "Lưu khóa khôi phục để lấy lại kho khi quên mật khẩu chính."
-            : "Save the recovery key so you can regain your vault if you forget your master password."
+            ? "Tạo tài khoản, đặt mã PIN mở nhanh và lưu khóa khôi phục."
+            : "Create an account, set a quick PIN and save your recovery key."
         }
-        heroNote={
-          <span className="ov-auth-hero-check">
-            <ShieldCheck size={17} />
-            {isVi ? "Khóa chỉ hiện lần này. Máy chủ không giữ bản rõ." : "Shown once. The server never stores it in plain text."}
-          </span>
+        heroNote={registerHeroNote}
+        heroFooter={
+          <div className="ov-auth-hero-actions">
+            <button type="button" className="ov-auth-hero-link" onClick={() => go("onboarding")}>
+              {isVi ? "Giới thiệu" : "Introduction"}
+            </button>
+            <button type="button" className="ov-auth-hero-link" onClick={() => go("login")}>
+              {isVi ? "Đã có tài khoản" : "I have an account"}
+            </button>
+          </div>
         }
       >
-        <form className="ov-auth-panel" onSubmit={handleRegisterStep2}>
+        <form className="ov-auth-panel ov-register-panel" onSubmit={handleRegisterStep2}>
           <div className="ov-auth-heading">
-            <h2>{isVi ? "Hoàn tất thiết lập" : "Finish setup"}</h2>
-            <p>{isVi ? "PIN là tùy chọn. Khóa khôi phục thì bắt buộc lưu." : "The PIN is optional. Saving the recovery key is not."}</p>
+            <h2>{isVi ? "Mã PIN nhanh & khóa khôi phục" : "Quick PIN & recovery key"}</h2>
+            <p>
+              {isVi
+                ? "Lưu khóa khôi phục phòng trường hợp quên mật khẩu chính."
+                : "Save the recovery key in case you forget your master password."}
+            </p>
           </div>
 
+          {pinBoxes(
+            isVi ? "Mã PIN 6 số mở nhanh trên trình duyệt (tùy chọn)" : "6-digit quick PIN for this browser (optional)",
+            setupPin,
+            setSetupPin,
+            "ov-register-pin",
+          )}
+          {pinBoxes(
+            isVi ? "Nhập lại mã PIN" : "Confirm PIN",
+            setupPinConfirm,
+            setSetupPinConfirm,
+            "ov-register-pin-confirm",
+          )}
+
           {createdRecoveryKey && recoveryKitConfigured ? (
-            <div className="ov-auth-recovery-key">
+            <div className="ov-auth-recovery-key ov-register-recovery">
               <div>
-                <span>{isVi ? "Khóa khôi phục" : "Recovery key"}</span>
-                <button type="button" className="ov-auth-link" onClick={() => void copyRecoveryKey()}>
-                  <Copy size={15} /> {isVi ? "Sao chép" : "Copy"}
+                <span className="ov-register-recovery-title">
+                  <ShieldCheck size={15} />
+                  {isVi ? "Khóa khôi phục" : "Recovery key"}
+                </span>
+                <button type="button" className="ov-register-copy" onClick={() => void copyRecoveryKey()}>
+                  {isVi ? "Sao chép" : "Copy"}
                 </button>
               </div>
               <code>{createdRecoveryKey}</code>
@@ -427,7 +533,7 @@ export function AuthScreen({
                   checked={recoverySaved}
                   onChange={(e) => setRecoverySaved(e.target.checked)}
                 />
-                <span>{isVi ? "Tôi đã lưu khóa ở nơi an toàn" : "I saved this key somewhere safe"}</span>
+                <span>{isVi ? "Tôi đã lưu lại khóa khôi phục ở nơi an toàn" : "I saved the recovery key somewhere safe"}</span>
               </label>
             </div>
           ) : (
@@ -438,44 +544,17 @@ export function AuthScreen({
             </p>
           )}
 
-          <div className="ov-auth-two-col">
-            <label className="ov-auth-field">
-              <span>{isVi ? "Mã PIN 6 số (tùy chọn)" : "6-digit PIN (optional)"}</span>
-              <span className="ov-auth-input-wrap">
-                <Fingerprint size={16} />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={6}
-                  value={setupPin}
-                  onChange={(e) => setSetupPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="••••••"
-                />
-              </span>
-            </label>
-            <label className="ov-auth-field">
-              <span>{isVi ? "Nhập lại PIN" : "Confirm PIN"}</span>
-              <span className="ov-auth-input-wrap">
-                <Fingerprint size={16} />
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={6}
-                  value={setupPinConfirm}
-                  onChange={(e) => setSetupPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  placeholder="••••••"
-                />
-              </span>
-            </label>
-          </div>
-
           {error ? <p className="ov-auth-error" role="alert">{error}</p> : null}
-          <button type="submit" disabled={submitting} className="ov-btn-primary ov-auth-primary ov-auth-submit">
-            {submitting ? <Loader2 size={17} className="animate-spin" /> : <Check size={17} />}
-            <span>{isVi ? "Hoàn tất và mở kho" : "Finish and open vault"}</span>
-          </button>
+          <div className="ov-register-actions">
+            <button type="button" className="ov-register-back" onClick={() => go("register")}>
+              {isVi ? "Quay lại" : "Back"}
+            </button>
+            <button type="submit" disabled={submitting} className="ov-btn-primary ov-auth-primary ov-register-complete">
+              {submitting ? <Loader2 size={17} className="animate-spin" /> : null}
+              <span>{isVi ? "Hoàn tất & mở kho" : "Finish & open vault"}</span>
+              {!submitting ? <Check size={16} /> : null}
+            </button>
+          </div>
         </form>
       </AuthShell>
     );
@@ -557,7 +636,7 @@ export function AuthScreen({
   return (
     <AuthShell
       eyebrow={isRegister ? (isVi ? "Bước 1 / 2" : "Step 1 / 2") : undefined}
-      heroIcon={!isRegister ? <KeyRound size={26} /> : undefined}
+      heroIcon={isRegister ? <UserSquare2 size={26} /> : <KeyRound size={26} />}
       heroTopAction={
         !isRegister ? (
           <button type="button" className="ov-auth-hero-pill" onClick={() => go("onboarding")}>
@@ -577,18 +656,15 @@ export function AuthScreen({
       description={
         isRegister
           ? isVi
-            ? "Tạo tài khoản, đặt mã PIN và lưu khóa khôi phục."
-            : "Create an account, set a PIN and save your recovery key."
+            ? "Tạo tài khoản, đặt mã PIN mở nhanh và lưu khóa khôi phục."
+            : "Create an account, set a quick PIN and save your recovery key."
           : isVi
             ? "Đồng bộ mật khẩu, mã 2FA và két Vault+ đã mã hóa từ tài khoản OpenVault."
             : "Sync your encrypted passwords, 2FA codes and Vault+ safe from your OpenVault account."
       }
       heroNote={
         isRegister ? (
-          <span className="ov-auth-hero-check">
-            <ShieldCheck size={17} />
-            {isVi ? "Mật khẩu chính không rời khỏi thiết bị này." : "Your master password never leaves this device."}
-          </span>
+          registerHeroNote
         ) : (
           <span className="ov-auth-hero-check ov-auth-hero-check-stack">
             <span>
@@ -620,13 +696,13 @@ export function AuthScreen({
         </div>
       }
     >
-      <form className="ov-auth-panel" onSubmit={isRegister ? handleRegisterStep1 : handleLogin}>
+      <form className={`ov-auth-panel${isRegister ? " ov-register-panel" : ""}`} onSubmit={isRegister ? handleRegisterStep1 : handleLogin}>
         <div className="ov-auth-heading">
           <h2>
             {isRegister
               ? isVi
-                ? "Thông tin và mật khẩu chính"
-                : "Details and master password"
+                ? "Thông tin & mật khẩu chính"
+                : "Details & master password"
               : isVi
                 ? "Đăng nhập tài khoản"
                 : "Sign in"}
@@ -643,77 +719,127 @@ export function AuthScreen({
         </div>
 
         {isRegister ? (
-          <div className="ov-auth-two-col">
+          <>
             <label className="ov-auth-field">
-              <span>{isVi ? "Tên hiển thị" : "Display name"}</span>
-              <span className="ov-auth-input-wrap">
-                <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder={isVi ? "Tên của bạn" : "Your name"} />
+              <span className="ov-auth-field-label">
+                <span>{isVi ? "Địa chỉ máy chủ" : "Server address"}</span>
+                <span className="ov-register-server-kind">{isVi ? "Máy chủ riêng / tự lưu trữ" : "Cloud / Self-hosted"}</span>
               </span>
+              <span className="ov-auth-input-wrap">
+                <Database size={16} />
+                <input
+                  type="url"
+                  className="font-mono-code ov-register-server-input"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  placeholder="https://openvault-api.your-account.workers.dev"
+                  aria-label={isVi ? "Địa chỉ máy chủ" : "Server address"}
+                />
+              </span>
+              {serverUrlInsecure ? (
+                <small className="ov-register-field-error">
+                  {isVi
+                    ? "Máy chủ phải dùng HTTPS; chỉ localhost/127.0.0.1 được dùng http://."
+                    : "Server must use HTTPS; only localhost/127.0.0.1 may use http://."}
+                </small>
+              ) : null}
             </label>
+
+            <div className="ov-auth-field">
+              <span>{isVi ? "Tên hiển thị & Email" : "Display name & Email"}</span>
+              <div className="ov-register-name-email">
+                <span className="ov-auth-input-wrap">
+                  <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder={isVi ? "Họ và tên" : "Full name"} aria-label={isVi ? "Tên hiển thị" : "Display name"} />
+                </span>
+                <span className="ov-auth-input-wrap">
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" placeholder="Email" aria-label="Email" />
+                </span>
+              </div>
+            </div>
+
             <label className="ov-auth-field">
               <span>{isVi ? "Tên đăng nhập (tùy chọn)" : "Username (optional)"}</span>
               <span className="ov-auth-input-wrap">
                 <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" placeholder="username" />
               </span>
             </label>
-          </div>
-        ) : null}
 
-        <label className="ov-auth-field">
-          <span>{isRegister ? "Email" : isVi ? "Tên đăng nhập hoặc email" : "Username or email"}</span>
-          <span className="ov-auth-input-wrap">
-            {isRegister ? <Globe size={16} /> : <UserSquare2 size={16} />}
-            <input
-              type={isRegister ? "email" : "text"}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="username"
-              placeholder={isRegister ? "you@example.com" : isVi ? "Tên đăng nhập hoặc email" : "Username or email"}
-            />
-          </span>
-        </label>
+            <div className="ov-auth-field">
+              <span className="ov-auth-field-label">
+                <span>{isVi ? "Mật khẩu chính (tối thiểu 10 ký tự)" : "Master password (at least 10 characters)"}</span>
+                {masterPassword ? (
+                  <span className="ov-register-strength-label" style={{ color: strengthColor }} aria-live="polite">
+                    {strengthLabel} · {strength.entropyBits} bit
+                  </span>
+                ) : null}
+              </span>
+              <span className="ov-auth-input-wrap">
+                <KeyRound size={16} />
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={masterPassword}
+                  onChange={(e) => setMasterPassword(e.target.value)}
+                  autoComplete="new-password"
+                  placeholder={isVi ? "Nhập mật khẩu chính" : "Enter master password"}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? (isVi ? "Ẩn mật khẩu" : "Hide password") : isVi ? "Hiện mật khẩu" : "Show password"}
+                >
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </span>
+              <div className="ov-register-strength-bars" aria-hidden="true">
+                {[0, 1, 2, 3].map((index) => (
+                  <span key={index} style={index < strengthBars ? { background: strengthColor } : undefined} />
+                ))}
+              </div>
+            </div>
 
-        {passwordField(
-          isVi ? "Mật khẩu chính" : "Master password",
-          masterPassword,
-          setMasterPassword,
-          isRegister ? "new-password" : "current-password",
-          isVi ? "Nhập mật khẩu chính" : "Enter master password",
-          !isRegister ? (
-            <button type="button" className="ov-auth-link" onClick={() => go("recovery")}>
-              {isVi ? "Quên mật khẩu?" : "Forgot password?"}
-            </button>
-          ) : undefined,
-          isRegister ? Lock : KeyRound,
+            <label className="ov-auth-field">
+              <span>{isVi ? "Xác nhận mật khẩu chính" : "Confirm master password"}</span>
+              <span className="ov-auth-input-wrap">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  placeholder={isVi ? "Nhập lại mật khẩu chính" : "Re-enter master password"}
+                />
+              </span>
+            </label>
+          </>
+        ) : (
+          <>
+            <label className="ov-auth-field">
+              <span>{isVi ? "Tên đăng nhập hoặc email" : "Username or email"}</span>
+              <span className="ov-auth-input-wrap">
+                <UserSquare2 size={16} />
+                <input
+                  type="text"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="username"
+                  placeholder={isVi ? "Tên đăng nhập hoặc email" : "Username or email"}
+                />
+              </span>
+            </label>
+            {passwordField(
+              isVi ? "Mật khẩu chính" : "Master password",
+              masterPassword,
+              setMasterPassword,
+              "current-password",
+              isVi ? "Nhập mật khẩu chính" : "Enter master password",
+              <button type="button" className="ov-auth-link" onClick={() => go("recovery")}>
+                {isVi ? "Quên mật khẩu?" : "Forgot password?"}
+              </button>,
+              KeyRound,
+            )}
+            {serverField}
+          </>
         )}
 
-        {isRegister && masterPassword ? (
-          <div className="ov-auth-strength" aria-live="polite">
-            <span>
-              <i
-                style={{
-                  width: `${Math.min(100, (strength.score + 1) * 20)}%`,
-                  background: strength.score <= 1 ? "var(--danger)" : strength.score === 2 ? "var(--warning)" : "var(--success)",
-                }}
-              />
-            </span>
-            <small>{strength.entropyBits} bit</small>
-          </div>
-        ) : null}
-
-        {isRegister ? (
-          <>
-            {passwordField(
-              isVi ? "Xác nhận mật khẩu chính" : "Confirm master password",
-              confirmPassword,
-              setConfirmPassword,
-              "new-password",
-              isVi ? "Nhập lại mật khẩu chính" : "Re-enter master password",
-            )}
-          </>
-        ) : null}
-
-        {serverField}
         {error ? <p className="ov-auth-error" role="alert">{error}</p> : null}
         <button type="submit" disabled={submitting} className="ov-btn-primary ov-auth-primary ov-auth-submit">
           {submitting ? <Loader2 size={17} className="animate-spin" /> : null}
@@ -728,26 +854,22 @@ export function AuthScreen({
                   : "Signing in…"
               : isRegister
                 ? isVi
-                  ? "Tiếp tục: PIN và khóa khôi phục"
-                  : "Continue: PIN and recovery key"
+                  ? "Tiếp tục: Thiết lập PIN & khóa khôi phục"
+                  : "Continue: Set up PIN & recovery key"
                 : isVi
                   ? "Đăng nhập & mở kho"
                   : "Sign in & open vault"}
           </span>
           {!submitting ? <ArrowRight size={17} /> : null}
         </button>
-        <p className="ov-auth-switch ov-auth-switch-row">
-          {isRegister
-            ? isVi
-              ? "Đã có tài khoản?"
-              : "Already have an account?"
-            : isVi
-              ? "Chưa có tài khoản OpenVault?"
-              : "New to OpenVault?"}{" "}
-          <button type="button" className="ov-auth-link" onClick={() => go(isRegister ? "login" : "register")}>
-            {isRegister ? (isVi ? "Đăng nhập" : "Sign in") : isVi ? "Tạo tài khoản mới" : "Create account"}
-          </button>
-        </p>
+        {!isRegister ? (
+          <p className="ov-auth-switch ov-auth-switch-row">
+            {isVi ? "Chưa có tài khoản OpenVault?" : "New to OpenVault?"}{" "}
+            <button type="button" className="ov-auth-link" onClick={() => go("register")}>
+              {isVi ? "Tạo tài khoản mới" : "Create account"}
+            </button>
+          </p>
+        ) : null}
       </form>
     </AuthShell>
   );

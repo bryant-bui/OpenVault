@@ -1447,3 +1447,40 @@ body[data-surface="sidepanel"]{min-width:0;width:100%;}
   .ov-auth-hero,.ov-auth-content{min-width:0;max-width:100%;}
   .ov-auth-hero-copy h1,.ov-auth-hero-copy p{overflow-wrap:anywhere;}
 }
+
+/* Create Account page — layout from Bùi's Stitch code, Android system */
+.ov-register-panel{gap:10px;padding-top:20px;padding-bottom:20px;}
+.ov-register-panel .ov-auth-heading h2{font-size:20px;line-height:26px;}
+.ov-register-panel .ov-auth-heading p{margin-top:2px;font-size:11.5px;line-height:1.45;}
+.ov-register-panel .ov-auth-field{gap:4px;font-size:11px;}
+.ov-register-panel .ov-auth-input-wrap{min-height:36px;border-radius:12px;padding:0 12px;gap:8px;}
+.ov-register-panel .ov-auth-input-wrap input{height:34px;font-size:12.5px;}
+.ov-register-panel .ov-auth-input-wrap button{width:26px;height:26px;}
+.ov-register-server-kind{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:10px;font-weight:500;color:var(--accent);white-space:nowrap;}
+.ov-register-server-input{font-size:11.5px!important;}
+.ov-register-field-error{font-size:11px;line-height:1.4;color:var(--danger);font-weight:600;}
+.ov-register-name-email{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;}
+.ov-register-strength-label{font-size:10.5px;font-weight:700;white-space:nowrap;}
+.ov-register-strength-bars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding-top:2px;}
+.ov-register-strength-bars span{height:4px;border-radius:999px;background:var(--surface-subtle);}
+.ov-register-panel .ov-auth-submit{min-height:40px;margin-top:4px;font-size:12px;}
+.ov-register-hero-checks{gap:6px;font-size:11px;}
+.ov-register-hero-checks>span{align-items:flex-start;line-height:1.4;}
+.ov-register-hero-checks svg{flex-shrink:0;margin-top:1px;color:#6ee7b7;}
+.ov-register-pin-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;}
+.ov-register-pin-row input{width:100%;height:40px;border:0;outline:0;border-radius:12px;background:var(--surface-subtle);color:var(--text-primary);text-align:center;font-family:"Red Hat Mono",ui-monospace,monospace;font-size:16px;}
+.ov-register-pin-row input:focus{background:var(--surface);box-shadow:0 0 0 2px var(--accent);}
+.ov-register-recovery{padding:12px;gap:8px;border-radius:16px;}
+.ov-register-recovery-title{display:inline-flex;align-items:center;gap:5px;color:var(--text-primary);}
+.ov-register-recovery-title svg{color:var(--success);}
+.ov-register-copy{border:0;border-radius:999px;background:var(--accent-soft);color:var(--accent);padding:3px 9px;font:inherit;font-size:10px;font-weight:700;cursor:pointer;}
+.ov-register-copy:hover{background:var(--accent-solid);color:#fff;}
+.ov-register-recovery code{padding:8px 10px;font-size:11.5px;letter-spacing:.04em;background:var(--surface-subtle);}
+.ov-register-actions{display:flex;align-items:center;gap:8px;padding-top:4px;}
+.ov-register-back{height:40px;padding:0 16px;border:0;border-radius:999px;background:var(--surface-subtle);color:var(--text-secondary);font:inherit;font-size:12px;font-weight:700;cursor:pointer;}
+.ov-register-back:hover{color:var(--text-primary);}
+.ov-register-complete{flex:1;min-height:40px;font-size:12px;}
+@media (max-width:560px){
+  .ov-register-name-email{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+  .ov-register-panel{padding-top:16px;padding-bottom:16px;}
+}
