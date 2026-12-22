@@ -9,6 +9,8 @@
 # OpenVault
 
 > Android is the approved reference version. See [docs/android-reference.md](docs/android-reference.md) for the current brand, UI and behaviour spec that Extension and future platforms follow.
+>
+> Wave 1 (Android, backend, Rust core and Chrome Extension) is implemented. iOS and Desktop are on hold; see [docs/roadmap.md](docs/roadmap.md).
 
 A free, open-source, zero-knowledge password manager for Android and Chrome.<br/>
 Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and autofill passwords, 2FA &amp; passkeys everywhere.
@@ -27,7 +29,6 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
   <a href="https://ko-fi.com/bryantbui"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi" height="34" /></a>
 </p>
 
-<sub><b>English</b> · <a href="docs/readme/README.vi.md">Tiếng Việt</a></sub>
 
 <br/>
 <br/>
@@ -35,7 +36,7 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
 <img src="docs/screenshots/showcase/android-01-home.png" width="196" alt="Your vault, pinned and ready" />
 <img src="docs/screenshots/showcase/android-02-detail.png" width="196" alt="Passwords, 2FA and passkeys" />
 <img src="docs/screenshots/showcase/android-03-watchtower.png" width="196" alt="Local security health score" />
-<img src="docs/screenshots/showcase/android-04-unlock.png" width="196" alt="Vault-door PIN and biometrics" />
+<img src="docs/screenshots/showcase/android-04-unlock.png" width="196" alt="Fingerprint and master-password unlock" />
 
 <br/>
 
@@ -51,9 +52,9 @@ Self-host your vault on Cloudflare Workers, unlock with biometrics or PIN, and a
 <img src="docs/screenshots/android/01-home.png" width="196" alt="Android Home" />
 <img src="docs/screenshots/android/02-detail.png" width="196" alt="Android Item Detail" />
 <img src="docs/screenshots/android/03-watchtower.png" width="196" alt="Android Watchtower" />
-<img src="docs/screenshots/android/04-unlock.png" width="196" alt="Android Vault-Door Unlock" />
+<img src="docs/screenshots/android/04-unlock.png" width="196" alt="Android Unlock" />
 
-<sub><b>Home</b> &nbsp;·&nbsp; <b>Item detail</b> &nbsp;·&nbsp; <b>Watchtower</b> &nbsp;·&nbsp; <b>Vault-door unlock</b></sub>
+<sub><b>Home</b> &nbsp;·&nbsp; <b>Item detail</b> &nbsp;·&nbsp; <b>Watchtower</b> &nbsp;·&nbsp; <b>Unlock</b></sub>
 
 <br/>
 <br/>
@@ -102,9 +103,9 @@ OpenVault runs on your own Cloudflare Workers + D1 + R2 account using the `cf` C
 
 | Platform | Version | Status |
 |---|---|---|
-| Android 9.0+ | `0.0.1-alpha` | Supported (`io.openvault.app`) |
-| Chrome / Edge / Brave (MV3) | `0.0.1` | Supported (`extension/dist`) |
-| Cloudflare Workers Backend | `0.0.1` | Supported (`Workers + D1 + R2`) |
+| Android 9.0+ | `0.0.2-alpha` | Supported (`io.openvault.app`) |
+| Chrome / Edge / Brave (MV3) | `0.0.2` | Supported (`extension/dist`) |
+| Cloudflare Workers Backend | `0.0.2-alpha` | Supported (`Workers + D1 + R2`) |
 
 ### Self-hosted backend (CLI)
 
@@ -156,7 +157,7 @@ npm run build:extension
 
 ### Android app
 
-Open `apps/openvault_app/` in Android Studio or build the Flutter Android app (Flutter stable, JDK 17+):
+Open `apps/openvault_app/` in Android Studio or build the Flutter Android app (Flutter stable, JDK 21):
 
 ```bash
 cd apps/openvault_app
@@ -172,12 +173,12 @@ flutter build apk --release --split-per-abi
 
 ### Android app
 
-- Clean **1Password-inspired** Material 3 UI in OLED black and light mode, with adaptive **foldable &amp; tablet** two-pane layout
-- **Vault-door unlock** with rotating keyhole, hardware Keystore biometrics and 6-digit PIN
+- Flat Liquid Glass UI with System / Light / Dark themes and adaptive **foldable &amp; tablet** layouts
+- **Fingerprint or master-password unlock**, with biometric prompts bound to hardware-backed Android Keystore operations
 - System-wide **`AutofillService`**, **1-tap Android 14+ Passkeys**, and built-in **2FA codes (TOTP)** with CameraX QR scanner
-- **Vault+**: isolated secondary Personal Safe behind its own extra PIN, storing end-to-end encrypted files, IDs, PDFs and photos in R2
-- **12 custom SecureNote types** (API Credential, Database, Server, SSH Key, WiFi Network, Bank Account, Crypto Wallet, Driver License, Medical Record, Membership, Reward Program, SSN — plus Notes, Software, Passport, ID Card)
-- **Offline-first** encrypted Room cache, **Watchtower** health gauge, `FLAG_SECURE`, and English / Vietnamese UI
+- **Vault+**: isolated encrypted document safe unlocked by fingerprint or master password, storing files, IDs, PDFs and photos in R2
+- **17 item templates** covering logins, cards, bank and crypto accounts, memberships, identity documents, notes, software licences, SSH/API/server credentials and Wi-Fi
+- **Offline-first** encrypted on-device cache, **Watchtower** health checks, `FLAG_SECURE`, and English / Vietnamese UI
 
 </td>
 <td width="50%" valign="top">
@@ -185,11 +186,11 @@ flutter build apk --release --split-per-abi
 ### Chrome extension
 
 - **Manifest V3** wide master-detail popup (`Ctrl+Shift+Y`) and persistent **Side Panel**
-- **Instant autofill** (`Ctrl+Shift+L`), inline PIN/Master unlock, and password autosuggest for Logins, Cards, Identities, 2FA, and Basic Auth
+- **Instant autofill** (`Ctrl+Shift+L`) and password autosuggest for Logins, Cards, Identities, 2FA, and Basic Auth; locked-vault unlock happens in the trusted extension popup, never in a web page
 - **MAIN-world WebAuthn Passkeys** synced encrypted across Chrome and Android
-- **Vault+** panel for encrypted files/photos/PDFs with zoom preview and recovery key, plus all **12 custom SecureNote types**
+- **Vault+** panel for encrypted files/photos/PDFs with zoom preview and recovery key, plus all **17 item templates**
 - **Slide-over Password Generator**, local **Watchtower** score, and **3+3 segmented PIN** unlock
-- One-click **Proton Pass** (ZIP / JSON / CSV) and **Bitwarden JSON** import, plus client-encrypted R2 backups
+- Chrome, 1Password and Bitwarden import, plus client-encrypted backups
 
 </td>
 </tr>
@@ -201,7 +202,7 @@ flutter build apk --release --split-per-abi
 - Built around the **Bitwarden Official API &amp; Cryptographic Protocol** with shared test vectors in [`spec/test-vectors.json`](spec/test-vectors.json) verified across the TypeScript and Flutter clients
 - Client-side **Argon2id** (64 MiB, 3 iterations, parallelism 4) or **PBKDF2-SHA256** (600,000 iterations)
 - Type 2 **AES-256-CBC + HMAC-SHA256** constant-time Encrypt-then-MAC and raw RFC 5869 **HKDF-Expand** (`"enc"` / `"mac"`)
-- ES256 **P-256 Passkeys**, 5-attempt **PIN self-destruct**, and AES-256-GCM **Vault+** file envelopes (`OVSF:v1`)
+- ES256 **P-256 Passkeys**, attempt-limited PIN unlock, and AES-256-GCM **Vault+** file envelopes (`OVSF:v1`)
 
 </td>
 <td width="50%" valign="top">
@@ -230,7 +231,7 @@ OpenVault/
 
 ## Security &amp; Privacy
 
-Your master password, master key, and decrypted vault items **never leave your device**. Everything is encrypted client-side before sync, and `backend/src/services/backup.ts` excludes password hashes and active refresh tokens from daily R2 snapshots. Clipboards automatically clear after your chosen timeout, and PIN unlock wipes local PIN material after failed attempts.
+Your master password, master key, and decrypted vault items **never leave your device**. Everything is encrypted client-side before sync, and `backend/src/services/backup.ts` excludes password hashes and active refresh tokens from daily R2 snapshots. Clipboards automatically clear after your chosen timeout, and PIN unlock is attempt-limited and temporarily locked after repeated failures.
 
 On Android, `allowBackup="false"` blocks cloud backup extraction, `FLAG_SECURE` blocks screenshots and screen recordings by default, `USE_BIOMETRIC` binds vault unlocking to hardware-backed Android Keystore keys, `CAMERA` is requested solely when scanning 2FA QR codes, and `INTERNET` is used only to talk to your self-hosted Cloudflare Worker (plus optional website favicons, which can be disabled in Settings). See [`docs/crypto-spec.md`](docs/crypto-spec.md) for the full threat model and wire specification.
 

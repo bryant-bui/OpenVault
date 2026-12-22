@@ -3,9 +3,9 @@
 This document is the single source of truth for all cryptographic primitives shared across:
 - `packages/crypto-core` (TypeScript — Chrome Extension & shared tools)
 - `backend` (Cloudflare Workers + D1 + R2)
-- `android` (Kotlin — Android App)
+- `apps/openvault_app` (Flutter Android app, Kotlin system bridges and Rust core)
 
-Every implementation **MUST** pass 100% of the vectors in [`spec/test-vectors.json`](./test-vectors.json).
+Every implementation **MUST** pass 100% of the vectors in [`spec/test-vectors.json`](../spec/test-vectors.json).
 
 ---
 
@@ -244,7 +244,7 @@ Vault+ provides an isolated Zero-Knowledge encrypted document storage space insi
 
 ### 9.5 Fetch-on-demand: NEVER cache the wrapped Safe key locally (audit H-CR-2)
 
-The lockout in §9.4 only works if an attacker cannot obtain the wrapped key without talking to the server. **Caching `passcodeEncryptedSafeKey` in `chrome.storage.local` / Android Room NULLIFIES the server lockout**: anyone with a copy of those files brute-forces the 6-digit PIN offline and the server never sees an attempt.
+The lockout in §9.4 only works if an attacker cannot obtain the wrapped key without talking to the server. **Caching `passcodeEncryptedSafeKey` in `chrome.storage.local` / Android local storage NULLIFIES the server lockout**: anyone with a copy of those files brute-forces the 6-digit PIN offline and the server never sees an attempt.
 
 Client rules (TS helpers in `personal-safe.ts`: `stripPasscodeWrappedKeyForCache`, `isSafeConfigCacheable`, `createEphemeralSafeKeySession`):
 - NEVER persist `passcodeEncryptedSafeKey` locally. Fetch it from the server on every unlock attempt, use it once, drop the reference. Only the stripped config (wrapped key = `null`) may be cached.
