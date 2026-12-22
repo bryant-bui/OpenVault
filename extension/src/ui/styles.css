@@ -934,8 +934,8 @@ dialog.ov-dialog,[popover].ov-popover{border:0;border-radius:16px;box-shadow:0 1
 /* Group 1: onboarding, auth and unlock.
    Stitch layout (5/12 hero + 7/12 content) with Android tokens only:
    solid accent, static dots, flat surfaces, no gradients/borders/shadows. */
-.ov-auth-shell{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;padding:16px;background:var(--bg);color:var(--text-primary);}
-.ov-auth-hero{position:relative;overflow:hidden;border-radius:24px;background:var(--accent-solid);color:#fff;padding:24px;display:flex;flex-direction:column;min-height:0;}
+.ov-auth-shell{flex:1;min-height:0;min-width:0;width:100%;display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:16px;padding:16px;background:var(--bg);color:var(--text-primary);}
+.ov-auth-hero{position:relative;min-width:0;overflow:hidden;border-radius:24px;background:var(--accent-solid);color:#fff;padding:24px;display:flex;flex-direction:column;min-height:0;}
 .ov-auth-hero::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(255,255,255,.20) 1.2px,transparent 1.3px);background-size:18px 18px;opacity:.42;pointer-events:none;}
 .ov-auth-hero::after{content:"";position:absolute;width:280px;height:280px;border-radius:50%;right:-132px;bottom:-150px;background:rgba(255,255,255,.10);pointer-events:none;}
 .ov-auth-hero>*{position:relative;z-index:1;}
@@ -955,13 +955,13 @@ dialog.ov-dialog,[popover].ov-popover{border:0;border-radius:16px;box-shadow:0 1
 .ov-auth-hero-actions{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;}
 .ov-auth-hero-link{display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:#fff;padding:6px 0;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;}
 .ov-auth-hero-link:hover{text-decoration:underline;text-underline-offset:3px;}
-.ov-auth-content{min-height:0;overflow-y:auto;border-radius:24px;background:var(--surface);display:flex;}
-.ov-auth-panel{width:min(384px,100%);margin:auto;padding:28px 24px;display:flex;flex-direction:column;gap:14px;}
-.ov-auth-onboarding{width:min(420px,100%);}
-.ov-auth-topline{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--text-secondary);}
+.ov-auth-content{min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;border-radius:24px;background:var(--surface);display:flex;}
+.ov-auth-panel{width:min(384px,100%);max-width:100%;min-width:0;flex:0 1 auto;margin:auto;padding:28px 24px;display:flex;flex-direction:column;gap:14px;}
+.ov-auth-onboarding{width:min(420px,100%);max-width:100%;}
+.ov-auth-topline{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;font-size:12px;color:var(--text-secondary);}
 .ov-auth-heading h2{margin:0;font-size:22px;line-height:1.25;letter-spacing:-.01em;}
 .ov-auth-heading p{margin:6px 0 0;font-size:13px;line-height:1.5;color:var(--text-secondary);}
-.ov-auth-feature-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.ov-auth-feature-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;}
 .ov-auth-feature-grid article{border-radius:16px;background:var(--surface-subtle);padding:16px;min-height:132px;}
 .ov-auth-feature-icon{width:38px;height:38px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;margin-bottom:12px;}
 .ov-auth-feature-grid h2{margin:0;font-size:14px;line-height:1.35;}
@@ -1020,7 +1020,7 @@ dialog.ov-dialog,[popover].ov-popover{border:0;border-radius:16px;box-shadow:0 1
 .ov-pin-dot{background:var(--accent-solid);}
 .ov-pin-caret{background:var(--accent-solid);}
 @media(max-width:700px){
-  .ov-auth-shell{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:12px;padding:12px;}
+  .ov-auth-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:12px;padding:12px;}
   .ov-auth-hero{border-radius:20px;padding:16px 18px;}
   .ov-auth-hero-copy{padding:16px 0 10px;}
   .ov-auth-hero-copy h1{font-size:23px;max-width:none;}
@@ -1036,7 +1036,7 @@ dialog.ov-dialog,[popover].ov-popover{border:0;border-radius:16px;box-shadow:0 1
   .ov-auth-hero-eyebrow{display:none;}
   .ov-auth-hero-copy h1{font-size:21px;}
   .ov-auth-panel{padding:20px 16px;}
-  .ov-auth-feature-grid{grid-template-columns:1fr 1fr;gap:9px;}
+  .ov-auth-feature-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px;}
   .ov-auth-feature-grid article{min-height:118px;padding:13px;}
   .ov-auth-two-col{grid-template-columns:1fr;}
   .ov-auth-actions{grid-template-columns:1fr;}
