@@ -1,4 +1,4 @@
-import { ArrowRight, Eye, EyeOff, Loader2, Lock, ShieldCheck } from "../components/twotone.js";
+import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, Lock, ShieldCheck } from "../components/twotone.js";
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { getBrowserLanguage, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { normalizeAvatarDataUrl } from "../../shared/media.js";
@@ -30,8 +30,44 @@ function initialsFor(label: string): string {
   return ((parts[0]?.[0] ?? "") + (parts[parts.length - 1]?.[0] ?? "")).toUpperCase();
 }
 
+function UnlockOrb() {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const clipId = `ov-shackle-clip-${uid}`;
+  const maskId = `ov-keyhole-mask-${uid}`;
+  return (
+    <div className="ov-unlock-orb" aria-hidden="true">
+      <span className="ov-unlock-ripple is-1" />
+      <span className="ov-unlock-ripple is-2" />
+      <span className="ov-unlock-capsule">
+        <svg className="ov-unlock-padlock" viewBox="0 0 40 38" fill="none">
+          <defs>
+            <clipPath id={clipId}>
+              <rect x="-12" y="-12" width="66" height="28" />
+            </clipPath>
+            <mask id={maskId}>
+              <rect x="0" y="0" width="40" height="38" fill="white" />
+              <circle cx="20" cy="22.6" r="2.1" fill="black" />
+              <path d="M18.85 23.8L18.35 27.6h3.3l-.5-3.8Z" fill="black" />
+            </mask>
+          </defs>
+          <g clipPath={`url(#${clipId})`}>
+            <path
+              className="ov-unlock-shackle"
+              d="M14 16V10.2a6 6 0 0 1 12 0V20.5"
+              stroke="currentColor"
+              strokeWidth="3.6"
+              strokeLinecap="butt"
+            />
+          </g>
+          <rect x="9" y="16" width="22" height="16.5" rx="3.2" fill="currentColor" mask={`url(#${maskId})`} />
+        </svg>
+      </span>
+    </div>
+  );
+}
+
 /**
- * PIN Unlock Opt A from Bùi's Stitch code, rendered with the Android
+ * PIN / Master Password Unlock Opt A from Bùi's Stitch code, rendered with the Android
  * design system. The padlock animation runs only after the background
  * worker has verified the PIN / master password; a wrong PIN, lockout
  * or error restores the inputs with no fake unlock.
@@ -87,7 +123,7 @@ export function UnlockScreen({
     else masterInputRef.current?.focus();
   }, [usePin]);
 
-  const finishUnlock = useCallback(async () => {
+  const finishUnlock = useCallback(async (mode: "pin" | "master" = "pin") => {
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (reduced) {
       setPin("");
@@ -98,7 +134,7 @@ export function UnlockScreen({
     // Verified already: converge boxes -> capsule -> padlock shackle
     // lift/rotate + ripples (CSS timeline), then split-exit hero/content.
     setPhase("success");
-    await new Promise((r) => window.setTimeout(r, 1540));
+    await new Promise((r) => window.setTimeout(r, mode === "master" ? 1470 : 1540));
     setPin("");
     setMasterPassword("");
     setPhase("exit");
@@ -114,7 +150,7 @@ export function UnlockScreen({
       setLoading(true);
       try {
         await sendBg({ type: "UNLOCK_WITH_PIN", pin: candidatePin });
-        await finishUnlock();
+        await finishUnlock("pin");
       } catch (err) {
         const msg = err instanceof Error ? err.message : s.isVi ? "Mã PIN không chính xác." : "Incorrect PIN.";
         setError(msg);
@@ -151,12 +187,13 @@ export function UnlockScreen({
 
   const handleMasterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!masterPassword || loading || unlocking) return;
+    if (loading || unlocking) return;
+    if (!masterPassword) { masterInputRef.current?.focus(); return; }
     setError(null);
     setLoading(true);
     try {
       await sendBg({ type: "UNLOCK", masterPassword });
-      await finishUnlock();
+      await finishUnlock("master");
     } catch (err) {
       setError(
         err instanceof Error
@@ -166,6 +203,8 @@ export function UnlockScreen({
             : "Incorrect master password.",
       );
       setShakeKey((k) => k + 1);
+      setMasterPassword("");
+      setShowMasterPassword(false);
       window.requestAnimationFrame(() => masterInputRef.current?.focus());
     } finally {
       setLoading(false);
@@ -184,7 +223,7 @@ export function UnlockScreen({
   return (
     <>
       <AuthShell
-        shellClassName={`ov-unlock-shell is-${phase}`}
+        shellClassName={`ov-unlock-shell is-${phase} ${usePin ? "is-pin-mode" : "is-master-mode"}`}
         heroTopAction={<span className="ov-unlock-ext-pill">Extension</span>}
         heroIcon={<Lock size={28} />}
         title={s.isVi ? "Kho mật khẩu đã được khóa" : "Your vault is locked"}
@@ -194,8 +233,8 @@ export function UnlockScreen({
               ? `Nhập mã PIN ${safeSlotCount} chữ số để tiếp tục tự động điền và quản lý tài khoản.`
               : `Enter your ${safeSlotCount}-digit PIN to keep autofilling and managing accounts.`
             : s.isVi
-              ? "Nhập mật khẩu chính để mở kho và tiếp tục."
-              : "Enter your master password to open your vault."
+              ? "Nhập Master Password để giải mã kho và tiếp tục tự động điền tài khoản."
+              : "Enter your master password to decrypt the vault and keep autofilling accounts."
         }
         heroNote={
           <span className="ov-auth-account ov-unlock-account">
@@ -234,7 +273,7 @@ export function UnlockScreen({
                   setError(null);
                 }}
               >
-                {s.usePin(remainingAttempts)}
+                {s.isVi ? "Dùng mã PIN" : "Use PIN"}
               </button>
             ) : (
               <span />
@@ -324,34 +363,7 @@ export function UnlockScreen({
                     </div>
                   </div>
 
-                  <div className="ov-unlock-orb" aria-hidden="true">
-                    <span className="ov-unlock-ripple is-1" />
-                    <span className="ov-unlock-ripple is-2" />
-                    <span className="ov-unlock-capsule">
-                      <svg className="ov-unlock-padlock" viewBox="0 0 40 38" fill="none">
-                        <defs>
-                          <clipPath id="ov-shackle-clip">
-                            <rect x="-12" y="-12" width="66" height="28" />
-                          </clipPath>
-                          <mask id="ov-keyhole-mask">
-                            <rect x="0" y="0" width="40" height="38" fill="white" />
-                            <circle cx="20" cy="22.6" r="2.1" fill="black" />
-                            <path d="M18.85 23.8L18.35 27.6h3.3l-.5-3.8Z" fill="black" />
-                          </mask>
-                        </defs>
-                        <g clipPath="url(#ov-shackle-clip)">
-                          <path
-                            className="ov-unlock-shackle"
-                            d="M14 16V10.2a6 6 0 0 1 12 0V20.5"
-                            stroke="currentColor"
-                            strokeWidth="3.6"
-                            strokeLinecap="butt"
-                          />
-                        </g>
-                        <rect x="9" y="16" width="22" height="16.5" rx="3.2" fill="currentColor" mask="url(#ov-keyhole-mask)" />
-                      </svg>
-                    </span>
-                  </div>
+                  <UnlockOrb />
                 </div>
               ) : (
                 <input
@@ -397,18 +409,22 @@ export function UnlockScreen({
               </div>
             </form>
           ) : (
-            <form onSubmit={handleMasterSubmit} className="ov-unlock-form">
+            <form onSubmit={handleMasterSubmit} className="ov-unlock-form is-master">
               <div className="ov-auth-heading ov-unlock-heading">
-                <h2>{s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}</h2>
-                <p>{s.isVi ? "Mật khẩu chỉ dùng để mở kho trên thiết bị này." : "It only unlocks the vault on this device."}</p>
+                <h2>{s.isVi ? "Nhập Master Password" : "Enter Master Password"}</h2>
+                <p>
+                  {s.isVi
+                    ? "Nhập mật khẩu chính của bạn để giải mã và mở khóa kho"
+                    : "Enter your master password to decrypt and unlock the vault"}
+                </p>
               </div>
-              <label className="ov-auth-field ov-unlock-master-field">
-                <span>{s.isVi ? "Mật khẩu chính" : "Master password"}</span>
-                <span
+
+              <div className="ov-master-stage">
+                <div
                   key={shakeKey}
-                  className={`ov-auth-input-wrap ${shakeKey > 0 && error ? "ov-pin-shake is-error" : ""}`}
+                  className={`ov-master-field-wrap ${shakeKey > 0 && error ? "ov-pin-shake is-error" : ""}`}
                 >
-                  <Lock size={16} />
+                  <KeyRound size={18} aria-hidden="true" />
                   <input
                     ref={masterInputRef}
                     type={showMasterPassword ? "text" : "password"}
@@ -420,26 +436,37 @@ export function UnlockScreen({
                     }}
                     autoFocus
                     autoComplete="current-password"
-                    placeholder={s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}
+                    placeholder={s.isVi ? "Nhập Master Password..." : "Enter Master Password..."}
+                    aria-label="Master Password"
                     aria-invalid={error ? "true" : "false"}
                     aria-describedby={error ? errorId : undefined}
                   />
                   <button
                     type="button"
+                    disabled={loading || unlocking}
                     onClick={() => setShowMasterPassword((v) => !v)}
                     aria-label={showMasterPassword ? s.hidePassword : s.showPassword}
                   >
                     {showMasterPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                   </button>
-                </span>
-              </label>
-              <div className="ov-unlock-status" aria-live="polite">
-                {error ? <span id={errorId} className="is-error">{error}</span> : <span>{s.isVi ? "OpenVault đang khóa." : "OpenVault is locked."}</span>}
+                </div>
+                <UnlockOrb />
               </div>
-              <div className="ov-unlock-footer">
+
+              {loading || unlocking || error ? (
+                <div className="ov-unlock-status" aria-live="polite">
+                  {error ? (
+                    <span id={errorId} className="is-error">{error}</span>
+                  ) : (
+                    <span><Loader2 size={14} className="animate-spin" /> {s.unlocking}</span>
+                  )}
+                </div>
+              ) : null}
+
+              <div className="ov-unlock-footer is-master">
                 <button
                   type="submit"
-                  disabled={loading || unlocking || !masterPassword}
+                  disabled={loading || unlocking}
                   className="ov-btn-primary ov-auth-primary ov-auth-submit"
                 >
                   {loading || unlocking ? <Loader2 size={17} className="animate-spin" /> : null}
