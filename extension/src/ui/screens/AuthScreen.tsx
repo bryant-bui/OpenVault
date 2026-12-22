@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Check,
   Copy,
+  Database,
   Eye,
   EyeOff,
   Fingerprint,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  UserSquare2,
 } from "../components/twotone.js";
 import { useMemo, useState } from "react";
 import { isInsecureServerUrl } from "../../shared/api.js";
@@ -313,12 +315,12 @@ export function AuthScreen({
         aria-expanded={showServerConfig}
       >
         <span>
-          <Globe size={16} />
+          <Database size={16} />
           <span className="ov-auth-server-copy">
             <strong>{isVi ? "Máy chủ đồng bộ" : "Sync server"}</strong>
-            <small>{serverHost}</small>
           </span>
         </span>
+        <span className="ov-auth-server-host">{serverHost}</span>
         <span className="ov-auth-link">{showServerConfig ? (isVi ? "Ẩn" : "Hide") : isVi ? "Đổi" : "Change"}</span>
       </button>
       {showServerConfig ? (
@@ -349,11 +351,16 @@ export function AuthScreen({
     onChange: (value: string) => void,
     autoComplete: string,
     placeholder: string,
+    labelAction?: React.ReactNode,
+    FieldIcon: typeof Lock = Lock,
   ) => (
     <label className="ov-auth-field">
-      <span>{label}</span>
+      <span className="ov-auth-field-label">
+        <span>{label}</span>
+        {labelAction}
+      </span>
       <span className="ov-auth-input-wrap">
-        <Lock size={16} />
+        <FieldIcon size={16} />
         <input
           type={showPassword ? "text" : "password"}
           value={value}
@@ -549,7 +556,15 @@ export function AuthScreen({
   const isRegister = mode === "register";
   return (
     <AuthShell
-      eyebrow={isRegister ? (isVi ? "Bước 1 / 2" : "Step 1 / 2") : isVi ? "Đăng nhập" : "Sign in"}
+      eyebrow={isRegister ? (isVi ? "Bước 1 / 2" : "Step 1 / 2") : undefined}
+      heroIcon={!isRegister ? <KeyRound size={26} /> : undefined}
+      heroTopAction={
+        !isRegister ? (
+          <button type="button" className="ov-auth-hero-pill" onClick={() => go("onboarding")}>
+            {isVi ? "Giới thiệu" : "Introduction"}
+          </button>
+        ) : undefined
+      }
       title={
         isRegister
           ? isVi
@@ -565,14 +580,28 @@ export function AuthScreen({
             ? "Tạo tài khoản, đặt mã PIN và lưu khóa khôi phục."
             : "Create an account, set a PIN and save your recovery key."
           : isVi
-            ? "Đồng bộ mật khẩu, mã 2FA và Vault+ về trình duyệt."
-            : "Sync passwords, 2FA codes and Vault+ to this browser."
+            ? "Đồng bộ mật khẩu, mã 2FA và két Vault+ đã mã hóa từ tài khoản OpenVault."
+            : "Sync your encrypted passwords, 2FA codes and Vault+ safe from your OpenVault account."
       }
       heroNote={
-        <span className="ov-auth-hero-check">
-          <ShieldCheck size={17} />
-          {isVi ? "Mật khẩu chính không rời khỏi thiết bị này." : "Your master password never leaves this device."}
-        </span>
+        isRegister ? (
+          <span className="ov-auth-hero-check">
+            <ShieldCheck size={17} />
+            {isVi ? "Mật khẩu chính không rời khỏi thiết bị này." : "Your master password never leaves this device."}
+          </span>
+        ) : (
+          <span className="ov-auth-hero-check ov-auth-hero-check-stack">
+            <span>
+              <ShieldCheck size={15} />
+              {isVi ? "Mật khẩu chính không bao giờ rời thiết bị" : "Your master password never leaves this device"}
+            </span>
+            <small>
+              {isVi
+                ? "Kho chỉ được mở khóa ngay trên trình duyệt này."
+                : "Your vault is unlocked only in this browser."}
+            </small>
+          </span>
+        )
       }
       heroFooter={
         <div className="ov-auth-hero-actions">
@@ -608,8 +637,8 @@ export function AuthScreen({
                 ? "Mật khẩu chính là chìa khóa duy nhất mở toàn bộ kho."
                 : "Your master password is the only key to the whole vault."
               : isVi
-                ? "Nhập thông tin để tải kho về trình duyệt."
-                : "Enter your details to load your vault in this browser."}
+                ? "Nhập tên đăng nhập/email và mật khẩu chính để tải kho về trình duyệt."
+                : "Enter your username/email and master password to load your vault in this browser."}
           </p>
         </div>
 
@@ -633,7 +662,7 @@ export function AuthScreen({
         <label className="ov-auth-field">
           <span>{isRegister ? "Email" : isVi ? "Tên đăng nhập hoặc email" : "Username or email"}</span>
           <span className="ov-auth-input-wrap">
-            <Globe size={16} />
+            {isRegister ? <Globe size={16} /> : <UserSquare2 size={16} />}
             <input
               type={isRegister ? "email" : "text"}
               value={email}
@@ -650,6 +679,12 @@ export function AuthScreen({
           setMasterPassword,
           isRegister ? "new-password" : "current-password",
           isVi ? "Nhập mật khẩu chính" : "Enter master password",
+          !isRegister ? (
+            <button type="button" className="ov-auth-link" onClick={() => go("recovery")}>
+              {isVi ? "Quên mật khẩu?" : "Forgot password?"}
+            </button>
+          ) : undefined,
+          isRegister ? Lock : KeyRound,
         )}
 
         {isRegister && masterPassword ? (
@@ -676,13 +711,7 @@ export function AuthScreen({
               isVi ? "Nhập lại mật khẩu chính" : "Re-enter master password",
             )}
           </>
-        ) : (
-          <div className="ov-auth-forgot">
-            <button type="button" className="ov-auth-link" onClick={() => go("recovery")}>
-              {isVi ? "Quên mật khẩu?" : "Forgot password?"}
-            </button>
-          </div>
-        )}
+        ) : null}
 
         {serverField}
         {error ? <p className="ov-auth-error" role="alert">{error}</p> : null}
@@ -702,12 +731,12 @@ export function AuthScreen({
                   ? "Tiếp tục: PIN và khóa khôi phục"
                   : "Continue: PIN and recovery key"
                 : isVi
-                  ? "Đăng nhập và mở kho"
-                  : "Sign in and open vault"}
+                  ? "Đăng nhập & mở kho"
+                  : "Sign in & open vault"}
           </span>
           {!submitting ? <ArrowRight size={17} /> : null}
         </button>
-        <p className="ov-auth-switch">
+        <p className="ov-auth-switch ov-auth-switch-row">
           {isRegister
             ? isVi
               ? "Đã có tài khoản?"

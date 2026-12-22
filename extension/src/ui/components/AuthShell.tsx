@@ -2,9 +2,11 @@ import type { ReactNode } from "react";
 import { OpenVaultLogo } from "./OpenVaultLogo.js";
 
 interface AuthShellProps {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
+  heroIcon?: ReactNode;
+  heroTopAction?: ReactNode;
   heroNote?: ReactNode;
   heroFooter?: ReactNode;
   children: ReactNode;
@@ -20,6 +22,8 @@ export function AuthShell({
   eyebrow,
   title,
   description,
+  heroIcon,
+  heroTopAction,
   heroNote,
   heroFooter,
   children,
@@ -30,9 +34,10 @@ export function AuthShell({
         <div className="ov-auth-hero-brand">
           <OpenVaultLogo variant="light" size={34} />
           <span>OpenVault</span>
-          <span className="ov-auth-hero-eyebrow">{eyebrow}</span>
+          {heroTopAction ?? (eyebrow ? <span className="ov-auth-hero-eyebrow">{eyebrow}</span> : null)}
         </div>
         <div className="ov-auth-hero-copy">
+          {heroIcon ? <div className="ov-auth-hero-icon">{heroIcon}</div> : null}
           <h1>{title}</h1>
           <p>{description}</p>
           {heroNote ? <div className="ov-auth-hero-note">{heroNote}</div> : null}
