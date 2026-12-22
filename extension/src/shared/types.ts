@@ -189,6 +189,7 @@ export interface AutofillContextResponse {
   suggestedPassword: string | null;
   autoCopyGeneratedPassword: boolean;
   autoCopyTotp: boolean;
+  language: "vi" | "en";
 }
 
 export interface PendingSaveCredential {

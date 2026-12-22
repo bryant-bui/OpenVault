@@ -11,6 +11,9 @@ export const ACCENT_PRESETS: readonly AccentPresetOption[] = [
 ] as const;
 const STORAGE_KEY = "openvault-color-scheme";
 const ACCENT_STORAGE_KEY = "openvault-accent-preset";
+// Mirror theme/accent to chrome.storage.local so the in-page autofill
+// popovers (content script, no access to popup localStorage) match.
+function mirrorUiPrefs(patch:Record<string,string>):void{try{const c=(globalThis as {chrome?:{storage?:{local?:{set:(v:Record<string,string>)=>Promise<void>}}}}).chrome;void c?.storage?.local?.set(patch)?.catch?.(()=>undefined);}catch{}}
 export function readColorSchemePreference(): ColorSchemePreference {
   try { const v=localStorage.getItem(STORAGE_KEY); if(v==="dark"||v==="light"||v==="system") return v; } catch {}
   return "system";
@@ -23,7 +26,7 @@ export function applyColorScheme(pref: ColorSchemePreference): void {
   document.documentElement.dataset.colorScheme=pref;
   const meta=document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
   if(meta) meta.content=pref==="system" ? "light dark" : pref;
-  try{localStorage.setItem(STORAGE_KEY,pref);}catch{}
+  try{localStorage.setItem(STORAGE_KEY,pref);}catch{} mirrorUiPrefs({ovUiTheme:pref});
 }
 export function readAccentPreset(): AccentPresetId {
   try{const v=localStorage.getItem(ACCENT_STORAGE_KEY); if(ACCENT_PRESETS.some(p=>p.id===v)) return v as AccentPresetId;}catch{}
@@ -31,7 +34,7 @@ export function readAccentPreset(): AccentPresetId {
 }
 export function applyAccentPreset(preset: AccentPresetId): void {
   document.documentElement.dataset.accent=preset;
-  try{localStorage.setItem(ACCENT_STORAGE_KEY,preset);}catch{}
+  try{localStorage.setItem(ACCENT_STORAGE_KEY,preset);}catch{} mirrorUiPrefs({ovUiAccent:preset});
 }
 export function subscribeColorSchemeSync(onChange:(pref:ColorSchemePreference)=>void):()=>void {
   const media=window.matchMedia("(prefers-color-scheme: dark)");

@@ -62,6 +62,63 @@ let pendingConditionalPasskey: {
   prep: PasskeyPrepareGetResponse;
 } | null = null;
 let activeModalPasskey: { requestId: string; cancel: () => void } | null = null;
+let otpCountdownTimer: number | null = null;
+
+// In-page UI follows the language chosen in Settings (sent with the autofill
+// context); before the first context arrives it follows the Chrome UI language.
+let uiLang: "vi" | "en" = (() => {
+  try {
+    const ui = chrome.i18n?.getUILanguage?.() ?? "";
+    return ui.toLowerCase().startsWith("vi") ? "vi" : "en";
+  } catch {
+    return "vi";
+  }
+})();
+function L(vi: string, en: string): string {
+  return uiLang === "vi" ? vi : en;
+}
+
+// Theme/accent chosen in the popup are mirrored to chrome.storage.local by
+// shared/theme.ts so in-page popovers match the popup (system by default).
+let uiPrefsBound = false;
+function applyUiPrefs(host: HTMLElement): void {
+  const apply = (theme: unknown, accent: unknown) => {
+    const pref = theme === "dark" || theme === "light" ? theme : "system";
+    const dark =
+      pref === "dark" ||
+      (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    host.dataset.theme = dark ? "dark" : "light";
+    host.dataset.accent = typeof accent === "string" ? accent : "royal_blue";
+  };
+  try {
+    void chrome.storage?.local
+      ?.get(["ovUiTheme", "ovUiAccent"])
+      .then((v) => apply(v?.ovUiTheme, v?.ovUiAccent))
+      .catch(() => apply("system", "royal_blue"));
+    if (!uiPrefsBound) {
+      uiPrefsBound = true;
+      chrome.storage?.onChanged?.addListener((changes, area) => {
+        if (area !== "local") return;
+        if (changes.ovUiTheme || changes.ovUiAccent) {
+          void chrome.storage.local
+            .get(["ovUiTheme", "ovUiAccent"])
+            .then((v) => {
+              if (overlayRef) applyUiPrefs(overlayRef.host);
+              void v;
+            })
+            .catch(() => undefined);
+        }
+      });
+      window
+        .matchMedia("(prefers-color-scheme: dark)")
+        .addEventListener?.("change", () => {
+          if (overlayRef) applyUiPrefs(overlayRef.host);
+        });
+    }
+  } catch {
+    apply("system", "royal_blue");
+  }
+}
 
 function queryInputsDeep(root: ParentNode): HTMLInputElement[] {
   const results: HTMLInputElement[] = [];
@@ -508,523 +565,323 @@ function ensureOverlay(): ShadowOverlay {
   const shadow = host.attachShadow({ mode: "closed" });
   const style = document.createElement("style");
   style.textContent = `
-    :host { all: initial; font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    :host {
+      all: initial;
+      font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --ov-surface: #ffffff;
+      --ov-surface-subtle: #EEF0F3;
+      --ov-surface-hover: #EDF1FE;
+      --ov-text: #191B24;
+      --ov-text-2: #45484F;
+      --ov-divider: #E8EAEE;
+      --ov-accent: #2454E8;
+      --ov-accent-solid: #003BC3;
+      --ov-accent-soft: #EDF1FE;
+      --ov-success: #0E7032;
+      --ov-success-soft: #E3F4E9;
+      --ov-warning: #AD5F05;
+      --ov-warning-soft: #FEF3E2;
+      --ov-danger: #BA1A1A;
+      --ov-danger-soft: #FFDAD6;
+      --ov-chip-bg: #E8E9EA;
+      --ov-chip-fg: #16181D;
+      --ov-shadow: 0 18px 40px -12px rgba(27,43,104,0.20);
+    }
+    :host([data-theme="dark"]) {
+      --ov-surface: #1E202B;
+      --ov-surface-subtle: #282933;
+      --ov-surface-hover: #282933;
+      --ov-text: #E2E1EE;
+      --ov-text-2: #C4C5D8;
+      --ov-divider: #33343E;
+      --ov-success: #4ADE80;
+      --ov-success-soft: #122E1F;
+      --ov-warning: #FBBF24;
+      --ov-warning-soft: #362510;
+      --ov-danger: #FFB4AB;
+      --ov-danger-soft: #93000A;
+      --ov-chip-bg: #3B4049;
+      --ov-chip-fg: #FFFFFF;
+      --ov-shadow: 0 18px 40px -12px rgba(0,0,0,0.45);
+    }
+    :host([data-accent="indigo"]) { --ov-accent:#5B4BE7; --ov-accent-solid:#4338CA; --ov-accent-soft:#EEF2FF; --ov-surface-hover:#EEF2FF; }
+    :host([data-accent="emerald"]) { --ov-accent:#0D9488; --ov-accent-solid:#0F766E; --ov-accent-soft:#E6FAF7; --ov-surface-hover:#E6FAF7; }
+    :host([data-accent="amber"]) { --ov-accent:#D97706; --ov-accent-solid:#B45309; --ov-accent-soft:#FEF6E6; --ov-surface-hover:#FEF6E6; }
+    :host([data-accent="coral"]) { --ov-accent:#E11D48; --ov-accent-solid:#BE123C; --ov-accent-soft:#FFF0F2; --ov-surface-hover:#FFF0F2; }
+    :host([data-accent="graphite"]) { --ov-accent:#334155; --ov-accent-solid:#1E293B; --ov-accent-soft:#F1F5F9; --ov-surface-hover:#F1F5F9; }
+    :host([data-theme="dark"]) { --ov-surface-hover: #282933; }
     * { box-sizing: border-box; }
+    button { font-family: inherit; }
 
     .ov-inline-trigger {
-      position: fixed;
-      pointer-events: auto;
-      width: 22px;
-      height: 22px;
-      border-radius: 999px;
-      border: 0;
-      padding: 0;
-      background: #003BC3;
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      box-shadow: none;
-      transition: transform 110ms ease, box-shadow 110ms ease;
+      position: fixed; pointer-events: auto; width: 20px; height: 20px;
+      border-radius: 6px; border: 0; padding: 0;
+      background: var(--ov-accent-solid); color: #ffffff;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+      transition: transform 110ms ease;
     }
-    .ov-inline-trigger:hover {
-      transform: scale(1.08);
-      box-shadow: none;
-    }
+    .ov-inline-trigger:hover { transform: scale(1.08); }
     .ov-inline-trigger .ov-tip {
-      position: absolute;
-      bottom: calc(100% + 7px);
-      right: -8px;
-      background: #191B24;
-      color: #ffffff;
-      font-size: 11px;
-      font-weight: 600;
-      padding: 4px 8px;
-      border-radius: 6px;
-      white-space: nowrap;
-      opacity: 0;
-      pointer-events: none;
-      transform: translateY(2px);
+      position: absolute; bottom: calc(100% + 7px); right: -8px;
+      background: #191B24; color: #ffffff; font-size: 11px; font-weight: 600;
+      padding: 4px 8px; border-radius: 6px; white-space: nowrap; opacity: 0;
+      pointer-events: none; transform: translateY(2px);
       transition: opacity 120ms ease, transform 120ms ease;
-      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.3);
     }
     .ov-inline-trigger .ov-tip::after {
-      content: "";
-      position: absolute;
-      top: 100%;
-      right: 14px;
-      border: 5px solid transparent;
-      border-top-color: #191B24;
+      content: ""; position: absolute; top: 100%; right: 14px;
+      border: 5px solid transparent; border-top-color: #191B24;
     }
-    .ov-inline-trigger:hover .ov-tip {
-      opacity: 1;
-      transform: translateY(0);
-    }
+    .ov-inline-trigger:hover .ov-tip { opacity: 1; transform: translateY(0); }
 
     .ov-dropdown {
-      position: fixed;
-      pointer-events: auto;
-      min-width: 274px;
-      max-width: 350px;
-      background: #ffffff;
-      color: #191B24;
-      border: 0;
-      border-radius: 16px;
-      box-shadow: 0 16px 40px rgba(25,27,36,0.18);
-      overflow: hidden;
-      animation: ovPop 130ms cubic-bezier(0.16, 1, 0.3, 1);
+      position: fixed; pointer-events: auto; min-width: 274px; max-width: 350px;
+      background: var(--ov-surface); color: var(--ov-text); border: 0;
+      border-radius: 16px; box-shadow: var(--ov-shadow); overflow: hidden;
+      padding: 6px; animation: ovPop 130ms cubic-bezier(0.16,1,0.3,1);
+    }
+    .ov-pop-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 8px 6px;
+    }
+    .ov-pop-head-left {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 10.5px; font-weight: 700; color: var(--ov-accent);
+    }
+    .ov-pop-head-key {
+      font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+      font-size: 9.5px; color: var(--ov-text-2);
     }
     .ov-header {
-      padding: 7px 11px 4px;
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: #45484F;
+      padding: 7px 9px 4px; font-size: 10.5px; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.04em; color: var(--ov-text-2);
     }
-    .ov-list { max-height: 248px; overflow-y: auto; padding: 5px; }
+    .ov-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
     .ov-item {
-      width: 100%;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      text-align: left;
-      padding: 7px 9px;
-      border-radius: 8px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      cursor: pointer;
-      transition: background 110ms ease;
+      width: 100%; border: 0; background: transparent; color: inherit; text-align: left;
+      padding: 8px 10px; border-radius: 12px; display: flex; align-items: center;
+      gap: 9px; cursor: pointer; transition: background 110ms ease;
     }
-    .ov-item:hover { background: #EDF1FE; color: #191B24; }
-    .ov-item:hover .ov-sub { color: #45484F; }
-    .ov-item:hover .ov-badge { background: #ffffff; color: #2454E8; }
-    .ov-item:hover .ov-code { color: #003BC3; }
-
+    .ov-item:hover { background: var(--ov-surface-hover); }
     .ov-avatar {
-      width: 30px;
-      height: 30px;
-      border-radius: 8px;
-      background: #003BC3;
-      color: #fff;
-      font-weight: 700;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 28px; height: 28px; border-radius: 8px;
+      background: var(--ov-accent-solid); color: #fff; font-weight: 700; font-size: 12px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .ov-avatar-emerald { background: #E8E9EA; color: #16181D; }
-    .ov-avatar-violet { background: #E8E9EA; color: #16181D; }
-    .ov-avatar-amber { background: #E8E9EA; color: #16181D; }
-    .ov-avatar-passkey { background: #E8E9EA; color: #16181D; }
-
+    .ov-avatar-emerald, .ov-avatar-violet, .ov-avatar-amber, .ov-avatar-passkey {
+      background: var(--ov-chip-bg); color: var(--ov-chip-fg);
+    }
     .ov-meta { min-width: 0; flex: 1; }
-    .ov-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .ov-sub { font-size: 11.5px; color: #45484F; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+    .ov-name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-sub { font-size: 11px; color: var(--ov-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
     .ov-code {
-      font-family: "Red Hat Mono", ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
-      font-size: 12.5px;
-      font-weight: 700;
-      letter-spacing: 0.04em;
-      color: #2454E8;
-      margin-top: 2px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+      font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--ov-accent);
+      margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     .ov-badge {
-      font-size: 10px;
-      font-weight: 700;
-      padding: 2px 6px;
-      border-radius: 6px;
-      background: #EDF1FE;
-      color: #2454E8;
-      flex-shrink: 0;
+      font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+      background: var(--ov-success-soft); color: var(--ov-success); flex-shrink: 0;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
     }
-    .ov-suggest-row {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-    }
+    .ov-badge-accent { background: var(--ov-accent-soft); color: var(--ov-accent); }
+    .ov-suggest-row { display: flex; align-items: center; gap: 4px; }
     .ov-refresh-btn {
-      width: 28px;
-      height: 28px;
-      border: 0;
-      border-radius: 7px;
-      background: #E2E1EE;
-      color: #191B24;
-      cursor: pointer;
-      font-size: 13px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      margin-right: 4px;
+      width: 28px; height: 28px; border: 0; border-radius: 8px;
+      background: var(--ov-surface-subtle); color: var(--ov-text); cursor: pointer;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .ov-refresh-btn:hover { background: #E2E1EE; }
-    .ov-divider { height: 1px; background: #E2E1EE; margin: 4px 8px; }
-    .ov-empty { padding: 12px 14px; font-size: 12px; color: #45484F; text-align: center; line-height: 1.45; }
+    .ov-divider { height: 1px; background: var(--ov-divider); margin: 4px 6px; }
+    .ov-empty { padding: 12px 14px; font-size: 12px; color: var(--ov-text-2); text-align: center; line-height: 1.45; }
+    .ov-gen-row {
+      width: 100%; border: 0; background: transparent; text-align: left;
+      padding: 7px 10px; border-radius: 12px; display: flex; align-items: center; gap: 8px;
+      font-size: 11.5px; font-weight: 600; color: var(--ov-accent); cursor: pointer;
+    }
+    .ov-gen-row:hover { background: var(--ov-surface-hover); }
 
-    /* Open-popup panel (H-EX-1): when the vault is locked the page NEVER
-       asks for a Master Password/PIN — it only offers a button that opens
-       the extension popup, where unlocking happens in trusted UI. */
-    .ov-open-popup-box {
-      padding: 12px 13px 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
+    /* OTP insertion row */
+    .ov-otp-item {
+      width: 100%; border: 0; text-align: left; cursor: pointer;
+      background: var(--ov-accent-soft); border-radius: 12px; padding: 8px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      color: var(--ov-text); transition: filter 110ms ease;
     }
-    .ov-open-popup-head {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    .ov-otp-item:hover { filter: brightness(0.98); }
+    :host([data-theme="dark"]) .ov-otp-item { background: var(--ov-surface-subtle); }
+    .ov-otp-code {
+      font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
+      font-size: 15px; font-weight: 700; letter-spacing: 0.08em; color: var(--ov-accent);
     }
+    .ov-otp-insert {
+      padding: 5px 10px; border-radius: 999px; background: var(--ov-accent-solid);
+      color: #fff; font-size: 10.5px; font-weight: 700; flex-shrink: 0;
+    }
+
+    /* Locked panel: never a PIN/password input in the page (H-EX-1) */
+    .ov-open-popup-box { padding: 8px 8px 6px; display: flex; flex-direction: column; gap: 10px; }
+    .ov-open-popup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ov-open-popup-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .ov-open-popup-logo {
-      width: 26px;
-      height: 26px;
-      border-radius: 8px;
-      background: #003BC3;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 28px; height: 28px; border-radius: 9px; background: var(--ov-accent-soft);
+      color: var(--ov-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .ov-open-popup-title {
-      font-size: 13.5px;
-      font-weight: 700;
-      color: #191B24;
-    }
-    .ov-open-popup-email {
-      font-size: 11.5px;
-      color: #45484F;
+    .ov-open-popup-title { font-size: 12.5px; font-weight: 700; color: var(--ov-text); line-height: 1.25; }
+    .ov-open-popup-email { font-size: 10.5px; color: var(--ov-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-pin-pill {
+      padding: 3px 8px; border-radius: 999px; background: var(--ov-warning-soft);
+      color: var(--ov-warning); font-size: 9.5px; font-weight: 700; flex-shrink: 0;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
     }
     .ov-open-popup-btn {
-      width: 100%;
-      border: 0;
-      border-radius: 9px;
-      background: #003BC3;
-      color: #fff;
-      font-size: 13px;
-      font-weight: 700;
-      padding: 9px 10px;
-      cursor: pointer;
+      width: 100%; height: 34px; border: 0; border-radius: 999px;
+      background: var(--ov-accent-solid); color: #fff; font-size: 12px; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px;
     }
-    .ov-open-popup-btn:hover:not(:disabled) { background: #003BC3; }
+    .ov-open-popup-btn:hover:not(:disabled) { filter: brightness(1.08); }
     .ov-open-popup-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .ov-open-popup-note {
-      font-size: 11.5px;
-      color: #45484F;
-      line-height: 1.45;
-      text-align: center;
+    .ov-open-popup-foot {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding-top: 8px; border-top: 1px solid var(--ov-divider); font-size: 10.5px;
     }
-    .ov-open-popup-err {
-      font-size: 12px;
-      color: #BA1A1A;
-      line-height: 1.4;
+    .ov-open-popup-link {
+      border: 0; background: transparent; padding: 0; cursor: pointer;
+      font-size: 10.5px; font-weight: 700; color: var(--ov-accent);
     }
+    .ov-open-popup-link:hover { text-decoration: underline; }
+    .ov-open-popup-note { font-size: 10.5px; color: var(--ov-text-2); line-height: 1.45; }
+    .ov-open-popup-err { font-size: 11.5px; color: var(--ov-danger); line-height: 1.4; }
 
-    /* Save Password Banner */
+    /* Save / update banner */
     .ov-banner {
-      position: fixed;
-      top: 16px;
-      right: 16px;
-      width: 330px;
-      pointer-events: auto;
-      background: #ffffff;
-      color: #191B24;
-      border: 0;
-      border-radius: 20px;
-      padding: 16px;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
-      animation: ovPop 170ms cubic-bezier(0.16, 1, 0.3, 1);
+      position: fixed; top: 14px; right: 14px; width: 288px; max-width: calc(100vw - 24px);
+      pointer-events: auto; background: var(--ov-surface); color: var(--ov-text);
+      border: 0; border-radius: 16px; padding: 14px; box-shadow: var(--ov-shadow);
+      animation: ovPop 170ms cubic-bezier(0.16,1,0.3,1);
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .ov-banner-title { font-size: 13.5px; font-weight: 700; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
-    .ov-dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 999px;
-      background: #2454E8;
-      box-shadow: 0 0 0 3px #EDF1FE;
+    .ov-banner-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .ov-banner-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .ov-banner-logo {
+      width: 32px; height: 32px; border-radius: 11px; background: var(--ov-accent-solid);
+      color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .ov-banner-sub { font-size: 12px; color: #45484F; margin-bottom: 12px; word-break: break-all; }
-    .ov-actions { display: flex; gap: 8px; justify-content: flex-end; }
-    .ov-btn { border: 0; border-radius: 999px; padding: 8px 14px; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-    .ov-btn-primary { background: #003BC3; color: #ffffff; }
-    .ov-btn-primary:hover { background: #2454E8; }
-    .ov-btn-ghost { background: #E2E1EE; color: #191B24; }
+    .ov-banner-title { font-size: 13px; font-weight: 700; line-height: 1.25; }
+    .ov-banner-sub { font-size: 10.5px; color: var(--ov-text-2); margin-top: 1px; word-break: break-all; }
+    .ov-banner-close {
+      border: 0; background: transparent; color: var(--ov-text-2); cursor: pointer;
+      width: 24px; height: 24px; border-radius: 8px; font-size: 15px; line-height: 1; flex-shrink: 0;
+    }
+    .ov-banner-close:hover { background: var(--ov-surface-subtle); color: var(--ov-text); }
+    .ov-banner-info {
+      background: var(--ov-surface-subtle); border-radius: 12px; padding: 9px 10px;
+      display: flex; flex-direction: column; gap: 5px; font-size: 11px;
+    }
+    .ov-banner-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .ov-banner-row span:first-child { color: var(--ov-text-2); flex-shrink: 0; }
+    .ov-banner-row span:last-child { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-banner-row .ov-mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .ov-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .ov-btn { border: 0; border-radius: 999px; height: 33px; padding: 0 12px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+    .ov-btn-primary { background: var(--ov-accent-solid); color: #ffffff; }
+    .ov-btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .ov-btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .ov-btn-ghost { background: var(--ov-surface-subtle); color: var(--ov-text-2); }
+    .ov-btn-ghost:hover { color: var(--ov-text); }
+    .ov-dot { width: 9px; height: 9px; border-radius: 999px; background: var(--ov-accent); box-shadow: 0 0 0 3px var(--ov-accent-soft); flex-shrink: 0; }
 
     .ov-toast {
-      position: fixed;
-      bottom: 20px;
-      right: 20px;
-      pointer-events: auto;
-      background: #191B24;
-      color: #ffffff;
-      padding: 9px 14px;
-      border-radius: 10px;
-      font-size: 12.5px;
-      font-weight: 500;
-      box-shadow: 0 12px 28px rgba(10, 26, 51, 0.35);
-      animation: ovPop 140ms ease;
+      position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+      pointer-events: auto; background: #191B24; color: #ffffff; padding: 8px 14px;
+      border-radius: 999px; font-size: 11.5px; font-weight: 600;
+      box-shadow: 0 12px 28px rgba(10,26,51,0.35); animation: ovPop 140ms ease;
+      max-width: calc(100vw - 32px); text-align: center;
     }
 
-    /* 1Password Slide-3 Passkey Prompt Card */
+    /* Passkey prompt card */
     .ov-pk-card {
-      position: fixed;
-      top: 16px;
-      right: 16px;
-      width: 356px;
-      max-width: calc(100vw - 24px);
-      pointer-events: auto;
-      background: #ffffff;
-      color: #191B24;
-      border: 0;
-      border-radius: 20px;
-      padding: 16px;
-      box-shadow: 0 12px 32px rgba(0,0,0,0.18);
-      animation: ovPop 160ms cubic-bezier(0.16, 1, 0.3, 1);
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+      position: fixed; top: 14px; right: 14px; width: 320px; max-width: calc(100vw - 24px);
+      pointer-events: auto; background: var(--ov-surface); color: var(--ov-text);
+      border: 0; border-radius: 16px; padding: 14px; box-shadow: var(--ov-shadow);
+      animation: ovPop 160ms cubic-bezier(0.16,1,0.3,1);
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .ov-pk-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-    }
-    .ov-pk-brand {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      min-width: 0;
-    }
+    .ov-pk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .ov-pk-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .ov-pk-logo {
-      width: 24px;
-      height: 24px;
-      border-radius: 999px;
-      background: #003BC3;
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      box-shadow: none;
+      width: 28px; height: 28px; border-radius: 9px; background: var(--ov-accent-soft);
+      color: var(--ov-accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .ov-pk-title {
-      font-size: 13.5px;
-      font-weight: 700;
-      color: inherit;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .ov-pk-title { font-size: 12.5px; font-weight: 700; line-height: 1.25; }
+    .ov-pk-subtitle { font-size: 10.5px; color: var(--ov-text-2); }
+    .ov-pk-pill {
+      padding: 3px 8px; border-radius: 999px; background: var(--ov-accent-soft);
+      color: var(--ov-accent); font-size: 9.5px; font-weight: 700; flex-shrink: 0;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
     }
-    .ov-pk-head-actions {
-      display: flex;
-      align-items: center;
-      gap: 3px;
-      flex-shrink: 0;
-    }
+    .ov-pk-head-actions { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
     .ov-pk-icon-btn {
-      width: 26px;
-      height: 26px;
-      border: 0;
-      border-radius: 7px;
-      background: transparent;
-      color: #45484F;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 15px;
-      line-height: 1;
+      width: 26px; height: 26px; border: 0; border-radius: 8px; background: transparent;
+      color: var(--ov-text-2); cursor: pointer; display: flex; align-items: center;
+      justify-content: center; font-size: 15px; line-height: 1;
     }
-    .ov-pk-icon-btn:hover { background: #E2E1EE; color: #191B24; }
-    .ov-pk-list {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-      max-height: 230px;
-      overflow-y: auto;
-    }
+    .ov-pk-icon-btn:hover { background: var(--ov-surface-subtle); color: var(--ov-text); }
+    .ov-pk-list { display: flex; flex-direction: column; gap: 7px; max-height: 230px; overflow-y: auto; }
     .ov-pk-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      padding: 10px 11px;
-      border-radius: 11px;
-      background: #EEF0F3;
-      border: 0;
+      display: flex; align-items: center; gap: 9px; padding: 9px 10px;
+      border-radius: 12px; background: var(--ov-surface-subtle); border: 0;
     }
     .ov-pk-site-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      background: #E8E9EA;
-      color: #ffffff;
-      font-size: 14px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
+      width: 28px; height: 28px; border-radius: 8px; background: var(--ov-chip-bg);
+      color: var(--ov-chip-fg); font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
-    .ov-pk-meta {
-      min-width: 0;
-      flex: 1;
-    }
-    .ov-pk-rp {
-      font-size: 13px;
-      font-weight: 700;
-      color: #191B24;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .ov-pk-user {
-      font-size: 11.5px;
-      color: #45484F;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      margin-top: 1px;
-    }
+    .ov-pk-meta { min-width: 0; flex: 1; }
+    .ov-pk-rp { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-pk-user { font-size: 10.5px; color: var(--ov-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+    .ov-pk-finger { color: var(--ov-accent); display: flex; flex-shrink: 0; }
     .ov-pk-btn {
-      border: 0;
-      border-radius: 8px;
-      padding: 7px 12px;
-      background: #003BC3;
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      flex-shrink: 0;
-      transition: background 110ms ease, transform 80ms ease;
+      border: 0; border-radius: 999px; height: 33px; padding: 0 14px;
+      background: var(--ov-accent-solid); color: #ffffff; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      flex-shrink: 0; transition: filter 110ms ease, transform 80ms ease;
     }
-    .ov-pk-btn:hover:not(:disabled) { background: #2454E8; }
+    .ov-pk-btn:hover:not(:disabled) { filter: brightness(1.08); }
     .ov-pk-btn:active:not(:disabled) { transform: scale(0.98); }
     .ov-pk-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .ov-pk-btn-block { width: 100%; }
     .ov-pk-warn {
-      font-size: 11.5px;
-      color: #AD5F05;
-      background: #FEF3E2;
-      border: 0;
-      border-radius: 8px;
-      padding: 7px 10px;
-      line-height: 1.4;
+      font-size: 11px; color: var(--ov-warning); background: var(--ov-warning-soft);
+      border: 0; border-radius: 10px; padding: 7px 10px; line-height: 1.4;
     }
     .ov-pk-target-select {
-      width: 100%;
-      height: 34px;
-      padding: 0 10px;
-      border-radius: 8px;
-      border: 0;
-      background: #E2E1EE;
-      color: #191B24;
-      font-size: 12px;
-      font-weight: 500;
-      outline: none;
-    }
-    .ov-pk-target-select:focus {
-      border-color: #003BC3;
-      background: #ffffff;
+      width: 100%; height: 34px; padding: 0 10px; border-radius: 10px; border: 0;
+      background: var(--ov-surface-subtle); color: var(--ov-text);
+      font-size: 12px; font-weight: 500; outline: none; font-family: inherit;
     }
     .ov-pk-err {
-      font-size: 11.5px;
-      color: #BA1A1A;
-      background: #FFDAD6;
-      border: 0;
-      border-radius: 8px;
-      padding: 7px 10px;
-      line-height: 1.4;
+      font-size: 11px; color: var(--ov-danger); background: var(--ov-danger-soft);
+      border: 0; border-radius: 10px; padding: 7px 10px; line-height: 1.4;
     }
     .ov-pk-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding-top: 2px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px;
     }
-    .ov-pk-domain {
-      font-size: 11px;
-      color: #45484F;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .ov-pk-domain { font-size: 10.5px; color: var(--ov-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ov-pk-fallback-link {
-      border: 0;
-      background: transparent;
-      color: #45484F;
-      font-size: 11.5px;
-      font-weight: 600;
-      cursor: pointer;
-      padding: 3px 6px;
-      border-radius: 6px;
-      flex-shrink: 0;
+      border: 0; background: transparent; color: var(--ov-accent); font-size: 10.5px;
+      font-weight: 700; cursor: pointer; padding: 3px 6px; border-radius: 6px; flex-shrink: 0;
     }
-    .ov-pk-fallback-link:hover { background: #E2E1EE; color: #191B24; }
-
-    @media (prefers-color-scheme: dark) {
-      .ov-pk-card {
-        background: #1E202B;
-        color: #E2E1EE;
-        border-color: #282933;
-        box-shadow: 0 12px 32px rgba(0,0,0,0.18);
-      }
-      .ov-pk-icon-btn { color: #C4C5D8; }
-      .ov-pk-icon-btn:hover { background: #282933; color: #E2E1EE; }
-      .ov-pk-row {
-        background: #1E202B;
-        border-color: #3a3066;
-      }
-      .ov-pk-site-icon { background: #3B4049; }
-      .ov-pk-rp { color: #E2E1EE; }
-      .ov-pk-user, .ov-pk-domain, .ov-pk-fallback-link { color: #C4C5D8; }
-      .ov-pk-fallback-link:hover { background: #282933; color: #E2E1EE; }
-      .ov-pk-warn { background: #362510; border-color: transparent; color: #FBBF24; }
-      .ov-pk-err { background: #93000A; border-color: transparent; color: #FFB4AB; }
-      .ov-dropdown {
-        background: #1E202B;
-        color: #E2E1EE;
-        border-color: #282933;
-        box-shadow: 0 12px 32px rgba(0,0,0,0.18);
-      }
-      .ov-header, .ov-sub, .ov-empty { color: #C4C5D8; }
-      .ov-code { color: #B7C4FF; }
-      .ov-badge { background: #282933; color: #B7C4FF; }
-      .ov-divider { background: #282933; }
-      .ov-refresh-btn { background: #282933; color: #E2E1EE; }
-      .ov-refresh-btn:hover { background: #33343E; }
-      .ov-banner {
-        background: #1E202B;
-        color: #E2E1EE;
-        border-color: transparent;
-        box-shadow: 0 12px 32px rgba(0,0,0,0.18);
-      }
-      .ov-banner-sub { color: #C4C5D8; }
-      .ov-btn-ghost { background: #282933; color: #E2E1EE; }
-      .ov-open-popup-title { color: #E2E1EE; }
-      .ov-open-popup-email, .ov-open-popup-note { color: #C4C5D8; }
-      .ov-open-popup-err { color: #FFB4AB; }
-      .ov-pk-target-select { border-color: #191B24; background: #191B24; color: #E2E1EE; }
-      .ov-pk-target-select:focus { border-color: #B7C4FF; background: #1E202B; }
-    }
-
-    @keyframes ovCaretBlink {
-      0%, 49% { opacity: 1; }
-      50%, 100% { opacity: 0; }
-    }
+    .ov-pk-fallback-link:hover { text-decoration: underline; }
 
     @keyframes ovPop {
       from { opacity: 0; transform: translateY(-3px) scale(0.985); }
       to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .ov-toast { animation: ovToastIn 160ms ease; }
+    @keyframes ovToastIn {
+      from { opacity: 0; transform: translate(-50%, 4px); }
+      to { opacity: 1; transform: translate(-50%, 0); }
     }
     @keyframes ovShake {
       0%, 100% { transform: translateX(0); }
@@ -1033,65 +890,96 @@ function ensureOverlay(): ShadowOverlay {
       60% { transform: translateX(-4px); }
       80% { transform: translateX(3px); }
     }
-  `;
+`;
 
   const container = document.createElement("div");
   shadow.appendChild(style);
   shadow.appendChild(container);
   document.documentElement.appendChild(host);
+  applyUiPrefs(host);
 
   overlayRef = { host, shadow, container };
   return overlayRef;
 }
 
 function hideDropdown(): void {
+  if (otpCountdownTimer !== null) {
+    window.clearInterval(otpCountdownTimer);
+    otpCountdownTimer = null;
+  }
   dropdownOpen = false;
   interactingWithOverlay = false;
   if (!overlayRef) return;
   overlayRef.container.querySelector(".ov-dropdown")?.remove();
 }
 
-function createKeyholeSvg(size = 14): SVGSVGElement {
+// Logo 1A: royal-blue rounded square, white split-O arcs + centre dot.
+// `onAccent` renders the white mark only (parent supplies the accent tile).
+function createLogoSvg(size = 14, onAccent = true): SVGSVGElement {
   const svgNS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("width", String(size));
   svg.setAttribute("height", String(size));
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("fill", "none");
+  if (!onAccent) {
+    const bg = document.createElementNS(svgNS, "rect");
+    bg.setAttribute("x", "1");
+    bg.setAttribute("y", "1");
+    bg.setAttribute("width", "22");
+    bg.setAttribute("height", "22");
+    bg.setAttribute("rx", "6");
+    bg.setAttribute("fill", "currentColor");
+    svg.appendChild(bg);
+  }
+  const mark = onAccent ? "#ffffff" : "#ffffff";
+  for (const d of [
+    "M9.6 5.2A6.9 6.9 0 1 0 9.6 18.8",
+    "M14.4 5.2A6.9 6.9 0 1 1 14.4 18.8",
+  ]) {
+    const arc = document.createElementNS(svgNS, "path");
+    arc.setAttribute("d", d);
+    arc.setAttribute("stroke", mark);
+    arc.setAttribute("stroke-width", "3.1");
+    arc.setAttribute("stroke-linecap", "round");
+    svg.appendChild(arc);
+  }
+  const dot = document.createElementNS(svgNS, "circle");
+  dot.setAttribute("cx", "12");
+  dot.setAttribute("cy", "12");
+  dot.setAttribute("r", "1.7");
+  dot.setAttribute("fill", mark);
+  svg.appendChild(dot);
+  return svg;
+}
 
-  const outerRing = document.createElementNS(svgNS, "circle");
-  outerRing.setAttribute("cx", "12");
-  outerRing.setAttribute("cy", "12");
-  outerRing.setAttribute("r", "11");
-  outerRing.setAttribute("fill", "#ffffff");
+function createKeyholeSvg(size = 14): SVGSVGElement {
+  return createLogoSvg(size, true);
+}
 
-  const cobaltRing = document.createElementNS(svgNS, "circle");
-  cobaltRing.setAttribute("cx", "12");
-  cobaltRing.setAttribute("cy", "12");
-  cobaltRing.setAttribute("r", "8.2");
-  cobaltRing.setAttribute("fill", "#0C74F2");
+// Twotone glyphs (Iconsax/Vuesax, see extension/ATTRIBUTION.txt) — same paths
+// as src/ui/components/twotone.tsx, rendered without React for the page.
+const TWOTONE_PATHS: Record<string, { d: string; opacity: number; fill: boolean }[]> =
+  {"Lock": [{"d": "M6 10V8C6 4.69 7 2 12 2C17 2 18 4.69 18 8V10", "opacity": 0.4, "fill": false}, {"d": "M14.5 16C14.5 17.3807 13.3807 18.5 12 18.5C10.6193 18.5 9.5 17.3807 9.5 16C9.5 14.6193 10.6193 13.5 12 13.5C13.3807 13.5 14.5 14.6193 14.5 16Z", "opacity": 0.4, "fill": false}, {"d": "M17 22H7C3 22 2 21 2 17V15C2 11 3 10 7 10H17C21 10 22 11 22 15V17C22 21 21 22 17 22Z", "opacity": 1, "fill": false}], "KeyRound": [{"d": "M19.7901 14.9301C17.7301 16.9801 14.7801 17.6101 12.1901 16.8001L7.48015 21.5001C7.14015 21.8501 6.47015 22.0601 5.99015 21.9901L3.81015 21.6901C3.09015 21.5901 2.42015 20.9101 2.31015 20.1901L2.01015 18.0101C1.94015 17.5301 2.17015 16.8601 2.50015 16.5201L7.20015 11.8201C6.40015 9.22007 7.02015 6.27007 9.08015 4.22007C12.0301 1.27007 16.8201 1.27007 19.7801 4.22007C22.7401 7.17007 22.7401 11.9801 19.7901 14.9301Z", "opacity": 1, "fill": false}, {"d": "M6.89014 17.49L9.19014 19.79", "opacity": 0.4, "fill": false}, {"d": "M16 9.5C16 10.3284 15.3284 11 14.5 11C13.6716 11 13 10.3284 13 9.5C13 8.67157 13.6716 8 14.5 8C15.3284 8 16 8.67157 16 9.5Z", "opacity": 0.4, "fill": false}], "ShieldCheck": [{"d": "M10.4902 2.23006L5.50016 4.11006C4.35016 4.54006 3.41016 5.90006 3.41016 7.12006V14.5501C3.41016 15.7301 4.19016 17.2801 5.14016 17.9901L9.44016 21.2001C10.8502 22.2601 13.1702 22.2601 14.5802 21.2001L18.8802 17.9901C19.8302 17.2801 20.6102 15.7301 20.6102 14.5501V7.12006C20.6102 5.89006 19.6702 4.53006 18.5202 4.10006L13.5302 2.23006C12.6802 1.92006 11.3202 1.92006 10.4902 2.23006Z", "opacity": 1, "fill": false}, {"d": "M9.0498 11.8699L10.6598 13.4799L14.9598 9.17993", "opacity": 0.4, "fill": false}], "Fingerprint": [{"d": "M12.0001 14.8799C11.0901 14.8799 10.3501 14.1399 10.3501 13.2299V10.7599C10.3501 9.84989 11.0901 9.10986 12.0001 9.10986C12.9101 9.10986 13.6501 9.84989 13.6501 10.7599V13.2299C13.6501 14.1399 12.9101 14.8799 12.0001 14.8799Z", "opacity": 0.4, "fill": false}, {"d": "M16.98 13.4699C16.78 16.0499 14.62 18.0699 12 18.0699C9.24 18.0699 7 15.8299 7 13.0699V10.9299C7 8.16993 9.24 5.92993 12 5.92993C14.59 5.92993 16.72 7.89992 16.97 10.4199", "opacity": 0.4, "fill": false}, {"d": "M15 2H17C20 2 22 4 22 7V9", "opacity": 1, "fill": false}, {"d": "M2 9V7C2 4 4 2 7 2H9", "opacity": 1, "fill": false}, {"d": "M15 22H17C20 22 22 20 22 17V15", "opacity": 1, "fill": false}, {"d": "M2 15V17C2 20 4 22 7 22H9", "opacity": 1, "fill": false}], "RefreshCw": [{"d": "M14.55 21.67C18.84 20.54 22 16.64 22 12C22 6.48 17.56 2 12 2C5.33 2 2 7.56 2 7.56M6.44 7.56H4.01H2V3", "opacity": 1, "fill": false}, {"d": "M2 12C2 12.4426 2.0288 12.8785 2.08463 13.306M12 22C11.5574 22 11.1215 21.9712 10.694 21.9154M2.75949 15.8274C3.09677 16.6401 3.5382 17.3988 4.06708 18.0869M5.9131 19.9329C6.60116 20.4618 7.35989 20.9032 8.17261 21.2405", "opacity": 0.4, "fill": false}], "Sparkles": [{"d": "M17.29 4.13999L17.22 7.92997C17.21 8.44997 17.54 9.13999 17.96 9.44999L20.44 11.33C22.03 12.53 21.77 14 19.87 14.6L16.64 15.61C16.1 15.78 15.53 16.37 15.39 16.92L14.62 19.86C14.01 22.18 12.49 22.41 11.23 20.37L9.46999 17.52C9.14999 17 8.39 16.61 7.79 16.64L4.45003 16.81C2.06003 16.93 1.38002 15.55 2.94002 13.73L4.92 11.43C5.29 11 5.46 10.2 5.29 9.65998L4.28005 6.42997C3.69005 4.52997 4.75004 3.47999 6.64004 4.09999L9.59005 5.06999C10.09 5.22999 10.84 5.11998 11.26 4.80998L14.34 2.58998C16 1.38998 17.33 2.08999 17.29 4.13999Z", "opacity": 1, "fill": false}, {"d": "M21.91 22L18.88 18.97", "opacity": 0.4, "fill": false}], "CreditCard": [{"d": "M2 8.50488H22", "opacity": 1, "fill": false}, {"d": "M6 16.5049H8", "opacity": 1, "fill": false}, {"d": "M10.5 16.5049H14.5", "opacity": 1, "fill": false}, {"d": "M6.44 3.505H17.55C21.11 3.505 22 4.385 22 7.895V16.105C22 19.615 21.11 20.495 17.56 20.495H6.44C2.89 20.505 2 19.625 2 16.115V7.895C2 4.385 2.89 3.505 6.44 3.505Z", "opacity": 1, "fill": false}]};
 
-  const innerCircle = document.createElementNS(svgNS, "circle");
-  innerCircle.setAttribute("cx", "12");
-  innerCircle.setAttribute("cy", "12");
-  innerCircle.setAttribute("r", "5.2");
-  innerCircle.setAttribute("fill", "#ffffff");
-
-  const holeCircle = document.createElementNS(svgNS, "circle");
-  holeCircle.setAttribute("cx", "12");
-  holeCircle.setAttribute("cy", "10.3");
-  holeCircle.setAttribute("r", "1.7");
-  holeCircle.setAttribute("fill", "#0F172A");
-
-  const holeStem = document.createElementNS(svgNS, "path");
-  holeStem.setAttribute("d", "M10.8 11.4h2.4l.4 4.1h-3.2l.4-4.1z");
-  holeStem.setAttribute("fill", "#0F172A");
-
-  svg.appendChild(outerRing);
-  svg.appendChild(cobaltRing);
-  svg.appendChild(innerCircle);
-  svg.appendChild(holeCircle);
-  svg.appendChild(holeStem);
+function createTwotoneSvg(name: string, size = 15): SVGSVGElement {
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  for (const part of TWOTONE_PATHS[name] ?? []) {
+    const path = document.createElementNS(svgNS, "path");
+    path.setAttribute("d", part.d);
+    path.setAttribute("opacity", String(part.opacity));
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("fill", part.fill ? "currentColor" : "none");
+    svg.appendChild(path);
+  }
   return svg;
 }
 
@@ -1106,83 +994,27 @@ function createEyeSvg(size = 14): SVGSVGElement {
   svg.setAttribute("stroke-width", "2");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
-
   const outline = document.createElementNS(svgNS, "path");
   outline.setAttribute("d", "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z");
   const pupil = document.createElementNS(svgNS, "circle");
   pupil.setAttribute("cx", "12");
   pupil.setAttribute("cy", "12");
   pupil.setAttribute("r", "3");
-
   svg.appendChild(outline);
   svg.appendChild(pupil);
   return svg;
 }
 
 function createSparkleSvg(size = 15): SVGSVGElement {
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-
-  const star = document.createElementNS(svgNS, "path");
-  star.setAttribute("d", "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z");
-  star.setAttribute("fill", "#ffffff");
-  svg.appendChild(star);
-  return svg;
+  return createTwotoneSvg("Sparkles", size);
 }
 
 function createRefreshSvg(size = 14): SVGSVGElement {
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-
-  const arc = document.createElementNS(svgNS, "path");
-  arc.setAttribute("d", "M21 12a9 9 0 1 1-2.64-6.36");
-  const arrow = document.createElementNS(svgNS, "polyline");
-  arrow.setAttribute("points", "21 3 21 9 15 9");
-
-  svg.appendChild(arc);
-  svg.appendChild(arrow);
-  return svg;
+  return createTwotoneSvg("RefreshCw", size);
 }
 
 function createCreditCardSvg(size = 15): SVGSVGElement {
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("width", String(size));
-  svg.setAttribute("height", String(size));
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "#ffffff");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-
-  const rect = document.createElementNS(svgNS, "rect");
-  rect.setAttribute("x", "2");
-  rect.setAttribute("y", "5");
-  rect.setAttribute("width", "20");
-  rect.setAttribute("height", "14");
-  rect.setAttribute("rx", "2");
-  const stripe = document.createElementNS(svgNS, "line");
-  stripe.setAttribute("x1", "2");
-  stripe.setAttribute("y1", "10");
-  stripe.setAttribute("x2", "22");
-  stripe.setAttribute("y2", "10");
-
-  svg.appendChild(rect);
-  svg.appendChild(stripe);
-  return svg;
+  return createTwotoneSvg("CreditCard", size);
 }
 
 /**
@@ -1199,7 +1031,7 @@ function buildOpenPopupPanel(
   const box = document.createElement("div");
   box.className = "ov-open-popup-box";
   if (opts?.compact) {
-    box.style.padding = "4px 2px 2px";
+    box.style.padding = "2px 2px 0";
   }
   box.addEventListener("pointerdown", () => {
     interactingWithOverlay = true;
@@ -1208,31 +1040,43 @@ function buildOpenPopupPanel(
   if (!ctx.hasAccount) {
     const empty = document.createElement("div");
     empty.className = "ov-empty";
-    empty.textContent =
-      "Chưa đăng nhập OpenVault — nhấn biểu tượng OpenVault trên thanh công cụ để đăng nhập.";
+    empty.textContent = L(
+      "Chưa đăng nhập OpenVault — nhấn biểu tượng OpenVault trên thanh công cụ để đăng nhập.",
+      "Not signed in to OpenVault — click the OpenVault toolbar icon to sign in.",
+    );
     box.appendChild(empty);
     return box;
   }
 
-  if (!opts?.compact) {
-    const head = document.createElement("div");
-    head.className = "ov-open-popup-head";
-    const logo = document.createElement("div");
-    logo.className = "ov-open-popup-logo";
-    logo.appendChild(createKeyholeSvg(13));
-    const titleWrap = document.createElement("div");
-    const titleEl = document.createElement("div");
-    titleEl.className = "ov-open-popup-title";
-    titleEl.textContent = "OpenVault đang khóa";
-    const emailEl = document.createElement("div");
-    emailEl.className = "ov-open-popup-email";
-    emailEl.textContent = ctx.email ?? "";
-    titleWrap.appendChild(titleEl);
-    if (ctx.email) titleWrap.appendChild(emailEl);
-    head.appendChild(logo);
-    head.appendChild(titleWrap);
-    box.appendChild(head);
+  const head = document.createElement("div");
+  head.className = "ov-open-popup-head";
+  const headLeft = document.createElement("div");
+  headLeft.className = "ov-open-popup-head-left";
+  const logo = document.createElement("div");
+  logo.className = "ov-open-popup-logo";
+  logo.appendChild(createTwotoneSvg("Lock", 15));
+  const titleWrap = document.createElement("div");
+  titleWrap.style.minWidth = "0";
+  const titleEl = document.createElement("div");
+  titleEl.className = "ov-open-popup-title";
+  titleEl.textContent = L("Kho đang khóa", "Vault is locked");
+  const emailEl = document.createElement("div");
+  emailEl.className = "ov-open-popup-email";
+  emailEl.textContent = ctx.pinAvailableNow
+    ? L("Mở khóa bằng PIN trong popup OpenVault", "Unlock with your PIN in the OpenVault popup")
+    : (ctx.email ?? "");
+  titleWrap.appendChild(titleEl);
+  if (emailEl.textContent) titleWrap.appendChild(emailEl);
+  headLeft.appendChild(logo);
+  headLeft.appendChild(titleWrap);
+  head.appendChild(headLeft);
+  if (ctx.pinAvailableNow) {
+    const pill = document.createElement("span");
+    pill.className = "ov-pin-pill";
+    pill.textContent = "PIN";
+    head.appendChild(pill);
   }
+  box.appendChild(head);
 
   const errEl = document.createElement("div");
   errEl.className = "ov-open-popup-err";
@@ -1241,10 +1085,13 @@ function buildOpenPopupPanel(
   const openBtn = document.createElement("button");
   openBtn.type = "button";
   openBtn.className = "ov-open-popup-btn";
-  openBtn.textContent = "Mở OpenVault để mở khóa";
-  openBtn.addEventListener("click", () => {
+  const openBtnLabel = document.createElement("span");
+  openBtnLabel.textContent = L("Mở khóa & điền ngay", "Unlock & fill");
+  openBtn.appendChild(createTwotoneSvg("Lock", 14));
+  openBtn.appendChild(openBtnLabel);
+  const openPopup = () => {
     openBtn.disabled = true;
-    openBtn.textContent = "Đang mở...";
+    openBtnLabel.textContent = L("Đang mở...", "Opening...");
     void (async () => {
       try {
         const res = (await chrome.runtime.sendMessage({
@@ -1255,22 +1102,46 @@ function buildOpenPopupPanel(
           hideDropdown();
           return;
         }
-        throw new Error(res?.error || "Không thể mở popup tự động.");
+        throw new Error(res?.error || "open-popup-failed");
       } catch {
-        errEl.textContent =
-          "Trình duyệt chặn mở popup tự động — hãy nhấn biểu tượng OpenVault trên thanh công cụ để mở khóa, rồi quay lại trang này.";
+        errEl.textContent = L(
+          "Trình duyệt chặn mở popup tự động — hãy nhấn biểu tượng OpenVault trên thanh công cụ để mở khóa, rồi quay lại trang này.",
+          "The browser blocked the popup — click the OpenVault toolbar icon to unlock, then come back to this page.",
+        );
         errEl.style.display = "block";
       }
       openBtn.disabled = false;
-      openBtn.textContent = "Mở OpenVault để mở khóa";
+      openBtnLabel.textContent = L("Mở khóa & điền ngay", "Unlock & fill");
     })();
-  });
+  };
+  openBtn.addEventListener("click", openPopup);
   box.appendChild(openBtn);
+
+  const foot = document.createElement("div");
+  foot.className = "ov-open-popup-foot";
+  const mainPwLink = document.createElement("button");
+  mainPwLink.type = "button";
+  mainPwLink.className = "ov-open-popup-link";
+  mainPwLink.textContent = L("Dùng mật khẩu chính", "Use main password");
+  mainPwLink.addEventListener("click", openPopup);
+  foot.appendChild(mainPwLink);
+  if (ctx.pinAvailableNow && ctx.pinMaxAttempts > 0) {
+    const attempts = document.createElement("span");
+    attempts.style.color = "var(--ov-text-2)";
+    attempts.textContent = L(
+      `Còn ${ctx.pinRemainingAttempts}/${ctx.pinMaxAttempts} lần thử PIN`,
+      `${ctx.pinRemainingAttempts}/${ctx.pinMaxAttempts} PIN attempts left`,
+    );
+    foot.appendChild(attempts);
+  }
+  box.appendChild(foot);
 
   const note = document.createElement("div");
   note.className = "ov-open-popup-note";
-  note.textContent =
-    "Vì an toàn, OpenVault không bao giờ hỏi mật khẩu chính ngay trong trang web. Sau khi mở khóa, nhấn lại vào ô để điền.";
+  note.textContent = L(
+    "Vì an toàn, OpenVault không hỏi PIN hay mật khẩu chính ngay trong trang web. Sau khi mở khóa, nhấn lại vào ô để điền.",
+    "For safety, OpenVault never asks for your PIN or main password inside a web page. After unlocking, click the field again to fill.",
+  );
   box.appendChild(note);
   box.appendChild(errEl);
 
@@ -1350,6 +1221,12 @@ function createDropdownItem(
   if (badgeText) {
     const badge = document.createElement("span");
     badge.className = "ov-badge";
+    if (badgeText.includes("HTTP")) {
+      badge.style.background = "var(--ov-danger-soft)";
+      badge.style.color = "var(--ov-danger)";
+    } else if (badgeText === "Passkey" || badgeText === L("Trình duyệt", "Browser")) {
+      badge.classList.add("ov-badge-accent");
+    }
     badge.textContent = badgeText;
     btn.appendChild(badge);
   }
@@ -1372,7 +1249,7 @@ function appendLoginItems(
       (item.name.trim()[0] ?? "O").toUpperCase(),
       "",
       item.name,
-      item.username || "(Không có username)",
+      item.username || L("(Không có tên đăng nhập)", "(No username)"),
       badge || undefined,
     );
 
@@ -1394,12 +1271,12 @@ function appendLoginItems(
           })) as BgResponse<{ copiedTotp: string | null }>;
           const copied = notify?.ok ? notify.data.copiedTotp : null;
           if (copied) {
-            showToast(`Đã điền ${item.name} · Đã sao chép mã 2FA (${formatTotpCode(copied)})`);
+            showToast(L(`Đã điền ${item.name} · Đã sao chép mã 2FA (${formatTotpCode(copied)})`, `Filled ${item.name} · 2FA code copied (${formatTotpCode(copied)})`));
           } else {
-            showToast(`Đã điền ${item.name}`);
+            showToast(L(`Đã điền ${item.name}`, `Filled ${item.name}`));
           }
         } catch {
-          showToast(`Đã điền ${item.name}`);
+          showToast(L(`Đã điền ${item.name}`, `Filled ${item.name}`));
         }
       })();
     });
@@ -1432,9 +1309,35 @@ function showDropdownForContext(
   dropdown.style.left = `${Math.round(left)}px`;
   dropdown.style.width = `${Math.round(dropWidth)}px`;
 
+  if (ctx.language === "vi" || ctx.language === "en") uiLang = ctx.language;
+
   const list = document.createElement("div");
   list.className = "ov-list";
   let itemCount = 0;
+
+  const appendPopHead = (label: string, rightText?: string, rightId?: string) => {
+    const head = document.createElement("div");
+    head.className = "ov-pop-head";
+    const left = document.createElement("span");
+    left.className = "ov-pop-head-left";
+    const logoTile = document.createElement("span");
+    logoTile.style.cssText =
+      "width:16px;height:16px;border-radius:5px;background:var(--ov-accent-solid);color:#fff;display:inline-flex;align-items:center;justify-content:center;";
+    logoTile.appendChild(createLogoSvg(11, true));
+    const labelEl = document.createElement("span");
+    labelEl.textContent = label;
+    left.appendChild(logoTile);
+    left.appendChild(labelEl);
+    head.appendChild(left);
+    if (rightText) {
+      const right = document.createElement("span");
+      right.className = rightId ? "ov-badge" : "ov-pop-head-key";
+      if (rightId) right.id = rightId;
+      right.textContent = rightText;
+      head.appendChild(right);
+    }
+    dropdown.appendChild(head);
+  };
 
   const appendConditionalPasskeyFallback = (target: HTMLElement) => {
     const cond = pendingConditionalPasskey;
@@ -1442,9 +1345,9 @@ function showDropdownForContext(
     const fallbackBtn = createDropdownItem(
       createPasskeyGlyphSvg(),
       "ov-avatar-passkey",
-      "Dùng khóa truy cập từ thiết bị khác...",
+      L("Dùng Passkey từ thiết bị khác...", "Use a passkey from another device..."),
       cond.req.rpId,
-      "Trình duyệt",
+      L("Trình duyệt", "Browser"),
     );
     fallbackBtn.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -1458,7 +1361,7 @@ function showDropdownForContext(
         });
       }
       input.focus();
-      showToast("Đã chuyển sang khóa truy cập trình duyệt / thiết bị khác");
+      showToast(L("Đã chuyển sang Passkey của trình duyệt / thiết bị khác", "Switched to browser / other-device passkey"));
     });
     target.appendChild(fallbackBtn);
   };
@@ -1472,9 +1375,9 @@ function showDropdownForContext(
     const suggestBtn = createDropdownItem(
       createSparkleSvg(15),
       "ov-avatar-emerald",
-      "Dùng mật khẩu mạnh đề xuất",
+      L("Dùng mật khẩu mạnh đề xuất", "Use suggested strong password"),
       "",
-      "Mạnh",
+      L("Mạnh", "Strong"),
       currentSuggested,
     );
     const codeDisplay = suggestBtn.querySelector<HTMLDivElement>(".ov-code");
@@ -1488,16 +1391,16 @@ function showDropdownForContext(
         void chrome.runtime
           .sendMessage({ type: "SCHEDULE_CLIPBOARD_CLEAR", copyText: currentSuggested })
           .catch(() => undefined);
-        showToast("Đã điền & sao chép mật khẩu mạnh vào bảng tạm");
+        showToast(L("Đã điền & sao chép mật khẩu mạnh vào bảng tạm", "Strong password filled & copied"));
       } else {
-        showToast("Đã điền mật khẩu mạnh vào biểu mẫu");
+        showToast(L("Đã điền mật khẩu mạnh vào biểu mẫu", "Strong password filled"));
       }
     });
 
     const refreshBtn = document.createElement("button");
     refreshBtn.type = "button";
     refreshBtn.className = "ov-refresh-btn";
-    refreshBtn.title = "Tạo mật khẩu khác";
+    refreshBtn.title = L("Tạo mật khẩu khác", "Generate another password");
     refreshBtn.appendChild(createRefreshSvg(14));
     refreshBtn.addEventListener("mousedown", (e) => {
       e.preventDefault();
@@ -1582,7 +1485,12 @@ function showDropdownForContext(
                 pendingConditionalPasskey = null;
                 hideDropdown();
                 hideTrigger();
-                showToast(`Đã xác thực Passkey cho ${match.cipherName || match.rpId}`);
+                showToast(
+              L(
+                `Đã xác thực Passkey cho ${match.cipherName || match.rpId}`,
+                `Passkey verified for ${match.cipherName || match.rpId}`,
+              ),
+            );
                 postWebAuthnResponse({
                   requestId: cond.req.requestId,
                   action: "ok",
@@ -1591,7 +1499,7 @@ function showDropdownForContext(
                 });
                 return;
               }
-              showToast(execRes?.error || "Không thể ký xác thực Passkey.");
+              showToast(execRes?.error || L("Không thể ký xác thực Passkey.", "Could not sign the Passkey assertion."));
             })();
           });
           list.appendChild(pkBtn);
@@ -1608,27 +1516,69 @@ function showDropdownForContext(
       itemCount++;
     }
 
-    // 3. 2FA / TOTP matches
+    // 3. 2FA / TOTP matches — OTP insertion popover with live countdown.
     if (ctx.fieldKind === "totp" && ctx.totpMatches.length > 0) {
-      const header = document.createElement("div");
-      header.className = "ov-header";
-      header.textContent = "Mã 2FA";
-      list.appendChild(header);
+      const first = ctx.totpMatches[0]!;
+      appendPopHead(
+        L("OpenVault · Mã OTP", "OpenVault · One-time code"),
+        `${first.remainingSeconds}s`,
+        "ov-otp-countdown",
+      );
+      // Tick the countdown; at rollover re-request the context so the code
+      // shown is always the current one, never a stale sample.
+      let remaining = first.remainingSeconds;
+      if (otpCountdownTimer !== null) window.clearInterval(otpCountdownTimer);
+      otpCountdownTimer = window.setInterval(() => {
+        remaining -= 1;
+        const badge = overlayRef?.shadow.getElementById("ov-otp-countdown");
+        if (!badge || !dropdownOpen) {
+          if (otpCountdownTimer !== null) window.clearInterval(otpCountdownTimer);
+          otpCountdownTimer = null;
+          return;
+        }
+        if (remaining > 0) {
+          badge.textContent = `${remaining}s`;
+          return;
+        }
+        if (otpCountdownTimer !== null) window.clearInterval(otpCountdownTimer);
+        otpCountdownTimer = null;
+        void handleInputFocus(input);
+      }, 1000);
 
       for (const totpItem of ctx.totpMatches) {
-        const btn = createDropdownItem(
-          "2F",
-          "ov-avatar-emerald",
-          totpItem.name,
-          totpItem.username,
-          `${totpItem.remainingSeconds}s`,
-          formatTotpCode(totpItem.code),
-        );
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ov-otp-item";
+        const meta = document.createElement("span");
+        meta.className = "ov-meta";
+        const nameEl = document.createElement("span");
+        nameEl.className = "ov-name";
+        nameEl.style.display = "block";
+        nameEl.style.fontSize = "11.5px";
+        nameEl.textContent = totpItem.username
+          ? `${totpItem.name} · ${totpItem.username}`
+          : totpItem.name;
+        const codeEl = document.createElement("span");
+        codeEl.className = "ov-otp-code";
+        codeEl.style.display = "block";
+        codeEl.textContent = formatTotpCode(totpItem.code);
+        meta.appendChild(nameEl);
+        meta.appendChild(codeEl);
+        const insert = document.createElement("span");
+        insert.className = "ov-otp-insert";
+        insert.textContent = L("Chèn mã", "Insert code");
+        btn.appendChild(meta);
+        btn.appendChild(insert);
         btn.addEventListener("mousedown", (e) => {
           e.preventDefault();
           fillTotpField(totpItem.code, input);
           hideDropdown();
-          showToast(`Đã điền mã 2FA (${formatTotpCode(totpItem.code)})`);
+          showToast(
+            L(
+              `Đã điền mã 2FA (${formatTotpCode(totpItem.code)})`,
+              `2FA code filled (${formatTotpCode(totpItem.code)})`,
+            ),
+          );
         });
         list.appendChild(btn);
         itemCount++;
@@ -1639,7 +1589,7 @@ function showDropdownForContext(
     if (ctx.fieldKind === "card" && ctx.cards.length > 0) {
       const header = document.createElement("div");
       header.className = "ov-header";
-      header.textContent = "Thẻ thanh toán đã lưu";
+      header.textContent = L("Thẻ thanh toán đã lưu", "Saved payment cards");
       list.appendChild(header);
 
       for (const card of ctx.cards) {
@@ -1651,8 +1601,8 @@ function showDropdownForContext(
           createCreditCardSvg(15),
           "ov-avatar-amber",
           card.name,
-          sub || card.cardholderName || "Thẻ tín dụng",
-          card.brand || "Thẻ",
+          sub || card.cardholderName || L("Thẻ thanh toán", "Payment card"),
+          card.brand || L("Thẻ", "Card"),
         );
         btn.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -1663,12 +1613,12 @@ function showDropdownForContext(
               .sendMessage({ type: "GET_CARD_FULL", id: card.id })
               .catch(() => null)) as BgResponse<CardAutofillCandidate> | null;
             if (!res?.ok) {
-              showToast(res?.error || "Không thể lấy thông tin thẻ.");
+              showToast(res?.error || L("Không thể lấy thông tin thẻ.", "Could not load card details."));
               return;
             }
             fillCardFields(res.data, input);
             hideDropdown();
-            showToast(`Đã điền thẻ ${card.name}`);
+            showToast(L(`Đã điền thẻ ${card.name}`, `Card ${card.name} filled`));
           })();
         });
         list.appendChild(btn);
@@ -1680,7 +1630,7 @@ function showDropdownForContext(
     if (ctx.fieldKind === "identity" && ctx.identities.length > 0) {
       const header = document.createElement("div");
       header.className = "ov-header";
-      header.textContent = "Danh tính đã lưu";
+      header.textContent = L("Danh tính đã lưu", "Saved identities");
       list.appendChild(header);
 
       for (const idn of ctx.identities) {
@@ -1689,8 +1639,8 @@ function showDropdownForContext(
           (idn.fullName[0] ?? "D").toUpperCase(),
           "ov-avatar-violet",
           idn.name,
-          sub || idn.fullName || "Danh tính cá nhân",
-          "Danh tính",
+          sub || idn.fullName || L("Danh tính cá nhân", "Personal identity"),
+          L("Danh tính", "Identity"),
         );
         btn.addEventListener("mousedown", (e) => {
           e.preventDefault();
@@ -1701,12 +1651,12 @@ function showDropdownForContext(
               .sendMessage({ type: "GET_IDENTITY_FULL", id: idn.id })
               .catch(() => null)) as BgResponse<IdentityAutofillCandidate> | null;
             if (!res?.ok) {
-              showToast(res?.error || "Không thể lấy thông tin danh tính.");
+              showToast(res?.error || L("Không thể lấy thông tin danh tính.", "Could not load identity details."));
               return;
             }
             fillIdentityFields(res.data, input);
             hideDropdown();
-            showToast(`Đã điền danh tính ${idn.name}`);
+            showToast(L(`Đã điền danh tính ${idn.name}`, `Identity ${idn.name} filled`));
           })();
         });
         list.appendChild(btn);
@@ -1715,20 +1665,71 @@ function showDropdownForContext(
     }
   }
 
+  if (
+    ctx.unlocked &&
+    (ctx.fieldKind === "login" || ctx.fieldKind === "new-password") &&
+    itemCount > 0
+  ) {
+    appendPopHead(L("OpenVault gợi ý", "OpenVault suggestions"), "Ctrl+Shift+L");
+  }
+
   if (itemCount === 0) {
     const empty = document.createElement("div");
     empty.className = "ov-empty";
     empty.textContent =
       ctx.fieldKind === "totp"
-        ? "Chưa có mã 2FA nào khớp với trang này."
+        ? L("Chưa có mã 2FA nào khớp với trang này.", "No 2FA code matches this site.")
         : ctx.fieldKind === "card"
-          ? "Chưa có thẻ thanh toán nào trong OpenVault."
+          ? L("Chưa có thẻ thanh toán nào trong OpenVault.", "No payment cards in OpenVault yet.")
           : ctx.fieldKind === "identity"
-            ? "Chưa có danh tính nào trong OpenVault."
-            : "Chưa có tài khoản OpenVault nào khớp với trang này.";
+            ? L("Chưa có danh tính nào trong OpenVault.", "No identities in OpenVault yet.")
+            : L(
+                "Chưa có tài khoản OpenVault nào khớp với trang này.",
+                "No OpenVault account matches this site.",
+              );
     dropdown.appendChild(empty);
   } else {
     dropdown.appendChild(list);
+    if (ctx.unlocked && ctx.fieldKind === "login" && ctx.matches.length > 0) {
+      const divider = document.createElement("div");
+      divider.className = "ov-divider";
+      dropdown.appendChild(divider);
+      const genRow = document.createElement("button");
+      genRow.type = "button";
+      genRow.className = "ov-gen-row";
+      genRow.appendChild(createTwotoneSvg("KeyRound", 14));
+      const genLabel = document.createElement("span");
+      genLabel.textContent = L(
+        "Tạo mật khẩu ngẫu nhiên mạnh",
+        "Generate a strong random password",
+      );
+      genRow.appendChild(genLabel);
+      genRow.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        void (async () => {
+          const res = (await chrome.runtime
+            .sendMessage({ type: "GENERATE_INLINE_PASSWORD" })
+            .catch(() => null)) as BgResponse<{ password: string }> | null;
+          if (!res?.ok || !res.data.password) {
+            showToast(L("Không thể tạo mật khẩu.", "Could not generate a password."));
+            return;
+          }
+          const generated = res.data.password;
+          await navigator.clipboard.writeText(generated).catch(() => undefined);
+          void chrome.runtime
+            .sendMessage({ type: "SCHEDULE_CLIPBOARD_CLEAR", copyText: generated })
+            .catch(() => undefined);
+          hideDropdown();
+          showToast(
+            L(
+              "Đã sao chép mật khẩu mạnh vào bảng tạm",
+              "Strong password copied to clipboard",
+            ),
+          );
+        })();
+      });
+      dropdown.appendChild(genRow);
+    }
   }
 
   container.appendChild(dropdown);
@@ -1746,17 +1747,17 @@ function showInlineTriggerForContext(
   trigger.className = "ov-inline-trigger";
   const tipText =
     ctx.fieldKind === "totp"
-      ? "Điền mã 2FA OpenVault"
+      ? L("Điền mã 2FA OpenVault", "Fill OpenVault 2FA code")
       : ctx.fieldKind === "card"
-        ? "Điền thẻ OpenVault"
+        ? L("Điền thẻ OpenVault", "Fill OpenVault card")
         : ctx.fieldKind === "identity"
-          ? "Điền danh tính OpenVault"
+          ? L("Điền danh tính OpenVault", "Fill OpenVault identity")
           : ctx.fieldKind === "new-password"
-            ? "Tạo mật khẩu OpenVault"
-            : "Dùng OpenVault";
+            ? L("Tạo mật khẩu OpenVault", "Generate OpenVault password")
+            : L("Dùng OpenVault", "Use OpenVault");
   trigger.setAttribute("aria-label", tipText);
 
-  const svg = createKeyholeSvg(16);
+  const svg = createKeyholeSvg(13);
 
   const tip = document.createElement("span");
   tip.className = "ov-tip";
@@ -1789,21 +1790,79 @@ function showSaveBanner(pending: PendingSaveCredential): void {
 
   const banner = document.createElement("div");
   banner.className = "ov-banner";
+  banner.setAttribute("role", "dialog");
+  banner.setAttribute(
+    "aria-label",
+    pending.existingCipherId
+      ? L("Cập nhật mật khẩu", "Update password")
+      : L("Lưu mật khẩu", "Save password"),
+  );
 
+  const dismiss = () => {
+    banner.remove();
+    void chrome.runtime.sendMessage({ type: "DISMISS_PENDING_SAVE" }).catch(() => undefined);
+  };
+
+  const head = document.createElement("div");
+  head.className = "ov-banner-head";
+  const brand = document.createElement("div");
+  brand.className = "ov-banner-brand";
+  const logo = document.createElement("div");
+  logo.className = "ov-banner-logo";
+  logo.appendChild(createLogoSvg(19, true));
+  const titleWrap = document.createElement("div");
+  titleWrap.style.minWidth = "0";
   const title = document.createElement("div");
   title.className = "ov-banner-title";
-  const dot = document.createElement("span");
-  dot.className = "ov-dot";
-  const text = document.createElement("span");
-  text.textContent = pending.existingCipherId
-    ? `Cập nhật mật khẩu cho "${pending.existingCipherName || pending.title}"?`
-    : "Lưu mật khẩu này?";
-  title.appendChild(dot);
-  title.appendChild(text);
-
+  title.textContent = pending.existingCipherId
+    ? L(
+        `Cập nhật mật khẩu cho "${pending.existingCipherName || pending.title}"?`,
+        `Update password for "${pending.existingCipherName || pending.title}"?`,
+      )
+    : L("Lưu mật khẩu này?", "Save this password?");
   const sub = document.createElement("div");
   sub.className = "ov-banner-sub";
-  sub.textContent = `${pending.username || "(Chưa rõ tài khoản)"} · ${pending.origin}`;
+  let host = pending.origin;
+  try {
+    host = new URL(pending.url || pending.origin).hostname || pending.origin;
+  } catch {
+    host = pending.origin;
+  }
+  sub.textContent = `${host} · ${L("Tự động đồng bộ", "Auto-sync")}`;
+  titleWrap.appendChild(title);
+  titleWrap.appendChild(sub);
+  brand.appendChild(logo);
+  brand.appendChild(titleWrap);
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "ov-banner-close";
+  closeBtn.textContent = "×";
+  closeBtn.setAttribute("aria-label", L("Đóng", "Close"));
+  closeBtn.addEventListener("click", dismiss);
+  head.appendChild(brand);
+  head.appendChild(closeBtn);
+
+  const info = document.createElement("div");
+  info.className = "ov-banner-info";
+  const accountRow = document.createElement("div");
+  accountRow.className = "ov-banner-row";
+  const accountLabel = document.createElement("span");
+  accountLabel.textContent = L("Tài khoản", "Account");
+  const accountValue = document.createElement("span");
+  accountValue.textContent = pending.username || L("(Chưa rõ tài khoản)", "(Unknown account)");
+  accountRow.appendChild(accountLabel);
+  accountRow.appendChild(accountValue);
+  const passwordRow = document.createElement("div");
+  passwordRow.className = "ov-banner-row";
+  const passwordLabel = document.createElement("span");
+  passwordLabel.textContent = L("Mật khẩu", "Password");
+  const passwordValue = document.createElement("span");
+  passwordValue.className = "ov-mono";
+  passwordValue.textContent = "••••••••••••";
+  passwordRow.appendChild(passwordLabel);
+  passwordRow.appendChild(passwordValue);
+  info.appendChild(accountRow);
+  info.appendChild(passwordRow);
 
   const actions = document.createElement("div");
   actions.className = "ov-actions";
@@ -1811,19 +1870,18 @@ function showSaveBanner(pending: PendingSaveCredential): void {
   const dismissBtn = document.createElement("button");
   dismissBtn.type = "button";
   dismissBtn.className = "ov-btn ov-btn-ghost";
-  dismissBtn.textContent = "Lúc khác";
-  dismissBtn.addEventListener("click", async () => {
-    banner.remove();
-    await chrome.runtime.sendMessage({ type: "DISMISS_PENDING_SAVE" }).catch(() => undefined);
-  });
+  dismissBtn.textContent = L("Lúc khác", "Not now");
+  dismissBtn.addEventListener("click", dismiss);
 
   const saveBtn = document.createElement("button");
   saveBtn.type = "button";
   saveBtn.className = "ov-btn ov-btn-primary";
-  saveBtn.textContent = pending.existingCipherId ? "Cập nhật" : "Lưu vào kho";
+  saveBtn.textContent = pending.existingCipherId
+    ? L("Cập nhật", "Update")
+    : L("Lưu vào kho", "Save to vault");
   saveBtn.addEventListener("click", async () => {
     saveBtn.disabled = true;
-    saveBtn.textContent = "Đang lưu...";
+    saveBtn.textContent = L("Đang lưu...", "Saving...");
     try {
       const res = (await chrome.runtime.sendMessage({
         type: "SAVE_PENDING_CREDENTIAL",
@@ -1832,9 +1890,9 @@ function showSaveBanner(pending: PendingSaveCredential): void {
       showToast(
         res?.ok
           ? pending.existingCipherId
-            ? "Đã cập nhật mật khẩu trong OpenVault"
-            : "Đã lưu vào OpenVault"
-          : "Không thể lưu tài khoản",
+            ? L("Đã cập nhật mật khẩu trong OpenVault", "Password updated in OpenVault")
+            : L("Đã lưu vào OpenVault", "Saved to OpenVault")
+          : L("Không thể lưu tài khoản", "Could not save the account"),
       );
     } catch {
       banner.remove();
@@ -1843,8 +1901,8 @@ function showSaveBanner(pending: PendingSaveCredential): void {
 
   actions.appendChild(dismissBtn);
   actions.appendChild(saveBtn);
-  banner.appendChild(title);
-  banner.appendChild(sub);
+  banner.appendChild(head);
+  banner.appendChild(info);
   banner.appendChild(actions);
   container.appendChild(banner);
 }
@@ -1868,14 +1926,19 @@ function showBasicAuthConfirmBanner(host: string): void {
   const dot = document.createElement("span");
   dot.className = "ov-dot";
   const text = document.createElement("span");
-  text.textContent = `Cho phép OpenVault tự điền Basic Auth cho "${host}"?`;
+  text.textContent = L(
+    `Cho phép OpenVault tự điền Basic Auth cho "${host}"?`,
+    `Allow OpenVault to autofill Basic Auth for "${host}"?`,
+  );
   title.appendChild(dot);
   title.appendChild(text);
 
   const sub = document.createElement("div");
   sub.className = "ov-banner-sub";
-  sub.textContent =
-    "Trang này đang yêu cầu xác thực HTTP Basic. OpenVault chỉ tự gửi mật khẩu sau khi bạn đồng ý cho host này.";
+  sub.textContent = L(
+    "Trang này đang yêu cầu xác thực HTTP Basic. OpenVault chỉ tự gửi mật khẩu sau khi bạn đồng ý cho host này.",
+    "This page requests HTTP Basic authentication. OpenVault only sends your password after you approve this host.",
+  );
 
   const actions = document.createElement("div");
   actions.className = "ov-actions";
@@ -1883,13 +1946,13 @@ function showBasicAuthConfirmBanner(host: string): void {
   const dismissBtn = document.createElement("button");
   dismissBtn.type = "button";
   dismissBtn.className = "ov-btn ov-btn-ghost";
-  dismissBtn.textContent = "Không, hỏi lại sau";
+  dismissBtn.textContent = L("Không, hỏi lại sau", "No, ask again later");
   dismissBtn.addEventListener("click", () => banner.remove());
 
   const allowBtn = document.createElement("button");
   allowBtn.type = "button";
   allowBtn.className = "ov-btn ov-btn-primary";
-  allowBtn.textContent = "Cho phép host này";
+  allowBtn.textContent = L("Cho phép host này", "Allow this host");
   allowBtn.addEventListener("click", async () => {
     allowBtn.disabled = true;
     try {
@@ -1900,8 +1963,11 @@ function showBasicAuthConfirmBanner(host: string): void {
       banner.remove();
       showToast(
         res?.ok
-          ? `Đã cho phép tự điền Basic Auth cho ${host}`
-          : "Không thể lưu lựa chọn",
+          ? L(
+              `Đã cho phép tự điền Basic Auth cho ${host}`,
+              `Basic Auth autofill allowed for ${host}`,
+            )
+          : L("Không thể lưu lựa chọn", "Could not save your choice"),
       );
     } catch {
       banner.remove();
@@ -2089,35 +2155,7 @@ function postWebAuthnResponse(payload: SerializedWebAuthnResponse): void {
 }
 
 function createPasskeyGlyphSvg(): SVGSVGElement {
-  const svgNS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(svgNS, "svg");
-  svg.setAttribute("width", "14");
-  svg.setAttribute("height", "14");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "#ffffff");
-  svg.setAttribute("stroke-width", "2.1");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-
-  const head = document.createElementNS(svgNS, "circle");
-  head.setAttribute("cx", "9");
-  head.setAttribute("cy", "7");
-  head.setAttribute("r", "3.5");
-  const body = document.createElementNS(svgNS, "path");
-  body.setAttribute("d", "M3 19c0-3 2.7-5 6-5s6 2 6 5");
-  const keyRing = document.createElementNS(svgNS, "circle");
-  keyRing.setAttribute("cx", "18");
-  keyRing.setAttribute("cy", "11");
-  keyRing.setAttribute("r", "2.5");
-  const keyStem = document.createElementNS(svgNS, "path");
-  keyStem.setAttribute("d", "M18 13.5V19l2-1.5");
-
-  svg.appendChild(head);
-  svg.appendChild(body);
-  svg.appendChild(keyRing);
-  svg.appendChild(keyStem);
-  return svg;
+  return createTwotoneSvg("Fingerprint", 16);
 }
 
 function createHardwareKeySvg(): SVGSVGElement {
@@ -2176,33 +2214,33 @@ function buildPasskeyCardShell(
   brand.className = "ov-pk-brand";
   const logo = document.createElement("div");
   logo.className = "ov-pk-logo";
-  logo.appendChild(createKeyholeSvg(13));
+  logo.appendChild(createTwotoneSvg("Fingerprint", 16));
+  const titleWrap = document.createElement("div");
+  titleWrap.style.minWidth = "0";
   const title = document.createElement("div");
   title.className = "ov-pk-title";
   title.textContent = titleText;
+  const subtitle = document.createElement("div");
+  subtitle.className = "ov-pk-subtitle";
+  subtitle.textContent = L("Không cần mật khẩu · Passkey", "No password needed · Passkey");
+  titleWrap.appendChild(title);
+  titleWrap.appendChild(subtitle);
   brand.appendChild(logo);
-  brand.appendChild(title);
+  brand.appendChild(titleWrap);
 
   const actions = document.createElement("div");
   actions.className = "ov-pk-head-actions";
-
-  const hwBtn = document.createElement("button");
-  hwBtn.type = "button";
-  hwBtn.className = "ov-pk-icon-btn";
-  hwBtn.title = "Dùng trình duyệt / khóa bảo mật thiết bị";
-  hwBtn.setAttribute("aria-label", "Dùng trình duyệt / thiết bị");
-  hwBtn.appendChild(createHardwareKeySvg());
-  hwBtn.addEventListener("click", onFallback);
-
+  const pill = document.createElement("span");
+  pill.className = "ov-pk-pill";
+  pill.textContent = "WebAuthn";
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "ov-pk-icon-btn";
-  closeBtn.title = "Hủy";
-  closeBtn.setAttribute("aria-label", "Hủy");
+  closeBtn.title = L("Hủy", "Cancel");
+  closeBtn.setAttribute("aria-label", L("Hủy", "Cancel"));
   closeBtn.textContent = "×";
   closeBtn.addEventListener("click", onCancel);
-
-  actions.appendChild(hwBtn);
+  actions.appendChild(pill);
   actions.appendChild(closeBtn);
   head.appendChild(brand);
   head.appendChild(actions);
@@ -2222,7 +2260,10 @@ function buildPasskeyCardShell(
   const fallbackLink = document.createElement("button");
   fallbackLink.type = "button";
   fallbackLink.className = "ov-pk-fallback-link";
-  fallbackLink.textContent = "Dùng trình duyệt / thiết bị";
+  fallbackLink.textContent = L(
+    "Hoặc dùng trình duyệt / thiết bị khác",
+    "Or use your browser / another device",
+  );
   fallbackLink.addEventListener("click", onFallback);
   footer.appendChild(domainEl);
   footer.appendChild(fallbackLink);
@@ -2277,6 +2318,7 @@ function appendPasskeyPopupUnlock<T>(
       suggestedPassword: null,
       autoCopyGeneratedPassword: false,
       autoCopyTotp: false,
+      language: uiLang,
     },
     {
       compact: true,
@@ -2339,7 +2381,7 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
 
   const renderState = (prep: PasskeyPrepareCreateResponse) => {
     const { body, errBox } = buildPasskeyCardShell(
-      "Lưu mã khóa (Passkey)",
+      L("Lưu Passkey", "Save passkey"),
       req.rpId,
       () => finish({ requestId: req.requestId, action: "fallback" }),
       () => finish({ requestId: req.requestId, action: "cancel", reason: "Người dùng đã hủy" }),
@@ -2363,7 +2405,7 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
             .catch(() => null) as Promise<BgResponse<PasskeyPrepareCreateResponse> | null>,
         (next) => next.unlocked,
         (next) => {
-          showToast("Đã mở khóa OpenVault");
+          showToast(L("Đã mở khóa OpenVault", "OpenVault unlocked"));
           renderState(next);
         },
         () => finish({ requestId: req.requestId, action: "fallback" }),
@@ -2374,8 +2416,10 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
     if (prep.alreadyExcluded) {
       const warn = document.createElement("div");
       warn.className = "ov-pk-warn";
-      warn.textContent =
-        "Trang web báo đã có mã khóa tương tự trong OpenVault. Bạn vẫn có thể lưu mã khóa mới hoặc chuyển sang thiết bị khác.";
+      warn.textContent = L(
+        "Trang web báo đã có Passkey tương tự trong OpenVault. Bạn vẫn có thể lưu Passkey mới hoặc chuyển sang thiết bị khác.",
+        "The site reports a similar passkey already exists in OpenVault. You can still save a new one or use another device.",
+      );
       body.appendChild(warn);
     }
 
@@ -2385,17 +2429,17 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
     if (prep.existingCiphers.length > 0) {
       const select = document.createElement("select");
       select.className = "ov-pk-target-select";
-      select.setAttribute("aria-label", "Chọn tài khoản để cập nhật Passkey");
+      select.setAttribute("aria-label", L("Chọn tài khoản để cập nhật Passkey", "Choose an account to update with this passkey"));
 
       for (const cand of prep.existingCiphers) {
         const opt = document.createElement("option");
         opt.value = cand.id;
-        opt.textContent = `Cập nhật: ${cand.name}${cand.username ? ` (${cand.username})` : ""}`;
+        opt.textContent = `${L("Cập nhật", "Update")}: ${cand.name}${cand.username ? ` (${cand.username})` : ""}`;
         select.appendChild(opt);
       }
       const newOpt = document.createElement("option");
       newOpt.value = "__new__";
-      newOpt.textContent = `+ Tạo mục mới cho ${req.rpName || req.rpId}`;
+      newOpt.textContent = `+ ${L("Tạo mục mới cho", "Create a new item for")} ${req.rpName || req.rpId}`;
       select.appendChild(newOpt);
 
       select.value = selectedTargetId ?? "__new__";
@@ -2425,15 +2469,15 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "button";
-    saveBtn.className = "ov-pk-btn";
-    saveBtn.appendChild(createPasskeyGlyphSvg());
+    saveBtn.className = "ov-pk-btn ov-pk-btn-block";
+    saveBtn.appendChild(createTwotoneSvg("ShieldCheck", 15));
     const btnText = document.createElement("span");
-    btnText.textContent = "Lưu mã khóa";
+    btnText.textContent = L("Lưu Passkey", "Save passkey");
     saveBtn.appendChild(btnText);
 
     saveBtn.addEventListener("click", () => {
       saveBtn.disabled = true;
-      btnText.textContent = "Đang tạo...";
+      btnText.textContent = L("Đang tạo...", "Creating...");
       errBox.style.display = "none";
 
       void (async () => {
@@ -2454,7 +2498,7 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
           .catch(() => null)) as BgResponse<SerializedCreateResponseData> | null;
 
         if (execRes?.ok) {
-          showToast(`Đã lưu mã khóa cho ${req.rpName || req.rpId}`);
+          showToast(L(`Đã lưu Passkey cho ${req.rpName || req.rpId}`, `Passkey saved for ${req.rpName || req.rpId}`));
           finish({
             requestId: req.requestId,
             action: "ok",
@@ -2464,16 +2508,21 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
           return;
         }
         saveBtn.disabled = false;
-        btnText.textContent = "Lưu mã khóa";
-        errBox.textContent = execRes?.error || "Không thể tạo mã khóa Passkey.";
+        btnText.textContent = L("Lưu Passkey", "Save passkey");
+        errBox.textContent =
+          execRes?.error || L("Không thể tạo Passkey.", "Could not create the passkey.");
         errBox.style.display = "block";
       })();
     });
 
     row.appendChild(siteIcon);
     row.appendChild(meta);
-    row.appendChild(saveBtn);
+    const finger = document.createElement("span");
+    finger.className = "ov-pk-finger";
+    finger.appendChild(createTwotoneSvg("Fingerprint", 18));
+    row.appendChild(finger);
     body.appendChild(row);
+    body.appendChild(saveBtn);
   };
 
   renderState(prepareRes.data);
@@ -2549,7 +2598,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
     }
 
     const { body, errBox } = buildPasskeyCardShell(
-      "Đăng nhập bằng mã khóa",
+      L("Đăng nhập bằng Passkey", "Sign in with a passkey"),
       req.rpId,
       () => finish({ requestId: req.requestId, action: "fallback" }),
       () => finish({ requestId: req.requestId, action: "cancel", reason: "Người dùng đã hủy" }),
@@ -2571,7 +2620,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
             .catch(() => null) as Promise<BgResponse<PasskeyPrepareGetResponse> | null>,
         (next) => next.unlocked && next.matches.length > 0,
         (next) => {
-          showToast("Đã mở khóa OpenVault");
+          showToast(L("Đã mở khóa OpenVault", "OpenVault unlocked"));
           renderState(next);
         },
         () => finish({ requestId: req.requestId, action: "fallback" }),
@@ -2594,24 +2643,27 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
       meta.className = "ov-pk-meta";
       const rpEl = document.createElement("div");
       rpEl.className = "ov-pk-rp";
-      rpEl.textContent = match.cipherName || match.rpName || match.rpId;
+      rpEl.textContent = match.userName || match.userDisplayName || match.rpId;
       const userEl = document.createElement("div");
       userEl.className = "ov-pk-user";
-      userEl.textContent = match.userName || match.userDisplayName || match.rpId;
+      userEl.textContent = `${match.cipherName || match.rpName || match.rpId} · ${match.rpId}`;
       meta.appendChild(rpEl);
       meta.appendChild(userEl);
+      const finger = document.createElement("span");
+      finger.className = "ov-pk-finger";
+      finger.appendChild(createTwotoneSvg("Fingerprint", 18));
 
       const signInBtn = document.createElement("button");
       signInBtn.type = "button";
-      signInBtn.className = "ov-pk-btn";
-      signInBtn.appendChild(createPasskeyGlyphSvg());
+      signInBtn.className = "ov-pk-btn ov-pk-btn-block";
+      signInBtn.appendChild(createTwotoneSvg("ShieldCheck", 15));
       const btnText = document.createElement("span");
-      btnText.textContent = "Đăng nhập";
+      btnText.textContent = L("Xác thực & đăng nhập ngay", "Verify & sign in");
       signInBtn.appendChild(btnText);
 
       signInBtn.addEventListener("click", () => {
         signInBtn.disabled = true;
-        btnText.textContent = "Đang ký...";
+        btnText.textContent = L("Đang xác thực...", "Verifying...");
         errBox.style.display = "none";
 
         void (async () => {
@@ -2628,7 +2680,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
             .catch(() => null)) as BgResponse<SerializedGetResponseData> | null;
 
           if (execRes?.ok) {
-            showToast(`Đã xác thực Passkey cho ${match.cipherName || match.rpId}`);
+            showToast(L(`Đã xác thực Passkey cho ${match.cipherName || match.rpId}`, `Passkey verified for ${match.cipherName || match.rpId}`));
             finish({
               requestId: req.requestId,
               action: "ok",
@@ -2638,16 +2690,22 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
             return;
           }
           signInBtn.disabled = false;
-          btnText.textContent = "Đăng nhập";
-          errBox.textContent = execRes?.error || "Không thể ký xác thực Passkey.";
+          btnText.textContent = L("Xác thực & đăng nhập ngay", "Verify & sign in");
+          errBox.textContent =
+            execRes?.error ||
+            L("Không thể ký xác thực Passkey.", "Could not sign the Passkey assertion.");
           errBox.style.display = "block";
         })();
       });
 
       row.appendChild(siteIcon);
       row.appendChild(meta);
-      row.appendChild(signInBtn);
-      list.appendChild(row);
+      row.appendChild(finger);
+      const block = document.createElement("div");
+      block.style.cssText = "display:flex;flex-direction:column;gap:8px;";
+      block.appendChild(row);
+      block.appendChild(signInBtn);
+      list.appendChild(block);
     }
 
     body.appendChild(list);
@@ -2796,7 +2854,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === "OV_FILL_CARD" && message.card) {
       const card = message.card as CardAutofillCandidate;
       const ok = fillCardFields(card, activeInput);
-      if (ok) showToast(`Đã điền thẻ ${card.name}`);
+      if (ok) showToast(L(`Đã điền thẻ ${card.name}`, `Card ${card.name} filled`));
       sendResponse({ ok });
       return;
     }

@@ -2123,6 +2123,7 @@ async function handleMessage(
         suggestedPassword: null,
         autoCopyGeneratedPassword: settings.autoCopyGeneratedPassword,
         autoCopyTotp: settings.autoCopyTotp,
+        language: resolveAppLanguage(settings.language, settings.languageExplicit, getBrowserLanguage()),
       };
 
       if (!featureEnabled) {
