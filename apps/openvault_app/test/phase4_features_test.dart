@@ -99,6 +99,24 @@ void main() {
             }
           },
         );
+    // Native bridge: fingerprint enrollment prompt succeeds and
+    // notifications are granted, unless a test overrides the handler.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('io.openvault.app/native'),
+          (call) async {
+            switch (call.method) {
+              case 'authenticateFingerprint':
+                return true;
+              case 'areNotificationsEnabled':
+                return true;
+              case 'requestNotificationPermission':
+                return 'granted';
+              default:
+                return null;
+            }
+          },
+        );
   });
 
   setUpAll(() {
@@ -426,10 +444,21 @@ void main() {
   testWidgets('UnlockScreen opens and dismisses biometric modal with 0% PIN', (
     tester,
   ) async {
-    SharedPreferences.setMockInitialValues({'ov_biometric_enabled': true});
+    SharedPreferences.setMockInitialValues({});
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    container.read(authStateProvider.notifier).setBiometricEnabled(true);
+    final auth = container.read(authStateProvider.notifier);
+    // Fingerprint enrollment needs a master-password session first.
+    final signedIn = await tester.runAsync(
+      () => auth.signIn(
+        serverUrl: 'local',
+        email: 'unlock.user@openvault.org',
+        masterPassword: 'UnlockMaster!2026',
+      ),
+    );
+    expect(signedIn, isTrue);
+    expect(await auth.setBiometricEnabled(true), isTrue);
+    auth.lockVault();
 
     await pumpViScreen(
       tester,
@@ -1887,7 +1916,13 @@ void main() {
     addTearDown(container.dispose);
     final notifier = container.read(vaultPlusStateProvider.notifier);
 
-    expect(await notifier.setupPassphrase('VaultPlus-Pass-2026'), isTrue);
+    expect(
+      await notifier.setupPassphrase(
+        'VaultPlus-Pass-2026',
+        biometricEnabled: true,
+      ),
+      isTrue,
+    );
 
     // PDF note update preserves original byteLength
     notifier.addEncryptedDocument(
@@ -1920,7 +1955,14 @@ void main() {
       equals(['Identity Scans', 'Legal & Tax']),
     );
 
-    // Biometric fails closed when unauthenticated
+    // Biometric fails closed when the fingerprint prompt fails
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('io.openvault.app/native'),
+          (call) async => call.method == 'authenticateFingerprint'
+              ? false
+              : null,
+        );
     notifier.lockSafe();
     expect(await notifier.unlockWithBiometrics(), isFalse);
     expect(container.read(vaultPlusStateProvider).isUnlocked, isFalse);
@@ -2183,11 +2225,19 @@ void main() {
   testWidgets(
     'Groups 1-4 regression: Main Vault biometric unlock fails closed',
     (tester) async {
-      SharedPreferences.setMockInitialValues({'ov_biometric_enabled': true});
+      SharedPreferences.setMockInitialValues({});
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final authNotifier = container.read(authStateProvider.notifier);
-      await authNotifier.setBiometricEnabled(true);
+      final signedIn = await tester.runAsync(
+        () => authNotifier.signIn(
+          serverUrl: 'local',
+          email: 'groups.user@openvault.org',
+          masterPassword: 'GroupsMaster!2026',
+        ),
+      );
+      expect(signedIn, isTrue);
+      expect(await authNotifier.setBiometricEnabled(true), isTrue);
       authNotifier.lockVault();
       expect(container.read(authStateProvider).isUnlocked, isFalse);
 
@@ -2207,7 +2257,15 @@ void main() {
         findsOneWidget,
       );
 
-      // Default UnlockScreen when local_auth throws/unsupported on test host also fails closed
+      // Default UnlockScreen also fails closed when the system
+      // fingerprint prompt fails.
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('io.openvault.app/native'),
+            (call) async => call.method == 'authenticateFingerprint'
+                ? false
+                : null,
+          );
       await pumpViScreen(
         tester,
         const UnlockScreen(key: ValueKey('default-unlock')),

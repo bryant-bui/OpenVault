@@ -516,8 +516,24 @@ class VaultPlusSettingsScreen extends ConsumerWidget {
                           subtitle: l10n
                               .vaultPlusUseBiometricsInsteadOfTypingPassphrase,
                           value: safe.biometricFetchEnabled,
-                          onChanged: (v) =>
-                              notifier.updateSettings(biometricFetchEnabled: v),
+                          onChanged: (v) async {
+                            await notifier.updateSettings(
+                              biometricFetchEnabled: v,
+                            );
+                            if (!v || !context.mounted) return;
+                            if (ref
+                                .read(vaultPlusStateProvider)
+                                .biometricFetchEnabled) {
+                              return;
+                            }
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  l10n.vaultPlusBiometricAuthenticationFailedOrUnavailable,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),

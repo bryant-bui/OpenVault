@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/data/api_client.dart';
+import '../../core/platform/native_android_bridge.dart';
 import '../../core/data/vault_item_models.dart';
 import '../../core/data/vault_repository.dart';
 import '../../core/theme/ov_theme.dart';
@@ -2491,7 +2492,56 @@ class SettingsRemindersScreen extends ConsumerWidget {
                   ? (l10n.settingsSecurityExpiryRemindersActive)
                   : (l10n.settingsNotificationsPaused),
               value: enabled,
-              onChanged: notifier.setNotificationsEnabled,
+              onChanged: (v) async {
+                final status = await notifier.setNotificationsEnabled(v);
+                if (!v || status == 'granted' || !context.mounted) return;
+                final isVi =
+                    Localizations.localeOf(context).languageCode == 'vi';
+                if (status == 'permanentlyDenied' || status == 'disabled') {
+                  await ovShowDialog<void>(
+                    context: context,
+                    builder: (ctx) => OvPopupDialog(
+                      icon: Symbols.notifications_active,
+                      title: isVi
+                          ? 'Cần quyền thông báo'
+                          : 'Notification permission needed',
+                      message: isVi
+                          ? 'Android không hiện lại hộp thoại xin quyền nữa. '
+                                'Hãy mở Cài đặt thông báo của OpenVault và '
+                                'bật "Cho phép thông báo", rồi quay lại bật '
+                                'tính năng này.'
+                          : 'Android will not show the permission dialog '
+                                'again. Open OpenVault\'s notification '
+                                'settings, allow notifications, then come '
+                                'back and turn this on.',
+                      actions: [
+                        OvPopupAction.secondary(
+                          label: isVi ? 'Để sau' : 'Later',
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                        OvPopupAction.primary(
+                          label: isVi ? 'Mở Cài đặt' : 'Open Settings',
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            NativeAndroidBridge.openNotificationSettings();
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                  return;
+                }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      isVi
+                          ? 'Chưa được cấp quyền thông báo nên tính năng vẫn tắt.'
+                          : 'Notification permission was not granted, so '
+                                'this stays off.',
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),

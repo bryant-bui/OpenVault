@@ -40,7 +40,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
 
   int _onboardPage = 0;
   bool _showSetupForm = false;
-  bool _setupBiometric = true;
+  bool _setupBiometric = false;
   bool _recoveryAck = false;
   bool _obscure = true;
   bool _showPasswordDrawer = false;

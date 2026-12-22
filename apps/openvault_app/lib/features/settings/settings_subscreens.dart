@@ -412,8 +412,25 @@ class _SettingsSecurityScreenState
               iconColor: const Color(0xFF059669),
               title: l10n.settingsBiometricUnlock,
               value: auth.biometricEnabled,
-              onChanged: (v) =>
-                  ref.read(authStateProvider.notifier).setBiometricEnabled(v),
+              onChanged: (v) async {
+                final ok = await ref
+                    .read(authStateProvider.notifier)
+                    .setBiometricEnabled(v);
+                if (!v || ok || !context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      isVi
+                          ? 'Chưa bật được vân tay. Hãy quét vân tay khi '
+                                'Android hỏi, hoặc kiểm tra vân tay đã '
+                                'đăng ký trong Cài đặt của máy.'
+                          : 'Fingerprint was not enabled. Scan your '
+                                'fingerprint when Android asks, or check '
+                                'that one is enrolled in system Settings.',
+                    ),
+                  ),
+                );
+              },
             ),
           ],
         ),

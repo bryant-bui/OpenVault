@@ -32,6 +32,13 @@ export 'vault_plus_metadata_outbox.dart';
 /// when false, the blob read itself is the single prompt.
 bool _biometricStorageKeyUnlockedThisProcess = false;
 
+/// Test seam: the warm/cold cipher state decides whether enrollment
+/// shows the explicit fingerprint prompt or the storage write prompts.
+@visibleForTesting
+void debugSetBiometricStorageWarmForTest(bool warm) {
+  _biometricStorageKeyUnlockedThisProcess = warm;
+}
+
 /// Supported launcher icons matching 3 `activity-alias` entries on Android.
 enum OpenVaultAppIcon {
   classicRoyal('classic_royal', 'OpenVault Royal', 'OpenVault Royal'),
@@ -147,18 +154,43 @@ class AuthNotifier extends Notifier<AuthState> {
   // token live only inside Android Keystore AES-GCM storage bound to a
   // strong biometric. Reading it shows the system prompt; the plaintext
   // never touches SharedPreferences or disk outside the Keystore cipher.
+  // Dedicated namespace: flutter_secure_storage caches one plugin
+  // instance per namespace and the FIRST call's options win. Sharing
+  // the default namespace with the non-biometric offline-unlock
+  // storage meant a master-password login initialized the shared
+  // instance without biometrics, so enabling fingerprint then wrote
+  // this blob with no system prompt and no biometric-bound key
+  // (fresh-install bug, 2026-12-23). The Vault+ biometric storage
+  // uses the same namespace so both share the one warm cipher.
   static const _biometricStorage = FlutterSecureStorage(
     aOptions: AndroidOptions.biometric(
       enforceBiometrics: true,
       biometricType: AndroidBiometricType.strongBiometricOnly,
+      storageNamespace: 'ov_biometric_v2',
       biometricPromptTitle: 'Mở khóa OpenVault',
       biometricPromptSubtitle: 'Quét vân tay để mở kho',
     ),
   );
   static const _biometricBlobKey = 'ov_biometric_unlock_v1';
+  static const _biometricPrefKey = 'ov_biometric_enabled';
 
-  Future<void> _persistBiometricBlob() async {
-    if (!state.biometricEnabled || _userKeyB64 == null) return;
+  /// Set only after a successful fingerprint-confirmed enrollment
+  /// into the v2 namespace. A legacy enabled flag without this
+  /// marker was never proved against a biometric-bound key, so it
+  /// migrates to OFF and the user re-enables with a fingerprint.
+  static const _biometricEnrolledKey = 'ov_biometric_enrolled_v2';
+
+  /// Persists the blob. Background callers (login, token rotation)
+  /// only write while the cipher is already warm: a cold write makes
+  /// the plugin show a fingerprint prompt, which must never appear
+  /// uninvited. Enrollment passes [allowColdPrompt] because that
+  /// prompt IS the enrollment confirmation. Returns whether the
+  /// blob is actually stored.
+  Future<bool> _persistBiometricBlob({bool allowColdPrompt = false}) async {
+    if (!state.biometricEnabled || _userKeyB64 == null) return false;
+    if (!_biometricStorageKeyUnlockedThisProcess && !allowColdPrompt) {
+      return false;
+    }
     try {
       await _biometricStorage.write(
         key: _biometricBlobKey,
@@ -183,8 +215,11 @@ class AuthNotifier extends Notifier<AuthState> {
         }),
       );
       _biometricStorageKeyUnlockedThisProcess = true;
+      return true;
     } catch (_) {
-      // Device without strong biometric: fail closed, password still works.
+      // Device without strong biometric / prompt cancelled: fail
+      // closed, password still works, enrollment does not stick.
+      return false;
     }
   }
 
@@ -274,6 +309,12 @@ class AuthNotifier extends Notifier<AuthState> {
   }
 
   Future<void> _deleteBiometricBlob() async {
+    // A cold delete would make the plugin prompt for a fingerprint
+    // just to remove the blob (e.g. during sign-out). When cold the
+    // blob stays but is inert: the enabled flag/marker are cleared
+    // by the caller, unlock refuses without them, and the next
+    // enrollment overwrites it.
+    if (!_biometricStorageKeyUnlockedThisProcess) return;
     try {
       await _biometricStorage.delete(key: _biometricBlobKey);
     } catch (_) {}
@@ -483,6 +524,13 @@ class AuthNotifier extends Notifier<AuthState> {
       if (rawAuth && !validAuth) {
         await prefs.setBool('ov_authenticated', false);
       }
+      final biometricPref = prefs.getBool(_biometricPrefKey) ?? false;
+      final biometricEnrolled = prefs.getBool(_biometricEnrolledKey) ?? false;
+      if (biometricPref && !biometricEnrolled) {
+        // Legacy flag from before fingerprint-confirmed enrollment:
+        // not proof of a biometric-bound blob. Migrate to OFF.
+        await prefs.setBool(_biometricPrefKey, false);
+      }
       state = state.copyWith(
         serverUrl: loadedUrl,
         email: loadedEmail,
@@ -494,7 +542,7 @@ class AuthNotifier extends Notifier<AuthState> {
         onboardingCompleted: prefs.getBool('ov_onboarding_done') ?? false,
         mobileTourSeen: prefs.getBool('ov_mobile_tour_seen') ?? false,
         vaultPlusTourSeen: prefs.getBool('ov_vp_tour_seen') ?? false,
-        biometricEnabled: prefs.getBool('ov_biometric_enabled') ?? false,
+        biometricEnabled: biometricPref && biometricEnrolled,
         autoLockMinutes: prefs.getInt('ov_autolock_minutes') ?? 5,
         appIcon: appIcon,
       );
@@ -597,14 +645,47 @@ class AuthNotifier extends Notifier<AuthState> {
     }
   }
 
-  Future<void> setBiometricEnabled(bool enabled) async {
-    state = state.copyWith(biometricEnabled: enabled);
-    if (enabled) {
-      _cacheBiometricKey();
-    } else {
+  /// Enables/disables fingerprint unlock. Enabling is an enrollment:
+  /// it requires a master-password session (the user key in RAM), a
+  /// successful strong-fingerprint system prompt, and the blob
+  /// actually landing in biometric-bound storage. Any failure leaves
+  /// the toggle OFF. When the storage cipher is warm the explicit
+  /// prompt confirms; when cold the blob write itself prompts
+  /// (BIOMETRIC_STRONG) and its success is the confirmation — one
+  /// prompt either way. Returns the resulting enabled state.
+  Future<bool> setBiometricEnabled(bool enabled) async {
+    if (!enabled) {
+      state = state.copyWith(biometricEnabled: false);
       await _deleteBiometricBlob();
+      await _savePref((p) async {
+        await p.setBool(_biometricPrefKey, false);
+        await p.remove(_biometricEnrolledKey);
+      });
+      return false;
     }
-    await _savePref((p) => p.setBool('ov_biometric_enabled', enabled));
+    if (_userKeyB64 == null) return false;
+    if (_biometricStorageKeyUnlockedThisProcess) {
+      final passed = await NativeAndroidBridge.authenticateFingerprint(
+        'Quét vân tay để bật mở khóa vân tay',
+      );
+      if (!passed) return false;
+    }
+    state = state.copyWith(biometricEnabled: true);
+    final persisted = await _persistBiometricBlob(allowColdPrompt: true);
+    if (!persisted) {
+      state = state.copyWith(biometricEnabled: false);
+      await _deleteBiometricBlob();
+      await _savePref((p) async {
+        await p.setBool(_biometricPrefKey, false);
+        await p.remove(_biometricEnrolledKey);
+      });
+      return false;
+    }
+    await _savePref((p) async {
+      await p.setBool(_biometricPrefKey, true);
+      await p.setBool(_biometricEnrolledKey, true);
+    });
+    return true;
   }
 
   /// Changes the launcher icon. The native alias switch runs first
@@ -1798,10 +1879,16 @@ class AuthNotifier extends Notifier<AuthState> {
       isAuthenticated: false,
       sessionExpired: false,
       isUnlocked: false,
+      // Sign-out revokes fingerprint unlock: after signing back in
+      // with the master password it stays OFF until re-enabled with
+      // a fingerprint confirmation in Settings.
+      biometricEnabled: false,
       clearError: true,
     );
     await _savePref((p) async {
       await p.setBool('ov_authenticated', false);
+      await p.setBool(_biometricPrefKey, false);
+      await p.remove(_biometricEnrolledKey);
       await p.remove('ov_email');
       await p.remove('ov_username');
       await p.remove('ov_display_name');
@@ -5718,12 +5805,10 @@ class ClipboardCountdownState {
 class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
   Timer? _timer;
 
-  /// The notification toggles default ON, but Android 13+ still needs
-  /// the runtime permission — if it was never granted the system
-  /// silently drops the copy notification. Ask once per session, on
-  /// the first copy, so the notification the user enabled can
-  /// actually appear.
-  bool _askedNotificationPermission = false;
+  /// Notification toggles default OFF and only turn on after Android
+  /// grants POST_NOTIFICATIONS (see AppSettingsNotifier), so copying
+  /// never asks for the permission; it only re-checks that a grant
+  /// has not been revoked since.
 
   @override
   ClipboardCountdownState build() {
@@ -5793,13 +5878,8 @@ class ClipboardCountdownNotifier extends Notifier<ClipboardCountdownState> {
     // when native is unavailable (tests / non-Android).
     var notify =
         settings.clipboardBannerEnabled && settings.notificationsEnabled;
-    if (notify && !_askedNotificationPermission) {
-      _askedNotificationPermission = true;
-      if (!await NativeAndroidBridge.areNotificationsEnabled()) {
-        notify =
-            await NativeAndroidBridge.requestNotificationPermission() ==
-            'granted';
-      }
+    if (notify && !await NativeAndroidBridge.areNotificationsEnabled()) {
+      notify = false;
     }
     final handled = await NativeAndroidBridge.copySensitive(
       label: label,
@@ -5859,7 +5939,7 @@ class AppSettingsState {
   const AppSettingsState({
     this.clipboardAutoClearEnabled = true,
     this.clipboardClearSeconds = 30,
-    this.clipboardBannerEnabled = true,
+    this.clipboardBannerEnabled = false,
     this.showFavicons = true,
     this.allowSubdomainAutofill = true,
     this.watchtowerWeakAlerts = true,
@@ -5868,7 +5948,7 @@ class AppSettingsState {
     this.watchtowerWeeklySundayScan = true,
     this.startTab = 'home',
     this.hapticsEnabled = true,
-    this.notificationsEnabled = true,
+    this.notificationsEnabled = false,
     this.breachAlertsEnabled = true,
     this.newDeviceAlertsEnabled = true,
     this.auditCadence = 'monthly',
@@ -5980,7 +6060,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
       state = state.copyWith(
         clipboardAutoClearEnabled: p.getBool('ov_clip_autoclear') ?? true,
         clipboardClearSeconds: p.getInt('ov_clip_seconds') ?? 30,
-        clipboardBannerEnabled: p.getBool('ov_clip_banner') ?? true,
+        clipboardBannerEnabled: p.getBool('ov_clip_banner') ?? false,
         showFavicons: p.getBool('ov_show_favicons') ?? true,
         // Default ON (Bùi 2026-12-21); only an explicit global
         // opt-out in Settings → Bảo mật turns subdomain fill off.
@@ -5992,7 +6072,7 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         watchtowerWeeklySundayScan: p.getBool('ov_wt_weekly_sunday') ?? true,
         startTab: p.getString('ov_start_tab') ?? 'home',
         hapticsEnabled: p.getBool('ov_haptics') ?? true,
-        notificationsEnabled: p.getBool('ov_notif_enabled') ?? true,
+        notificationsEnabled: p.getBool('ov_notif_enabled') ?? false,
         breachAlertsEnabled: p.getBool('ov_notif_breach') ?? true,
         newDeviceAlertsEnabled: p.getBool('ov_notif_device') ?? true,
         auditCadence: p.getString('ov_notif_cadence') ?? 'monthly',
@@ -6005,6 +6085,20 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
         allowScreenshots: p.getBool('ov_allow_screenshots') ?? false,
       );
       OvHaptics.enabled = state.hapticsEnabled;
+      // Honest toggles: a stored ON whose Android permission was
+      // never granted (old default-ON builds) or has been revoked
+      // in system Settings must show OFF, so tapping it runs the
+      // real permission request instead of claiming notifications
+      // Android will silently drop.
+      if ((state.notificationsEnabled || state.clipboardBannerEnabled) &&
+          !await NativeAndroidBridge.areNotificationsEnabled()) {
+        state = state.copyWith(
+          notificationsEnabled: false,
+          clipboardBannerEnabled: false,
+        );
+        await p.setBool('ov_notif_enabled', false);
+        await p.setBool('ov_clip_banner', false);
+      }
       // Re-apply FLAG_SECURE from persisted setting on cold start.
       await NativeAndroidBridge.setFlagSecure(!state.allowScreenshots);
       await NativeAndroidBridge.setWatchtowerWeeklyScan(
@@ -6036,12 +6130,11 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     _save((p) => p.setInt('ov_clip_seconds', s));
   }
 
+  /// Pure setter: the Settings UI requests the Android permission
+  /// first and only calls this with true after a grant.
   void setClipboardBanner(bool v) {
     state = state.copyWith(clipboardBannerEnabled: v);
     _save((p) => p.setBool('ov_clip_banner', v));
-    // The clipboard-clear system notification needs the Android 13+
-    // runtime permission; ask at enable time, not at copy time.
-    if (v) unawaited(NativeAndroidBridge.requestNotificationPermission());
   }
 
   void setShowFavicons(bool v) {
@@ -6087,10 +6180,23 @@ class AppSettingsNotifier extends Notifier<AppSettingsState> {
     _save((p) => p.setBool('ov_haptics', v));
   }
 
-  void setNotificationsEnabled(bool v) {
-    state = state.copyWith(notificationsEnabled: v);
-    _save((p) => p.setBool('ov_notif_enabled', v));
-    if (v) unawaited(NativeAndroidBridge.requestNotificationPermission());
+  /// Master notification toggle. Enabling requests the Android 13+
+  /// POST_NOTIFICATIONS permission and only sticks ON when Android
+  /// grants it; denial (or notifications switched off for the app)
+  /// stays OFF. Returns the native status ('granted', 'denied',
+  /// 'permanentlyDenied', 'disabled', 'unavailable', or 'off') so
+  /// the UI can guide the user to system Settings when needed.
+  Future<String> setNotificationsEnabled(bool v) async {
+    if (!v) {
+      state = state.copyWith(notificationsEnabled: false);
+      await _save((p) => p.setBool('ov_notif_enabled', false));
+      return 'off';
+    }
+    final status = await NativeAndroidBridge.requestNotificationPermission();
+    final granted = status == 'granted';
+    state = state.copyWith(notificationsEnabled: granted);
+    await _save((p) => p.setBool('ov_notif_enabled', granted));
+    return status;
   }
 
   void setBreachAlertsEnabled(bool v) {
@@ -6640,7 +6746,7 @@ class VaultPlusState {
     this.configStatusKnown = false,
     this.isCheckingConfig = false,
     this.isUnlocked = false,
-    this.biometricFetchEnabled = true,
+    this.biometricFetchEnabled = false,
     this.autoLockMinutes = 3,
     this.lockOnExit = true,
     this.antiScreenshot = true,
@@ -6839,16 +6945,25 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   String? _safeKeyB64;
   String? _biometricCachedSafeKeyB64;
   bool _biometricUnlockInFlight = false;
+  // Same dedicated namespace as the main vault (see AuthNotifier):
+  // sharing the default namespace with non-biometric storage let
+  // the first call's options win and wrote this blob with no
+  // fingerprint prompt and no biometric-bound key.
   static const _biometricStorage = FlutterSecureStorage(
     aOptions: AndroidOptions.biometric(
       enforceBiometrics: true,
       biometricType: AndroidBiometricType.strongBiometricOnly,
+      storageNamespace: 'ov_biometric_v2',
       biometricPromptTitle: 'Mở khóa Vault+',
       biometricPromptSubtitle: 'Quét vân tay để mở Vault+',
     ),
   );
   static const _biometricBlobKey = 'ov_vault_plus_biometric_v1';
   static const _biometricPrefKey = 'ov_vault_plus_biometric_enabled';
+
+  /// Set only after a successful fingerprint-confirmed enrollment
+  /// into the v2 namespace; a legacy flag without it migrates OFF.
+  static const _biometricEnrolledKey = 'ov_vault_plus_biometric_enrolled_v2';
 
   /// Hash of the passcode salt the biometric blob was cached under.
   /// The salt is public config metadata; its hash only detects that
@@ -6861,8 +6976,15 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   Future<void> _loadBiometricPref() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final enabled = prefs.getBool(_biometricPrefKey);
-      if (!ref.mounted || enabled == null) return;
+      final pref = prefs.getBool(_biometricPrefKey) ?? false;
+      final enrolled = prefs.getBool(_biometricEnrolledKey) ?? false;
+      // Fresh install (no pref) and legacy unproved flags are OFF:
+      // fingerprint unlock exists only after enrollment.
+      final enabled = pref && enrolled;
+      if (pref && !enrolled) {
+        await prefs.setBool(_biometricPrefKey, false);
+      }
+      if (!ref.mounted) return;
       if (!enabled) {
         _biometricCachedSafeKeyB64 = null;
         unawaited(_deleteBiometricBlob());
@@ -6873,9 +6995,28 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     } catch (_) {}
   }
 
-  Future<void> _persistBiometricBlob() async {
+  Future<void> _saveBiometricPref(bool enabled) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_biometricPrefKey, enabled);
+      if (enabled) {
+        await prefs.setBool(_biometricEnrolledKey, true);
+      } else {
+        await prefs.remove(_biometricEnrolledKey);
+      }
+    } catch (_) {}
+  }
+
+  /// Same contract as the main vault: background persists only
+  /// while the cipher is warm (never prompt uninvited); enrollment
+  /// passes [allowColdPrompt] so the cold write's system prompt is
+  /// the confirmation. Returns whether the blob is stored.
+  Future<bool> _persistBiometricBlob({bool allowColdPrompt = false}) async {
     final safeKey = _biometricCachedSafeKeyB64;
-    if (!state.biometricFetchEnabled || safeKey == null) return;
+    if (!state.biometricFetchEnabled || safeKey == null) return false;
+    if (!_biometricStorageKeyUnlockedThisProcess && !allowColdPrompt) {
+      return false;
+    }
     try {
       final auth = ref.read(authStateProvider);
       await _biometricStorage.write(
@@ -6887,12 +7028,18 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         }),
       );
       _biometricStorageKeyUnlockedThisProcess = true;
+      return true;
     } catch (_) {
-      // No strong biometric enrolled: fail closed to passphrase.
+      // No strong biometric enrolled / prompt cancelled: fail
+      // closed to passphrase, enrollment does not stick.
+      return false;
     }
   }
 
   Future<void> _deleteBiometricBlob() async {
+    // Cold delete would prompt just to remove the blob; when cold
+    // it stays inert behind the cleared flag/marker (see main vault).
+    if (!_biometricStorageKeyUnlockedThisProcess) return;
     try {
       await _biometricStorage.delete(key: _biometricBlobKey);
     } catch (_) {}
@@ -9233,7 +9380,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
   /// Runs heavy PBKDF2 key wrapping on a background Isolate to avoid Android ANR.
   Future<bool> setupPassphrase(
     String passphrase, {
-    bool biometricEnabled = true,
+    bool biometricEnabled = false,
     bool requireRecoveryConfirmation = false,
   }) async {
     if (state.isBusy) return false;
@@ -9347,8 +9494,20 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       _safeKeyB64 = safeKey;
       await _noteCredentialSalt(passSaltB64);
       if (!ref.mounted) return false;
-      _biometricCachedSafeKeyB64 = biometricEnabled ? safeKey : null;
-      if (!biometricEnabled) unawaited(_deleteBiometricBlob());
+      // Fingerprint is opt-in at setup and still needs the system
+      // prompt: warm cipher -> explicit prompt now; cold cipher ->
+      // the blob write below prompts and its success confirms. A
+      // cancelled/failed prompt creates the safe with fingerprint
+      // OFF, never silently ON.
+      var biometricPromptOk = biometricEnabled;
+      if (biometricEnabled && _biometricStorageKeyUnlockedThisProcess) {
+        biometricPromptOk = await NativeAndroidBridge.authenticateFingerprint(
+          'Quét vân tay để bật mở khóa Vault+',
+        );
+        if (!ref.mounted) return false;
+      }
+      _biometricCachedSafeKeyB64 = biometricPromptOk ? safeKey : null;
+      if (!biometricPromptOk) unawaited(_deleteBiometricBlob());
       _recoverySaltB64 = recSaltB64;
       _recoveryEncryptedSafeKey = recEncSafeKey;
       _passphraseSaltB64 = passSaltB64;
@@ -9368,7 +9527,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         configStatusKnown: true,
         isCheckingConfig: false,
         isUnlocked: true,
-        biometricFetchEnabled: biometricEnabled,
+        biometricFetchEnabled: biometricPromptOk,
         recoveryConfirmed: !requireRecoveryConfirmation,
         failedAttempts: 0,
         clearCooldown: true,
@@ -9378,12 +9537,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         documents: const [],
         isBusy: false,
       );
-      unawaited(
-        SharedPreferences.getInstance().then(
-          (prefs) => prefs.setBool(_biometricPrefKey, biometricEnabled),
-        ),
-      );
-      if (biometricEnabled) unawaited(_persistBiometricBlob());
+      var biometricEnrolled = false;
+      if (biometricPromptOk) {
+        biometricEnrolled = await _persistBiometricBlob(allowColdPrompt: true);
+        if (!biometricEnrolled && ref.mounted) {
+          _biometricCachedSafeKeyB64 = null;
+          state = state.copyWith(biometricFetchEnabled: false);
+          unawaited(_deleteBiometricBlob());
+        }
+      }
+      await _saveBiometricPref(biometricEnrolled);
       return true;
     } catch (e) {
       if (ref.mounted) {
@@ -9890,40 +10053,60 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _labelOrder = const [];
     _convertedCategoryFilters.clear();
     unawaited(_deleteBiometricBlob());
+    unawaited(_saveBiometricPref(false));
     unawaited(_clearMetadataCache());
     unawaited(clearOfflineCache());
     state = const VaultPlusState();
     return true;
   }
 
-  void updateSettings({
+  /// Applies Vault+ settings. Turning fingerprint ON is an
+  /// enrollment (same contract as the main vault): it needs the
+  /// safe unlocked, a successful strong-fingerprint system prompt,
+  /// and the blob stored in biometric-bound storage; any failure
+  /// leaves it OFF. Other settings apply regardless.
+  Future<void> updateSettings({
     int? autoLockMinutes,
     bool? lockOnExit,
     bool? antiScreenshot,
     bool? lockOnFailedAttempts,
     bool? biometricFetchEnabled,
-  }) {
+  }) async {
+    var effectiveBiometric = biometricFetchEnabled;
     if (biometricFetchEnabled == false) {
       _biometricCachedSafeKeyB64 = null;
-      unawaited(_deleteBiometricBlob());
-    } else if (biometricFetchEnabled == true && _safeKeyB64 != null) {
-      _biometricCachedSafeKeyB64 = _safeKeyB64;
-    }
-    if (biometricFetchEnabled != null) {
-      unawaited(
-        SharedPreferences.getInstance().then(
-          (prefs) => prefs.setBool(_biometricPrefKey, biometricFetchEnabled),
-        ),
-      );
+      await _deleteBiometricBlob();
+      await _saveBiometricPref(false);
+    } else if (biometricFetchEnabled == true) {
+      effectiveBiometric = false;
+      if (_safeKeyB64 != null) {
+        var promptOk = true;
+        if (_biometricStorageKeyUnlockedThisProcess) {
+          promptOk = await NativeAndroidBridge.authenticateFingerprint(
+            'Quét vân tay để bật mở khóa Vault+',
+          );
+        }
+        if (promptOk) {
+          _biometricCachedSafeKeyB64 = _safeKeyB64;
+          state = state.copyWith(biometricFetchEnabled: true);
+          effectiveBiometric = await _persistBiometricBlob(
+            allowColdPrompt: true,
+          );
+          if (!effectiveBiometric) {
+            _biometricCachedSafeKeyB64 = null;
+            await _deleteBiometricBlob();
+          }
+        }
+      }
+      await _saveBiometricPref(effectiveBiometric);
     }
     state = state.copyWith(
       autoLockMinutes: autoLockMinutes,
       lockOnExit: lockOnExit,
       antiScreenshot: antiScreenshot,
       lockOnFailedAttempts: lockOnFailedAttempts,
-      biometricFetchEnabled: biometricFetchEnabled,
+      biometricFetchEnabled: effectiveBiometric,
     );
-    if (biometricFetchEnabled == true) unawaited(_persistBiometricBlob());
   }
 
   /// Unlocks with the safe's own credential: a 6-digit PIN when the
@@ -10351,6 +10534,9 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _safeLabelAliasIdsByKey.clear();
     _labelOrder = const [];
     unawaited(_deleteBiometricBlob());
+    // Sign-out revokes Vault+ fingerprint too: it stays OFF after
+    // signing back in until re-enabled with a fingerprint prompt.
+    unawaited(_saveBiometricPref(false));
     _clearDocRamCache();
     // Sign-out/account change: marked offline copies must not carry
     // over to another account on this device.
@@ -10377,9 +10563,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     state = state.copyWith(isGridView: !state.isGridView);
   }
 
-  void setBiometricFetchEnabled(bool enabled) {
-    updateSettings(biometricFetchEnabled: enabled);
-  }
+  Future<void> setBiometricFetchEnabled(bool enabled) =>
+      updateSettings(biometricFetchEnabled: enabled);
 
   String _newFileKeyB64() =>
       base64Encode(List<int>.generate(32, (_) => Random.secure().nextInt(256)));
