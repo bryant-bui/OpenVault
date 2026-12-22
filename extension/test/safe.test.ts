@@ -27,7 +27,15 @@ function createMockStorageArea() {
 describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
   let localArea: ReturnType<typeof createMockStorageArea>;
   let sessionArea: ReturnType<typeof createMockStorageArea>;
-    let serverConfig: (SafeConfigDto & { pinVerifierHash?: string | null }) | null;
+    type StoredWrapper = {
+      kdfType: number; kdfIterations: number; kdfMemory?: number | null;
+      kdfParallelism?: number | null; salt: string; encryptedSafeKey: string;
+      verifierHash: string;
+    };
+    let serverConfig: (SafeConfigDto & {
+      pinVerifierHash?: string | null;
+      storedWrappers?: { master?: StoredWrapper; pin?: StoredWrapper };
+    }) | null;
     let remoteLockedUntil: number | null;
     let remoteFailedAttempts: number;
     let remoteRecoveryRequired: boolean;
@@ -82,6 +90,17 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
                 failedAttempts: remoteFailedAttempts,
                 lockedUntilMs: cooling ? remoteLockedUntil : null,
                 recoveryRequired: remoteRecoveryRequired,
+                hasMasterWrapper: Boolean(serverConfig.storedWrappers?.master),
+                hasPinWrapper: Boolean(serverConfig.storedWrappers?.pin),
+                wrappers: {
+                  master: serverConfig.storedWrappers?.master
+                    ? { ...serverConfig.storedWrappers.master, salt: isLockedOut ? null : serverConfig.storedWrappers.master.salt, encryptedSafeKey: null, verifierEnabled: true }
+                    : null,
+                  pin: serverConfig.storedWrappers?.pin
+                    ? { ...serverConfig.storedWrappers.pin, salt: isLockedOut ? null : serverConfig.storedWrappers.pin.salt, encryptedSafeKey: null, verifierEnabled: true }
+                    : null,
+                },
+                storedWrappers: undefined,
               }),
               { status: 200 },
             );
@@ -113,11 +132,19 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
               itemCount: 0,
               maxFileBytes: 5242880,
               revisionDate: new Date().toISOString(),
+              storedWrappers: body.wrappers as NonNullable<typeof serverConfig>["storedWrappers"],
+              hasMasterWrapper: Boolean((body.wrappers as any)?.master),
+              hasPinWrapper: Boolean((body.wrappers as any)?.pin),
             };
             return new Response(
               JSON.stringify({
                 ...serverConfig,
                 pinVerifierHash: undefined,
+                storedWrappers: undefined,
+                wrappers: {
+                  master: serverConfig.storedWrappers?.master ? { ...serverConfig.storedWrappers.master, encryptedSafeKey: null, verifierEnabled: true } : null,
+                  pin: serverConfig.storedWrappers?.pin ? { ...serverConfig.storedWrappers.pin, encryptedSafeKey: null, verifierEnabled: true } : null,
+                },
                 passcodeEncryptedSafeKey: pinVerifierHash ? null : serverConfig.passcodeEncryptedSafeKey,
               }),
               { status: 201 },
@@ -153,9 +180,16 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
                 { status: 429 },
               );
             }
-            const body = JSON.parse(String(init?.body)) as { success?: boolean; verifier?: string; credentialType?: "pin" | "passphrase" };
+            const body = JSON.parse(String(init?.body)) as { success?: boolean; verifier?: string; credentialType?: "pin" | "passphrase"; wrapper?: "master" | "pin" };
             let isSuccess = false;
-            if (serverConfig.pinVerifierHash) {
+            const selectedWrapper = body.wrapper
+              ? serverConfig.storedWrappers?.[body.wrapper]
+              : undefined;
+            if (body.wrapper && !selectedWrapper) {
+              return new Response(JSON.stringify({ error: "wrapper_not_configured", failedAttempts: remoteFailedAttempts, lockedUntilMs: null, recoveryRequired: false }), { status: 404 });
+            }
+            const expectedHash = selectedWrapper?.verifierHash ?? serverConfig.pinVerifierHash;
+            if (expectedHash) {
               if (!body.verifier) {
                 return new Response(JSON.stringify({ error: "verifier_required" }), { status: 400 });
               }
@@ -164,7 +198,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
                 new TextEncoder().encode(body.verifier),
               );
               const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-              isSuccess = hex === serverConfig.pinVerifierHash;
+              isSuccess = hex === expectedHash;
             } else {
               if (body.verifier) {
                 return new Response(JSON.stringify({ error: "verifier_not_configured" }), { status: 400 });
@@ -185,10 +219,12 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
                   failedAttempts: 0,
                   lockedUntilMs: null,
                   recoveryRequired: false,
-                  ...(serverConfig.pinVerifierHash
+                  ...(expectedHash
                     ? {
-                        passcodeEncryptedSafeKey: serverConfig.passcodeEncryptedSafeKey,
-                        passcodeSalt: serverConfig.passcodeSalt,
+                        passcodeEncryptedSafeKey: selectedWrapper?.encryptedSafeKey ?? serverConfig.passcodeEncryptedSafeKey,
+                        passcodeSalt: selectedWrapper?.salt ?? serverConfig.passcodeSalt,
+                        encryptedSafeKey: selectedWrapper?.encryptedSafeKey ?? serverConfig.passcodeEncryptedSafeKey,
+                        salt: selectedWrapper?.salt ?? serverConfig.passcodeSalt,
                       }
                     : {}),
                 }),
@@ -240,11 +276,19 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
                   }
                 : {}),
               revisionDate: new Date().toISOString(),
+              storedWrappers: body.wrappers as NonNullable<typeof serverConfig>["storedWrappers"],
+              hasMasterWrapper: Boolean((body.wrappers as any)?.master),
+              hasPinWrapper: Boolean((body.wrappers as any)?.pin),
             };
             return new Response(
               JSON.stringify({
                 ...serverConfig,
                 pinVerifierHash: undefined,
+                storedWrappers: undefined,
+                wrappers: {
+                  master: serverConfig.storedWrappers?.master ? { ...serverConfig.storedWrappers.master, encryptedSafeKey: null, verifierEnabled: true } : null,
+                  pin: serverConfig.storedWrappers?.pin ? { ...serverConfig.storedWrappers.pin, encryptedSafeKey: null, verifierEnabled: true } : null,
+                },
                 passcodeEncryptedSafeKey: pinVerifierHash ? null : serverConfig.passcodeEncryptedSafeKey,
               }),
               { status: 200 },
@@ -282,15 +326,84 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
               lockedUntilMs: null,
               recoveryRequired: false,
               revisionDate: new Date().toISOString(),
+              storedWrappers: body.wrappers as NonNullable<typeof serverConfig>["storedWrappers"],
+              hasMasterWrapper: Boolean((body.wrappers as any)?.master),
+              hasPinWrapper: Boolean((body.wrappers as any)?.pin),
             };
             return new Response(
               JSON.stringify({
                 ...serverConfig,
                 pinVerifierHash: undefined,
+                storedWrappers: undefined,
+                wrappers: {
+                  master: serverConfig.storedWrappers?.master ? { ...serverConfig.storedWrappers.master, encryptedSafeKey: null, verifierEnabled: true } : null,
+                  pin: serverConfig.storedWrappers?.pin ? { ...serverConfig.storedWrappers.pin, encryptedSafeKey: null, verifierEnabled: true } : null,
+                },
                 passcodeEncryptedSafeKey: pinVerifierHash ? null : serverConfig.passcodeEncryptedSafeKey,
               }),
               { status: 200 },
             );
+          }
+
+        if (path.startsWith("/api/openvault/safe/wrappers/")) {
+            const kind = path.split("/").pop() as "master" | "pin";
+            const body = JSON.parse(String(init?.body)) as any;
+            if (!serverConfig) return new Response(JSON.stringify({ error: "not_initialized" }), { status: 404 });
+            if (init?.method === "DELETE") {
+              if (kind !== "pin") return new Response(JSON.stringify({ error: "master_wrapper_required" }), { status: 400 });
+              const next = { ...(serverConfig.storedWrappers ?? {}) };
+              delete next.pin;
+              serverConfig = { ...serverConfig, storedWrappers: next, hasPinWrapper: false };
+              return new Response(JSON.stringify({ ok: true, hasPinWrapper: false }), { status: 200 });
+            }
+            const next = { ...(serverConfig.storedWrappers ?? {}), [kind]: body.wrapper };
+            // Legacy PIN preservation on master migration (backend rule).
+            if (kind === "master" && serverConfig.credentialType === "pin" && serverConfig.pinVerifierHash && !next.pin) {
+              next.pin = {
+                kdfType: serverConfig.kdfType!, kdfIterations: serverConfig.kdfIterations!,
+                kdfMemory: serverConfig.kdfMemory, kdfParallelism: serverConfig.kdfParallelism,
+                salt: serverConfig.passcodeSalt!, encryptedSafeKey: serverConfig.passcodeEncryptedSafeKey!,
+                verifierHash: serverConfig.pinVerifierHash,
+              };
+            }
+            serverConfig = {
+              ...serverConfig,
+              storedWrappers: next,
+              hasMasterWrapper: Boolean(next.master),
+              hasPinWrapper: Boolean(next.pin),
+              ...(kind === "master"
+                ? {
+                    kdfType: body.wrapper.kdfType, kdfIterations: body.wrapper.kdfIterations,
+                    kdfMemory: body.wrapper.kdfMemory, kdfParallelism: body.wrapper.kdfParallelism,
+                    passcodeSalt: body.wrapper.salt,
+                    passcodeEncryptedSafeKey: body.wrapper.encryptedSafeKey,
+                    credentialType: "passphrase" as const,
+                    pinVerifierHash: body.wrapper.verifierHash,
+                    pinVerifierEnabled: true,
+                  }
+                : {}),
+              revisionDate: new Date().toISOString(),
+            };
+            return new Response(JSON.stringify({
+              ...serverConfig, pinVerifierHash: undefined, storedWrappers: undefined,
+              passcodeEncryptedSafeKey: null,
+              wrappers: {
+                master: next.master ? { ...next.master, encryptedSafeKey: null, verifierEnabled: true } : null,
+                pin: next.pin ? { ...next.pin, encryptedSafeKey: null, verifierEnabled: true } : null,
+              },
+            }), { status: 200 });
+          }
+
+          if (path === "/api/openvault/safe/recovery-key") {
+            const body = JSON.parse(String(init?.body)) as any;
+            serverConfig = {
+              ...serverConfig!,
+              recoverySalt: body.recoverySalt,
+              recoveryKdfIterations: body.recoveryKdfIterations,
+              recoveryEncryptedSafeKey: body.recoveryEncryptedSafeKey,
+              revisionDate: new Date().toISOString(),
+            };
+            return new Response(JSON.stringify({ ...serverConfig, pinVerifierHash: undefined, storedWrappers: undefined, passcodeEncryptedSafeKey: null }), { status: 200 });
           }
 
         return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
@@ -410,7 +523,10 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
       deps,
     );
     expect(change.ok).toBe(true);
-    expect(serverConfig.credentialType).toBe("pin");
+    // Legacy mirror is master; PIN lives in its own wrapper.
+    expect(serverConfig.credentialType).toBe("passphrase");
+    expect(serverConfig.storedWrappers?.pin).toBeTruthy();
+    expect(serverConfig.storedWrappers?.master).toBeTruthy();
     await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
     const pinOk = await handleSafeMessage(
       { type: "SAFE_UNLOCK_CREDENTIAL", secret: "135790", credentialType: "pin" },
@@ -446,7 +562,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
         op("https://vault.openvault.test", "jwt-token"),
     };
 
-    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810", masterPassword: "test-master-password" }, deps);
     expect(setupRes.ok).toBe(true);
     const { recoveryKey } = (setupRes as { ok: true; data: { recoveryKey: string } }).data;
     expect(recoveryKey.startsWith("OVRK-")).toBe(true);
@@ -540,7 +656,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
         op("https://vault.openvault.test", "jwt-token"),
     };
 
-    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810", masterPassword: "test-master-password" }, deps);
     expect(setupRes.ok).toBe(true);
     const { recoveryKey } = (setupRes as { ok: true; data: { recoveryKey: string } }).data;
     await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
@@ -602,7 +718,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
         op("https://vault.openvault.test", "jwt-token"),
     };
     await localArea.set({ ov_settings: { language: "vi", languageExplicit: true } });
-    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810", masterPassword: "test-master-password" }, deps);
     const { recoveryKey } = (setupRes as { ok: true; data: { recoveryKey: string } }).data;
     await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
     forcedSafeError = { status: 400, error: "invalid_password", message: "Master Password is incorrect" };
@@ -632,7 +748,7 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
     };
 
     // 1. Verifier mode setup & change PIN
-    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810" }, deps);
+    const setupRes = await handleSafeMessage({ type: "SAFE_SETUP", pin: "246810", masterPassword: "test-master-password" }, deps);
     expect(setupRes.ok).toBe(true);
     expect(serverConfig?.pinVerifierHash).toMatch(/^[0-9a-f]{64}$/);
 
@@ -737,4 +853,123 @@ describe("OpenVault Extension — Vault+ Service Worker Handler & i18n", () => {
       expect(res.error.toLowerCase()).toMatch(/master password|mật khẩu chính/);
     }
   });
+
+  it("dual wrappers: setup PIN+master, PIN-only migration, remove PIN", async () => {
+    const crypto = await import("@openvault/crypto-core");
+    const { handleSafeMessage } = await import("../src/background/safe-handler.js");
+    const deps = {
+      getAccount: async () => ({
+        serverUrl: "https://vault.openvault.test",
+        email: "user@openvault.test",
+        name: "Owner",
+        kdfConfig: { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 },
+        protectedKey: "2.a|b|c",
+        encryptedPrivateKey: null,
+        refreshToken: "rt",
+        lastRevisionMs: 1,
+        lastSyncAt: null,
+      }),
+      withValidAccessToken: async <T>(op: (url: string, tok: string) => Promise<T>) =>
+        op("https://vault.openvault.test", "jwt-token"),
+    };
+
+    // New setup creates both wrappers; both secrets unlock.
+    const setup = await handleSafeMessage(
+      { type: "SAFE_SETUP", pin: "246810", masterPassword: "test-master-password" },
+      deps,
+    );
+    expect(setup.ok).toBe(true);
+    expect(serverConfig?.storedWrappers?.master).toBeTruthy();
+    expect(serverConfig?.storedWrappers?.pin).toBeTruthy();
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    expect(
+      (await handleSafeMessage(
+        { type: "SAFE_UNLOCK_CREDENTIAL", secret: "test-master-password", credentialType: "passphrase" },
+        deps,
+      )).ok,
+    ).toBe(true);
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    expect((await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "246810" }, deps)).ok).toBe(true);
+
+    // Remove PIN: PIN tab then fails without burning an attempt,
+    // master still unlocks.
+    const removed = await handleSafeMessage(
+      { type: "SAFE_REMOVE_PIN", masterPassword: "test-master-password" },
+      deps,
+    );
+    expect(removed.ok).toBe(true);
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    const pinTry = await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "246810" }, deps);
+    expect(pinTry.ok).toBe(false);
+    expect(remoteFailedAttempts).toBe(0);
+    expect(
+      (await handleSafeMessage(
+        { type: "SAFE_UNLOCK_CREDENTIAL", secret: "test-master-password", credentialType: "passphrase" },
+        deps,
+      )).ok,
+    ).toBe(true);
+
+    // Legacy PIN-only safe: status asks migration, PIN unlock works,
+    // adding master preserves PIN and enables master unlock.
+    const kdf = { kdf: 1, kdfIterations: 3, kdfMemory: 64, kdfParallelism: 4 } as const;
+    const safeKey = crypto.generateSafeKey();
+    const recovery = crypto.generateRecoveryKey();
+    const pinWrapped = await crypto.protectSafeKeyWithPin(safeKey, "135790", kdf);
+    const recWrapped = await crypto.protectSafeKeyWithRecoveryKey(safeKey, recovery.formatted);
+    const verifier = await crypto.deriveSafePinVerifier("135790", pinWrapped.saltB64, kdf, "pin");
+    serverConfig = {
+      initialized: true,
+      version: 1,
+      kdfType: pinWrapped.kdfConfig.kdf,
+      kdfIterations: pinWrapped.kdfConfig.kdfIterations,
+      kdfMemory: pinWrapped.kdfConfig.kdfMemory ?? null,
+      kdfParallelism: pinWrapped.kdfConfig.kdfParallelism ?? null,
+      passcodeSalt: pinWrapped.saltB64,
+      passcodeEncryptedSafeKey: pinWrapped.encryptedSafeKey,
+      credentialType: "pin",
+      pinVerifierHash: await crypto.sha256HexBytes(crypto.utf8ToBytes(verifier)),
+      pinVerifierEnabled: true,
+      recoverySalt: recWrapped.saltB64,
+      recoveryKdfIterations: recWrapped.iterations,
+      recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+      autoLockMinutes: 3,
+      failedAttempts: 0,
+      lockedUntilMs: null,
+      recoveryRequired: false,
+      usedBytes: 0,
+      itemCount: 0,
+      maxFileBytes: 5242880,
+      revisionDate: new Date().toISOString(),
+      storedWrappers: undefined,
+      hasMasterWrapper: false,
+      hasPinWrapper: false,
+    };
+    remoteFailedAttempts = 0;
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    const status = (await handleSafeMessage(
+      { type: "SAFE_GET_STATUS", forceSync: true },
+      deps,
+    )) as { ok: true; data: SafeStatusResponse };
+    expect(status.data.needsMasterMigration).toBe(true);
+    expect(status.data.hasMasterWrapper).toBe(false);
+    expect((await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "135790" }, deps)).ok).toBe(true);
+    const migrated = (await handleSafeMessage(
+      { type: "SAFE_ADD_MASTER_WRAPPER", masterPassword: "test-master-password" },
+      deps,
+    )) as { ok: true; data: SafeStatusResponse };
+    expect(migrated.ok).toBe(true);
+    expect(migrated.data.hasMasterWrapper).toBe(true);
+    expect(migrated.data.hasPinWrapper).toBe(true);
+    expect(migrated.data.needsMasterMigration).toBe(false);
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    expect(
+      (await handleSafeMessage(
+        { type: "SAFE_UNLOCK_CREDENTIAL", secret: "test-master-password", credentialType: "passphrase" },
+        deps,
+      )).ok,
+    ).toBe(true);
+    await handleSafeMessage({ type: "SAFE_LOCK" }, deps);
+    expect((await handleSafeMessage({ type: "SAFE_UNLOCK_PIN", pin: "135790" }, deps)).ok).toBe(true);
+  }, 60_000);
+
 });

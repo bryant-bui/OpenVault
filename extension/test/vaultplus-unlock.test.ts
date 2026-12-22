@@ -22,7 +22,7 @@ describe("vault+ unlock page", () => {
     expect(panel).not.toContain("••••••••••••");
   });
 
-  it("unlocks with the safe's real credential type; no fake master tab", () => {
+  it("unlocks with PIN or master password via dual wrappers", () => {
     expect(panel).toContain('type: "SAFE_UNLOCK_CREDENTIAL"');
     expect(panel).toContain('credentialType: "pin"');
     expect(panel).toContain('credentialType: "passphrase"');
@@ -30,10 +30,12 @@ describe("vault+ unlock page", () => {
     expect(panel).toContain("SafeCooldownTimer");
     expect(panel).toContain('type: "SAFE_RECOVER"');
     expect(panel).toContain("recoverMasterPw");
-    // Known type shows only its own form; unknown legacy offers both.
-    expect(panel).toContain("status.credentialType");
+    expect(panel).toContain("status.hasPinWrapper");
+    expect(panel).toContain("status.hasMasterWrapper");
     expect(panel).toContain("effectiveUnlockMode");
-    expect(panel).toContain("Nhập mật khẩu Vault+");
+    expect(panel).toContain("Nhập mật khẩu chính");
+    expect(panel).toContain("SAFE_ADD_MASTER_WRAPPER");
+    expect(handler).toContain('useWrapper');
     expect(panel).not.toContain('setUnlockMode("master")');
     expect(handler).not.toContain("SAFE_UNLOCK_MASTER");
     expect(handler).toContain("unprotectSafeKeyWithPassphrase");

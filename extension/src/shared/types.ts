@@ -403,7 +403,10 @@ export type BgRequest =
     }
   | { type: "TOUCH_ACTIVITY" }
   | { type: "SAFE_GET_STATUS"; forceSync?: boolean }
-  | { type: "SAFE_SETUP"; pin: string }
+  | { type: "SAFE_SETUP"; pin: string; masterPassword: string }
+  | { type: "SAFE_ADD_MASTER_WRAPPER"; masterPassword: string }
+  | { type: "SAFE_REMOVE_PIN"; masterPassword: string }
+  | { type: "SAFE_REGENERATE_RECOVERY_KEY"; masterPassword: string }
   | { type: "SAFE_UNLOCK_PIN"; pin: string }
   | {
       type: "SAFE_UNLOCK_CREDENTIAL";

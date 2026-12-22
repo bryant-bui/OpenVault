@@ -1,6 +1,6 @@
 import type { SafeCredentialType, SafeDocumentCategory } from "@openvault/crypto-core";
 import { normalizeServerUrl, parseApiError, requestJson } from "./api.js";
-import type { SafeConfigDto, SafeItemDto } from "./safe-types.js";
+import type { SafeConfigDto, SafeItemDto, SafeWrapperPayload } from "./safe-types.js";
 
 export async function apiGetSafeConfig(
   serverUrl: string,
@@ -26,6 +26,8 @@ export async function apiSetupSafe(
     passcodeEncryptedSafeKey: string;
     credentialType?: SafeCredentialType;
     pinVerifierHash?: string;
+    wrappers?: { master?: SafeWrapperPayload; pin?: SafeWrapperPayload };
+    masterPasswordHash?: string;
     recoverySalt: string;
     recoveryKdfIterations: number;
     recoveryEncryptedSafeKey: string;
@@ -63,6 +65,7 @@ export async function apiVerifySafePin(
   accessToken: string,
   verifier: string,
   credentialType?: SafeCredentialType,
+  wrapper?: "master" | "pin",
 ): Promise<{
   ok: boolean;
   failedAttempts: number;
@@ -70,6 +73,8 @@ export async function apiVerifySafePin(
   recoveryRequired: boolean;
   passcodeEncryptedSafeKey?: string;
   passcodeSalt?: string;
+  encryptedSafeKey?: string;
+  salt?: string;
   credentialType?: SafeCredentialType | null;
 }> {
   return requestJson(
@@ -79,8 +84,43 @@ export async function apiVerifySafePin(
       method: "POST",
       // credentialType only backfills a still-unknown legacy type
       // after the verifier proves the secret (see backend).
-      body: JSON.stringify({ verifier, ...(credentialType ? { credentialType } : {}) }),
+      body: JSON.stringify({
+        verifier,
+        ...(credentialType ? { credentialType } : {}),
+        ...(wrapper ? { wrapper } : {}),
+      }),
     },
+    accessToken,
+  );
+}
+
+export async function apiPutSafeWrapper(
+  serverUrl: string,
+  accessToken: string,
+  kind: "master" | "pin",
+  masterPasswordHash: string,
+  wrapper: SafeWrapperPayload,
+): Promise<SafeConfigDto> {
+  return requestJson<SafeConfigDto>(
+    serverUrl,
+    `/api/openvault/safe/wrappers/${kind}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ masterPasswordHash, wrapper }),
+    },
+    accessToken,
+  );
+}
+
+export async function apiDeleteSafePinWrapper(
+  serverUrl: string,
+  accessToken: string,
+  masterPasswordHash: string,
+): Promise<{ ok: boolean; hasPinWrapper: boolean }> {
+  return requestJson(
+    serverUrl,
+    "/api/openvault/safe/wrappers/pin",
+    { method: "DELETE", body: JSON.stringify({ masterPasswordHash }) },
     accessToken,
   );
 }
@@ -102,6 +142,7 @@ export async function apiUpdateSafePasscode(
     passcodeEncryptedSafeKey: string;
     credentialType?: SafeCredentialType;
     pinVerifierHash?: string;
+    wrappers?: { master?: SafeWrapperPayload; pin?: SafeWrapperPayload };
     recoverySalt?: string;
     recoveryKdfIterations?: number;
     recoveryEncryptedSafeKey?: string;
@@ -132,6 +173,7 @@ export async function apiRecoverSafe(
     passcodeEncryptedSafeKey: string;
     credentialType?: SafeCredentialType;
     pinVerifierHash?: string;
+    wrappers?: { master?: SafeWrapperPayload; pin?: SafeWrapperPayload };
     recoverySalt?: string;
     recoveryKdfIterations?: number;
     recoveryEncryptedSafeKey?: string;
@@ -306,6 +348,24 @@ export async function apiResetSafe(
     serverUrl,
     "/api/openvault/safe/reset",
     { method: "DELETE", body: JSON.stringify({ masterPasswordHash }) },
+    accessToken,
+  );
+}
+
+export async function apiUpdateSafeRecoveryKey(
+  serverUrl: string,
+  accessToken: string,
+  payload: {
+    masterPasswordHash: string;
+    recoverySalt: string;
+    recoveryKdfIterations: number;
+    recoveryEncryptedSafeKey: string;
+  },
+): Promise<SafeConfigDto> {
+  return requestJson<SafeConfigDto>(
+    serverUrl,
+    "/api/openvault/safe/recovery-key",
+    { method: "PUT", body: JSON.stringify(payload) },
     accessToken,
   );
 }

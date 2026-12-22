@@ -2891,6 +2891,9 @@ async function handleMessage(
 
     case "SAFE_GET_STATUS":
     case "SAFE_SETUP":
+    case "SAFE_ADD_MASTER_WRAPPER":
+    case "SAFE_REMOVE_PIN":
+    case "SAFE_REGENERATE_RECOVERY_KEY":
     case "SAFE_UNLOCK_PIN":
     case "SAFE_UNLOCK_CREDENTIAL":
     case "SAFE_RECOVER":

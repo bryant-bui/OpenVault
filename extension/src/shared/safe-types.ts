@@ -7,6 +7,26 @@ import type {
 
 export type { SafeCredentialType };
 
+export interface SafeWrapperDto {
+  kdfType: KdfType;
+  kdfIterations: number;
+  kdfMemory?: number | null;
+  kdfParallelism?: number | null;
+  salt: string | null;
+  encryptedSafeKey: string | null;
+  verifierEnabled: boolean;
+}
+
+export interface SafeWrapperPayload {
+  kdfType: number;
+  kdfIterations: number;
+  kdfMemory?: number | null;
+  kdfParallelism?: number | null;
+  salt: string;
+  encryptedSafeKey: string;
+  verifierHash: string;
+}
+
 export interface SafeConfigDto {
   initialized: boolean;
   version?: number;
@@ -22,6 +42,13 @@ export interface SafeConfigDto {
    * unknown: offer both PIN and passphrase, never assume.
    */
   credentialType?: SafeCredentialType | null;
+  /** Dual wrappers (migration 0009): master = Android+Extension, pin = Extension only. */
+  hasMasterWrapper?: boolean;
+  hasPinWrapper?: boolean;
+  wrappers?: {
+    master: SafeWrapperDto | null;
+    pin: SafeWrapperDto | null;
+  };
   recoverySalt?: string | null;
   recoveryKdfIterations?: number;
   recoveryEncryptedSafeKey?: string | null;
@@ -90,6 +117,10 @@ export interface SafeStatusResponse {
   hasRecoveryConfig: boolean;
   /** Null = unknown legacy type (offer both unlock kinds). */
   credentialType: SafeCredentialType | null;
+  hasMasterWrapper: boolean;
+  hasPinWrapper: boolean;
+  /** Initialized but no master wrapper: prompt migration after PIN unlock. */
+  needsMasterMigration: boolean;
 }
 
 export interface DecryptedSafeItem {

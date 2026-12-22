@@ -35,14 +35,16 @@ describe("vault+ settings page", () => {
     expect(panel).not.toContain("data-vp-switch");
   });
 
-  it("change PIN and recovery regeneration require current PIN plus master password", () => {
+  it("PIN management, master migration and recovery regeneration are real flows", () => {
     expect(panel).toContain("showChangePinModal");
     expect(panel).toContain("handleRegenerateRecoveryKey");
-    expect(panel).toContain("rotateRecoveryKey: true");
+    expect(panel).toContain("SAFE_REGENERATE_RECOVERY_KEY");
+    expect(panel).toContain("SAFE_ADD_MASTER_WRAPPER");
+    expect(panel).toContain("SAFE_REMOVE_PIN");
+    expect(panel).toContain("needsMasterMigration");
     expect(panel).toContain("Khóa hiện tại không xem lại được");
-    expect(handler).toContain("request.rotateRecoveryKey");
+    expect(handler).toContain("apiUpdateSafeRecoveryKey");
     expect(handler).toContain("protectSafeKeyWithRecoveryKey(activeSafeKey");
-    expect(handler).toContain("recoveryKey: rotatedRecovery?.formatted ?? null");
   });
 
   it("wipe requires master password and typed confirmation", () => {
