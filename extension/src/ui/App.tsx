@@ -15,7 +15,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   CreditCard,
-  Dices,
+  Check,
   FileText,
   Fingerprint,
   Folder,
@@ -30,6 +30,7 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -143,6 +144,8 @@ export function App() {
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
   const [favoritesOpen, setFavoritesOpen] = useState(true);
   const [generatorDrawerOpen, setGeneratorDrawerOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<"idle" | "syncing" | "done" | "error">("idle");
 
   const [selectedCipherId, setSelectedCipherId] = useState<string | null>(null);
   const [rightMode, setRightMode] = useState<RightPanelMode>("detail");
@@ -165,10 +168,9 @@ export function App() {
   const toastTimerRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const accountPopoverId = useId();
   const filterPopoverId = useId();
-  const accountPopoverRef = useRef<HTMLDivElement>(null);
   const filterPopoverRef = useRef<HTMLDivElement>(null);
+  const syncFeedbackTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const onResize = () => setNarrowWidth(window.innerWidth < 540);
@@ -183,11 +185,13 @@ export function App() {
         searchRef.current?.focus();
       } else if (e.key === "Escape" && generatorDrawerOpen) {
         setGeneratorDrawerOpen(false);
+      } else if (e.key === "Escape" && accountMenuOpen) {
+        setAccountMenuOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [generatorDrawerOpen]);
+  }, [generatorDrawerOpen, accountMenuOpen]);
 
   const showToast = useCallback((text: string, tone: "info" | "success" | "error" = "info") => {
     setToast({ id: Date.now(), text, tone });
@@ -218,10 +222,12 @@ export function App() {
         setCiphers(vault.ciphers);
         setFolders(vault.folders);
         setStatus((prev) => ({ ...prev, lastSyncAt: vault.lastSyncAt }));
+        return true;
       } catch (err) {
         if (!silent) {
           showToast(err instanceof Error ? err.message : "Could not sync vault", "error");
         }
+        return false;
       } finally {
         if (!silent) setSyncing(false);
       }
@@ -701,8 +707,34 @@ export function App() {
   const showLeftPane =
     !fullWidthPanel && (!narrowWidth || (!mobileShowDetail && !isOverlayPanel));
   const showRightPane = !narrowWidth || mobileShowDetail || isOverlayPanel;
-  const accountLabel = status.email?.split("@")[0] || "Account";
+  const accountLabel = status.accountName?.trim() || status.email?.split("@")[0] || "Account";
+  const accountInitials =
+    accountLabel
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]!.toUpperCase())
+      .join("") || "OV";
   const accountAvatarUrl = normalizeAvatarDataUrl(status.settings.accountAvatarBase64);
+  const syncStatusLabel =
+    syncFeedback === "syncing" || syncing
+      ? s.isVi ? "Đang đồng bộ..." : "Syncing..."
+      : syncFeedback === "done"
+        ? s.isVi ? "Đã đồng bộ" : "Synced"
+        : syncFeedback === "error"
+          ? s.isVi ? "Đồng bộ chưa thành công" : "Sync failed"
+          : s.autoSyncActive;
+  const handleSyncNow = async () => {
+    if (syncFeedback === "syncing") return;
+    if (syncFeedbackTimerRef.current !== null) window.clearTimeout(syncFeedbackTimerRef.current);
+    setSyncFeedback("syncing");
+    const ok = await loadVault(true);
+    setSyncFeedback(ok ? "done" : "error");
+    syncFeedbackTimerRef.current = window.setTimeout(() => {
+      setSyncFeedback("idle");
+      if (ok) setAccountMenuOpen(false);
+    }, 1400);
+  };
   const activeCiphers = ciphers.filter((c) => !c.deletedDate);
   const categoryCount = (id: FilterKind): number => {
     switch (id) {
@@ -728,202 +760,151 @@ export function App() {
   ];
 
   return (
-    <div className="ov-vault-shell flex-1 flex flex-col min-h-0 relative">
-      {/* Clean Top Bar */}
-      <header className="ov-vault-topbar shrink-0 flex items-center">
-        <div
-className="ov-vault-toolbar h-full flex items-center"
-        >
+    <div className="ov-vault-shell flex-1 flex min-h-0 relative">
+      {accountMenuOpen ? (
+        <button
+          type="button"
+          className="ov-account-scrim"
+          aria-label={s.isVi ? "Đóng menu tài khoản" : "Close account menu"}
+          onClick={() => setAccountMenuOpen(false)}
+        />
+      ) : null}
+
+      <div className="ov-vault-leftcol">
+        <aside className="ov-vault-toolbar" aria-label={s.isVi ? "Thanh công cụ chính" : "Main toolbar"}>
           <button
             type="button"
-            popoverTarget={accountPopoverId}
             className="ov-account-btn"
-            title={s.settingsAndImport}
+            data-open={accountMenuOpen}
+            aria-haspopup="menu"
+            aria-expanded={accountMenuOpen}
+            title={accountMenuOpen ? (s.isVi ? "Đóng menu tài khoản" : "Close account menu") : (s.isVi ? "Menu tài khoản" : "Account menu")}
+            onClick={() => setAccountMenuOpen((open) => !open)}
           >
             {accountAvatarUrl ? (
-              <img
-                src={accountAvatarUrl}
-                alt="Account"
-                className="ov-account-avatar"
-              />
+              <img src={accountAvatarUrl} alt="" className="ov-account-avatar" />
             ) : (
-              <OpenVaultLogo variant="crest" size={30} className="shrink-0" />
+              <span className="ov-account-initials" aria-hidden="true">{accountInitials}</span>
             )}
             <span className="sr-only">{accountLabel}</span>
           </button>
+          <span className="ov-toolbar-divider" aria-hidden="true" />
+          <nav className="ov-toolbar-nav" aria-label="OpenVault">
+            <button type="button" data-active={rightMode === "detail" || rightMode === "editor"} onClick={() => { setAccountMenuOpen(false); setRightMode("detail"); setMobileShowDetail(false); }} title={s.isVi ? "Kho mật khẩu" : "Vault"} aria-label={s.isVi ? "Kho mật khẩu" : "Vault"}>
+              <Folder size={19} />
+              {rightMode === "detail" || rightMode === "editor" ? <span className="ov-nav-underline" /> : null}
+            </button>
+            <button type="button" data-active={rightMode === "watchtower"} onClick={() => { setAccountMenuOpen(false); setRightMode("watchtower"); }} title={s.watchtowerTitle} aria-label={s.watchtowerTitle}>
+              <ShieldAlert size={19} />
+              {weakOrReusedIds.size > 0 ? <span className="ov-nav-dot" /> : null}
+              {rightMode === "watchtower" ? <span className="ov-nav-underline" /> : null}
+            </button>
+            <button type="button" data-active={rightMode === "vault-plus"} onClick={() => { setAccountMenuOpen(false); setRightMode("vault-plus"); }} title={s.vaultPlus} aria-label={s.vaultPlus}>
+              <VaultPlusLogo size={20} />
+              {rightMode === "vault-plus" ? <span className="ov-nav-underline" /> : null}
+            </button>
+            <button type="button" data-active={generatorDrawerOpen} onClick={() => { setAccountMenuOpen(false); setGeneratorDrawerOpen(true); }} title={s.passwordGenerator} aria-label={s.passwordGenerator}>
+              <KeyRound size={19} />
+              {generatorDrawerOpen ? <span className="ov-nav-underline" /> : null}
+            </button>
+            <button type="button" data-active={rightMode === "settings"} onClick={() => { setAccountMenuOpen(false); setRightMode("settings"); }} title={s.settingsTitle} aria-label={s.settingsTitle}>
+              <Settings size={19} />
+              {rightMode === "settings" ? <span className="ov-nav-underline" /> : null}
+            </button>
+          </nav>
+        </aside>
 
-          <div
-            id={accountPopoverId}
-            ref={accountPopoverRef}
-            popover="auto"
-            className="ov-popover ov-account-menu"
-          >
+        {accountMenuOpen ? (
+          <div className="ov-account-menu" role="menu" aria-label={s.isVi ? "Menu tài khoản" : "Account menu"}>
             <div className="ov-account-menu-head">
-              <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
-                {status.email}
-              </div>
-              <div className="text-[11.5px] text-[var(--text-muted)] truncate">
-                {s.autoSyncActive}
-              </div>
+              {accountAvatarUrl ? (
+                <img src={accountAvatarUrl} alt="" className="ov-account-menu-avatar" />
+              ) : (
+                <span className="ov-account-menu-initials" aria-hidden="true">{accountInitials}</span>
+              )}
+              <span className="ov-account-menu-copy">
+                <strong title={status.email ?? accountLabel}>{status.email ?? accountLabel}</strong>
+                <span data-state={syncFeedback}>
+                  <i aria-hidden="true" />
+                  {syncStatusLabel}
+                </span>
+              </span>
             </div>
 
-            <button
-              type="button"
-              className="ov-popover-item"
-              onClick={() => {
-                accountPopoverRef.current?.hidePopover?.();
-                void loadVault(true);
-              }}
-            >
-              <span className="ov-menu-icon"><RefreshCw size={15} className={syncing ? "animate-spin text-[var(--accent)]" : ""} /></span>
-              <span>{s.syncNow}</span>
+            <button type="button" role="menuitem" className="ov-account-menu-item" disabled={syncFeedback === "syncing"} onClick={() => void handleSyncNow()}>
+              <span className="ov-menu-icon">
+                {syncFeedback === "done" ? <Check size={15} /> : <RefreshCw size={15} className={syncFeedback === "syncing" || syncing ? "animate-spin" : ""} />}
+              </span>
+              <span>{syncFeedback === "done" ? (s.isVi ? "Đã đồng bộ" : "Synced") : syncFeedback === "syncing" ? (s.isVi ? "Đang đồng bộ..." : "Syncing...") : s.syncNow}</span>
             </button>
-            <button
-              type="button"
-              className="ov-popover-item"
-              onClick={() => {
-                accountPopoverRef.current?.hidePopover?.();
-                setGeneratorDrawerOpen(true);
-              }}
-            >
-              <span className="ov-menu-icon"><Dices size={15} /></span>
+            <button type="button" role="menuitem" className="ov-account-menu-item" onClick={() => { setAccountMenuOpen(false); setGeneratorDrawerOpen(true); }}>
+              <span className="ov-menu-icon"><KeyRound size={15} /></span>
               <span>{s.passwordGenerator}</span>
             </button>
-            <button
-              type="button"
-              className="ov-popover-item"
-              onClick={() => {
-                accountPopoverRef.current?.hidePopover?.();
-                setRightMode("watchtower");
-              }}
-            >
-              <span className="ov-menu-icon"><ShieldCheck size={15} /></span>
-              <span className="flex-1">{s.watchtower}</span>{weakOrReusedIds.size > 0 ? <span className="ov-menu-badge">{s.isVi ? `${weakOrReusedIds.size} cảnh báo` : `${weakOrReusedIds.size} alerts`}</span> : null}
+            <button type="button" role="menuitem" className="ov-account-menu-item" onClick={() => { setAccountMenuOpen(false); setRightMode("watchtower"); }}>
+              <span className="ov-menu-icon"><ShieldAlert size={15} /></span>
+              <span className="flex-1">{s.watchtower}</span>
+              {weakOrReusedIds.size > 0 ? <span className="ov-menu-badge">{s.isVi ? `${weakOrReusedIds.size} cảnh báo` : `${weakOrReusedIds.size} alerts`}</span> : null}
             </button>
-            <button
-              type="button"
-              className="ov-popover-item"
-              onClick={() => {
-                accountPopoverRef.current?.hidePopover?.();
-                setRightMode("vault-plus");
-              }}
-            >
+            <button type="button" role="menuitem" className="ov-account-menu-item" onClick={() => { setAccountMenuOpen(false); setRightMode("vault-plus"); }}>
               <span className="ov-menu-icon"><VaultPlusLogo size={15} /></span>
               <span>{s.vaultPlus}</span>
             </button>
-            <button
-              type="button"
-              className="ov-popover-item"
-              onClick={() => {
-                accountPopoverRef.current?.hidePopover?.();
-                setRightMode("settings");
-              }}
-            >
+            <button type="button" role="menuitem" className="ov-account-menu-item" onClick={() => { setAccountMenuOpen(false); setRightMode("settings"); }}>
               <span className="ov-menu-icon"><Settings size={15} /></span>
               <span>{s.settingsAndImport}</span>
             </button>
-
-            <hr className="my-1 border-0 border-t border-[var(--border)]" />
-            <button
-              type="button"
-              className="ov-popover-item" data-danger="true"
-              onClick={() => {
-                accountPopoverRef.current?.hidePopover?.();
-                void handleLock();
-              }}
-            >
-              <span className="ov-menu-icon"><Lock size={15} /></span>
-              <span>{s.lockVault}</span>
-            </button>
+            <div className="ov-account-menu-lock">
+              <button type="button" role="menuitem" className="ov-account-menu-item" data-danger="true" onClick={() => { setAccountMenuOpen(false); void handleLock(); }}>
+                <span className="ov-menu-icon"><Lock size={15} /></span>
+                <span>{s.lockVault}</span>
+              </button>
+            </div>
           </div>
-          <span className="ov-toolbar-divider" aria-hidden="true" />
-          <nav className="ov-toolbar-nav" aria-label="OpenVault">
-            <button type="button" data-active={rightMode === "detail" || rightMode === "editor"} onClick={() => { setRightMode("detail"); setMobileShowDetail(false); }} title={s.allItems} aria-label={s.allItems}><Folder size={19} /></button>
-            <button type="button" data-active={rightMode === "watchtower"} onClick={() => setRightMode("watchtower")} title={s.watchtowerTitle} aria-label={s.watchtowerTitle}><ShieldCheck size={19} />{weakOrReusedIds.size > 0 ? <span className="ov-nav-dot" /> : null}</button>
-            <button type="button" data-active={rightMode === "vault-plus"} onClick={() => setRightMode("vault-plus")} title={s.vaultPlus} aria-label={s.vaultPlus}><VaultPlusLogo size={20} /></button>
-            <button type="button" data-active={generatorDrawerOpen} onClick={() => setGeneratorDrawerOpen(true)} title={s.passwordGenerator} aria-label={s.passwordGenerator}><KeyRound size={19} /></button>
-            <button type="button" data-active={rightMode === "settings"} onClick={() => setRightMode("settings")} title={s.settingsTitle} aria-label={s.settingsTitle}><Settings size={19} /></button>
-          </nav>
-        </div>
+        ) : null}
 
-        {/* Right Top Bar */}
-        <div className="ov-vault-searchbar flex-1 min-w-0 flex items-center gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none"
-            />
-            <input
-              ref={searchRef}
-              type="search"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                if (rightMode !== "detail") setRightMode("detail");
-              }}
-              placeholder={s.searchPlaceholder}
-              className="ov-search-input"
-              aria-label={s.searchPlaceholder}
-            />
-            {query ? (
+        {showLeftPane ? (
+          <section className="ov-vault-listpane flex flex-col min-h-0" aria-label={s.isVi ? "Danh sách tài khoản" : "Account list"}>
+            <div className="ov-list-search-row">
+              <label className="ov-list-search">
+                <Search size={15} />
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    if (rightMode !== "detail") setRightMode("detail");
+                  }}
+                  placeholder={s.searchPlaceholder}
+                  aria-label={s.searchPlaceholder}
+                />
+                {query ? (
+                  <button type="button" onClick={() => setQuery("")} aria-label={s.clearSearch}><X size={13} /></button>
+                ) : null}
+              </label>
               <button
                 type="button"
-                onClick={() => setQuery("")}
-                className="ov-icon-btn w-6 h-6 absolute right-1.5 top-1/2 -translate-y-1/2"
-                aria-label={s.clearSearch}
+                className="ov-list-add"
+                title={s.newItem}
+                aria-label={s.newItem}
+                onClick={() => { setEditingCipher(null); setRightMode("editor"); }}
               >
-                <X size={14} />
+                <Plus size={17} strokeWidth={2.4} />
               </button>
-            ) : null}
-          </div>
-
-
-
-          <button
-            type="button"
-            onClick={() => {
-              const sidePanel = (chrome as unknown as {
-                sidePanel?: { open?: (opts: { tabId?: number }) => Promise<void> };
-              }).sidePanel;
-              if (sidePanel?.open && currentTabId != null) {
-                void sidePanel.open({ tabId: currentTabId }).catch(() => undefined);
-              }
-            }}
-            className="ov-icon-btn w-8 h-8 shrink-0"
-            title={s.openSidePanel}
-            aria-label={s.openSidePanel}
-          >
-            <PanelRight size={17} />
-          </button>
-
-
-          <button
-            type="button"
-            onClick={() => {
-              setEditingCipher(null);
-              setRightMode("editor");
-            }}
-            className="ov-btn-primary ov-add-btn h-[36px] px-3.5 inline-flex items-center gap-1.5 shrink-0"
-          >
-            <Plus size={16} strokeWidth={2.4} />
-            <span>{s.newItem}</span>
-          </button>
-        </div>
-      </header>
-
-      {/* Main Split Workspace */}
-      {phishingMatch ? (
-        <div className="ov-phishing-banner" role="alert">
-          <AlertTriangle size={16} className="shrink-0" />
-          <span className="truncate">{s.antiPhishingAlert(phishingMatch.savedDomain)}</span>
-        </div>
-      ) : null}
-
-      <div className="ov-vault-workspace flex-1 flex min-h-0 relative overflow-hidden">
-        {showLeftPane ? (
-          <div
-className="ov-vault-listpane flex flex-col min-h-0"
-          >
+              <button
+                type="button"
+                className="ov-list-sidepanel"
+                title={s.openSidePanel}
+                aria-label={s.openSidePanel}
+                onClick={() => {
+                  const sidePanel = (chrome as unknown as { sidePanel?: { open?: (opts: { tabId?: number }) => Promise<void> } }).sidePanel;
+                  if (sidePanel?.open && currentTabId != null) void sidePanel.open({ tabId: currentTabId }).catch(() => undefined);
+                }}
+              >
+                <PanelRight size={16} />
+              </button>
+            </div>
             <div className="ov-filter-row shrink-0 flex items-center gap-1.5">
               {quickChips.map((chip) => (
                 <button
@@ -1128,6 +1109,15 @@ className="ov-vault-listpane flex flex-col min-h-0"
               ) : null}
               </div>
             </div>
+          </section>
+        ) : null}
+      </div>
+
+      <div className="ov-vault-rightcol">
+        {phishingMatch ? (
+          <div className="ov-phishing-banner" role="alert">
+            <AlertTriangle size={16} className="shrink-0" />
+            <span className="truncate">{s.antiPhishingAlert(phishingMatch.savedDomain)}</span>
           </div>
         ) : null}
 
@@ -1268,7 +1258,9 @@ className="ov-vault-listpane flex flex-col min-h-0"
           </main>
         ) : null}
 
-        {/* Right Slide-Over Password Generator Drawer */}
+      </div>
+
+      {/* Right Slide-Over Password Generator Drawer */}
         {generatorDrawerOpen ? (
           <div
             className="ov-gen-backdrop"
@@ -1276,7 +1268,7 @@ className="ov-vault-listpane flex flex-col min-h-0"
               if (e.target === e.currentTarget) setGeneratorDrawerOpen(false);
             }}
           >
-            <div className="ov-gen-drawer" role="dialog" aria-label={s.passwordGenerator}>
+            <div className="ov-gen-drawer" role="dialog" aria-modal="true" aria-label={s.passwordGenerator}>
               <GeneratorScreen
                 language={lang}
                 autoCopyOnGenerate={status.settings.autoCopyGeneratedPassword}
@@ -1286,7 +1278,6 @@ className="ov-vault-listpane flex flex-col min-h-0"
             </div>
           </div>
         ) : null}
-      </div>
 
       {tourOpen ? (
         <ExtensionTourOverlay language={lang} onFinish={() => setTourOpen(false)} />

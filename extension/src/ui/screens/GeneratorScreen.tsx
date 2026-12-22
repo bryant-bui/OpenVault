@@ -1,10 +1,6 @@
-import {
-  estimatePasswordStrength,
-  generatePassphrase,
-  generatePassword,
-} from "@openvault/crypto-core";
-import { ChevronRight, Copy, History, RotateCw, X } from "../components/twotone.js";
-import { useCallback, useEffect, useState } from "react";
+import { generatePassphraseWithEntropy } from "@openvault/crypto-core";
+import { Check, Copy, KeyRound, Plus, RefreshCw, X } from "../components/twotone.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getBrowserLanguage, getStrings, type AppLanguage } from "../../shared/i18n.js";
 import { ColorPassword } from "../components/ColorPassword.js";
 
@@ -14,273 +10,247 @@ interface GeneratorScreenProps {
   onCopyText: (text: string, label: string) => Promise<void>;
   onClose?: () => void;
 }
+type GenMode = "random" | "passphrase" | "pronounceable" | "pin";
+type SymbolSet = "all" | "url" | "basic";
+const SYMBOL_SETS: Record<SymbolSet, string> = { all: "!@#$%&*?", url: "-_!@", basic: "!@#" };
+const SYLLABLES = ["va","lo","ri","ka","zen","tu","mi","so","no","pa","xe","qu","ra","fi","do","sen"];
 
-type GenType = "random" | "passphrase";
+/** Unbiased CSPRNG integer in [0, max) via rejection sampling. Never Math.random. */
+function secureInt(max: number): number {
+  const limit = 0x100000000 - (0x100000000 % max);
+  const buf = new Uint32Array(1);
+  for (;;) {
+    crypto.getRandomValues(buf);
+    if (buf[0]! < limit) return buf[0]! % max;
+  }
+}
+const pick = (pool: string) => pool[secureInt(pool.length)]!;
+function secureShuffle<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = secureInt(i + 1);
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
+}
 
-export function GeneratorScreen({
-  language = getBrowserLanguage(),
-  autoCopyOnGenerate = false,
-  onCopyText,
-  onClose,
-}: GeneratorScreenProps) {
+export function GeneratorScreen({ language = getBrowserLanguage(), autoCopyOnGenerate = false, onCopyText, onClose }: GeneratorScreenProps) {
   const s = getStrings(language);
-  const [genType, setGenType] = useState<GenType>("random");
+  const vi = s.isVi;
+  const [mode, setMode] = useState<GenMode>("random");
   const [length, setLength] = useState(20);
-  const [wordCount, setWordCount] = useState(4);
+  const [wordCount, setWordCount] = useState(5);
+  const [upper, setUpper] = useState(true);
+  const [lower, setLower] = useState(true);
   const [digits, setDigits] = useState(true);
   const [symbols, setSymbols] = useState(true);
+  const [symbolSet, setSymbolSet] = useState<SymbolSet>("all");
   const [avoidAmbiguous, setAvoidAmbiguous] = useState(false);
+  const [startLetter, setStartLetter] = useState(false);
+  const [noRepeat, setNoRepeat] = useState(true);
   const [password, setPassword] = useState("");
-  const [history, setHistory] = useState<string[]>([]);
-  const [showHistory, setShowHistory] = useState(false);
+  const [entropyBits, setEntropyBits] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [spin, setSpin] = useState(0);
+  const copyTimer = useRef<number | null>(null);
 
-  const regenerate = useCallback(
-    (userTriggered = false) => {
-      const next =
-        genType === "random"
-          ? generatePassword({
-              length,
-              lowercase: true,
-              uppercase: true,
-              digits,
-              symbols,
-              avoidAmbiguous,
-            })
-          : generatePassphrase({
-              wordCount,
-              capitalize: true,
-              includeNumber: digits,
-              separator: symbols ? "-" : ".",
-            });
+  const pools = useMemo(() => {
+    const out: { id: string; chars: string }[] = [];
+    if (upper) out.push({ id: "upper", chars: avoidAmbiguous ? "ABCDEFGHJKLMNPQRSTUVWXYZ" : "ABCDEFGHIJKLMNOPQRSTUVWXYZ" });
+    if (lower) out.push({ id: "lower", chars: avoidAmbiguous ? "abcdefghijkmnopqrstuvwxyz" : "abcdefghijklmnopqrstuvwxyz" });
+    if (digits) out.push({ id: "digits", chars: avoidAmbiguous ? "23456789" : "0123456789" });
+    if (symbols) out.push({ id: "symbols", chars: SYMBOL_SETS[symbolSet] });
+    return out;
+  }, [upper, lower, digits, symbols, avoidAmbiguous, symbolSet]);
 
-      setPassword(next);
-      setHistory((prev) => [next, ...prev.filter((p) => p !== next)].slice(0, 10));
-      if (userTriggered && autoCopyOnGenerate) {
-        void onCopyText(next, "Đã tạo & sao chép mật khẩu mới");
+  const generate = useCallback((): { value: string; bits: number } => {
+    if (mode === "passphrase") {
+      const generated = generatePassphraseWithEntropy({ wordCount, separator: "-", capitalize: true, includeNumber: digits });
+      return { value: generated.passphrase, bits: Math.round(generated.entropyBits) };
+    }
+    if (mode === "pin") {
+      const pinLength = Math.min(12, Math.max(4, length > 12 ? 6 : length));
+      let value = "";
+      for (let i = 0; i < pinLength; i++) {
+        let digit = String(secureInt(10));
+        while (noRepeat && digit === value[value.length - 1]) digit = String(secureInt(10));
+        value += digit;
       }
-    },
-    [genType, length, wordCount, digits, symbols, avoidAmbiguous, autoCopyOnGenerate, onCopyText],
+      return { value, bits: Math.round(pinLength * Math.log2(10)) };
+    }
+    if (mode === "pronounceable") {
+      let body = "";
+      let syllableCount = 0;
+      while (body.length < Math.max(6, length - 2)) {
+        body += SYLLABLES[secureInt(SYLLABLES.length)]!;
+        syllableCount++;
+      }
+      body = body.slice(0, Math.max(6, length - 2));
+      return { value: body + String(secureInt(90) + 10), bits: Math.round(syllableCount * Math.log2(SYLLABLES.length) + Math.log2(90)) };
+    }
+    const combined = pools.map((pool) => pool.chars).join("");
+    const letterPools = pools.filter((pool) => pool.id === "upper" || pool.id === "lower");
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const chars = pools.map((pool) => pick(pool.chars));
+      while (chars.length < length) chars.push(pick(combined));
+      const shuffled = secureShuffle(chars);
+      if (startLetter && letterPools.length > 0 && !/[A-Za-z]/.test(shuffled[0]!)) {
+        const letterIndex = shuffled.findIndex((char) => /[A-Za-z]/.test(char));
+        if (letterIndex > 0) [shuffled[0], shuffled[letterIndex]] = [shuffled[letterIndex]!, shuffled[0]!];
+      }
+      if (noRepeat && shuffled.some((char, index) => index > 0 && char === shuffled[index - 1])) continue;
+      return { value: shuffled.join(""), bits: Math.round(length * Math.log2(combined.length)) };
+    }
+    return { value: Array.from({ length }, () => pick(combined)).join(""), bits: Math.round(length * Math.log2(combined.length)) };
+  }, [mode, wordCount, digits, length, noRepeat, pools, startLetter]);
+
+  const regenerate = useCallback((userTriggered = false) => {
+    const next = generate();
+    setPassword(next.value);
+    setEntropyBits(next.bits);
+    setCopied(false);
+    if (userTriggered && autoCopyOnGenerate) void onCopyText(next.value, vi ? "Đã tạo và sao chép mật khẩu mới" : "Generated and copied a new password");
+  }, [generate, autoCopyOnGenerate, onCopyText, vi]);
+
+  useEffect(() => { regenerate(false); }, [regenerate]);
+  useEffect(() => () => { if (copyTimer.current !== null) window.clearTimeout(copyTimer.current); }, []);
+
+  const strengthLevel = entropyBits >= 90 ? 4 : entropyBits >= 64 ? 3 : entropyBits >= 40 ? 2 : 1;
+  const strengthLabel = mode === "pin"
+    ? vi ? `PIN ${password.length} số` : `${password.length}-digit PIN`
+    : `${strengthLevel >= 4 ? (vi ? "Tuyệt vời" : "Excellent") : strengthLevel === 3 ? (vi ? "Mạnh" : "Strong") : strengthLevel === 2 ? (vi ? "Tốt" : "Good") : vi ? "Cơ bản" : "Basic"} · ${entropyBits} bits`;
+  const lengthLabel = mode === "passphrase"
+    ? vi ? `${wordCount} từ` : `${wordCount} words`
+    : mode === "pin" ? vi ? `${password.length} số` : `${password.length} digits`
+    : vi ? `${length} ký tự` : `${length} characters`;
+
+  const copyPassword = async (closeAfter = false) => {
+    await onCopyText(password, vi ? "Đã sao chép mật khẩu" : "Copied password");
+    setCopied(true);
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => { setCopied(false); if (closeAfter) onClose?.(); }, 700);
+  };
+  const toggleChar = (value: boolean, setter: (next: boolean) => void) => {
+    if (value && [upper, lower, digits, symbols].filter(Boolean).length <= 1) return;
+    setter(!value);
+  };
+  const modes: { id: GenMode; label: string }[] = [
+    { id: "random", label: vi ? "Ngẫu nhiên" : "Random" },
+    { id: "passphrase", label: vi ? "Cụm từ" : "Passphrase" },
+    { id: "pronounceable", label: vi ? "Dễ đọc" : "Pronounceable" },
+    { id: "pin", label: vi ? "Mã PIN" : "PIN" },
+  ];
+  const charOptions = [
+    { badge: "AB", label: vi ? "Chữ hoa" : "Uppercase", sub: "A–Z", value: upper, setter: setUpper },
+    { badge: "ab", label: vi ? "Chữ thường" : "Lowercase", sub: "a–z", value: lower, setter: setLower },
+    { badge: "09", label: vi ? "Chữ số" : "Digits", sub: "0–9", value: digits, setter: setDigits },
+    { badge: "#@", label: vi ? "Ký tự" : "Symbols", sub: "!@#$", value: symbols, setter: setSymbols },
+  ];
+  const rules = [
+    { label: vi ? "Tránh ký tự dễ nhầm" : "Avoid ambiguous characters", sub: vi ? "Loại bỏ 0, O, 1, l, I" : "Remove 0, O, 1, l, I", value: avoidAmbiguous, setter: setAvoidAmbiguous },
+    { label: vi ? "Bắt đầu bằng chữ cái" : "Start with a letter", sub: vi ? "Tương thích hệ thống cũ" : "For older systems", value: startLetter, setter: setStartLetter },
+    { label: vi ? "Không lặp ký tự liền kề" : "No adjacent repeats", sub: vi ? "Tránh aa, 11, ## liên tiếp" : "Avoid aa, 11, ##", value: noRepeat, setter: setNoRepeat },
+  ];
+  const switchButton = (value: boolean, onClick: () => void, label: string) => (
+    <button type="button" role="switch" aria-checked={value} aria-label={label} data-on={value} className="ov-gen-switch" onClick={onClick}><span /></button>
   );
 
-  useEffect(() => {
-    regenerate(false);
-  }, [regenerate]);
-
-  const strength = estimatePasswordStrength(password);
-
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[var(--surface)]">
-      <div className="px-4 py-3 flex items-center justify-between">
-        <h2 className="text-[15.5px] font-bold m-0 tracking-tight text-[var(--text-primary)]">
-          {s.passwordGenerator}
-        </h2>
-        {onClose ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className="ov-icon-btn w-7 h-7"
-            aria-label={s.close}
-          >
-            <X size={16} />
-          </button>
-        ) : null}
-      </div>
-
-      <div className="flex-1 overflow-y-auto ov-scroll px-4 pb-4">
-        <div className="flex flex-col gap-3 pb-4">
-        {/* Image 2 3-action top row: Copy | Refresh | Use */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void onCopyText(password, s.isVi ? "Đã sao chép mật khẩu" : "Copied password");
-            }}
-            className="ov-btn-ghost px-3.5 py-1.5 text-[12.5px]"
-          >
-            {s.copy}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => regenerate(true)}
-            className="ov-icon-btn w-8 h-8"
-            title={s.isVi ? "Tạo mật khẩu khác" : "Regenerate"}
-            aria-label={s.isVi ? "Tạo lại mật khẩu" : "Regenerate"}
-          >
-            <RotateCw size={16} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              void onCopyText(password, s.isVi ? "Đã sao chép mật khẩu mới" : "Copied new password");
-              onClose?.();
-            }}
-            className="ov-btn-primary px-3.5 py-1.5 text-[12.5px]"
-          >
-            {s.isVi ? "Dùng mật khẩu" : "Use password"}
-          </button>
+    <div className="ov-generator">
+      <header className="ov-gen-head">
+        <span className="ov-gen-head-icon"><KeyRound size={18} /></span>
+        <div className="ov-gen-head-copy">
+          <h2>{vi ? "Tạo mật khẩu" : "Password generator"}</h2>
+          <p>{vi ? "Bảng điều khiển nhanh · Trượt bên phải" : "Quick panel · Right drawer"}</p>
         </div>
+        <button type="button" className="ov-gen-round-btn" aria-label={vi ? "Tạo lại mật khẩu" : "Regenerate password"} onClick={() => { setSpin((v) => v + 360); regenerate(true); }}>
+          <RefreshCw size={16} style={{ transform: `rotate(${spin}deg)` }} />
+        </button>
+        {onClose ? <button type="button" className="ov-gen-round-btn" aria-label={s.close} onClick={onClose}><X size={16} /></button> : null}
+      </header>
 
-        {/* Crisp Bordered Password Box + Clean Strength Underline (exact Image 2!) */}
-        <div>
-          <div className="ov-gen-strip px-3.5 py-2.5 text-left">
-            <ColorPassword value={password} revealed />
+      <main className="ov-gen-body ov-scroll">
+        <section className="ov-gen-card">
+          <div className="ov-gen-output-meta">
+            <span className="ov-gen-entropy" data-level={strengthLevel}><span />{strengthLabel}</span>
+            <strong>{lengthLabel}</strong>
           </div>
-          <div className="mt-2 h-[2.5px] rounded-full bg-[var(--surface-subtle)] overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-200"
-              style={{
-                width: `${Math.min(100, (strength.score + 1) * 20)}%`,
-                background:
-                  strength.score <= 1
-                    ? "var(--danger)"
-                    : strength.score === 2
-                      ? "var(--warning)"
-                      : "var(--success)",
-              }}
-            />
-          </div>
-        </div>
-
-        {/* Hairline-divided Controls */}
-        <div className="flex flex-col divide-y divide-[var(--border)]">
-          <div className="py-2.5 flex items-center justify-between gap-3">
-            <label htmlFor="gen-type" className="text-[13px] font-medium text-[var(--text-secondary)]">
-              {s.isVi ? "Loại" : "Type"}
-            </label>
-            <select
-              id="gen-type"
-              value={genType}
-              onChange={(e) => setGenType(e.target.value as GenType)}
-              className="ov-input w-auto py-1 text-[12.5px] font-medium"
-            >
-              <option value="random">{s.isVi ? "Mật khẩu ngẫu nhiên" : "Random Password"}</option>
-              <option value="passphrase">{s.isVi ? "Cụm từ dễ nhớ" : "Memorable Passphrase"}</option>
-            </select>
-          </div>
-
-          <div className="py-2.5 flex items-center justify-between gap-3">
-            <label htmlFor="gen-len" className="text-[13px] font-medium text-[var(--text-secondary)] shrink-0">
-              {genType === "random"
-                ? s.isVi
-                  ? "Số ký tự"
-                  : "Characters"
-                : s.isVi
-                  ? "Số từ"
-                  : "Words"}
-            </label>
-            <div className="flex items-center gap-2.5 flex-1 max-w-[195px]">
-              <input
-                id="gen-len"
-                type="range"
-                min={genType === "random" ? 8 : 3}
-                max={genType === "random" ? 64 : 8}
-                value={genType === "random" ? length : wordCount}
-                onChange={(e) =>
-                  genType === "random"
-                    ? setLength(Number(e.target.value))
-                    : setWordCount(Number(e.target.value))
-                }
-                className="flex-1 cursor-pointer"
-              />
-              <span className="w-10 text-center py-0.5 rounded-[7px] border-0 bg-[var(--surface)] font-mono-code text-[12.5px] font-semibold tabular-nums">
-                {genType === "random" ? length : wordCount}
-              </span>
-            </div>
-          </div>
-
-          <div className="py-2.5 flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[var(--text-secondary)]">
-              {s.isVi ? "Chữ số" : "Numbers"}
-            </span>
-            <label className="ov-switch">
-              <input
-                type="checkbox"
-                checked={digits}
-                onChange={(e) => setDigits(e.target.checked)}
-              />
-              <span className="ov-switch-track" />
-            </label>
-          </div>
-
-          <div className="py-2.5 flex items-center justify-between">
-            <span className="text-[13px] font-medium text-[var(--text-secondary)]">
-              {genType === "random"
-                ? s.isVi
-                  ? "Ký tự đặc biệt"
-                  : "Symbols"
-                : s.isVi
-                  ? "Dấu gạch ngang (-)"
-                  : "Hyphen separator (-)"}
-            </span>
-            <label className="ov-switch">
-              <input
-                type="checkbox"
-                checked={symbols}
-                onChange={(e) => setSymbols(e.target.checked)}
-              />
-              <span className="ov-switch-track" />
-            </label>
-          </div>
-
-          {genType === "random" ? (
-            <div className="py-2.5 flex items-center justify-between">
-              <span className="text-[13px] font-medium text-[var(--text-secondary)]">
-                {s.isVi ? "Tránh ký tự dễ nhầm" : "Avoid ambiguous characters"}
-              </span>
-              <label className="ov-switch">
-                <input
-                  type="checkbox"
-                  checked={avoidAmbiguous}
-                  onChange={(e) => setAvoidAmbiguous(e.target.checked)}
-                />
-                <span className="ov-switch-track" />
-              </label>
-            </div>
-          ) : null}
-
-          <div className="pt-2.5">
-            <button
-              type="button"
-              onClick={() => setShowHistory((v) => !v)}
-              className="w-full flex items-center justify-between text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-transparent border-0 p-0 cursor-pointer"
-            >
-              <span className="inline-flex items-center gap-2">
-                <History size={14} />
-                <span>
-                  {s.isVi ? "Lịch sử tạo mật khẩu" : "Generator history"} ({history.length})
-                </span>
-              </span>
-              <ChevronRight
-                size={14}
-                className={`transition-transform ${showHistory ? "rotate-90" : ""}`}
-              />
+          <div className="ov-gen-output">
+            <div className="ov-gen-output-value"><ColorPassword value={password} revealed /></div>
+            <button type="button" className="ov-gen-copy-btn" aria-label={vi ? "Sao chép nhanh" : "Copy password"} onClick={() => void copyPassword(false)}>
+              {copied ? <Check size={16} /> : <Copy size={16} />}
             </button>
-
-            {showHistory ? (
-              <div className="mt-2 flex flex-col gap-1 max-h-[115px] overflow-y-auto ov-scroll">
-                {history.map((item, idx) => (
-                  <button
-                    key={`${item}-${idx}`}
-                    type="button"
-                    onClick={() => {
-                      void onCopyText(item, s.isVi ? "Đã sao chép từ lịch sử" : "Copied from history");
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[7px] bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)] border-0 cursor-pointer text-left"
-                  >
-                    <span className="font-mono-code text-[11.5px] truncate text-[var(--text-primary)]">
-                      {item}
-                    </span>
-                    <Copy size={11} className="shrink-0 text-[var(--text-muted)]" />
-                  </button>
-                ))}
-              </div>
-            ) : null}
           </div>
-        </div>
-        </div>
-      </div>
+          <div className="ov-gen-segments" aria-hidden="true">
+            {[1,2,3,4].map((segment) => <span key={segment} data-on={segment <= strengthLevel} data-level={strengthLevel} />)}
+          </div>
+          <div className="ov-gen-modes" role="tablist" aria-label={vi ? "Kiểu mật khẩu" : "Password type"}>
+            {modes.map((item) => (
+              <button key={item.id} type="button" role="tab" aria-selected={mode === item.id} data-active={mode === item.id} onClick={() => setMode(item.id)}>{item.label}</button>
+            ))}
+          </div>
+        </section>
+
+        <section className="ov-gen-card">
+          <div className="ov-gen-length-head">
+            <span>{mode === "passphrase" ? (vi ? "Số từ" : "Words") : vi ? "Độ dài" : "Length"}</span>
+            <strong>{lengthLabel}</strong>
+            <span className="ov-gen-stepper">
+              <button type="button" aria-label={vi ? "Giảm độ dài" : "Decrease length"} onClick={() => mode === "passphrase" ? setWordCount((v) => Math.max(3, v - 1)) : setLength((v) => Math.max(mode === "pin" ? 4 : 8, v - 1))}><span className="ov-gen-minus" /></button>
+              <button type="button" aria-label={vi ? "Tăng độ dài" : "Increase length"} onClick={() => mode === "passphrase" ? setWordCount((v) => Math.min(10, v + 1)) : setLength((v) => Math.min(mode === "pin" ? 12 : 32, v + 1))}><Plus size={15} /></button>
+            </span>
+          </div>
+          <input type="range" min={mode === "passphrase" ? 3 : mode === "pin" ? 4 : 8} max={mode === "passphrase" ? 10 : mode === "pin" ? 12 : 32}
+            value={mode === "passphrase" ? wordCount : mode === "pin" ? Math.min(12, Math.max(4, length > 12 ? 6 : length)) : length}
+            onChange={(e) => mode === "passphrase" ? setWordCount(Number(e.target.value)) : setLength(Number(e.target.value))}
+            className="ov-gen-slider" aria-label={mode === "passphrase" ? (vi ? "Số từ" : "Word count") : vi ? "Độ dài" : "Length"} />
+          <div className="ov-gen-presets">
+            <span>{vi ? "Mẫu nhanh" : "Presets"}</span>
+            <button type="button" data-active={mode === "random" && length === 20} onClick={() => { setMode("random"); setLength(20); }}>{vi ? "Chuẩn" : "Standard"} <b>20</b></button>
+            <button type="button" data-active={mode === "random" && length === 32} onClick={() => { setMode("random"); setLength(32); }}>{vi ? "Tối đa" : "Max"} <b>32</b></button>
+            <button type="button" data-active={mode === "pin" && password.length === 6} onClick={() => { setMode("pin"); setLength(6); }}>PIN <b>{vi ? "6 số" : "6 digits"}</b></button>
+          </div>
+        </section>
+
+        <section className="ov-gen-section">
+          <h3>{vi ? "Thành phần ký tự" : "Character sets"}</h3>
+          <div className="ov-gen-char-grid">
+            {charOptions.map((option) => (
+              <div key={option.badge} className="ov-gen-char" data-off={!option.value}>
+                <span className="ov-gen-char-badge">{option.badge}</span>
+                <span className="ov-gen-char-copy"><strong>{option.label}</strong><small>{option.sub}</small></span>
+                {switchButton(option.value, () => toggleChar(option.value, option.setter), option.label)}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="ov-gen-card">
+          <div className="ov-gen-symbol-head">
+            <span>{vi ? "Nhóm ký tự đặc biệt" : "Symbol set"}</span>
+            <strong>{symbolSet === "all" ? (vi ? "Đầy đủ" : "Full") : symbolSet === "url" ? (vi ? "An toàn URL" : "URL safe") : vi ? "Cơ bản" : "Basic"}</strong>
+          </div>
+          <div className="ov-gen-symbol-sets">
+            <button type="button" data-active={symbolSet === "all"} onClick={() => setSymbolSet("all")}>!@#$%&amp;*?</button>
+            <button type="button" data-active={symbolSet === "url"} onClick={() => setSymbolSet("url")}>{vi ? "An toàn URL" : "URL safe"}</button>
+            <button type="button" data-active={symbolSet === "basic"} onClick={() => setSymbolSet("basic")}>{vi ? "Cơ bản (!@#)" : "Basic (!@#)"}</button>
+          </div>
+          <div className="ov-gen-rules">
+            {rules.map((rule) => (
+              <div key={rule.label} className="ov-gen-rule">
+                <span><strong>{rule.label}</strong><small>{rule.sub}</small></span>
+                {switchButton(rule.value, () => rule.setter(!rule.value), rule.label)}
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="ov-gen-foot">
+        <button type="button" onClick={() => void copyPassword(true)}>
+          <Check size={17} />{copied ? (vi ? "Đã sao chép" : "Copied") : vi ? "Sao chép & dùng mật khẩu" : "Copy & use password"}
+        </button>
+      </footer>
     </div>
   );
 }
