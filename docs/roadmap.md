@@ -9,7 +9,7 @@ Wave 1 is implemented:
 - Shared Rust cryptography core used by the Flutter app, with TypeScript implementations for the backend/extension and shared test vectors in `spec/test-vectors.json`.
 - Chrome MV3 extension aligned with the Android design and behaviour.
 
-Current design and behaviour rules live in [android-reference.md](android-reference.md). Cryptography and backup formats live in [crypto-spec.md](crypto-spec.md) and [backup-encryption.md](backup-encryption.md).
+Cryptography and backup formats live in [crypto-spec.md](crypto-spec.md) and [backup-encryption.md](backup-encryption.md).
 
 ## On hold: Wave 2
 

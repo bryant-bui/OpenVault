@@ -4,306 +4,153 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>OpenVault — Own your passwords. Encrypted everywhere.</title>
-<meta name="description" content="OpenVault is a free, open-source, zero-knowledge password manager for Android and Chrome. Self-host your vault on Cloudflare Workers." />
-<meta name="theme-color" content="#0a0a0f" />
+<meta name="description" content="OpenVault is a free, open-source, zero-knowledge password manager for Android and Chrome. Self-host your vault on your own Cloudflare server." />
+<meta name="theme-color" content="#0b0e17" />
 <link rel="stylesheet" href="landing.css" />
 <link rel="icon" href="screenshots/icon.png" />
 </head>
 <body>
-
+<a class="skip" href="#main">Skip to content</a>
 <header class="topbar">
   <a class="brand" href="https://github.com/bryant-bui/OpenVault">
-    <img src="screenshots/icon.png" alt="OpenVault icon" width="32" height="32" />
+    <img src="screenshots/icon.png" alt="" width="34" height="34" />
     <span>OpenVault</span>
   </a>
-  <nav>
+  <nav aria-label="Main">
     <a href="#features">Features</a>
     <a href="#screenshots">Screenshots</a>
-    <a href="#compare">Compare</a>
+    <a href="#security">Security</a>
     <a href="#download">Download</a>
-    <a href="#self-host">Self-host</a>
-    <a href="https://github.com/bryant-bui/OpenVault" class="nav-github">GitHub</a>
+    <a class="nav-github" href="https://github.com/bryant-bui/OpenVault">GitHub</a>
   </nav>
 </header>
 
-<main>
+<main id="main">
   <section class="hero">
-    <p class="eyebrow"><span class="dot dot-blue"></span> Open source <span class="sep">·</span> Zero-knowledge <span class="sep">·</span> Self-hosted</p>
-    <h1>Own your passwords.<br /><span class="grad">Encrypted everywhere.</span></h1>
-    <p class="tagline">A free, open-source, zero-knowledge password manager for Android and Chrome.
-      Your vault lives on <strong>your own Cloudflare server</strong> — nobody else can read it, not even us.</p>
-    <div class="cta-row">
-      <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download for Android</a>
-      <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault">View on GitHub</a>
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Open source · Zero-knowledge · Self-hosted</p>
+      <h1>Own your passwords.<br /><span class="accent">Encrypted everywhere.</span></h1>
+      <p class="tagline">A free password manager for Android and Chrome. Your vault is
+        encrypted on your device and stored on a Cloudflare server <strong>you</strong> control —
+        nobody else can read it.</p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download</a>
+        <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide</a>
+      </div>
+      <p class="versions">Android 0.0.2-alpha · Chrome extension 0.0.2 · MIT licensed</p>
     </div>
-    <p class="versions">Android 0.0.1-alpha &nbsp;·&nbsp; Chrome extension 0.0.1 &nbsp;·&nbsp; Server 0.0.1 &nbsp;·&nbsp; Free &amp; MIT licensed</p>
-    <div class="hero-visual phone-hero">
-      <div class="phone-frame hero-phone"><span class="phone-notch" aria-hidden="true"></span><img src="screenshots/android/01-home.png" alt="OpenVault home screen — your vault, pinned and ready" /></div>
+    <div class="hero-visual">
+      <figure class="phone"><img src="screenshots/android/01-home.png" alt="OpenVault Android home screen with demo data" /></figure>
+      <figure class="phone offset"><img src="screenshots/android/02-vault-plus.png" alt="Vault+ encrypted documents with demo data" /></figure>
     </div>
   </section>
 
-  <section class="plain">
+  <section class="plain" aria-labelledby="why">
     <p class="kicker">Why OpenVault</p>
-    <h2>Your passwords. Your server. Nobody else's.</h2>
-    <p>Most password managers keep your vault on <em>their</em> servers. OpenVault is different:
-      everything is encrypted on your device before it ever leaves it, and it is stored on a
-      Cloudflare server that <strong>you</strong> control. Even if someone gets into the server,
-      all they see is scrambled data they cannot read. That is what “zero-knowledge” means —
-      and it is why OpenVault is free and open source: you can check the code yourself.</p>
-    <p>No account with us. No subscription. No ads. Just your vault, on your server, unlocked
-      with your fingerprint or PIN.</p>
+    <h2 id="why">Your passwords. Your server. Nobody else's.</h2>
+    <p>Most password managers keep your vault on <em>their</em> servers. OpenVault is
+      different: everything is encrypted on your device before it syncs, and it is stored
+      on a Cloudflare server that <strong>you</strong> control. Even if someone gets into
+      the server, all they see is encrypted data they cannot read.</p>
+    <p>No OpenVault account. No subscription. No ads. Just your vault, on your server,
+      unlocked with your fingerprint, PIN, or master password.</p>
   </section>
 
-  <section class="story">
-    <p class="kicker">Why I built it</p>
-    <h2>Why it exists</h2>
-    <blockquote>“I built OpenVault because I wanted a password manager I fully control. My
-      passwords live on my own server, encrypted before they ever leave my phone — no company
-      in the middle, no subscription, nobody who can read them but me. I made it open source
-      so anyone can check the code, host it themselves, and trust it the same way I do.”</blockquote>
-    <p class="story-by">— Bryant Bui, maker of OpenVault</p>
-  </section>
-
-  <section id="features" class="features">
+  <section id="features" aria-labelledby="features-title">
     <p class="kicker">Features</p>
-    <h2>What you get</h2>
+    <h2 id="features-title">What you get</h2>
     <div class="grid">
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z"/><circle cx="12" cy="11" r="1.8"/><path d="M12 12.8v2.4"/></svg></span>
-        <h3>Zero-knowledge encryption</h3><p>Your master password never leaves your device. The server only ever sees encrypted data.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5a8 8 0 0 1 11 0"/><path d="M4 10a11.5 11.5 0 0 1 3.4-3.4"/><path d="M20 10a11.5 11.5 0 0 0-1.2-1.6"/><path d="M8.5 9.5a5 5 0 0 1 7 0"/><path d="M12 13.5v3.5"/><path d="M9.5 11.5a3.5 3.5 0 0 1 5 0"/><circle cx="12" cy="18.5" r="0.6" fill="currentColor" stroke="none"/></svg></span>
-        <h3>Passkeys</h3><p>Sign in with a fingerprint or face instead of a password — passkeys sync encrypted between Android and Chrome.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span>
-        <h3>2FA codes (TOTP)</h3><p>Built-in authenticator with a QR scanner. Your second factor lives next to your password, ready when you need it.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L15.5 8.5"/><path d="M17 4.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/><path d="M18.5 13.5l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5.5-1.4z"/></svg></span>
-        <h3>Autofill everywhere</h3><p>One tap fills logins, cards and identities on Android and in Chrome — even Basic Auth prompts.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z"/><path d="M12 8.5v6M9 11.5h6"/></svg></span>
-        <h3>Vault+</h3><p>A second, extra-protected vault inside your vault, with its own PIN, for the things that matter most.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span>
-        <h3>12 custom item types</h3><p>Logins, cards, identities, passports, licences, Wi-Fi, software keys and more — not just passwords.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 15.5a7.5 7.5 0 1 1 15 0"/><path d="M12 15.5L16.5 9"/><circle cx="12" cy="15.5" r="1.4"/><path d="M4.5 19.5h15"/></svg></span>
-        <h3>Watchtower</h3><p>A local health score that flags weak, reused or old passwords — computed on your device, never uploaded.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17.5h10a3.5 3.5 0 0 0 .6-6.95A5 5 0 0 0 7.9 8.6 3.8 3.8 0 0 0 7 17.5z"/><path d="M4 4l16 16"/></svg></span>
-        <h3>Offline-first</h3><p>Your vault works without internet and syncs when you are back. Encrypted backups to your own storage.</p>
-      </div>
-      <div class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v9"/><path d="M7.5 8L12 12.5 16.5 8"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/></svg></span>
-        <h3>Easy to switch</h3><p>One-click import from Bitwarden and Proton Pass. Your data stays yours — export it any time.</p>
-      </div>
+      <article class="card">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z" fill="currentColor" opacity=".28"/><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="11" r="1.8" fill="currentColor"/><path d="M12 12.8v2.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+        <h3>Zero-knowledge encryption</h3>
+        <p>Your master password never leaves your device. The server only ever sees encrypted data.</p>
+      </article>
+      <article class="card">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity=".28"/><path d="M6.5 6.5a8 8 0 0 1 11 0M4 10a11.5 11.5 0 0 1 3.4-3.4M20 10a11.5 11.5 0 0 0-1.2-1.6M8.5 9.5a5 5 0 0 1 7 0M12 13.5v3.5M9.5 11.5a3.5 3.5 0 0 1 5 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+        <h3>Fingerprint &amp; passkeys</h3>
+        <p>Unlock with your fingerprint. Passkeys sync encrypted between Android and Chrome.</p>
+      </article>
+      <article class="card">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3" fill="currentColor" opacity=".28"/><rect x="4" y="5" width="16" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 12h8M12 8v8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+        <h3>Vault+ documents</h3>
+        <p>A separately locked encrypted safe for IDs, PDFs, and photos — with its own credential and recovery key.</p>
+      </article>
+      <article class="card">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity=".28"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
+        <h3>2FA codes (TOTP)</h3>
+        <p>Built-in authenticator with QR scanning. Your second factor lives next to your password.</p>
+      </article>
+      <article class="card">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19L15.5 8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17 4.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" fill="currentColor"/></svg></span>
+        <h3>Autofill everywhere</h3>
+        <p>One tap fills logins, cards, and identities on Android and in Chrome — unlock always happens in the trusted app or popup, never in a web page.</p>
+      </article>
+      <article class="card">
+        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 15.5a7.5 7.5 0 1 1 15 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 15.5L16.5 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor"/></svg></span>
+        <h3>Watchtower</h3>
+        <p>A local health check that flags weak, reused, or old passwords — computed on your device.</p>
+      </article>
     </div>
   </section>
 
-  <section id="screenshots" class="shots">
+  <section id="screenshots" aria-labelledby="shots-title">
     <p class="kicker">Screenshots</p>
-    <h2>Take a look</h2>
-    <p class="shots-hint">Tap any screenshot to enlarge it.</p>
-    <h3>Android app</h3>
-    <div class="shot-row phones">
-      <figure><div class="phone-frame"><span class="phone-notch" aria-hidden="true"></span><img class="shot" src="screenshots/android/01-home.png" alt="Your vault, pinned and ready" /></div><figcaption>Your vault, pinned and ready</figcaption></figure>
-      <figure><div class="phone-frame"><span class="phone-notch" aria-hidden="true"></span><img class="shot" src="screenshots/android/02-detail.png" alt="Passwords, 2FA and passkeys" /></div><figcaption>Passwords, 2FA and passkeys</figcaption></figure>
-      <figure><div class="phone-frame"><span class="phone-notch" aria-hidden="true"></span><img class="shot" src="screenshots/android/03-watchtower.png" alt="Local security health score" /></div><figcaption>Local security health score</figcaption></figure>
-      <figure><div class="phone-frame"><span class="phone-notch" aria-hidden="true"></span><img class="shot" src="screenshots/android/04-unlock.png" alt="Vault-door PIN and biometrics" /></div><figcaption>Vault-door PIN and biometrics</figcaption></figure>
+    <h2 id="shots-title">Take a look</h2>
+    <p class="hint">Demo data only. Tap a screenshot to enlarge it.</p>
+    <h3>Android</h3>
+    <div class="shot-row">
+      <figure><a href="screenshots/android/01-home.png"><img src="screenshots/android/01-home.png" alt="Android home, dark theme" loading="lazy" /></a><figcaption>Home</figcaption></figure>
+      <figure><a href="screenshots/android/02-vault-plus.png"><img src="screenshots/android/02-vault-plus.png" alt="Vault+ documents" loading="lazy" /></a><figcaption>Vault+</figcaption></figure>
+      <figure><a href="screenshots/android/03-watchtower.png"><img src="screenshots/android/03-watchtower.png" alt="Watchtower health check" loading="lazy" /></a><figcaption>Watchtower</figcaption></figure>
+      <figure><a href="screenshots/android/06-generator.png"><img src="screenshots/android/06-generator.png" alt="Password generator" loading="lazy" /></a><figcaption>Generator</figcaption></figure>
+      <figure><a href="screenshots/android/08-home-light.png"><img src="screenshots/android/08-home-light.png" alt="Android home, light theme" loading="lazy" /></a><figcaption>Light theme</figcaption></figure>
     </div>
     <h3>Chrome extension</h3>
     <div class="shot-row wide">
-      <figure><div class="browser-frame"><div class="browser-bar" aria-hidden="true"><span class="b-dot"></span><span class="b-dot"></span><span class="b-dot"></span><span class="b-url">OpenVault · Chrome extension</span></div><img class="shot" src="screenshots/extension/01-vault-dark.png" alt="Master-detail vault and instant autofill" /></div><figcaption>Master-detail vault and instant autofill</figcaption></figure>
-      <figure><div class="browser-frame"><div class="browser-bar" aria-hidden="true"><span class="b-dot"></span><span class="b-dot"></span><span class="b-dot"></span><span class="b-url">OpenVault · Chrome extension</span></div><img class="shot" src="screenshots/extension/02-generator-dark.png" alt="Slide-over generator and live 2FA" /></div><figcaption>Slide-over generator and live 2FA</figcaption></figure>
+      <figure><a href="screenshots/extension/01-vault-dark.png"><img src="screenshots/extension/01-vault-dark.png" alt="Extension vault, dark theme" loading="lazy" /></a><figcaption>Vault</figcaption></figure>
+      <figure><a href="screenshots/extension/02-vault-plus-dark.png"><img src="screenshots/extension/02-vault-plus-dark.png" alt="Extension Vault+" loading="lazy" /></a><figcaption>Vault+</figcaption></figure>
+      <figure><a href="screenshots/extension/03-generator-dark.png"><img src="screenshots/extension/03-generator-dark.png" alt="Extension password generator" loading="lazy" /></a><figcaption>Generator</figcaption></figure>
+      <figure><a href="screenshots/extension/04-watchtower-dark.png"><img src="screenshots/extension/04-watchtower-dark.png" alt="Extension Watchtower" loading="lazy" /></a><figcaption>Watchtower</figcaption></figure>
+      <figure><a href="screenshots/extension/05-vault-light.png"><img src="screenshots/extension/05-vault-light.png" alt="Extension vault, light theme" loading="lazy" /></a><figcaption>Light theme</figcaption></figure>
     </div>
-    <p class="more-shots">More screenshots in the <a href="https://github.com/bryant-bui/OpenVault#download--setup">README</a>.</p>
   </section>
 
-  <section id="compare" class="compare">
-    <p class="kicker">Compare</p>
-    <h2>OpenVault vs other password managers</h2>
-    <p>Same job, different deal. The table sticks to facts each vendor publishes — no prices
-      here, because prices change; check each vendor's site for those.</p>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr><th></th><th class="ov-col">OpenVault</th><th>Bitwarden</th><th>1Password</th><th>LastPass</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Price</th><td class="ov-col" data-label="OpenVault">Free</td><td data-label="Bitwarden">Free + paid plans</td><td data-label="1Password">Subscription</td><td data-label="LastPass">Free + paid plans</td></tr>
-          <tr><th scope="row">Open source</th><td class="ov-col" data-label="OpenVault"><span class="val"><span class="yes">Yes</span> (MIT)</span></td><td data-label="Bitwarden"><span class="yes">Yes</span></td><td data-label="1Password"><span class="no">No</span></td><td data-label="LastPass"><span class="no">No</span></td></tr>
-          <tr><th scope="row">Self-host</th><td class="ov-col" data-label="OpenVault"><span class="yes">Yes</span></td><td data-label="Bitwarden"><span class="yes">Yes</span></td><td data-label="1Password"><span class="no">No</span></td><td data-label="LastPass"><span class="no">No</span></td></tr>
-          <tr><th scope="row">Zero-knowledge</th><td class="ov-col" data-label="OpenVault"><span class="yes">Yes</span></td><td data-label="Bitwarden"><span class="yes">Yes</span></td><td data-label="1Password"><span class="yes">Yes</span></td><td data-label="LastPass"><span class="yes">Yes</span></td></tr>
-          <tr><th scope="row">Vendor account required</th><td class="ov-col" data-label="OpenVault"><span class="val"><span class="yes">No</span> — your own server</span></td><td data-label="Bitwarden">Yes (or self-hosted)</td><td data-label="1Password">Yes</td><td data-label="LastPass">Yes</td></tr>
-          <tr><th scope="row">Subscription</th><td class="ov-col" data-label="OpenVault"><span class="yes">No</span></td><td data-label="Bitwarden">Optional</td><td data-label="1Password">Yes</td><td data-label="LastPass">Optional</td></tr>
-          <tr><th scope="row">Import from Bitwarden</th><td class="ov-col" data-label="OpenVault"><span class="yes">Yes</span></td><td data-label="Bitwarden">—</td><td data-label="1Password"><span class="yes">Yes</span></td><td data-label="LastPass"><span class="val"><span class="yes">Yes</span> (CSV)</span></td></tr>
-        </tbody>
-      </table>
+  <section id="security" aria-labelledby="security-title">
+    <p class="kicker">Security</p>
+    <h2 id="security-title">Built to be checked</h2>
+    <div class="grid two">
+      <article class="card">
+        <h3>Bitwarden-compatible crypto</h3>
+        <p>Argon2id or PBKDF2-SHA256 key derivation, AES-256-CBC + HMAC-SHA256
+          Encrypt-then-MAC for vault items, and AES-256-GCM envelopes for Vault+ files —
+          verified with shared test vectors.</p>
+      </article>
+      <article class="card">
+        <h3>Your server, your rules</h3>
+        <p>Single-user lockdown, encrypted backups, and a server that only stores
+          ciphertext. Read the <a href="https://github.com/bryant-bui/OpenVault/blob/main/docs/crypto-spec.md">crypto spec</a>
+          or the <a href="https://github.com/bryant-bui/OpenVault/blob/main/SECURITY.md">security policy</a>.</p>
+      </article>
     </div>
-    <p class="table-note">Details as published by each vendor, December 2026. Bitwarden is the
-      reference here, so “import from Bitwarden” does not apply to itself.</p>
   </section>
 
-  <section id="privacy" class="privacy">
-    <p class="kicker">Privacy</p>
-    <h2>Your data never leaves your server</h2>
-    <p>OpenVault is zero-knowledge by design — not by promise. Your master password, master
-      key and decrypted vault items never leave your device. Everything is encrypted on your
-      device before it is synced, so the server only ever sees encrypted blobs it cannot read.</p>
-    <ul class="privacy-list">
-      <li><strong>No tracking, no ads.</strong> The app talks only to your own Cloudflare
-        Worker — never to us, because we run no servers of our own.</li>
-      <li><strong>Your keys stay yours.</strong> Your master password, recovery key and
-        Vault+ PIN never leave your device.</li>
-      <li><strong>Backups stay encrypted, too.</strong> Daily server snapshots exclude
-        password hashes and active refresh tokens.</li>
-      <li><strong>Locked-down Android app.</strong> Cloud backup extraction is blocked,
-        screenshots and screen recordings are blocked by default, and unlocking is bound to
-        hardware-backed Android Keystore keys.</li>
-      <li><strong>Small courtesies.</strong> Copied passwords clear from the clipboard after
-        your chosen timeout, and PIN unlock wipes local PIN material after failed attempts.</li>
-    </ul>
-  </section>
-
-  <section id="download" class="download">
+  <section id="download" class="download" aria-labelledby="download-title">
     <p class="kicker">Download</p>
-    <h2>Download</h2>
-    <div class="badges">
-      <a class="badge" href="https://github.com/bryant-bui/OpenVault/releases"><span class="badge-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12.02c0 4.42 2.87 8.17 6.84 9.5.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.1.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85V21c0 .27.18.58.69.48A10 10 0 0 0 22 12.02C22 6.48 17.52 2 12 2z" /></svg></span><span><strong>Android APK</strong><em>GitHub Releases</em></span></a>
-      <a class="badge" href="https://github.com/bryant-bui/OpenVault/releases"><span class="badge-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12.02c0 4.42 2.87 8.17 6.84 9.5.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.1.39-1.99 1.03-2.69-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.6 1.03 2.69 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85V21c0 .27.18.58.69.48A10 10 0 0 0 22 12.02C22 6.48 17.52 2 12 2z" /></svg></span><span><strong>Chrome extension</strong><em>GitHub Releases</em></span></a>
+    <h2 id="download-title">Get OpenVault</h2>
+    <p>Prebuilt Android and extension builds are on GitHub Releases. You will also
+      need your own backend — the self-host guide takes a few minutes on Cloudflare's free tier.</p>
+    <div class="cta-row">
+      <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">GitHub Releases</a>
+      <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide</a>
+      <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault/blob/main/docs/roadmap.md">Roadmap</a>
     </div>
-    <div class="dl-grid">
-      <div class="dl-card">
-        <h3>Android</h3>
-        <p>Install the APK from GitHub Releases (split APKs per device — pick the one matching your phone: arm64-v8a for most modern phones).</p>
-        <p class="apk-note">Not sure which APK? Grab <strong>arm64-v8a</strong>.</p>
-        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download APK</a>
-      </div>
-      <div class="dl-card">
-        <h3>Chrome extension</h3>
-        <p>Download the extension zip from GitHub Releases, then in Chrome go to <code>chrome://extensions</code>, turn on Developer mode and choose “Load unpacked”.</p>
-        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download extension</a>
-      </div>
-    </div>
-  </section>
-
-  <section id="self-host" class="selfhost">
-    <p class="kicker">Self-host</p>
-    <h2>Your own server, in minutes</h2>
-    <p>OpenVault needs a small server to sync between your devices. You run it yourself on
-      Cloudflare Workers — free tier friendly, and your data never touches our computers,
-      because we do not have any.</p>
-    <figure class="arch">
-      <svg viewBox="0 0 920 340" role="img" aria-label="Architecture diagram: your Android app and Chrome extension connect over TLS to your Cloudflare Worker, which stores encrypted data in D1 and R2">
-        <defs>
-          <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#60a5fa" /></marker>
-        </defs>
-        <rect x="16" y="48" width="190" height="88" rx="12" fill="#14141f" stroke="#242433" />
-        <text x="111" y="86" text-anchor="middle" fill="#f2f2f7" font-size="15" font-weight="600">Android app</text>
-        <text x="111" y="108" text-anchor="middle" fill="#a2a2b5" font-size="13">your phone</text>
-        <rect x="16" y="204" width="190" height="88" rx="12" fill="#14141f" stroke="#242433" />
-        <text x="111" y="242" text-anchor="middle" fill="#f2f2f7" font-size="15" font-weight="600">Chrome extension</text>
-        <text x="111" y="264" text-anchor="middle" fill="#a2a2b5" font-size="13">your browser</text>
-        <rect x="370" y="126" width="190" height="88" rx="12" fill="#181826" stroke="#3b82f6" />
-        <text x="465" y="162" text-anchor="middle" fill="#f2f2f7" font-size="15" font-weight="600">Cloudflare Worker</text>
-        <text x="465" y="184" text-anchor="middle" fill="#60a5fa" font-size="13">openvault-api</text>
-        <text x="465" y="202" text-anchor="middle" fill="#7c7c92" font-size="12">your *.workers.dev</text>
-        <rect x="714" y="24" width="190" height="72" rx="12" fill="#14141f" stroke="#242433" />
-        <text x="809" y="52" text-anchor="middle" fill="#f2f2f7" font-size="14" font-weight="600">D1 database</text>
-        <text x="809" y="72" text-anchor="middle" fill="#a2a2b5" font-size="13">openvault-db</text>
-        <rect x="714" y="134" width="190" height="72" rx="12" fill="#14141f" stroke="#242433" />
-        <text x="809" y="162" text-anchor="middle" fill="#f2f2f7" font-size="14" font-weight="600">R2 bucket</text>
-        <text x="809" y="182" text-anchor="middle" fill="#a2a2b5" font-size="13">openvault-backups</text>
-        <rect x="714" y="244" width="190" height="72" rx="12" fill="#14141f" stroke="#242433" />
-        <text x="809" y="272" text-anchor="middle" fill="#f2f2f7" font-size="14" font-weight="600">R2 bucket</text>
-        <text x="809" y="292" text-anchor="middle" fill="#a2a2b5" font-size="13">openvault-safe</text>
-        <path d="M206 92 C 280 92, 300 140, 366 156" fill="none" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)" />
-        <path d="M206 248 C 280 248, 300 200, 366 184" fill="none" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)" />
-        <path d="M560 150 C 630 150, 650 70, 710 62" fill="none" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)" />
-        <path d="M560 170 L 710 170" fill="none" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)" />
-        <path d="M560 190 C 630 190, 650 270, 710 278" fill="none" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arr)" />
-        <g transform="translate(272,116)">
-          <rect x="-11" y="-11" width="22" height="22" rx="6" fill="#0a0a0f" stroke="#3ddc84" />
-          <path d="M-3.5 1 v-2.5 a3.5 3.5 0 0 1 7 0 V1 M-5 1 h10 v7 h-10 z" fill="none" stroke="#3ddc84" stroke-width="1.6" />
-        </g>
-        <g transform="translate(272,224)">
-          <rect x="-11" y="-11" width="22" height="22" rx="6" fill="#0a0a0f" stroke="#3ddc84" />
-          <path d="M-3.5 1 v-2.5 a3.5 3.5 0 0 1 7 0 V1 M-5 1 h10 v7 h-10 z" fill="none" stroke="#3ddc84" stroke-width="1.6" />
-        </g>
-        <text x="288" y="38" text-anchor="middle" fill="#3ddc84" font-size="12.5" font-weight="600">TLS · encrypted blobs only</text>
-      </svg>
-      <div class="arch-mobile" aria-label="Architecture: your Android app and Chrome extension connect over TLS to your Cloudflare Worker, which stores encrypted data in D1 and R2">
-        <div class="am-node"><strong>Android app</strong><span>your phone</span></div>
-        <div class="am-node"><strong>Chrome extension</strong><span>your browser</span></div>
-        <div class="am-link">↓&nbsp; TLS · encrypted blobs only</div>
-        <div class="am-node am-worker"><strong>Cloudflare Worker</strong><span>openvault-api · your *.workers.dev</span></div>
-        <div class="am-link">↓&nbsp; encrypted blobs only</div>
-        <div class="am-node"><strong>D1 database</strong><span>openvault-db</span></div>
-        <div class="am-node"><strong>R2 bucket</strong><span>openvault-backups</span></div>
-        <div class="am-node"><strong>R2 bucket</strong><span>openvault-safe</span></div>
-      </div>
-      <figcaption>Your devices talk only to your Worker. The Worker stores nothing readable — only encrypted blobs in your D1 database and R2 buckets.</figcaption>
-    </figure>
-    <ol class="steps">
-      <li><strong>Follow the setup guide</strong> in the <a href="https://github.com/bryant-bui/OpenVault#download--setup">README — Download &amp; Setup</a>. It walks through creating the Cloudflare resources, running the database migrations and setting two secrets.</li>
-      <li><strong>Point the app at your server.</strong> Enter your Worker URL in the Android app or the extension, create your account, then turn sign-ups off. Done.</li>
-    </ol>
-  </section>
-
-  <section class="support">
-    <p class="kicker">Support</p>
-    <h2>Support the project</h2>
-    <p>OpenVault is built and maintained by one person, in his spare time. If it keeps your
-      passwords safe, consider buying him a coffee.</p>
-    <a class="btn kofi" href="https://ko-fi.com/bryantbui">Support on Ko-fi</a>
   </section>
 </main>
 
 <footer>
-  <nav class="foot-nav" aria-label="Footer">
-    <a href="#features">Features</a>
-    <a href="#screenshots">Screenshots</a>
-    <a href="#compare">Compare</a>
-    <a href="#privacy">Privacy</a>
-    <a href="#download">Download</a>
-    <a href="#self-host">Self-host</a>
-    <a href="https://github.com/bryant-bui/OpenVault">GitHub</a>
-  </nav>
-  <p>OpenVault is free and open source (MIT). Source code, issues and releases live on
-    <a href="https://github.com/bryant-bui/OpenVault">github.com/bryant-bui/OpenVault</a>.</p>
-  <p>Made by <a href="https://github.com/bryant-bui">Bryant Bui</a> · Your vault, your server, your keys.</p>
+  <p><img src="screenshots/icon.png" alt="" width="22" height="22" /> OpenVault — free and open source under the
+    <a href="https://github.com/bryant-bui/OpenVault/blob/main/LICENSE">MIT License</a>.</p>
+  <p class="muted">Android and Chrome today. iOS and Desktop are on hold.</p>
 </footer>
-
-<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot enlarged" hidden>
-  <button class="lightbox-close" id="lightbox-close" aria-label="Close">×</button>
-  <figure><img id="lightbox-img" src="" alt="" /><figcaption id="lightbox-cap"></figcaption></figure>
-</div>
-<script>
-(function () {
-  var box = document.getElementById('lightbox');
-  var img = document.getElementById('lightbox-img');
-  var cap = document.getElementById('lightbox-cap');
-  function open(src, alt, caption) { img.src = src; img.alt = alt; cap.textContent = caption || ''; box.hidden = false; document.body.style.overflow = 'hidden'; }
-  function close() { box.hidden = true; img.removeAttribute('src'); document.body.style.overflow = ''; }
-  document.querySelectorAll('.shot-row img.shot').forEach(function (el) {
-    el.addEventListener('click', function () {
-      var fig = el.closest('figure');
-      var caption = fig ? (fig.querySelector('figcaption') || {}).textContent : '';
-      open(el.getAttribute('src'), el.getAttribute('alt') || '', caption);
-    });
-  });
-  document.getElementById('lightbox-close').addEventListener('click', close);
-  box.addEventListener('click', function (e) { if (e.target === box) close(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !box.hidden) close(); });
-})();
-</script>
-
 </body>
 </html>
