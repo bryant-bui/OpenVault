@@ -25,7 +25,7 @@ describe("vault+ main page", () => {
   });
 
   it("keeps real add, edit, move, trash, restore, viewer and lock flows", () => {
-    expect(panel).toContain("handleUploadSubmit");
+    expect(panel).toContain("handleAddSubmit");
     expect(panel).toContain("SAFE_MAX_FILE_BYTES");
     expect(panel).toContain("openEditModal");
     expect(panel).toContain("handleMoveToFolder");

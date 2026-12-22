@@ -46,10 +46,11 @@ const CATEGORIES: { value: SafeDocumentCategory; en: string; vi: string }[] = [
 ];
 
 /**
- * M-EX-4: hard preview allowlist. Only PDF (sandboxed iframe) and raster
- * images (PNG/JPEG/WebP/GIF via <img>) are previewed inline. SVG is refused
- * outright (it can carry script when navigated to) and every other MIME type
- * is download-only — never rendered.
+ * M-EX-4: hard preview allowlist. Only PDF (sandboxed iframe), raster
+ * images (PNG/JPEG/WebP/GIF via <img>) and exact "text/plain" notes
+ * (rendered as escaped React text in a <pre>, never as markup) are
+ * previewed inline. SVG and HTML are refused outright (they can carry
+ * script when navigated to) and every other MIME type is download-only.
  */
 export const PREVIEWABLE_IMAGE_MIMES = new Set([
   "image/png",
@@ -59,7 +60,11 @@ export const PREVIEWABLE_IMAGE_MIMES = new Set([
 ]);
 
 export function isPreviewableMimeType(mimeType: string): boolean {
-  return mimeType === "application/pdf" || PREVIEWABLE_IMAGE_MIMES.has(mimeType);
+  return (
+    mimeType === "application/pdf" ||
+    mimeType === "text/plain" ||
+    PREVIEWABLE_IMAGE_MIMES.has(mimeType)
+  );
 }
 
 export function resolveEffectiveMimeType(mimeType: string | undefined, fileName: string | undefined): string {
@@ -91,6 +96,7 @@ export function SafePreviewModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [textContent, setTextContent] = useState<string | null>(null);
   const [imgLoadError, setImgLoadError] = useState(false);
   const [zoom, setZoom] = useState(1);
 
@@ -145,6 +151,7 @@ export function SafePreviewModal({
     setLoading(true);
     setError(null);
     setObjectUrl(null);
+    setTextContent(null);
     setImgLoadError(false);
 
     void (async () => {
@@ -163,6 +170,9 @@ export function SafePreviewModal({
             return;
           }
 
+          if (effectiveMime === "text/plain") {
+            setTextContent(new TextDecoder("utf-8").decode(plain));
+          }
           const blob = new Blob([plain], { type: effectiveMime });
           zeroize(plain);
           const url = URL.createObjectURL(blob);
@@ -284,7 +294,9 @@ export function SafePreviewModal({
   };
 
   const isPdf = effectiveMime === "application/pdf";
-  // M-EX-4: only PDF (sandboxed iframe) and raster images are previewed.
+  const isTextNote = effectiveMime === "text/plain";
+  // M-EX-4: only PDF (sandboxed iframe), raster images and exact
+  // text/plain notes (escaped <pre>) are previewed.
   const isPreviewableImage = PREVIEWABLE_IMAGE_MIMES.has(effectiveMime);
 
   return (
@@ -484,6 +496,8 @@ export function SafePreviewModal({
             </div>
           ) : error ? (
             <div className="text-[13px] text-[var(--danger)] text-center px-4">{error}</div>
+          ) : isTextNote && textContent !== null ? (
+            <pre className="ov-vp-note-pre">{textContent}</pre>
           ) : objectUrl && isPdf ? (
             <iframe
               src={objectUrl}

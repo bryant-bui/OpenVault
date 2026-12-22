@@ -71,6 +71,12 @@ interface VaultPlusPanelProps {
 type FilterTab = "all" | "favorites" | SafeDocumentCategory | "trash";
 type SafeSortMode = "NAME_ASC" | "NAME_DESC" | "DATE_DESC" | "DATE_ASC" | "SIZE_DESC";
 type SafeViewMode = "list" | "grid";
+type AddMode = "pdf" | "image" | "note" | "folder";
+interface AddFileEntry {
+  id: string;
+  file: File;
+  previewUrl: string | null;
+}
 const SAFE_QUOTA_BYTES = 10 * 1024 * 1024 * 1024;
 
 const DOC_CATEGORIES: { id: SafeDocumentCategory; en: string; vi: string }[] = [
@@ -303,9 +309,17 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const [detailsModalItem, setDetailsModalItem] = useState<DecryptedSafeItem | null>(null);
   const [deletingItem, setDeletingItem] = useState<DecryptedSafeItem | null>(null);
 
-  // Upload states
+  // Add-to-Vault+ page state. Drafts live in memory only and are cleared
+  // (object URLs revoked, text dropped) on cancel, success, lock, unmount.
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const [showAdd, setShowAdd] = useState(false);
+  const [addMode, setAddMode] = useState<AddMode>("pdf");
+  const [addMulti, setAddMulti] = useState(false);
+  const [addFiles, setAddFiles] = useState<AddFileEntry[]>([]);
+  const addFilesRef = useRef<AddFileEntry[]>([]);
+  addFilesRef.current = addFiles;
+  const [noteText, setNoteText] = useState("");
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadCategory, setUploadCategory] = useState<SafeDocumentCategory>("id_card");
   const [uploadFolder, setUploadFolder] = useState("");
@@ -313,10 +327,14 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const [showUploadInlineFolder, setShowUploadInlineFolder] = useState(false);
   const [uploadExpires, setUploadExpires] = useState("");
   const [uploadNotes, setUploadNotes] = useState("");
+  const [uploadFavourite, setUploadFavourite] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState<string | null>(null);
+  const [uploadStep, setUploadStep] = useState(0);
+  const [addError, setAddError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const dragDepthRef = useRef(0);
+  const maxFileBytes = status.maxFileBytes || SAFE_MAX_FILE_BYTES;
 
   // Thumbnails & Preview
   const [thumbUrls, setThumbUrls] = useState<Record<string, string>>({});
@@ -589,101 +607,512 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
     }
   };
 
-  const handlePickFile = (file: File | null | undefined) => {
-    if (!file) return;
-    if (file.type !== "application/pdf" && !file.type.startsWith("image/")) {
-      onToast(
-        s.isVi
-          ? "Chỉ hỗ trợ tệp PDF hoặc Ảnh (JPEG, PNG, WebP)."
-          : "Only PDF or image files are supported.",
-        "error",
-      );
-      return;
+  // Derive all folders (merged local custom folders + folderName from active decrypted items)
+  const { allFolders, folderCounts } = useMemo(() => {
+    const counts = new Map<string, number>();
+    const canonical = new Map<string, string>();
+    for (const f of customFolders) {
+      const clean = f.trim();
+      if (!clean) continue;
+      if (!canonical.has(clean.toLowerCase())) {
+        canonical.set(clean.toLowerCase(), clean);
+      }
     }
-    if (file.size > SAFE_MAX_FILE_BYTES) {
-      onToast(
-        s.isVi
-          ? `Tệp vượt quá giới hạn tối đa 5 MB (${formatSize(file.size)}).`
-          : `File exceeds 5 MB maximum (${formatSize(file.size)}).`,
-        "error",
-      );
-      return;
+    for (const item of items) {
+      if (item.deletedAt) continue;
+      const fn = item.metadata.folderName?.trim();
+      if (!fn) continue;
+      const key = fn.toLowerCase();
+      if (!canonical.has(key)) canonical.set(key, fn);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    setPendingFile(file);
-    setUploadTitle(file.name.replace(/\.[^.]+$/, ""));
-    setUploadCategory(file.type.startsWith("image/") ? "photo" : "id_card");
-    setUploadFolder(activeFolder ?? "");
+    const sorted = Array.from(canonical.values()).sort((a, b) => a.localeCompare(b));
+    return { allFolders: sorted, folderCounts: counts };
+  }, [customFolders, items]);
+
+  const clearAddDraft = useCallback(() => {
+    for (const entry of addFilesRef.current) {
+      if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+    }
+    addFilesRef.current = [];
+    setAddFiles([]);
+    setNoteText("");
+    setUploadTitle("");
+    setUploadNotes("");
+    setUploadExpires("");
     setUploadInlineFolder("");
     setShowUploadInlineFolder(false);
-    setUploadExpires("");
-    setUploadNotes("");
+    setUploadFavourite(false);
+    setAddError(null);
+    setUploadStage(null);
+    setUploadStep(0);
+    setAddMulti(false);
+    setAddMode("pdf");
+    setShowAdd(false);
+  }, []);
+
+  // RAM-only draft: revoke previews and drop text when the panel unmounts
+  // or Vault+ locks underneath an open add page.
+  useEffect(() => {
+    return () => {
+      for (const entry of addFilesRef.current) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      }
+      addFilesRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    if (showAdd && !status.unlocked && !uploading) clearAddDraft();
+  }, [showAdd, status.unlocked, uploading, clearAddDraft]);
+
+  const openAdd = useCallback(
+    (mode: AddMode = "pdf") => {
+      for (const entry of addFilesRef.current) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      }
+      addFilesRef.current = [];
+      setAddFiles([]);
+      setNoteText("");
+      setUploadTitle("");
+      setUploadNotes("");
+      setUploadExpires("");
+      setUploadInlineFolder("");
+      setShowUploadInlineFolder(false);
+      setUploadFavourite(false);
+      setAddError(null);
+      setUploadStage(null);
+      setUploadStep(0);
+      setAddMulti(false);
+      setAddMode(mode);
+      setUploadCategory(mode === "image" ? "photo" : mode === "note" ? "other" : "id_card");
+      setUploadFolder(activeFolder ?? "");
+      setShowSettings(false);
+      setShowAdd(true);
+    },
+    [activeFolder],
+  );
+
+  const switchAddMode = (mode: AddMode) => {
+    if (uploading || mode === addMode) return;
+    for (const entry of addFiles) {
+      if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+    }
+    setAddFiles([]);
+    setNoteText("");
+    setUploadTitle("");
+    setAddError(null);
+    setAddMode(mode);
+    if (mode === "image") setUploadCategory("photo");
+    if (mode === "note") setUploadCategory("other");
+    if (mode === "pdf") setUploadCategory("id_card");
   };
 
-  const handleUploadSubmit = async (e: React.FormEvent) => {
+  const setAddMultiMode = (multi: boolean) => {
+    if (uploading) return;
+    setAddMulti(multi);
+    if (!multi && addFiles.length > 1) {
+      for (const entry of addFiles.slice(1)) {
+        if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+      }
+      setAddFiles(addFiles.slice(0, 1));
+    }
+  };
+
+  const removeAddFile = (id: string) => {
+    if (uploading) return;
+    const target = addFiles.find((entry) => entry.id === id);
+    if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+    setAddFiles(addFiles.filter((entry) => entry.id !== id));
+  };
+
+  const acceptAddFiles = (incoming: File[]) => {
+    if (uploading || incoming.length === 0) return;
+    const inferMode = (file: File): AddMode | null =>
+      file.type === "application/pdf"
+        ? "pdf"
+        : file.type.startsWith("image/") && file.type !== "image/svg+xml"
+          ? "image"
+          : null;
+    let mode = addMode;
+    if (!showAdd) {
+      const inferred = incoming[0] ? inferMode(incoming[0]) : null;
+      if (!inferred) {
+        onToast(
+          s.isVi ? "Chỉ hỗ trợ tệp PDF hoặc ảnh." : "Only PDF or image files are supported.",
+          "error",
+        );
+        return;
+      }
+      mode = inferred;
+    }
+    if (mode === "note" || mode === "folder") {
+      setAddError(
+        s.isVi
+          ? "Chuyển sang Tài liệu PDF hoặc Ảnh giấy tờ để thêm tệp."
+          : "Switch to PDF document or ID photo to add files.",
+      );
+      return;
+    }
+    const multi = showAdd ? addMulti : incoming.length > 1;
+    const errors: string[] = [];
+    const valid: AddFileEntry[] = [];
+    for (const file of incoming) {
+      const typeOk =
+        mode === "pdf"
+          ? file.type === "application/pdf"
+          : file.type.startsWith("image/") && file.type !== "image/svg+xml";
+      if (!typeOk) {
+        errors.push(
+          s.isVi
+            ? `${file.name}: định dạng không khớp loại đã chọn.`
+            : `${file.name}: format does not match the selected type.`,
+        );
+        continue;
+      }
+      if (file.size === 0 || file.size > maxFileBytes) {
+        errors.push(
+          s.isVi
+            ? `${file.name}: vượt quá giới hạn ${formatSize(maxFileBytes)}/tệp.`
+            : `${file.name}: exceeds the ${formatSize(maxFileBytes)} per-file limit.`,
+        );
+        continue;
+      }
+      valid.push({
+        id: `${file.name}-${file.size}-${file.lastModified}-${valid.length}-${Date.now()}`,
+        file,
+        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+      });
+    }
+    if (valid.length > 0) {
+      if (!showAdd) {
+        setAddMode(mode);
+        setAddMulti(multi);
+        setUploadCategory(mode === "image" ? "photo" : "id_card");
+        setUploadFolder(activeFolder ?? "");
+        setUploadTitle(multi ? "" : valid[0]!.file.name.replace(/\.[^.]+$/, ""));
+        setNoteText("");
+        setUploadNotes("");
+        setUploadExpires("");
+        setUploadFavourite(false);
+        setShowUploadInlineFolder(false);
+        setUploadInlineFolder("");
+        setAddFiles(multi ? valid : valid.slice(0, 1));
+        if (!multi) {
+          for (const extra of valid.slice(1)) {
+            if (extra.previewUrl) URL.revokeObjectURL(extra.previewUrl);
+          }
+        }
+        setShowSettings(false);
+        setShowAdd(true);
+      } else if (multi) {
+        setAddFiles([...addFiles, ...valid]);
+      } else {
+        for (const entry of addFiles) {
+          if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+        }
+        setAddFiles(valid.slice(0, 1));
+        for (const extra of valid.slice(1)) {
+          if (extra.previewUrl) URL.revokeObjectURL(extra.previewUrl);
+        }
+        setUploadTitle(valid[0]!.file.name.replace(/\.[^.]+$/, ""));
+      }
+    }
+    setAddError(errors.length > 0 ? errors.join(" ") : null);
+  };
+
+  const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pendingFile || uploading) return;
+    if (uploading) return;
+    setAddError(null);
+
+    if (addMode === "folder") {
+      const clean = uploadTitle.trim();
+      if (!clean) {
+        setAddError(s.isVi ? "Nhập tên thư mục." : "Enter a folder name.");
+        return;
+      }
+      if (allFolders.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+        setAddError(
+          s.isVi ? `Thư mục "${clean}" đã có.` : `Folder "${clean}" already exists.`,
+        );
+        return;
+      }
+      setUploading(true);
+      try {
+        const updated = await sendBg<string[]>({ type: "SAFE_CREATE_FOLDER", name: clean });
+        setCustomFolders(updated);
+        clearAddDraft();
+        setActiveFolder(clean);
+        setFilterTab("all");
+        onToast(s.isVi ? `Đã tạo thư mục "${clean}".` : `Created folder "${clean}".`, "success");
+      } catch (err) {
+        setAddError(err instanceof Error ? err.message : "Failed");
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
+
+    interface AddEntry {
+      key: string;
+      file: File | null;
+      bytes: Uint8Array | null;
+      fileName: string;
+      mimeType: string;
+      title: string;
+      size: number;
+    }
+    const entries: AddEntry[] = [];
+    if (addMode === "note") {
+      const title = uploadTitle.trim();
+      if (!title) {
+        setAddError(s.isVi ? "Nhập tiêu đề ghi chú." : "Enter a note title.");
+        return;
+      }
+      if (!noteText.trim()) {
+        setAddError(s.isVi ? "Nhập nội dung ghi chú." : "Enter the note content.");
+        return;
+      }
+      const bytes = new TextEncoder().encode(noteText);
+      if (bytes.byteLength > maxFileBytes) {
+        zeroize(bytes);
+        setAddError(
+          s.isVi
+            ? `Ghi chú vượt quá giới hạn ${formatSize(maxFileBytes)}.`
+            : `Note exceeds the ${formatSize(maxFileBytes)} limit.`,
+        );
+        return;
+      }
+      entries.push({
+        key: "note",
+        file: null,
+        bytes,
+        fileName: `${title.replace(/[\\/:*?"<>|]/g, "-")}.txt`,
+        mimeType: "text/plain",
+        title,
+        size: bytes.byteLength,
+      });
+    } else {
+      if (addFiles.length === 0) {
+        setAddError(s.isVi ? "Chọn ít nhất một tệp." : "Choose at least one file.");
+        return;
+      }
+      if (!addMulti && !uploadTitle.trim()) {
+        setAddError(s.isVi ? "Nhập tên tài liệu." : "Enter a document name.");
+        return;
+      }
+      for (const entry of addFiles) {
+        const base = entry.file.name.replace(/\.[^.]+$/, "");
+        entries.push({
+          key: entry.id,
+          file: entry.file,
+          bytes: null,
+          fileName: entry.file.name,
+          mimeType: entry.file.type || "application/octet-stream",
+          title: addMulti
+            ? uploadTitle.trim()
+              ? `${uploadTitle.trim()} - ${base}`
+              : base
+            : uploadTitle.trim() || base,
+          size: entry.file.size,
+        });
+      }
+    }
+
+    if (uploadExpires.trim() && !/^\d{4}-\d{2}-\d{2}$/.test(uploadExpires.trim())) {
+      setAddError(
+        s.isVi ? "Ngày hết hạn theo dạng YYYY-MM-DD." : "Expiry must be YYYY-MM-DD.",
+      );
+      for (const entry of entries) if (entry.bytes) zeroize(entry.bytes);
+      return;
+    }
+    const pendingBytes = entries.reduce((sum, entry) => sum + entry.size, 0);
+    if (status.usedBytes + pendingBytes > SAFE_QUOTA_BYTES) {
+      setAddError(
+        s.isVi
+          ? `Vượt quá dung lượng Vault+ 10 GB (đang dùng ${formatSize(status.usedBytes)}, thêm ${formatSize(pendingBytes)}).`
+          : `Exceeds the 10 GB Vault+ quota (using ${formatSize(status.usedBytes)}, adding ${formatSize(pendingBytes)}).`,
+      );
+      for (const entry of entries) if (entry.bytes) zeroize(entry.bytes);
+      return;
+    }
+
     setUploading(true);
-    setUploadStage(s.isVi ? "Đang chuẩn bị dữ liệu..." : "Preparing file...");
+    const succeededKeys: string[] = [];
+    const failures: string[] = [];
+    let uploadedBytes = 0;
     try {
-      const targetFolder = showUploadInlineFolder
-        ? uploadInlineFolder.trim()
-        : uploadFolder.trim();
-      const rawBytes = new Uint8Array(await pendingFile.arrayBuffer());
-      const sha256 = await sha256HexBytes(rawBytes);
-      const thumbPlain = await generateImageThumbnail(pendingFile);
-
-      setUploadStage(s.isVi ? "Đang lưu tài liệu..." : "Saving document...");
-      const prep = await sendBg<SafePrepareUploadResult>({
-        type: "SAFE_PREPARE_UPLOAD",
-        title: uploadTitle.trim() || pendingFile.name,
-        fileName: pendingFile.name,
-        mimeType: pendingFile.type || "application/octet-stream",
-        category: uploadCategory,
-        folderName: targetFolder || null,
-        notes: uploadNotes.trim() || null,
-        expiresAt: uploadExpires.trim() || null,
-        originalSize: rawBytes.byteLength,
-        originalSha256: sha256,
-        hasThumb: Boolean(thumbPlain),
-      });
-
-      setUploadStage(s.isVi ? "Đang mã hóa OVSF..." : "Encrypting OVSF...");
-      const fileKey = base64ToBytes(prep.fileKeyB64);
-      const ovsfBlob = await encryptSafeFileBinary(rawBytes, fileKey, prep.itemId, "blob");
-      zeroize(rawBytes, fileKey);
-
-      setUploadStage(s.isVi ? "Đang tải lên đám mây R2..." : "Uploading to R2...");
-      // M-EX-3: the background performs the upload with the Bearer token —
-      // the UI never sees the token, it only hands over OVSF bytes.
-      await sendBg({
-        type: "SAFE_UPLOAD_BLOB",
-        itemId: prep.itemId,
-        kind: "blob",
-        dataB64: bytesToBase64(ovsfBlob),
-      });
-      zeroize(ovsfBlob);
-
-      if (thumbPlain && prep.thumbKeyB64) {
-        const tKey = base64ToBytes(prep.thumbKeyB64);
-        const ovsfThumb = await encryptSafeFileBinary(thumbPlain, tKey, prep.itemId, "thumb");
-        zeroize(thumbPlain, tKey);
-        await sendBg({
-          type: "SAFE_UPLOAD_BLOB",
-          itemId: prep.itemId,
-          kind: "thumbnail",
-          dataB64: bytesToBase64(ovsfThumb),
-        }).catch(() => undefined);
-        zeroize(ovsfThumb);
+      let targetFolder = uploadFolder.trim();
+      if (showUploadInlineFolder && uploadInlineFolder.trim()) {
+        const wanted = uploadInlineFolder.trim();
+        const existing = allFolders.find((f) => f.toLowerCase() === wanted.toLowerCase());
+        if (existing) {
+          targetFolder = existing;
+        } else {
+          const updated = await sendBg<string[]>({ type: "SAFE_CREATE_FOLDER", name: wanted });
+          setCustomFolders(updated);
+          targetFolder = wanted;
+        }
       }
 
-      setPendingFile(null);
-      await loadStatus(true);
-      onToast(s.isVi ? "Đã mã hóa và lưu vào Vault+!" : "Encrypted & saved to Vault+!", "success");
+      for (const entry of entries) {
+        let prep: SafePrepareUploadResult | null = null;
+        let rawBytes: Uint8Array | null = null;
+        try {
+          if (entry.size > maxFileBytes) {
+            throw new Error(
+              s.isVi
+                ? `vượt quá giới hạn ${formatSize(maxFileBytes)}/tệp`
+                : `exceeds the ${formatSize(maxFileBytes)} per-file limit`,
+            );
+          }
+          if (status.usedBytes + uploadedBytes + entry.size > SAFE_QUOTA_BYTES) {
+            throw new Error(s.isVi ? "vượt quá dung lượng 10 GB" : "exceeds the 10 GB quota");
+          }
+          setUploadStep(1);
+          setUploadStage(
+            s.isVi ? `Đang chuẩn bị ${entry.fileName}...` : `Preparing ${entry.fileName}...`,
+          );
+          rawBytes = entry.bytes ?? new Uint8Array(await entry.file!.arrayBuffer());
+          const sha256 = await sha256HexBytes(rawBytes);
+          const thumbPlain = entry.file ? await generateImageThumbnail(entry.file) : null;
+          prep = await sendBg<SafePrepareUploadResult>({
+            type: "SAFE_PREPARE_UPLOAD",
+            title: entry.title,
+            fileName: entry.fileName,
+            mimeType: entry.mimeType,
+            category: uploadCategory,
+            folderName: targetFolder || null,
+            notes: uploadNotes.trim() || null,
+            expiresAt: uploadExpires.trim() || null,
+            originalSize: rawBytes.byteLength,
+            originalSha256: sha256,
+            hasThumb: Boolean(thumbPlain),
+            favorite: uploadFavourite,
+          });
+          setUploadStep(2);
+          setUploadStage(
+            s.isVi ? `Đang mã hóa ${entry.fileName}...` : `Encrypting ${entry.fileName}...`,
+          );
+          const fileKey = base64ToBytes(prep.fileKeyB64);
+          let ovsfBlob: Uint8Array;
+          try {
+            ovsfBlob = await encryptSafeFileBinary(rawBytes, fileKey, prep.itemId, "blob");
+          } finally {
+            zeroize(fileKey);
+          }
+          setUploadStep(3);
+          setUploadStage(
+            s.isVi ? `Đang đồng bộ ${entry.fileName}...` : `Syncing ${entry.fileName}...`,
+          );
+          try {
+            // The background performs the upload with the Bearer token —
+            // the UI never sees the token, it only hands over encrypted bytes.
+            await sendBg({
+              type: "SAFE_UPLOAD_BLOB",
+              itemId: prep.itemId,
+              kind: "blob",
+              dataB64: bytesToBase64(ovsfBlob),
+            });
+          } finally {
+            zeroize(ovsfBlob);
+          }
+          // Thumbnail is optional: its failure never rolls back the document.
+          if (thumbPlain && prep.thumbKeyB64) {
+            try {
+              const tKey = base64ToBytes(prep.thumbKeyB64);
+              try {
+                const ovsfThumb = await encryptSafeFileBinary(
+                  thumbPlain,
+                  tKey,
+                  prep.itemId,
+                  "thumb",
+                );
+                try {
+                  await sendBg({
+                    type: "SAFE_UPLOAD_BLOB",
+                    itemId: prep.itemId,
+                    kind: "thumbnail",
+                    dataB64: bytesToBase64(ovsfThumb),
+                  });
+                } finally {
+                  zeroize(ovsfThumb);
+                }
+              } finally {
+                zeroize(tKey);
+              }
+            } catch {
+              // Optional thumbnail only.
+            }
+          }
+          if (thumbPlain) zeroize(thumbPlain);
+          succeededKeys.push(entry.key);
+          uploadedBytes += entry.size;
+        } catch (err) {
+          if (prep) {
+            // Roll back the prepared item so no orphan metadata/blob remains.
+            await sendBg({
+              type: "SAFE_DELETE_ITEM",
+              id: prep.itemId,
+              permanent: true,
+            }).catch(() => undefined);
+          }
+          failures.push(
+            `${entry.fileName}: ${err instanceof Error ? err.message : "Upload failed"}`,
+          );
+        } finally {
+          if (rawBytes) zeroize(rawBytes);
+        }
+      }
+
+      if (succeededKeys.length > 0) {
+        const done = new Set(succeededKeys);
+        for (const entry of addFilesRef.current) {
+          if (done.has(entry.id) && entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
+        }
+        setAddFiles(addFilesRef.current.filter((entry) => !done.has(entry.id)));
+        if (done.has("note")) setNoteText("");
+        await loadStatus(true);
+      }
+      if (failures.length === 0) {
+        clearAddDraft();
+        onToast(
+          s.isVi
+            ? entries.length > 1
+              ? `Đã mã hóa và lưu ${entries.length} mục vào Vault+!`
+              : "Đã mã hóa và lưu vào Vault+!"
+            : entries.length > 1
+              ? `Encrypted & saved ${entries.length} items to Vault+!`
+              : "Encrypted & saved to Vault+!",
+          "success",
+        );
+      } else {
+        const partial =
+          succeededKeys.length > 0
+            ? s.isVi
+              ? `Đã lưu ${succeededKeys.length}/${entries.length} mục. Phần còn lại vẫn ở hàng đợi: `
+              : `Saved ${succeededKeys.length}/${entries.length} items. The rest stay in the queue: `
+            : "";
+        setAddError(partial + failures.join(" "));
+        onToast(
+          succeededKeys.length > 0
+            ? s.isVi
+              ? `Đã lưu ${succeededKeys.length}/${entries.length} mục, còn lỗi cần xử lý.`
+              : `Saved ${succeededKeys.length}/${entries.length} items; some failed.`
+            : s.isVi
+              ? "Chưa lưu được, hàng đợi vẫn được giữ."
+              : "Nothing saved; the queue is kept.",
+          "error",
+        );
+      }
     } catch (err) {
-      onToast(err instanceof Error ? err.message : "Upload failed", "error");
+      for (const entry of entries) if (entry.bytes) zeroize(entry.bytes);
+      setAddError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setUploading(false);
       setUploadStage(null);
+      setUploadStep(0);
     }
   };
 
@@ -717,29 +1146,6 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
       setChangeBusy(false);
     }
   };
-
-  // Derive all folders (merged local custom folders + folderName from active decrypted items)
-  const { allFolders, folderCounts } = useMemo(() => {
-    const counts = new Map<string, number>();
-    const canonical = new Map<string, string>();
-    for (const f of customFolders) {
-      const clean = f.trim();
-      if (!clean) continue;
-      if (!canonical.has(clean.toLowerCase())) {
-        canonical.set(clean.toLowerCase(), clean);
-      }
-    }
-    for (const item of items) {
-      if (item.deletedAt) continue;
-      const fn = item.metadata.folderName?.trim();
-      if (!fn) continue;
-      const key = fn.toLowerCase();
-      if (!canonical.has(key)) canonical.set(key, fn);
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    const sorted = Array.from(canonical.values()).sort((a, b) => a.localeCompare(b));
-    return { allFolders: sorted, folderCounts: counts };
-  }, [customFolders, items]);
 
   const handleCreateFolderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1030,6 +1436,29 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
   const activeItemCount = items.filter((item) => !item.deletedAt).length;
   const remainingBytes = Math.max(0, SAFE_QUOTA_BYTES - status.usedBytes);
   const isCoolingDown = Boolean(status.lockedUntilMs && status.lockedUntilMs > Date.now());
+  const addPendingBytes =
+    addMode === "note"
+      ? new TextEncoder().encode(noteText).byteLength
+      : addFiles.reduce((sum, entry) => sum + entry.file.size, 0);
+  const addProjectedBytes = status.usedBytes + addPendingBytes;
+  const addProjectedPercent = Math.min(
+    100,
+    Math.max(0, (addProjectedBytes / SAFE_QUOTA_BYTES) * 100),
+  );
+  const addModes: {
+    id: AddMode;
+    icon: typeof FileText;
+    tone: string;
+    vi: string;
+    en: string;
+    viSub: string;
+    enSub: string;
+  }[] = [
+    { id: "pdf", icon: FileText, tone: "pdf", vi: "Tài liệu PDF", en: "PDF document", viSub: "Hợp đồng, sao kê, hồ sơ", enSub: "Contracts, statements, records" },
+    { id: "image", icon: ImageIcon, tone: "image", vi: "Ảnh giấy tờ", en: "ID photo", viSub: "CCCD, hộ chiếu, bằng lái", enSub: "ID card, passport, licence" },
+    { id: "note", icon: StickyNote, tone: "note", vi: "Ghi chú nhanh", en: "Quick note", viSub: "Mã khôi phục, ghi chú mật", enSub: "Recovery codes, private notes" },
+    { id: "folder", icon: FolderPlus, tone: "folder", vi: "Thư mục mới", en: "New folder", viSub: "Phân loại tài liệu riêng", enSub: "Organise documents separately" },
+  ];
 
   if (loading) {
     return (
@@ -1062,14 +1491,14 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         if (!status.unlocked) return;
         dragDepthRef.current = 0;
         setDragOver(false);
-        const file = e.dataTransfer?.files?.[0];
-        if (!file) return;
+        const files = Array.from(e.dataTransfer?.files ?? []);
+        if (files.length === 0) return;
         e.preventDefault();
-        handlePickFile(file);
+        acceptAddFiles(files);
       }}
     >
       {/* Header */}
-      <div className="ov-vp-header px-4 py-3 flex items-center justify-between gap-2 shrink-0">
+      <div className={`ov-vp-header px-4 py-3 flex items-center justify-between gap-2 shrink-0 ${showAdd ? "hidden" : ""}`}>
         {status.unlocked && activeFolder ? (
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -1139,16 +1568,17 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="application/pdf,image/*"
+                accept={addMode === "image" ? "image/*" : "application/pdf"}
+                multiple={addMulti}
                 className="hidden"
                 onChange={(e) => {
-                  handlePickFile(e.target.files?.[0]);
+                  acceptAddFiles(Array.from(e.target.files ?? []));
                   e.target.value = "";
                 }}
               />
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => openAdd()}
                 className="ov-btn-primary px-2.5 py-1.5 text-[12px] inline-flex items-center gap-1 mr-0.5 shrink-0"
                 title={s.vaultPlusAddDoc}
               >
@@ -1192,7 +1622,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
         </div>
       </div>
 
-      {status.unlocked && dragOver ? (
+      {status.unlocked && dragOver && !showAdd ? (
         <div className="absolute inset-3 top-[64px] z-40 rounded-[14px] border-2 border-dashed border-[var(--accent)] bg-[var(--surface)]/95 flex flex-col items-center justify-center gap-2 pointer-events-none">
           <div className="w-11 h-11 rounded-[12px] bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
             <Upload size={20} />
@@ -1203,15 +1633,608 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                 ? `Thả tệp để mã hóa vào "${activeFolder}"`
                 : `Drop file to encrypt into "${activeFolder}"`
               : s.isVi
-                ? "Thả PDF hoặc ảnh, tối đa 5 MB"
-                : "Drop PDF or image (≤ 5 MB) to encrypt"}
+                ? `Thả PDF hoặc ảnh, tối đa ${formatSize(maxFileBytes)}/tệp`
+                : `Drop PDF or image (≤ ${formatSize(maxFileBytes)} each) to encrypt`}
           </div>
         </div>
       ) : null}
 
       {/* Body */}
       <div className="ov-vp-body flex-1 overflow-y-auto ov-scroll p-4">
-        {loadError ? (
+        {showAdd && status.unlocked ? (
+          <form onSubmit={handleAddSubmit} className="ov-vpa" aria-label={s.isVi ? "Thêm vào Vault+" : "Add to Vault+"}>
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(e) => {
+                acceptAddFiles(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
+            <header className="ov-vpa-head">
+              <button
+                type="button"
+                className="ov-vpa-back"
+                onClick={clearAddDraft}
+                disabled={uploading}
+                title={s.back}
+                aria-label={s.back}
+              >
+                <ArrowLeft size={16} />
+              </button>
+              <span className="ov-vpa-logo">
+                <VaultPlusLogo size={20} />
+              </span>
+              <div className="ov-vpa-head-copy">
+                <div className="ov-vpa-title-row">
+                  <h2>{s.isVi ? "Thêm vào Vault+" : "Add to Vault+"}</h2>
+                  <span className="ov-vpa-ram-pill">
+                    {s.isVi ? "Chỉ trong bộ nhớ" : "In memory only"}
+                  </span>
+                </div>
+                <p>
+                  {s.isVi
+                    ? "Mã hóa trên thiết bị này trước khi đồng bộ"
+                    : "Encrypted on this device before sync"}
+                </p>
+              </div>
+              <div className="ov-vpa-head-actions">
+                <button
+                  type="button"
+                  className="ov-btn-ghost ov-vpa-cancel"
+                  onClick={clearAddDraft}
+                  disabled={uploading}
+                >
+                  {s.isVi ? "Hủy" : "Cancel"}
+                </button>
+                <button type="submit" className="ov-btn-primary ov-vpa-save" disabled={uploading}>
+                  {uploading ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : addMode === "folder" ? (
+                    <FolderPlus size={14} />
+                  ) : (
+                    <Lock size={14} />
+                  )}
+                  <span>
+                    {addMode === "folder"
+                      ? s.isVi
+                        ? "Tạo thư mục"
+                        : "Create folder"
+                      : addMulti && addFiles.length > 1
+                        ? s.isVi
+                          ? `Mã hóa & Lưu (${addFiles.length} tệp)`
+                          : `Encrypt & save (${addFiles.length} files)`
+                        : s.isVi
+                          ? "Mã hóa & Lưu"
+                          : "Encrypt & save"}
+                  </span>
+                </button>
+              </div>
+            </header>
+
+            <div className="ov-vpa-grid">
+              <aside className="ov-vpa-left">
+                <section className="ov-vpa-types" aria-label={s.isVi ? "Loại mục mới" : "New item type"}>
+                  <span className="ov-vpa-types-label">
+                    {s.isVi ? "Loại mục mới" : "New item type"}
+                  </span>
+                  {addModes.map((mode) => {
+                    const ModeIcon = mode.icon;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        data-active={addMode === mode.id}
+                        onClick={() => switchAddMode(mode.id)}
+                        disabled={uploading}
+                      >
+                        <span className="ov-vpa-type-icon" data-tone={mode.tone}>
+                          <ModeIcon size={17} />
+                        </span>
+                        <span className="ov-vpa-type-copy">
+                          <strong>{s.isVi ? mode.vi : mode.en}</strong>
+                          <small>{s.isVi ? mode.viSub : mode.enSub}</small>
+                        </span>
+                        {addMode === mode.id ? <Check size={15} className="ov-vpa-type-check" /> : null}
+                      </button>
+                    );
+                  })}
+                </section>
+
+                <section className="ov-vpa-quota" aria-label={s.isVi ? "Dung lượng Vault+" : "Vault+ storage"}>
+                  <div className="ov-vpa-quota-top">
+                    <span className="ov-vpa-quota-badge">Vault+ · 10 GB</span>
+                    <ShieldCheck size={16} />
+                  </div>
+                  <div className="ov-vpa-quota-size">
+                    <strong>{formatSize(status.usedBytes)}</strong>
+                    <span>/ 10 GB</span>
+                    <em>
+                      {addProjectedPercent < 1 && addProjectedBytes > 0
+                        ? "<1%"
+                        : `${Math.round(addProjectedPercent)}%`}
+                    </em>
+                  </div>
+                  <div
+                    className="ov-vpa-quota-bar"
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(addProjectedPercent)}
+                  >
+                    <i style={{ width: `${quotaPercent}%` }} />
+                    <b
+                      style={{
+                        width: `${Math.max(0, addProjectedPercent - quotaPercent)}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="ov-vpa-quota-hint">
+                    {addPendingBytes > 0
+                      ? s.isVi
+                        ? `Thêm +${formatSize(addPendingBytes)} → ${formatSize(addProjectedBytes)} · còn trống ${formatSize(Math.max(0, SAFE_QUOTA_BYTES - addProjectedBytes))}`
+                        : `Adding +${formatSize(addPendingBytes)} → ${formatSize(addProjectedBytes)} · ${formatSize(Math.max(0, SAFE_QUOTA_BYTES - addProjectedBytes))} left`
+                      : s.isVi
+                        ? `Còn trống ${formatSize(remainingBytes)}`
+                        : `${formatSize(remainingBytes)} left`}
+                    {" · "}
+                    {s.isVi
+                      ? `tối đa ${formatSize(maxFileBytes)}/tệp`
+                      : `max ${formatSize(maxFileBytes)}/file`}
+                  </p>
+                  <div className="ov-vpa-quota-chips">
+                    <span>
+                      <Lock size={13} />
+                      {s.isVi ? "Chỉ trong bộ nhớ" : "In memory only"}
+                    </span>
+                    <span>
+                      <ShieldCheck size={13} />
+                      {s.isVi ? "Mã hóa trên thiết bị" : "On-device encryption"}
+                    </span>
+                  </div>
+                </section>
+              </aside>
+
+              <main className="ov-vpa-right">
+                <div className={`ov-vpa-meta ${addMode === "folder" ? "ov-vpa-meta-single" : ""}`}>
+                  <label className="ov-vpa-field">
+                    <span>
+                      {addMode === "folder"
+                        ? s.isVi
+                          ? "Tên thư mục"
+                          : "Folder name"
+                        : addMode === "note"
+                          ? s.isVi
+                            ? "Tiêu đề ghi chú"
+                            : "Note title"
+                          : addMulti
+                            ? s.isVi
+                              ? "Tiền tố nhóm (tùy chọn)"
+                              : "Group prefix (optional)"
+                            : s.isVi
+                              ? "Tên tài liệu"
+                              : "Document name"}
+                    </span>
+                    <input
+                      type="text"
+                      value={uploadTitle}
+                      onChange={(e) => setUploadTitle(e.target.value)}
+                      placeholder={
+                        addMode === "folder"
+                          ? s.isVi
+                            ? "Ví dụ: Giấy tờ cá nhân"
+                            : "e.g. Personal documents"
+                          : s.isVi
+                            ? "Tên hiển thị trong Vault+"
+                            : "Name shown in Vault+"
+                      }
+                      className="ov-input"
+                      disabled={uploading}
+                    />
+                  </label>
+                  {addMode !== "folder" ? (
+                    <div className="ov-vpa-field">
+                      <span>{s.isVi ? "Thư mục Vault+" : "Vault+ folder"}</span>
+                      {showUploadInlineFolder ? (
+                        <div className="ov-vpa-inline-folder">
+                          <input
+                            type="text"
+                            value={uploadInlineFolder}
+                            onChange={(e) => setUploadInlineFolder(e.target.value)}
+                            placeholder={s.isVi ? "Tên thư mục mới" : "New folder name"}
+                            className="ov-input"
+                            autoFocus
+                            disabled={uploading}
+                          />
+                          <button
+                            type="button"
+                            className="ov-icon-btn ov-vpa-mini-btn"
+                            onClick={() => setShowUploadInlineFolder(false)}
+                            title={s.cancel}
+                            aria-label={s.cancel}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="ov-vpa-inline-folder">
+                          <select
+                            value={uploadFolder}
+                            onChange={(e) => setUploadFolder(e.target.value)}
+                            className="ov-input"
+                            aria-label={s.folderLabel}
+                            disabled={uploading}
+                          >
+                            <option value="">{s.noFolder}</option>
+                            {allFolders.map((fn) => (
+                              <option key={fn} value={fn}>
+                                {fn}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="ov-icon-btn ov-vpa-mini-btn"
+                            onClick={() => setShowUploadInlineFolder(true)}
+                            title={s.isVi ? "Tạo thư mục mới" : "New folder"}
+                            aria-label={s.isVi ? "Tạo thư mục mới" : "New folder"}
+                          >
+                            <FolderPlus size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+
+                {addMode !== "folder" ? (
+                  <div className="ov-vpa-pills">
+                    <span className="ov-vpa-pills-label">{s.isVi ? "Nhãn:" : "Category:"}</span>
+                    <div className="ov-vpa-pills-row ov-scroll">
+                      {DOC_CATEGORIES.map((cat) => (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          data-active={uploadCategory === cat.id}
+                          onClick={() => setUploadCategory(cat.id)}
+                          disabled={uploading}
+                        >
+                          {s.isVi ? cat.vi : cat.en}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="ov-vpa-fav"
+                      data-active={uploadFavourite}
+                      onClick={() => setUploadFavourite((v) => !v)}
+                      disabled={uploading}
+                      aria-pressed={uploadFavourite}
+                    >
+                      <Star
+                        size={13}
+                        className={uploadFavourite ? "fill-[var(--warning)] text-[var(--warning)]" : ""}
+                      />
+                      <span>{s.isVi ? "Yêu thích" : "Favourite"}</span>
+                    </button>
+                  </div>
+                ) : null}
+
+                {addError ? (
+                  <div className="ov-vpa-error" role="alert">
+                    <AlertTriangle size={15} />
+                    <span>{addError}</span>
+                  </div>
+                ) : null}
+
+                {addMode === "pdf" || addMode === "image" ? (
+                  <>
+                    <div
+                      className="ov-vpa-drop"
+                      data-drag={dragOver}
+                      onClick={() => {
+                        if (!uploading) fileInputRef.current?.click();
+                      }}
+                    >
+                      <span className="ov-vpa-drop-icon">
+                        <ShieldCheck size={18} />
+                      </span>
+                      <div className="ov-vpa-drop-copy">
+                        <strong>
+                          {s.isVi ? "Kéo thả tệp hoặc chọn từ máy" : "Drag & drop or choose from device"}
+                        </strong>
+                        <small>
+                          {addMode === "pdf" ? "PDF" : s.isVi ? "Ảnh (JPEG, PNG, WebP...)" : "Images (JPEG, PNG, WebP...)"}
+                          {" · "}
+                          {s.isVi
+                            ? `tối đa ${formatSize(maxFileBytes)}/tệp · mã hóa trước khi đồng bộ`
+                            : `max ${formatSize(maxFileBytes)}/file · encrypted before sync`}
+                        </small>
+                      </div>
+                      <div className="ov-vpa-drop-actions" onClick={(e) => e.stopPropagation()}>
+                        <div className="ov-vpa-toggle" role="group" aria-label={s.isVi ? "Số tệp" : "File count"}>
+                          <button
+                            type="button"
+                            data-active={!addMulti}
+                            onClick={() => setAddMultiMode(false)}
+                            disabled={uploading}
+                          >
+                            {s.isVi ? "1 tệp" : "1 file"}
+                          </button>
+                          <button
+                            type="button"
+                            data-active={addMulti}
+                            onClick={() => setAddMultiMode(true)}
+                            disabled={uploading}
+                          >
+                            {s.isVi ? "Nhiều tệp" : "Multiple"}
+                          </button>
+                        </div>
+                        {addMode === "image" ? (
+                          <button
+                            type="button"
+                            className="ov-vpa-browse"
+                            onClick={() => cameraInputRef.current?.click()}
+                            disabled={uploading}
+                          >
+                            <ImageIcon size={13} />
+                            <span>{s.isVi ? "Chụp ảnh" : "Take photo"}</span>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="ov-vpa-browse"
+                          onClick={() => fileInputRef.current?.click()}
+                          disabled={uploading}
+                        >
+                          {s.isVi ? "Duyệt" : "Browse"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="ov-vpa-pipeline" aria-label={s.isVi ? "Quy trình mã hóa" : "Encryption steps"}>
+                      {[
+                        s.isVi ? "1. Chỉ trong bộ nhớ" : "1. In memory only",
+                        s.isVi ? "2. Mã hóa trên thiết bị" : "2. Encrypt on device",
+                        s.isVi ? "3. Đồng bộ Vault+" : "3. Sync to Vault+",
+                      ].map((label, idx) => (
+                        <Fragment key={label}>
+                          {idx > 0 ? <ArrowRight size={12} className="ov-vpa-pipe-arrow" /> : null}
+                          <span data-state={idx + 1 < uploadStep ? "done" : idx + 1 === uploadStep ? "active" : "idle"}>
+                            {idx + 1 < uploadStep ? (
+                              <Check size={11} />
+                            ) : (
+                              <Lock size={11} />
+                            )}
+                            {label}
+                          </span>
+                        </Fragment>
+                      ))}
+                      {uploadStage ? <em>{uploadStage}</em> : null}
+                    </div>
+
+                    {addMulti ? (
+                      <section className="ov-vpa-queue" aria-label={s.isVi ? "Hàng đợi mã hóa" : "Encryption queue"}>
+                        <div className="ov-vpa-queue-head">
+                          <strong>{s.isVi ? "Hàng đợi mã hóa" : "Encryption queue"}</strong>
+                          <span>
+                            {addFiles.length} {s.isVi ? "tệp" : "files"} · {formatSize(addPendingBytes)}
+                          </span>
+                          <small>
+                            {s.isVi ? "Dùng chung thư mục & nhãn" : "Shared folder & category"}
+                          </small>
+                        </div>
+                        {addFiles.length === 0 ? (
+                          <div className="ov-vpa-empty">
+                            <Upload size={22} />
+                            <p>
+                              {s.isVi
+                                ? "Chưa có tệp nào. Kéo thả nhiều tệp vào đây hoặc bấm Duyệt."
+                                : "No files yet. Drop several files here or tap Browse."}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="ov-vpa-queue-list ov-scroll">
+                            {addFiles.map((entry) => (
+                              <div key={entry.id} className="ov-vpa-queue-row">
+                                {entry.previewUrl ? (
+                                  <img src={entry.previewUrl} alt="" />
+                                ) : (
+                                  <span className="ov-vpa-queue-mark">
+                                    <FileText size={16} />
+                                  </span>
+                                )}
+                                <div className="ov-vpa-queue-copy">
+                                  <strong>{entry.file.name}</strong>
+                                  <small>
+                                    {formatSize(entry.file.size)} · {entry.file.type}
+                                  </small>
+                                </div>
+                                <span className="ov-vpa-ready">
+                                  {uploading
+                                    ? s.isVi
+                                      ? "Đang xử lý"
+                                      : "Working"
+                                    : s.isVi
+                                      ? "Sẵn sàng"
+                                      : "Ready"}
+                                </span>
+                                <button
+                                  type="button"
+                                  className="ov-icon-btn ov-vpa-mini-btn"
+                                  onClick={() => removeAddFile(entry.id)}
+                                  disabled={uploading}
+                                  title={s.delete}
+                                  aria-label={s.delete}
+                                >
+                                  <X size={13} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    ) : addFiles.length === 1 ? (
+                      <section className="ov-vpa-single" aria-label={s.isVi ? "Xem trước tệp" : "File preview"}>
+                        <div className="ov-vpa-single-thumb">
+                          {addFiles[0]!.previewUrl ? (
+                            <img src={addFiles[0]!.previewUrl} alt={addFiles[0]!.file.name} />
+                          ) : (
+                            <span className="ov-vpa-pdf-mark">
+                              <FileText size={34} />
+                              <b>PDF</b>
+                            </span>
+                          )}
+                          <span className="ov-vpa-thumb-lock">
+                            <Lock size={11} />
+                          </span>
+                        </div>
+                        <div className="ov-vpa-single-copy">
+                          <div className="ov-vpa-single-title">
+                            <strong>{addFiles[0]!.file.name}</strong>
+                            <span className="ov-vpa-ready">
+                              <i />
+                              {uploading
+                                ? s.isVi
+                                  ? "Đang xử lý"
+                                  : "Working"
+                                : s.isVi
+                                  ? "Sẵn sàng"
+                                  : "Ready"}
+                            </span>
+                          </div>
+                          <p>
+                            {formatSize(addFiles[0]!.file.size)} · {addFiles[0]!.file.type}
+                          </p>
+                          <dl>
+                            <div>
+                              <dt>{s.isVi ? "Nhãn" : "Category"}</dt>
+                              <dd>
+                                {(() => {
+                                  const cat = DOC_CATEGORIES.find((c) => c.id === uploadCategory);
+                                  return cat ? (s.isVi ? cat.vi : cat.en) : uploadCategory;
+                                })()}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt>{s.folderLabel}</dt>
+                              <dd>
+                                {(showUploadInlineFolder
+                                  ? uploadInlineFolder.trim()
+                                  : uploadFolder.trim()) || s.noFolder}
+                              </dd>
+                            </div>
+                          </dl>
+                          <button
+                            type="button"
+                            className="ov-vpa-remove-single"
+                            onClick={() => removeAddFile(addFiles[0]!.id)}
+                            disabled={uploading}
+                          >
+                            <X size={12} />
+                            <span>{s.isVi ? "Bỏ tệp này" : "Remove this file"}</span>
+                          </button>
+                        </div>
+                      </section>
+                    ) : (
+                      <section className="ov-vpa-empty ov-vpa-empty-tall">
+                        <Upload size={24} />
+                        <p>
+                          {addMode === "pdf"
+                            ? s.isVi
+                              ? `Kéo thả 1 tệp PDF (tối đa ${formatSize(maxFileBytes)}) vào đây.`
+                              : `Drop one PDF file (max ${formatSize(maxFileBytes)}) here.`
+                            : s.isVi
+                              ? `Kéo thả 1 ảnh giấy tờ (tối đa ${formatSize(maxFileBytes)}) hoặc chụp ảnh.`
+                              : `Drop one ID photo (max ${formatSize(maxFileBytes)}) or take a photo.`}
+                        </p>
+                      </section>
+                    )}
+                  </>
+                ) : addMode === "note" ? (
+                  <div className="ov-vpa-note">
+                    <div className="ov-vpa-note-head">
+                      <span>{s.isVi ? "Nội dung ghi chú" : "Note content"}</span>
+                      <small>
+                        {formatSize(addPendingBytes)} ·{" "}
+                        {s.isVi ? "lưu dạng văn bản đã mã hóa" : "saved as encrypted text"}
+                      </small>
+                    </div>
+                    <textarea
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      placeholder={
+                        s.isVi
+                          ? "Nhập mã khôi phục hoặc ghi chú mật..."
+                          : "Enter recovery codes or a private note..."
+                      }
+                      className="ov-input ov-vpa-note-text"
+                      disabled={uploading}
+                      autoFocus
+                    />
+                  </div>
+                ) : (
+                  <div className="ov-vpa-folder-panel">
+                    <span className="ov-vpa-folder-big">
+                      <Folder size={26} />
+                    </span>
+                    <h3>{s.isVi ? "Tạo thư mục Vault+ mới" : "Create a new Vault+ folder"}</h3>
+                    <p>
+                      {s.isVi
+                        ? "Phân loại tài liệu nhạy cảm theo nhóm riêng. Thư mục trống vẫn được đồng bộ."
+                        : "Group sensitive documents separately. Empty folders sync too."}
+                    </p>
+                    {allFolders.length > 0 ? (
+                      <div className="ov-vpa-existing-folders">
+                        <span>{s.isVi ? "Đã có:" : "Existing:"}</span>
+                        {allFolders.map((fn) => (
+                          <em key={fn}>{fn}</em>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                {addMode !== "folder" ? (
+                  <div className="ov-vpa-bottom">
+                    <label className="ov-vpa-field">
+                      <span>{s.isVi ? "Ngày hết hạn (tùy chọn)" : "Expiry date (optional)"}</span>
+                      <input
+                        type="text"
+                        value={uploadExpires}
+                        onChange={(e) => setUploadExpires(e.target.value)}
+                        placeholder="YYYY-MM-DD"
+                        className="ov-input"
+                        disabled={uploading}
+                      />
+                    </label>
+                    <label className="ov-vpa-field">
+                      <span>
+                        {addMode === "note"
+                          ? s.isVi
+                            ? "Ghi chú kèm (tùy chọn)"
+                            : "Attached note (optional)"
+                          : s.notesLabel}
+                      </span>
+                      <input
+                        type="text"
+                        value={uploadNotes}
+                        onChange={(e) => setUploadNotes(e.target.value)}
+                        placeholder={s.notesPlaceholder}
+                        className="ov-input"
+                        disabled={uploading}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </main>
+            </div>
+          </form>
+        ) : loadError ? (
+
           <div className="ov-vp-state-card max-w-[400px] mx-auto flex flex-col gap-3">
             <div className="ov-card p-4 flex flex-col gap-2.5">
               <div className="flex items-center gap-2 text-[var(--danger)] font-bold text-[14px]">
@@ -1655,12 +2678,12 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
               <section className="ov-vpm-quick" aria-label={s.isVi ? "Thao tác nhanh" : "Quick actions"}>
                 <div className="ov-vpm-section-head"><span>{s.isVi ? "Thao tác nhanh" : "Quick actions"}</span></div>
                 <div className="ov-vpm-quick-grid">
-                  <button type="button" onClick={() => fileInputRef.current?.click()}>
+                  <button type="button" onClick={() => openAdd()}>
                     <Upload size={16} />
                     <span>{s.isVi ? "Tải tệp / Ảnh" : "Upload file / photo"}</span>
                     <small>PDF/JPG/PNG · ≤ {Math.round((status.maxFileBytes || SAFE_MAX_FILE_BYTES) / (1024 * 1024))} MB</small>
                   </button>
-                  <button type="button" onClick={() => { setNewFolderName(""); setShowCreateFolder(true); }}>
+                  <button type="button" onClick={() => openAdd("folder")}>
                     <FolderPlus size={16} />
                     <span>{s.isVi ? "Thư mục mới" : "New folder"}</span>
                     <small>{s.isVi ? "Phân loại tài liệu" : "Organize documents"}</small>
@@ -1765,136 +2788,6 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   <span>{s.vaultPlusWipeCta}</span>
                 </button>
               </div>
-            ) : null}
-
-            {pendingFile ? (
-              <form
-                onSubmit={handleUploadSubmit}
-                className="ov-vp-add ov-card p-3 flex flex-col gap-2"
-              >
-                <div className="ov-vp-add-head">
-                  <span>{s.isVi ? "Thêm vào Vault+" : "Add to Vault+"}</span>
-                  <small>{s.isVi ? "Tệp được mã hóa trên thiết bị trước khi đồng bộ · tối đa 5 MB" : "Encrypted on this device before sync · up to 5 MB"}</small>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[12.5px] font-bold text-[var(--text-primary)] truncate">
-                    {pendingFile.name} ({formatSize(pendingFile.size)})
-                  </span>
-                  <button
-                    type="button"
-                    className="ov-icon-btn w-6 h-6"
-                    onClick={() => setPendingFile(null)}
-                    disabled={uploading}
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={uploadTitle}
-                    onChange={(e) => setUploadTitle(e.target.value)}
-                    placeholder={s.isVi ? "Tên giấy tờ" : "Document Title"}
-                    className="ov-input text-[12.5px] py-1.5"
-                    required
-                  />
-                  <select
-                    value={uploadCategory}
-                    onChange={(e) => setUploadCategory(e.target.value as SafeDocumentCategory)}
-                    className="ov-input text-[12.5px] py-1.5"
-                  >
-                    {DOC_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {s.isVi ? c.vi : c.en}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="grid grid-cols-2 gap-2 items-center">
-                  {showUploadInlineFolder ? (
-                    <div className="flex items-center gap-1">
-                      <input
-                        type="text"
-                        value={uploadInlineFolder}
-                        onChange={(e) => setUploadInlineFolder(e.target.value)}
-                        placeholder={s.isVi ? "Tên thư mục mới" : "New folder name"}
-                        className="ov-input text-[12.5px] py-1.5 flex-1"
-                        autoFocus
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowUploadInlineFolder(false)}
-                        className="ov-icon-btn w-7 h-7 shrink-0"
-                        title={s.cancel}
-                      >
-                        <X size={13} />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <select
-                        value={uploadFolder}
-                        onChange={(e) => setUploadFolder(e.target.value)}
-                        className="ov-input text-[12.5px] py-1.5 flex-1"
-                        aria-label={s.folderLabel}
-                      >
-                        <option value="">{s.noFolder}</option>
-                        {allFolders.map((fn) => (
-                          <option key={fn} value={fn}>
-                            {fn}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => setShowUploadInlineFolder(true)}
-                        className="ov-icon-btn w-8 h-8 shrink-0"
-                        title={s.isVi ? "Tạo thư mục mới" : "New Folder"}
-                      >
-                        <FolderPlus size={14} />
-                      </button>
-                    </div>
-                  )}
-                  <input
-                    type="text"
-                    value={uploadExpires}
-                    onChange={(e) => setUploadExpires(e.target.value)}
-                    placeholder={s.isVi ? "HSD (YYYY-MM-DD)" : "Expiry (YYYY-MM-DD)"}
-                    className="ov-input text-[12.5px] py-1.5"
-                  />
-                </div>
-                <input
-                  type="text"
-                  value={uploadNotes}
-                  onChange={(e) => setUploadNotes(e.target.value)}
-                  placeholder={s.notesPlaceholder}
-                  className="ov-input text-[12.5px] py-1.5"
-                />
-                {uploadStage ? (
-                  <div className="flex items-center gap-2 text-[12px] text-[var(--accent)] font-medium">
-                    <Loader2 size={13} className="animate-spin shrink-0" />
-                    <span>{uploadStage}</span>
-                  </div>
-                ) : null}
-                <div className="flex justify-end gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setPendingFile(null)}
-                    disabled={uploading}
-                    className="ov-btn-ghost px-2.5 py-1 text-[12px]"
-                  >
-                    {s.cancel}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={uploading}
-                    className="ov-btn-primary px-3 py-1 text-[12px] inline-flex items-center gap-1"
-                  >
-                    {uploading ? <Loader2 size={12} className="animate-spin" /> : null}
-                    <span>{s.save}</span>
-                  </button>
-                </div>
-              </form>
             ) : null}
 
             {/* Search, Sort & List/Grid View Toolbar */}
