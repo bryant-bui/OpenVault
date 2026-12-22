@@ -16,6 +16,9 @@ import {
   safeSettingsPatchSchema,
   safeSetupSchema,
   safeUnlockAttemptSchema,
+  safeWrapperDeleteSchema,
+  safeWrapperKindSchema,
+  safeWrapperUpdateSchema,
 } from "../schemas/safe.js";
 import { getClientIp } from "../security/client-ip.js";
 import { validateNewKdfConfig } from "../security/kdf.js";
@@ -62,6 +65,32 @@ export interface SafeConfigRow {
   revision_date: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface SafeWrapperRow {
+  user_id: string;
+  kind: string;
+  kdf_type: number;
+  kdf_iterations: number;
+  kdf_memory: number | null;
+  kdf_parallelism: number | null;
+  salt: string;
+  encrypted_safe_key: string;
+  verifier_hash: string;
+  created_at: string;
+  updated_at: string;
+}
+
+type SafeWrapperKind = "master" | "pin";
+
+interface SafeWrapperInput {
+  kdfType: number;
+  kdfIterations: number;
+  kdfMemory?: number | null;
+  kdfParallelism?: number | null;
+  salt: string;
+  encryptedSafeKey: string;
+  verifierHash: string;
 }
 
 export interface SafeFolderRow {
@@ -358,11 +387,110 @@ async function safeUsageBytes(db: D1Database, userId: string): Promise<number> {
   return Number(row?.used_bytes ?? 0);
 }
 
+async function fetchSafeWrappers(
+  db: D1Database,
+  userId: string,
+): Promise<SafeWrapperRow[]> {
+  const res = await db
+    .prepare("SELECT * FROM personal_safe_wrappers WHERE user_id = ?")
+    .bind(userId)
+    .all<SafeWrapperRow>();
+  return res.results ?? [];
+}
+
+function wrapperUpsertStatement(
+  db: D1Database,
+  userId: string,
+  kind: SafeWrapperKind,
+  w: SafeWrapperInput,
+  now: string,
+) {
+  return db
+    .prepare(
+      `INSERT INTO personal_safe_wrappers (
+         user_id, kind, kdf_type, kdf_iterations, kdf_memory,
+         kdf_parallelism, salt, encrypted_safe_key, verifier_hash,
+         created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, kind) DO UPDATE SET
+         kdf_type = excluded.kdf_type,
+         kdf_iterations = excluded.kdf_iterations,
+         kdf_memory = excluded.kdf_memory,
+         kdf_parallelism = excluded.kdf_parallelism,
+         salt = excluded.salt,
+         encrypted_safe_key = excluded.encrypted_safe_key,
+         verifier_hash = excluded.verifier_hash,
+         updated_at = excluded.updated_at`,
+    )
+    .bind(
+      userId,
+      kind,
+      w.kdfType,
+      w.kdfIterations,
+      w.kdfType === 1 ? (w.kdfMemory ?? 64) : null,
+      w.kdfType === 1 ? (w.kdfParallelism ?? 4) : null,
+      w.salt,
+      w.encryptedSafeKey,
+      w.verifierHash,
+      now,
+      now,
+    );
+}
+
+/** Statements replacing the whole wrapper set (passcode/recover). */
+function wrapperReplaceStatements(
+  db: D1Database,
+  userId: string,
+  wrappers: { master?: SafeWrapperInput; pin?: SafeWrapperInput } | undefined,
+  now: string,
+) {
+  const stmts = [
+    db.prepare("DELETE FROM personal_safe_wrappers WHERE user_id = ?").bind(userId),
+  ];
+  if (wrappers?.master) {
+    stmts.push(wrapperUpsertStatement(db, userId, "master", wrappers.master, now));
+  }
+  if (wrappers?.pin) {
+    stmts.push(wrapperUpsertStatement(db, userId, "pin", wrappers.pin, now));
+  }
+  return stmts;
+}
+
+function validateWrapperKdfBounds(
+  wrappers: { master?: SafeWrapperInput; pin?: SafeWrapperInput } | undefined,
+): string | null {
+  for (const w of [wrappers?.master, wrappers?.pin]) {
+    if (!w) continue;
+    const err = validateSafeKdfBounds(
+      w.kdfType,
+      w.kdfIterations,
+      w.kdfMemory,
+      w.kdfParallelism,
+    );
+    if (err) return err;
+  }
+  return null;
+}
+
+function serializeWrapper(row: SafeWrapperRow | undefined, isLockedOut: boolean) {
+  if (!row) return null;
+  return {
+    kdfType: row.kdf_type,
+    kdfIterations: row.kdf_iterations,
+    kdfMemory: row.kdf_memory,
+    kdfParallelism: row.kdf_parallelism,
+    salt: isLockedOut ? null : row.salt,
+    encryptedSafeKey: null,
+    verifierEnabled: true,
+  };
+}
+
 function serializeSafeConfig(
   row: SafeConfigRow,
   usage: { usedBytes: number; itemCount: number },
   limits: { maxFileBytes: number; maxThumbBytes: number },
   nowMs = Date.now(),
+  wrappers: SafeWrapperRow[] = [],
 ) {
   const isCoolingDown = row.locked_until !== null && row.locked_until > nowMs;
   const recoveryRequired = row.recovery_required === 1;
@@ -390,6 +518,17 @@ function serializeSafeConfig(
     passcodeSalt: isLockedOut ? null : row.passcode_salt,
     passcodeEncryptedSafeKey: withholdPasscodeKey ? null : row.passcode_encrypted_safe_key,
     pinVerifierEnabled,
+    // Dual wrappers (migration 0009): salt + KDF params are public
+    // (needed to derive the verifier); the wrapped key itself is
+    // NEVER returned here — unlock-attempt releases it after the
+    // verifier proves the secret. Salt is withheld while locked
+    // out, exactly like passcodeSalt.
+    hasMasterWrapper: wrappers.some((w) => w.kind === "master"),
+    hasPinWrapper: wrappers.some((w) => w.kind === "pin"),
+    wrappers: {
+      master: serializeWrapper(wrappers.find((w) => w.kind === "master"), isLockedOut),
+      pin: serializeWrapper(wrappers.find((w) => w.kind === "pin"), isLockedOut),
+    },
     credentialType:
       row.credential_type === "pin" || row.credential_type === "passphrase"
         ? row.credential_type
@@ -737,6 +876,7 @@ safeRoutes.get("/api/openvault/safe/config", async (c) => {
   )
     .bind(user.id)
     .first<{ used_bytes: number; item_count: number }>();
+  const wrappers = await fetchSafeWrappers(c.env.DB, user.id);
 
   return c.json(
     serializeSafeConfig(
@@ -746,6 +886,8 @@ safeRoutes.get("/api/openvault/safe/config", async (c) => {
         itemCount: Number(usageRow?.item_count ?? 0),
       },
       { maxFileBytes, maxThumbBytes },
+      Date.now(),
+      wrappers,
     ),
   );
 });
@@ -764,12 +906,13 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
   }
 
   const data = parsed.data;
-  const kdfError = validateSafeKdfBounds(
-    data.kdfType,
-    data.kdfIterations,
-    data.kdfMemory,
-    data.kdfParallelism,
-  );
+  const kdfError =
+    validateSafeKdfBounds(
+      data.kdfType,
+      data.kdfIterations,
+      data.kdfMemory,
+      data.kdfParallelism,
+    ) ?? validateWrapperKdfBounds(data.wrappers);
   if (kdfError) {
     return c.json({ error: "validation_error", message: kdfError }, 400);
   }
@@ -823,6 +966,7 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
         now,
         now,
       ),
+      ...wrapperReplaceStatements(c.env.DB, user.id, data.wrappers, now),
       c.env.DB.prepare(
         "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
       ).bind(
@@ -855,6 +999,8 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
       created!,
       { usedBytes: 0, itemCount: 0 },
       { maxFileBytes, maxThumbBytes },
+      Date.now(),
+      await fetchSafeWrappers(c.env.DB, user.id),
     ),
     201,
   );
@@ -868,6 +1014,286 @@ safeRoutes.post("/api/openvault/safe/setup", async (c) => {
  * change — passcode wrapping, lockout counters and documents are
  * untouched, and the old recovery key stops working immediately.
  */
+
+/**
+ * Add/replace ONE dual wrapper (migration 0009) without touching the
+ * other: Extension PIN add/change, passphrase safe adding a PIN, or
+ * PIN-only safe adding the master wrapper after an authenticated PIN
+ * unlock (migration so Android can unlock with the master password).
+ * Requires master-password re-auth (rate-limited oracle), and is
+ * refused during cooldown/recovery-required — recovery must go
+ * through POST /safe/recover, which clears the lockout.
+ *
+ * When kind='master', the legacy passcode mirror is updated to the
+ * same wrapper (credential_type='passphrase') so old clients unlock
+ * with the master password and never see a PIN prompt. The PIN
+ * wrapper row is left untouched, so PIN unlock keeps working.
+ */
+safeRoutes.put("/api/openvault/safe/wrappers/:kind", async (c) => {
+  const user = c.get("user");
+  const kindParsed = safeWrapperKindSchema.safeParse(c.req.param("kind"));
+  const parsed = safeWrapperUpdateSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!kindParsed.success || !parsed.success) {
+    return c.json({ error: "validation_error" }, 400);
+  }
+  const kind = kindParsed.data;
+  const data = parsed.data;
+  const kdfError = validateSafeKdfBounds(
+    data.wrapper.kdfType,
+    data.wrapper.kdfIterations,
+    data.wrapper.kdfMemory,
+    data.wrapper.kdfParallelism,
+  );
+  if (kdfError) {
+    return c.json({ error: "validation_error", message: kdfError }, 400);
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first<SafeConfigRow>();
+  if (!existing) {
+    return c.json({ error: "not_initialized" }, 404);
+  }
+  const nowMs = Date.now();
+  if (existing.recovery_required === 1) {
+    return c.json(
+      {
+        error: "recovery_required",
+        message: "Vault+ recovery is required before changing its secrets.",
+      },
+      423,
+    );
+  }
+  if (existing.locked_until !== null && existing.locked_until > nowMs) {
+    return c.json(
+      {
+        error: "safe_locked",
+        message: "Vault+ is in cooldown. Wait or use the recovery key.",
+        lockedUntilMs: existing.locked_until,
+      },
+      429,
+    );
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("safe_wrapper", ip, user.id);
+  const rl = await checkRateLimit(c.env.DB, rlKey);
+  if (!rl.allowed) {
+    return c.json(
+      {
+        error: "rate_limited",
+        message: `Too many attempts. Try again in ${rl.retryAfterSeconds}s`,
+      },
+      429,
+    );
+  }
+  const valid = await verifyServerPassword(
+    data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_password", message: "Master Password is incorrect" },
+      400,
+    );
+  }
+  await clearRateLimit(c.env.DB, rlKey);
+
+  const now = new Date().toISOString();
+  const stmts = [
+    wrapperUpsertStatement(c.env.DB, user.id, kind, data.wrapper, now),
+  ];
+  if (kind === "master") {
+    // PIN-only legacy migration: before the legacy mirror below is
+    // overwritten with the master wrapper, preserve the legacy PIN
+    // wrapper as the PIN wrapper row so Extension PIN unlock keeps
+    // working. Only possible when the legacy wrapper has a verifier
+    // (all PIN safes created by the Extension do).
+    if (
+      existing.credential_type === "pin" &&
+      existing.pin_verifier_hash !== null &&
+      existing.pin_verifier_hash !== undefined
+    ) {
+      const wrappersNow = await fetchSafeWrappers(c.env.DB, user.id);
+      if (!wrappersNow.some((w) => w.kind === "pin")) {
+        stmts.push(
+          wrapperUpsertStatement(
+            c.env.DB,
+            user.id,
+            "pin",
+            {
+              kdfType: existing.kdf_type,
+              kdfIterations: existing.kdf_iterations,
+              kdfMemory: existing.kdf_memory,
+              kdfParallelism: existing.kdf_parallelism,
+              salt: existing.passcode_salt,
+              encryptedSafeKey: existing.passcode_encrypted_safe_key,
+              verifierHash: existing.pin_verifier_hash,
+            },
+            now,
+          ),
+        );
+      }
+    }
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE personal_safe_configs
+           SET kdf_type = ?, kdf_iterations = ?, kdf_memory = ?,
+               kdf_parallelism = ?, passcode_salt = ?,
+               passcode_encrypted_safe_key = ?, pin_verifier_hash = ?,
+               credential_type = 'passphrase', updated_at = ?
+         WHERE user_id = ?`,
+      ).bind(
+        data.wrapper.kdfType,
+        data.wrapper.kdfIterations,
+        data.wrapper.kdfType === 1 ? (data.wrapper.kdfMemory ?? 64) : null,
+        data.wrapper.kdfType === 1 ? (data.wrapper.kdfParallelism ?? 4) : null,
+        data.wrapper.salt,
+        data.wrapper.encryptedSafeKey,
+        data.wrapper.verifierHash,
+        now,
+        user.id,
+      ),
+    );
+  } else {
+    stmts.push(
+      c.env.DB.prepare(
+        "UPDATE personal_safe_configs SET updated_at = ? WHERE user_id = ?",
+      ).bind(now, user.id),
+    );
+  }
+  stmts.push(
+    c.env.DB.prepare(
+      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      user.id,
+      kind === "master" ? "safe_master_wrapper_updated" : "safe_pin_wrapper_updated",
+      (await sha256Hex(ip)).slice(0, 32),
+      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+      now,
+    ),
+  );
+  await c.env.DB.batch(stmts);
+
+  const updated = await c.env.DB.prepare(
+    "SELECT * FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first<SafeConfigRow>();
+  const maxFileBytes = parseIntOr(c.env.SAFE_MAX_FILE_BYTES, 5 * 1024 * 1024);
+  const maxThumbBytes = parseIntOr(c.env.SAFE_MAX_THUMB_BYTES, 128 * 1024);
+  const usageRow = await c.env.DB.prepare(
+    "SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0) AS used_bytes, COUNT(*) AS item_count FROM personal_safe_items WHERE user_id = ? AND status = 'ready'",
+  )
+    .bind(user.id)
+    .first<{ used_bytes: number; item_count: number }>();
+  return c.json(
+    serializeSafeConfig(
+      updated!,
+      {
+        usedBytes: Number(usageRow?.used_bytes ?? 0),
+        itemCount: Number(usageRow?.item_count ?? 0),
+      },
+      { maxFileBytes, maxThumbBytes },
+      Date.now(),
+      await fetchSafeWrappers(c.env.DB, user.id),
+    ),
+  );
+});
+
+/**
+ * Remove the PIN wrapper (Extension only). The master wrapper cannot
+ * be removed through the API — Android must always keep a master
+ * path; it is replaced via PUT when the master password changes.
+ */
+safeRoutes.delete("/api/openvault/safe/wrappers/:kind", async (c) => {
+  const user = c.get("user");
+  const kindParsed = safeWrapperKindSchema.safeParse(c.req.param("kind"));
+  const parsed = safeWrapperDeleteSchema.safeParse(
+    await c.req.json().catch(() => null),
+  );
+  if (!kindParsed.success || !parsed.success) {
+    return c.json({ error: "validation_error" }, 400);
+  }
+  if (kindParsed.data !== "pin") {
+    return c.json(
+      {
+        error: "master_wrapper_required",
+        message: "The master-password wrapper cannot be removed.",
+      },
+      400,
+    );
+  }
+
+  const existing = await c.env.DB.prepare(
+    "SELECT user_id FROM personal_safe_configs WHERE user_id = ?",
+  )
+    .bind(user.id)
+    .first();
+  if (!existing) {
+    return c.json({ error: "not_initialized" }, 404);
+  }
+
+  const ip = getClientIp(c.req.raw.headers);
+  const rlKey = await makeRateLimitKey("safe_wrapper", ip, user.id);
+  const rl = await checkRateLimit(c.env.DB, rlKey);
+  if (!rl.allowed) {
+    return c.json(
+      {
+        error: "rate_limited",
+        message: `Too many attempts. Try again in ${rl.retryAfterSeconds}s`,
+      },
+      429,
+    );
+  }
+  const valid = await verifyServerPassword(
+    parsed.data.masterPasswordHash,
+    user.master_password_hash,
+    user.password_salt,
+    c.env.PASSWORD_PEPPER,
+    user.server_kdf_iterations,
+  );
+  if (!valid) {
+    await recordFailedAttempt(c.env.DB, rlKey);
+    return c.json(
+      { error: "invalid_password", message: "Master Password is incorrect" },
+      400,
+    );
+  }
+  await clearRateLimit(c.env.DB, rlKey);
+
+  const now = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      "DELETE FROM personal_safe_wrappers WHERE user_id = ? AND kind = 'pin'",
+    ).bind(user.id),
+    c.env.DB.prepare(
+      "UPDATE personal_safe_configs SET updated_at = ? WHERE user_id = ?",
+    ).bind(now, user.id),
+    c.env.DB.prepare(
+      "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).bind(
+      crypto.randomUUID(),
+      user.id,
+      "safe_pin_wrapper_removed",
+      (await sha256Hex(ip)).slice(0, 32),
+      (c.req.header("User-Agent") ?? "unknown").slice(0, 200),
+      now,
+    ),
+  ]);
+
+  return c.json({ ok: true, hasPinWrapper: false });
+});
+
 safeRoutes.put("/api/openvault/safe/recovery-key", async (c) => {
   const user = c.get("user");
   const parsed = safeRecoveryKeyUpdateSchema.safeParse(
@@ -1066,6 +1492,84 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
     );
   };
 
+  // Dual-wrapper attempt (migration 0009): 'master' (Android +
+  // Extension) or 'pin' (Extension only). Always verifier mode and
+  // always under the SAME shared counters/cooldown/recovery state
+  // as the legacy wrapper — guessing either secret burns the same
+  // attempts. A missing wrapper is not a failed attempt.
+  const wrapperKind = parsed.data.wrapper;
+  if (wrapperKind === "master" || wrapperKind === "pin") {
+    if (parsed.data.verifier === undefined) {
+      return c.json(
+        {
+          error: "verifier_required",
+          message: "Dual-wrapper unlock requires { verifier }.",
+        },
+        400,
+      );
+    }
+    const wrapper = (await fetchSafeWrappers(c.env.DB, user.id)).find(
+      (w) => w.kind === wrapperKind,
+    );
+    if (!wrapper) {
+      return c.json(
+        {
+          error: "wrapper_not_configured",
+          message:
+            wrapperKind === "master"
+              ? "This Vault+ has no master-password wrapper yet. Migrate it from the Extension or with the recovery key."
+              : "This Vault+ has no PIN wrapper. Set a PIN in the Extension after unlocking with the master password.",
+          failedAttempts: row.failed_attempts,
+          lockedUntilMs: null,
+          recoveryRequired: false,
+        },
+        404,
+      );
+    }
+    const presentedHash = await sha256Hex(parsed.data.verifier);
+    const valid = await timingSafeEqualHex(presentedHash, wrapper.verifier_hash);
+    if (valid) {
+      const changed = await resetSafePinCounters(c.env.DB, user.id, nowMs, nowIso);
+      if (changed === 0) return lockedOutResponse();
+      return c.json({
+        ok: true,
+        wrapper: wrapperKind,
+        failedAttempts: 0,
+        lockedUntilMs: null,
+        recoveryRequired: false,
+        encryptedSafeKey: wrapper.encrypted_safe_key,
+        salt: wrapper.salt,
+        kdfType: wrapper.kdf_type,
+        kdfIterations: wrapper.kdf_iterations,
+        kdfMemory: wrapper.kdf_memory,
+        kdfParallelism: wrapper.kdf_parallelism,
+        // Compatibility aliases for clients reading the legacy names.
+        passcodeEncryptedSafeKey: wrapper.encrypted_safe_key,
+        passcodeSalt: wrapper.salt,
+      });
+    }
+    const failure = await recordSafePinFailure(
+      c.env.DB,
+      user.id,
+      nowMs,
+      nowIso,
+      ipHash,
+      userAgent,
+    );
+    if (!failure.updated || !failure.row) return lockedOutResponse();
+    const updated = failure.row;
+    return c.json({
+      ok: false,
+      wrapper: wrapperKind,
+      failedAttempts: updated.failed_attempts,
+      lockedUntilMs:
+        updated.locked_until !== null && updated.locked_until > nowMs
+          ? updated.locked_until
+          : null,
+      recoveryRequired: updated.recovery_required === 1,
+    });
+  }
+
   const verifierEnabled = row.pin_verifier_hash !== null && row.pin_verifier_hash !== undefined;
 
   if (verifierEnabled) {
@@ -1221,12 +1725,13 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
     );
   }
 
-  const kdfError = validateSafeKdfBounds(
-    data.kdfType,
-    data.kdfIterations,
-    data.kdfMemory,
-    data.kdfParallelism,
-  );
+  const kdfError =
+    validateSafeKdfBounds(
+      data.kdfType,
+      data.kdfIterations,
+      data.kdfMemory,
+      data.kdfParallelism,
+    ) ?? validateWrapperKdfBounds(data.wrappers);
   if (kdfError) {
     return c.json({ error: "validation_error", message: kdfError }, 400);
   }
@@ -1351,6 +1856,10 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
       now,
       user.id,
     ),
+    // Replace the wrapper set with what the client supplied; an old
+    // client supplying none deletes both wrappers so the old PIN /
+    // master secret cannot keep unlocking after a passcode change.
+    ...wrapperReplaceStatements(c.env.DB, user.id, data.wrappers, now),
     c.env.DB.prepare(
       "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     ).bind(
@@ -1382,6 +1891,8 @@ safeRoutes.put("/api/openvault/safe/passcode", async (c) => {
         itemCount: Number(usageRow?.item_count ?? 0),
       },
       { maxFileBytes, maxThumbBytes },
+      Date.now(),
+      await fetchSafeWrappers(c.env.DB, user.id),
     ),
   );
 });
@@ -1415,12 +1926,13 @@ safeRoutes.post("/api/openvault/safe/recover", async (c) => {
   }
 
   const data = parsed.data;
-  const kdfError = validateSafeKdfBounds(
-    data.kdfType,
-    data.kdfIterations,
-    data.kdfMemory,
-    data.kdfParallelism,
-  );
+  const kdfError =
+    validateSafeKdfBounds(
+      data.kdfType,
+      data.kdfIterations,
+      data.kdfMemory,
+      data.kdfParallelism,
+    ) ?? validateWrapperKdfBounds(data.wrappers);
   if (kdfError) {
     return c.json({ error: "validation_error", message: kdfError }, 400);
   }
@@ -1527,6 +2039,7 @@ safeRoutes.post("/api/openvault/safe/recover", async (c) => {
       now,
       user.id,
     ),
+    ...wrapperReplaceStatements(c.env.DB, user.id, data.wrappers, now),
     c.env.DB.prepare(
       "INSERT INTO auth_audit_logs (id, user_id, event_type, ip_hash, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     ).bind(
@@ -1558,6 +2071,8 @@ safeRoutes.post("/api/openvault/safe/recover", async (c) => {
         itemCount: Number(usageRow?.item_count ?? 0),
       },
       { maxFileBytes, maxThumbBytes },
+      Date.now(),
+      await fetchSafeWrappers(c.env.DB, user.id),
     ),
   );
 });
@@ -2726,6 +3241,9 @@ safeRoutes.delete("/api/openvault/safe/reset", async (c) => {
     ).bind(user.id),
     c.env.DB.prepare(
       "DELETE FROM personal_safe_preferences WHERE user_id = ?",
+    ).bind(user.id),
+    c.env.DB.prepare(
+      "DELETE FROM personal_safe_wrappers WHERE user_id = ?",
     ).bind(user.id),
     c.env.DB.prepare(
       "DELETE FROM personal_safe_configs WHERE user_id = ?",

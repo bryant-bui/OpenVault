@@ -36,6 +36,46 @@ export const pinVerifierHashSchema = z
  */
 export const safeCredentialTypeSchema = z.enum(["pin", "passphrase"]);
 
+/**
+ * One Vault+ wrapper (migration 0009): the Safe key wrapped under
+ * either the account master password ('master', Android + Extension)
+ * or a 6-digit PIN ('pin', Extension only — Android never uses a
+ * PIN). verifierHash is mandatory: dual wrappers are always in
+ * verifier mode, so the wrapped key is only released by a successful
+ * unlock-attempt under the shared lockout counters.
+ */
+export const safeWrapperKindSchema = z.enum(["master", "pin"]);
+
+export const safeWrapperSchema = z.object({
+  kdfType: z.union([z.literal(0), z.literal(1)]),
+  kdfIterations: z.number().int().min(1).max(2_000_000),
+  kdfMemory: z.number().int().min(15).max(1024).nullable().optional(),
+  kdfParallelism: z.number().int().min(1).max(16).nullable().optional(),
+  salt: saltB64Schema,
+  encryptedSafeKey: cipherStringSchema,
+  verifierHash: pinVerifierHashSchema,
+});
+
+export const safeWrappersSchema = z
+  .object({
+    master: safeWrapperSchema.optional(),
+    pin: safeWrapperSchema.optional(),
+  })
+  .refine((w) => w.master !== undefined || w.pin !== undefined, {
+    message: "At least one wrapper (master or pin) is required",
+  });
+
+/** Add/replace one wrapper (migration, PIN change). Master re-auth. */
+export const safeWrapperUpdateSchema = z.object({
+  masterPasswordHash: z.string().min(16).max(512),
+  wrapper: safeWrapperSchema,
+});
+
+/** Remove the PIN wrapper. Master re-auth; master cannot be removed. */
+export const safeWrapperDeleteSchema = z.object({
+  masterPasswordHash: z.string().min(16).max(512),
+});
+
 export const safeSetupSchema = z.object({
   kdfType: z.union([z.literal(0), z.literal(1)]).default(1),
   kdfIterations: z.number().int().min(1).max(2_000_000),
@@ -45,6 +85,9 @@ export const safeSetupSchema = z.object({
   passcodeEncryptedSafeKey: cipherStringSchema,
   credentialType: safeCredentialTypeSchema.optional(),
   pinVerifierHash: pinVerifierHashSchema.optional(),
+  // Dual wrappers (migration 0009). The legacy passcode fields above
+  // mirror the master wrapper for old clients.
+  wrappers: safeWrappersSchema.optional(),
   recoverySalt: saltB64Schema,
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).default(100_000),
   recoveryEncryptedSafeKey: cipherStringSchema,
@@ -70,6 +113,10 @@ export const safePasscodeUpdateSchema = z.object({
   // client supplies a verifier again.
   pinVerifierHash: pinVerifierHashSchema.optional(),
   credentialType: safeCredentialTypeSchema.optional(),
+  // When present, replaces the whole wrapper set (recovery resets
+  // both secrets). When absent (old client), existing wrappers are
+  // deleted: a legacy passcode change must revoke the old secrets.
+  wrappers: safeWrappersSchema.optional(),
   recoverySalt: saltB64Schema.optional(),
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).optional(),
   recoveryEncryptedSafeKey: cipherStringSchema.optional(),
@@ -88,6 +135,10 @@ export const safeRecoverSchema = z.object({
   passcodeEncryptedSafeKey: cipherStringSchema,
   pinVerifierHash: pinVerifierHashSchema.optional(),
   credentialType: safeCredentialTypeSchema.optional(),
+  // When present, replaces the whole wrapper set (recovery resets
+  // both secrets). When absent (old client), existing wrappers are
+  // deleted: a legacy passcode change must revoke the old secrets.
+  wrappers: safeWrappersSchema.optional(),
   recoverySalt: saltB64Schema.optional(),
   recoveryKdfIterations: z.number().int().min(100_000).max(1_000_000).optional(),
   recoveryEncryptedSafeKey: cipherStringSchema.optional(),
@@ -121,6 +172,10 @@ export const safeUnlockAttemptSchema = z
     // unknown: stored only when the verifier proves the secret, and
     // only while the stored type is NULL. Ignored otherwise.
     credentialType: safeCredentialTypeSchema.optional(),
+    // Which wrapper the verifier proves. Absent/'legacy' = the legacy
+    // single passcode wrapper (old clients and unmigrated configs).
+    // 'master'/'pin' require { verifier } and a stored wrapper row.
+    wrapper: z.enum(["master", "pin", "legacy"]).optional(),
   })
   .refine((d) => (d.success !== undefined) !== (d.verifier !== undefined), {
     message: "Exactly one of 'success' (legacy) or 'verifier' must be provided",

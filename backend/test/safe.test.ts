@@ -8,17 +8,20 @@ import {
   decryptSafeMetadata,
   deriveMasterKey,
   deriveMasterPasswordHash,
+  deriveSafePinVerifier,
   encryptSafeFileBinary,
   encryptSafeMetadata,
   generateFileKey,
   generateRecoveryKey,
   generateSafeKey,
   generateUserSymmetricKey,
+  protectSafeKeyWithPassphrase,
   protectSafeKeyWithPin,
   protectSafeKeyWithRecoveryKey,
   protectSymmetricKey,
   sha256HexBytes,
   stretchMasterKey,
+  unprotectSafeKeyWithPassphrase,
   unprotectSafeKeyWithPin,
   unprotectSafeKeyWithRecoveryKey,
   utf8ToBytes,
@@ -654,5 +657,359 @@ describe("OpenVault Backend — Vault+ (Personal Safe) API + R2 Isolation + Lock
       await apiFetch("/api/openvault/safe/items", { headers: authHeaders })
     ).json()) as { items: { id: string }[] };
     expect(itemsAfter.items.map((i) => i.id)).toEqual([a3.id]);
+  });
+});
+
+describe("OpenVault Backend — Vault+ dual wrappers (master + PIN, migration 0009)", () => {
+  beforeEach(async () => {
+    await reset();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+  });
+
+  const kdf = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+  const MASTER = "Master-Password!2026";
+
+  async function makeWrapper(
+    safeKey: ReturnType<typeof generateSafeKey>,
+    secret: string,
+    kind: "pin" | "passphrase",
+  ) {
+    const wrapped =
+      kind === "pin"
+        ? await protectSafeKeyWithPin(safeKey, secret, kdf)
+        : await protectSafeKeyWithPassphrase(safeKey, secret, kdf);
+    const verifier = await deriveSafePinVerifier(secret, wrapped.saltB64, kdf, kind);
+    return {
+      wrapped,
+      verifier,
+      payload: {
+        kdfType: wrapped.kdfConfig.kdf,
+        kdfIterations: wrapped.kdfConfig.kdfIterations,
+        salt: wrapped.saltB64,
+        encryptedSafeKey: wrapped.encryptedSafeKey,
+        verifierHash: await sha256HexBytes(utf8ToBytes(verifier)),
+      },
+    };
+  }
+
+  async function setupBody(
+    safeKey: ReturnType<typeof generateSafeKey>,
+    legacy: Awaited<ReturnType<typeof makeWrapper>>,
+    credentialType: "pin" | "passphrase",
+    wrappers?: Record<string, unknown>,
+  ) {
+    const recovery = generateRecoveryKey();
+    const recWrapped = await protectSafeKeyWithRecoveryKey(safeKey, recovery.formatted);
+    return {
+      kdfType: legacy.wrapped.kdfConfig.kdf,
+      kdfIterations: legacy.wrapped.kdfConfig.kdfIterations,
+      passcodeSalt: legacy.wrapped.saltB64,
+      passcodeEncryptedSafeKey: legacy.wrapped.encryptedSafeKey,
+      credentialType,
+      pinVerifierHash: legacy.payload.verifierHash,
+      ...(wrappers ? { wrappers } : {}),
+      recoverySalt: recWrapped.saltB64,
+      recoveryKdfIterations: recWrapped.iterations,
+      recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+    };
+  }
+
+  it("setup with master+PIN wrappers: config hides wrapped keys, both unlock, shared lockout, PIN removal", async () => {
+    const { accessToken, masterPasswordHash } = await registerAndLogin(
+      "dual@openvault.test",
+      MASTER,
+    );
+    const h = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
+    const safeKey = generateSafeKey();
+    const master = await makeWrapper(safeKey, MASTER, "passphrase");
+    const pin = await makeWrapper(safeKey, "135790", "pin");
+
+    const setup = await apiFetch("/api/openvault/safe/setup", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify(
+        await setupBody(safeKey, master, "passphrase", {
+          master: master.payload,
+          pin: pin.payload,
+        }),
+      ),
+    });
+    expect(setup.status).toBe(201);
+    const setupJson = (await setup.json()) as Record<string, any>;
+    expect(setupJson.hasMasterWrapper).toBe(true);
+    expect(setupJson.hasPinWrapper).toBe(true);
+    expect(setupJson.wrappers.master.encryptedSafeKey).toBeNull();
+    expect(setupJson.wrappers.pin.encryptedSafeKey).toBeNull();
+    expect(setupJson.wrappers.master.salt).toBe(master.wrapped.saltB64);
+    expect(setupJson.passcodeEncryptedSafeKey).toBeNull(); // verifier mode
+
+    const attempt = (wrapper: string, verifier: string) =>
+      apiFetch("/api/openvault/safe/unlock-attempt", {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({ wrapper, verifier }),
+      });
+
+    // Wrong master verifier burns the shared counter.
+    const wrongMaster = await deriveSafePinVerifier(
+      "Wrong-Master!2026",
+      master.wrapped.saltB64,
+      kdf,
+      "passphrase",
+    );
+    let res = await attempt("master", wrongMaster);
+    expect(((await res.json()) as any).failedAttempts).toBe(1);
+
+    // Correct PIN succeeds and resets the shared counter.
+    res = await attempt("pin", pin.verifier);
+    let json = (await res.json()) as any;
+    expect(json.ok).toBe(true);
+    expect(json.failedAttempts).toBe(0);
+    const unwrappedPin = await unprotectSafeKeyWithPin(
+      json.encryptedSafeKey,
+      "135790",
+      json.salt,
+      kdf,
+    );
+    expect(bytesToBase64(unwrappedPin.raw)).toBe(bytesToBase64(safeKey.raw));
+
+    // Correct master succeeds too (Android path).
+    res = await attempt("master", master.verifier);
+    json = (await res.json()) as any;
+    expect(json.ok).toBe(true);
+    const unwrappedMaster = await unprotectSafeKeyWithPassphrase(
+      json.encryptedSafeKey,
+      MASTER,
+      json.salt,
+      kdf,
+    );
+    expect(bytesToBase64(unwrappedMaster.raw)).toBe(bytesToBase64(safeKey.raw));
+
+    // Legacy attempt still proves the master mirror (old Android).
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ verifier: master.verifier, credentialType: "passphrase" }),
+    });
+    expect(((await res.json()) as any).ok).toBe(true);
+
+    // Shared lockout: 5 failures split across wrappers -> cooldown,
+    // and even a correct verifier is refused while cooling down.
+    const wrongPin = await deriveSafePinVerifier("999999", pin.wrapped.saltB64, kdf, "pin");
+    for (let i = 0; i < 3; i++) await attempt("pin", wrongPin);
+    for (let i = 0; i < 2; i++) res = await attempt("master", wrongMaster);
+    json = (await res.json()) as any;
+    expect(json.failedAttempts).toBe(5);
+    expect(json.lockedUntilMs).toBeGreaterThan(Date.now());
+    res = await attempt("pin", pin.verifier);
+    expect(res.status).toBe(429);
+
+    // Clear cooldown directly (test-only) and prove counters reset.
+    await env.DB.prepare(
+      "UPDATE personal_safe_configs SET locked_until = NULL, failed_attempts = 0",
+    ).run();
+    res = await attempt("pin", pin.verifier);
+    expect(((await res.json()) as any).ok).toBe(true);
+
+    // PIN removal requires master re-auth; master removal is refused.
+    res = await apiFetch("/api/openvault/safe/wrappers/pin", {
+      method: "DELETE",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash: "wrong-master-password-hash-value" }),
+    });
+    expect(res.status).toBe(400);
+    res = await apiFetch("/api/openvault/safe/wrappers/master", {
+      method: "DELETE",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash }),
+    });
+    expect(res.status).toBe(400);
+    res = await apiFetch("/api/openvault/safe/wrappers/pin", {
+      method: "DELETE",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash }),
+    });
+    expect(res.status).toBe(200);
+
+    // Missing PIN wrapper: 404 and no attempt burned.
+    res = await attempt("pin", pin.verifier);
+    expect(res.status).toBe(404);
+    json = (await res.json()) as any;
+    expect(json.error).toBe("wrapper_not_configured");
+    expect(json.failedAttempts).toBe(0);
+
+    // Master still unlocks after PIN removal.
+    res = await attempt("master", master.verifier);
+    expect(((await res.json()) as any).ok).toBe(true);
+  });
+
+  it("migrates a legacy PIN-only safe: adding master wrapper preserves PIN unlock", async () => {
+    const { accessToken, masterPasswordHash } = await registerAndLogin(
+      "pin-only@openvault.test",
+      MASTER,
+    );
+    const h = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
+    const safeKey = generateSafeKey();
+    const pin = await makeWrapper(safeKey, "246810", "pin");
+
+    const setup = await apiFetch("/api/openvault/safe/setup", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify(await setupBody(safeKey, pin, "pin")),
+    });
+    expect(setup.status).toBe(201);
+    let cfg = (await (
+      await apiFetch("/api/openvault/safe/config", { headers: h })
+    ).json()) as any;
+    expect(cfg.credentialType).toBe("pin");
+    expect(cfg.hasMasterWrapper).toBe(false);
+    expect(cfg.hasPinWrapper).toBe(false);
+
+    // Master attempt before migration: 404, no burn.
+    const master = await makeWrapper(safeKey, MASTER, "passphrase");
+    let res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ wrapper: "master", verifier: master.verifier }),
+    });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as any).failedAttempts).toBe(0);
+
+    // Legacy PIN unlock still works (Extension, pre-migration).
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ verifier: pin.verifier, credentialType: "pin" }),
+    });
+    expect(((await res.json()) as any).ok).toBe(true);
+
+    // Adding the master wrapper needs master re-auth.
+    res = await apiFetch("/api/openvault/safe/wrappers/master", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({
+        masterPasswordHash: "wrong-master-password-hash-value",
+        wrapper: master.payload,
+      }),
+    });
+    expect(res.status).toBe(400);
+    res = await apiFetch("/api/openvault/safe/wrappers/master", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash, wrapper: master.payload }),
+    });
+    expect(res.status).toBe(200);
+    cfg = (await res.json()) as any;
+    expect(cfg.hasMasterWrapper).toBe(true);
+    // Legacy PIN wrapper was preserved as the PIN wrapper row.
+    expect(cfg.hasPinWrapper).toBe(true);
+    expect(cfg.credentialType).toBe("passphrase"); // legacy mirror = master
+
+    // Both secrets now unlock through their wrappers.
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ wrapper: "pin", verifier: pin.verifier }),
+    });
+    expect(((await res.json()) as any).ok).toBe(true);
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ wrapper: "master", verifier: master.verifier }),
+    });
+    const json = (await res.json()) as any;
+    expect(json.ok).toBe(true);
+    const unwrapped = await unprotectSafeKeyWithPassphrase(
+      json.encryptedSafeKey,
+      MASTER,
+      json.salt,
+      kdf,
+    );
+    expect(bytesToBase64(unwrapped.raw)).toBe(bytesToBase64(safeKey.raw));
+  });
+
+  it("passphrase safe can add a PIN; old-client passcode change revokes wrappers; reset deletes them", async () => {
+    const { accessToken, masterPasswordHash } = await registerAndLogin(
+      "pass-add-pin@openvault.test",
+      MASTER,
+    );
+    const h = { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" };
+    const safeKey = generateSafeKey();
+    const pass = await makeWrapper(safeKey, "VaultPlus-Pass-2026", "passphrase");
+    const setup = await apiFetch("/api/openvault/safe/setup", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify(await setupBody(safeKey, pass, "passphrase")),
+    });
+    expect(setup.status).toBe(201);
+
+    const pin = await makeWrapper(safeKey, "112233", "pin");
+    let res = await apiFetch("/api/openvault/safe/wrappers/pin", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash, wrapper: pin.payload }),
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).hasPinWrapper).toBe(true);
+
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ wrapper: "pin", verifier: pin.verifier }),
+    });
+    expect(((await res.json()) as any).ok).toBe(true);
+    // Legacy passphrase still unlocks.
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ verifier: pass.verifier, credentialType: "passphrase" }),
+    });
+    expect(((await res.json()) as any).ok).toBe(true);
+
+    // Old client changes the passcode without wrappers: both wrapper
+    // rows must be revoked so the old PIN cannot keep unlocking.
+    const pass2 = await makeWrapper(safeKey, "VaultPlus-Pass-2027", "passphrase");
+    res = await apiFetch("/api/openvault/safe/passcode", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({
+        masterPasswordHash,
+        kdfType: pass2.wrapped.kdfConfig.kdf,
+        kdfIterations: pass2.wrapped.kdfConfig.kdfIterations,
+        passcodeSalt: pass2.wrapped.saltB64,
+        passcodeEncryptedSafeKey: pass2.wrapped.encryptedSafeKey,
+        credentialType: "passphrase",
+        pinVerifierHash: pass2.payload.verifierHash,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const cfg = (await res.json()) as any;
+    expect(cfg.hasPinWrapper).toBe(false);
+    expect(cfg.hasMasterWrapper).toBe(false);
+    res = await apiFetch("/api/openvault/safe/unlock-attempt", {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({ wrapper: "pin", verifier: pin.verifier }),
+    });
+    expect(res.status).toBe(404);
+
+    // Reset removes config and wrappers.
+    const master = await makeWrapper(safeKey, MASTER, "passphrase");
+    res = await apiFetch("/api/openvault/safe/wrappers/master", {
+      method: "PUT",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash, wrapper: master.payload }),
+    });
+    expect(res.status).toBe(200);
+    res = await apiFetch("/api/openvault/safe/reset", {
+      method: "DELETE",
+      headers: h,
+      body: JSON.stringify({ masterPasswordHash }),
+    });
+    expect(res.status).toBe(200);
+    const rows = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM personal_safe_wrappers",
+    ).first<{ n: number }>();
+    expect(rows?.n).toBe(0);
   });
 });
