@@ -142,11 +142,6 @@ class AuthState {
 class AuthNotifier extends Notifier<AuthState> {
   // Strictly in-RAM symmetric keys; wiped immediately on lock/logout.
   String? _userKeyB64;
-  // RAM-only copy kept across lock so biometric unlock can restore the
-  // real vault key (same pattern as Vault+ safe key). Never persisted;
-  // cleared on sign-out or when biometrics are disabled. After a process
-  // restart it is gone and biometric unlock fails closed to password.
-  String? _biometricCachedUserKeyB64;
   bool _biometricUnlockInFlight = false;
   // Persistent biometric unlock (Bitwarden-style): the user key + refresh
   // token live only inside Android Keystore AES-GCM storage bound to a
@@ -578,7 +573,7 @@ class AuthNotifier extends Notifier<AuthState> {
 
   void _cacheBiometricKey() {
     if (state.biometricEnabled && _userKeyB64 != null) {
-      _biometricCachedUserKeyB64 = _userKeyB64;
+      unawaited(NativeAndroidBridge.resetBiometricCryptoGate());
       unawaited(_persistBiometricBlob());
     }
   }
@@ -588,7 +583,6 @@ class AuthNotifier extends Notifier<AuthState> {
     if (enabled) {
       _cacheBiometricKey();
     } else {
-      _biometricCachedUserKeyB64 = null;
       await _deleteBiometricBlob();
     }
     await _savePref((p) => p.setBool('ov_biometric_enabled', enabled));
@@ -1126,17 +1120,11 @@ class AuthNotifier extends Notifier<AuthState> {
   }) async {
     if (!state.biometricEnabled) return false;
     await (_loadPrefsFuture ?? Future<void>.value());
-    var cached = _biometricCachedUserKeyB64;
-    final hasWarmKey = cached != null && cached.isNotEmpty;
-    if (!skipPromptForTest &&
-        (hasWarmKey || _biometricStorageKeyUnlockedThisProcess)) {
-      // Warm process: the key is already in RAM, so this explicit
-      // fingerprint-only prompt is the one and only prompt.
-      // Cold process (no RAM key) must NOT prompt here: reading the
-      // Keystore biometric-bound blob below prompts by itself, and
-      // prompting first made Android ask twice (Bùi 2026-12-20).
-      // That blob read is per-use authenticated, so the cold path
-      // still demands a fresh fingerprint on every tap.
+    String? cached;
+    if (!skipPromptForTest && _biometricStorageKeyUnlockedThisProcess) {
+      // Storage cipher already unlocked in-process: native
+      // CryptoObject-bound fingerprint gate first. Cold process:
+      // the blob read below is the single prompt.
       try {
         final passed = await NativeAndroidBridge.authenticateFingerprint(
           'Quét vân tay để mở kho',
@@ -1146,12 +1134,9 @@ class AuthNotifier extends Notifier<AuthState> {
         return false;
       }
     }
-    if (cached == null || cached.isEmpty) {
-      // Cold start: read the Keystore biometric-bound blob. This read
-      // itself shows the single Android fingerprint prompt.
+    {
       try {
         final raw = await _biometricStorage.read(key: _biometricBlobKey);
-        _biometricStorageKeyUnlockedThisProcess = true;
         _biometricStorageKeyUnlockedThisProcess = true;
         if (raw != null && raw.isNotEmpty) {
           final blob = jsonDecode(raw) as Map<String, dynamic>;
@@ -1183,7 +1168,6 @@ class AuthNotifier extends Notifier<AuthState> {
       return false;
     }
     _userKeyB64 = cached;
-    _biometricCachedUserKeyB64 = cached;
     if (isRemoteServerUrl(state.serverUrl) &&
         (api.accessToken == null || api.accessToken!.isEmpty)) {
       await api.refreshSession();
@@ -1769,7 +1753,6 @@ class AuthNotifier extends Notifier<AuthState> {
       }
     }
     _protectedUserKey = null;
-    _biometricCachedUserKeyB64 = null;
     await _deleteBiometricBlob();
     try {
       await _offlineStorage.delete(key: _offlineUnlockKey);
@@ -5322,7 +5305,7 @@ class VaultNotifier extends Notifier<VaultState> {
 
       for (final item in logins) {
         final pw = item.password!;
-        final split = bridge.sha1PrefixAndSuffix(pw);
+        final split = bridge.hibpSha1PrefixAndSuffix(pw);
         final prefix5 = split.prefix5.toUpperCase();
         final suffix35 = split.suffix35.toUpperCase();
 
@@ -9899,17 +9882,8 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     }
     _biometricUnlockInFlight = true;
     try {
-      var safeKey = _biometricCachedSafeKeyB64;
-      final hasWarmKey = safeKey != null && safeKey.isNotEmpty;
-      if (!authenticated &&
-          (hasWarmKey || _biometricStorageKeyUnlockedThisProcess)) {
-        // Warm process: explicit fingerprint-only prompt gates the
-        // RAM key — the one and only prompt. Cold process must not
-        // prompt here: the Keystore blob read below prompts itself,
-        // and prompting first made Android ask twice. The blob is
-        // per-use authenticated, so cold unlock still demands a
-        // fresh fingerprint every tap, even right after the main
-        // vault unlock.
+      String? safeKey;
+      if (!authenticated && _biometricStorageKeyUnlockedThisProcess) {
         final passed = await NativeAndroidBridge.authenticateFingerprint(
           'Quét vân tay để mở Vault+',
         );
@@ -9918,7 +9892,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
           return false;
         }
       }
-      if (safeKey == null || safeKey.isEmpty) {
+      {
         final raw = await _biometricStorage.read(key: _biometricBlobKey);
         if (raw == null || raw.isEmpty) {
           state = state.copyWith(lastError: 'biometric_failed');
@@ -9972,6 +9946,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     _metadataRetryTimer?.cancel();
     unawaited(NativeAndroidBridge.clearDocumentExport());
     _safeKeyB64 = null;
+    _biometricCachedSafeKeyB64 = null;
     _clearDocRamCache();
     for (final thumb in _thumbCache.values) {
       thumb.fillRange(0, thumb.length, 0);
@@ -10111,9 +10086,6 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         'kind': 'blob',
       });
     }
-    final digest = RustCryptoBridge.instance.sha1PrefixAndSuffix(
-      base64Encode(plainBytes),
-    );
     final doc = SafeDocumentItem(
       id: docId,
       title: title,
@@ -10123,7 +10095,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       folderId: folderId ?? state.selectedFolder,
       isQuickNote: isQuickNote,
       noteContent: noteContent,
-      digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
+      digestHex: crypto.sha256.convert(plainBytes).toString(),
       category: category,
       fileName: title,
       fileKeyB64: fileKeyB64,
@@ -10855,9 +10827,6 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
       );
       final ovsfBytes = base64Decode(encBlob['envelopeB64'].toString());
       await auth.api.uploadSafeItemBlob(docId, ovsfBytes);
-      final digest = RustCryptoBridge.instance.sha1PrefixAndSuffix(
-        base64Encode(plainBytes),
-      );
       final doc = SafeDocumentItem(
         id: docId,
         title: title,
@@ -10867,7 +10836,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         folderId: targetFolder,
         isQuickNote: isQuickNote,
         noteContent: noteContent,
-        digestHex: '${digest.prefix5}${digest.suffix35}'.toLowerCase(),
+        digestHex: crypto.sha256.convert(plainBytes).toString(),
         category: category,
         fileName: title,
         fileKeyB64: fileKeyB64,

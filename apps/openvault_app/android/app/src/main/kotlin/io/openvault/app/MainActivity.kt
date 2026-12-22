@@ -36,6 +36,7 @@ import io.openvault.app.passkey.OpenVaultCredentialProviderService
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import io.openvault.app.security.BiometricCryptoGate
 import io.openvault.app.security.ClipboardClearReceiver
 import io.openvault.app.security.WatchtowerScanWorker
 import io.openvault.app.share.DocumentExport
@@ -661,6 +662,11 @@ open class MainActivity : FlutterFragmentActivity() {
                     authenticateFingerprint(title, result)
                 }
 
+                "resetBiometricCryptoGate" -> {
+                    BiometricCryptoGate.reset()
+                    result.success(true)
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -723,7 +729,11 @@ open class MainActivity : FlutterFragmentActivity() {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(
                     authResult: BiometricPrompt.AuthenticationResult,
-                ) = reply(true)
+                ) = reply(
+                    BiometricCryptoGate.verify(
+                        authResult.cryptoObject?.cipher,
+                    ),
+                )
 
                 override fun onAuthenticationError(
                     errorCode: Int,
@@ -733,12 +743,17 @@ open class MainActivity : FlutterFragmentActivity() {
                 // open for another try; do not reply yet.
             },
         )
+        val cipher = BiometricCryptoGate.newCipher()
+        if (cipher == null) {
+            result.success(false)
+            return
+        }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setAllowedAuthenticators(strong)
-            .setNegativeButtonText("Hủy")
+            .setNegativeButtonText("H\u1ee7y")
             .build()
-        prompt.authenticate(info)
+        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
     }
 
     private fun setWatchtowerWeeklyScan(enabled: Boolean) {

@@ -29,7 +29,7 @@ use crate::personal_safe::{
     unprotect_safe_key_with_recovery_key, OvsfBlobKind,
 };
 use crate::totp::generate_totp;
-use crate::watchtower::{classify_password_strength, estimate_password_entropy_bits, sha1_prefix_and_suffix};
+use crate::watchtower::{classify_password_strength, estimate_password_entropy_bits, hibp_sha1_prefix_and_suffix};
 
 #[derive(Serialize)]
 struct FfiResponse {
@@ -520,14 +520,14 @@ pub fn dispatch_ffi(op: &str, payload_json: &str) -> CryptoResult<Value> {
             let hit = detect_lookalike_domain(&r.current_host, &r.saved_domains);
             Ok(serde_json::json!({ "match": hit }))
         }
-        "sha1_prefix_and_suffix" => {
+        "hibp_sha1_prefix_and_suffix" => {
             #[derive(Deserialize)]
             struct Req {
                 password: String,
             }
             let r: Req = serde_json::from_value(val)
                 .map_err(|e| CryptoError::InvalidInput(e.to_string()))?;
-            let (prefix5, suffix35) = sha1_prefix_and_suffix(&r.password);
+            let (prefix5, suffix35) = hibp_sha1_prefix_and_suffix(&r.password);
             Ok(serde_json::json!({ "prefix5": prefix5, "suffix35": suffix35 }))
         }
         "classify_password_strength" => {

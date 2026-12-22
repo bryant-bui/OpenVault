@@ -295,8 +295,8 @@ class RustCryptoBridge {
     return data['match'] as Map<String, dynamic>?;
   }
 
-  ({String prefix5, String suffix35}) sha1PrefixAndSuffix(String password) {
-    final data = call('sha1_prefix_and_suffix', {'password': password});
+  ({String prefix5, String suffix35}) hibpSha1PrefixAndSuffix(String password) {
+    final data = call('hibp_sha1_prefix_and_suffix', {'password': password});
     return (
       prefix5: data['prefix5'] as String,
       suffix35: data['suffix35'] as String,

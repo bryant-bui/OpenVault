@@ -46,7 +46,12 @@ pub enum PasswordStrength {
     Strong,
 }
 
-pub fn sha1_prefix_and_suffix(password: &str) -> (String, String) {
+/// HIBP k-anonymity lookup only. HIBP's range protocol is defined in
+/// terms of SHA-1, so this is not password storage or authentication:
+/// callers send only the 5-character prefix to the server and compare
+/// the 35-character suffix locally. Never persist or transmit the
+/// suffix/full digest as a credential verifier.
+pub fn hibp_sha1_prefix_and_suffix(password: &str) -> (String, String) {
     let hex_upper = hex::encode_upper(Sha1::digest(password.as_bytes()));
     (hex_upper[..5].to_string(), hex_upper[5..].to_string())
 }

@@ -169,6 +169,15 @@ abstract final class NativeAndroidBridge {
     }
   }
 
+  /// Deletes the native CryptoObject gate key after a successful
+  /// master-password unlock, so a key invalidated by enrolling a
+  /// new fingerprint can be recreated on the next biometric tap.
+  static Future<void> resetBiometricCryptoGate() async {
+    try {
+      await _channel.invokeMethod<void>('resetBiometricCryptoGate');
+    } catch (_) {}
+  }
+
   /// Direct Share of a decrypted Vault+ document. Native holds the
   /// bytes only in RAM behind a one-time token ContentProvider;
   /// nothing is written to disk. Returns an error code or null.

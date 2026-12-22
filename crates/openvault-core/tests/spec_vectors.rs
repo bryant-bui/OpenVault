@@ -30,7 +30,7 @@ use openvault_core::personal_safe::{
 };
 use openvault_core::totp::generate_totp;
 use openvault_core::watchtower::{
-    check_domain_security, classify_password_strength, sha1_prefix_and_suffix,
+    check_domain_security, classify_password_strength, hibp_sha1_prefix_and_suffix,
     PasskeyDirectoryEntry, PasswordStrength, SecurityIndexSnapshot, TwoFaDirectoryEntry,
 };
 use serde::Deserialize;
@@ -475,7 +475,7 @@ fn passkey_antiphishing_watchtower_and_item_kinds_work() {
     assert!(detect_lookalike_domain("https://github.com.evil-auth.net", &saved).is_some());
 
     // Watchtower HIBP prefix + SecurityIndex lookup
-    let (prefix5, suffix35) = sha1_prefix_and_suffix("password");
+    let (prefix5, suffix35) = hibp_sha1_prefix_and_suffix("password");
     assert_eq!(prefix5, "5BAA6");
     assert_eq!(suffix35.len(), 35);
     assert_eq!(classify_password_strength("123456"), PasswordStrength::Weak);

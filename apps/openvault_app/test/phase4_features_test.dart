@@ -66,6 +66,37 @@ void main() {
           const MethodChannel('plugins.flutter.io/path_provider'),
           (call) async => supportDir.path,
         );
+    // In-memory stand-in for the Keystore-backed biometric blob.
+    // Production unlock must read this blob after lock; it may not
+    // reuse a vault/safe key retained in RAM.
+    final secureStorage = <String, String>{};
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async {
+            final args = (call.arguments as Map).cast<String, Object?>();
+            final key = args['key']?.toString() ?? '';
+            switch (call.method) {
+              case 'read':
+                return secureStorage[key];
+              case 'write':
+                secureStorage[key] = args['value']?.toString() ?? '';
+                return null;
+              case 'delete':
+                secureStorage.remove(key);
+                return null;
+              case 'deleteAll':
+                secureStorage.clear();
+                return null;
+              case 'containsKey':
+                return secureStorage.containsKey(key);
+              case 'readAll':
+                return secureStorage;
+              default:
+                return null;
+            }
+          },
+        );
   });
 
   setUpAll(() {
@@ -1866,6 +1897,11 @@ void main() {
       title: 'Passport.pdf',
       mimeType: 'application/pdf',
       plainBytes: Uint8List.fromList(List.filled(2048, 7)),
+    );
+    expect(
+      container.read(vaultPlusStateProvider).documents.single.digestHex,
+      hasLength(64),
+      reason: 'Vault+ document digest must be SHA-256, not SHA-1',
     );
     final pdfId = container.read(vaultPlusStateProvider).documents.single.id;
     notifier.updateDocumentNote(pdfId, 'Short note');

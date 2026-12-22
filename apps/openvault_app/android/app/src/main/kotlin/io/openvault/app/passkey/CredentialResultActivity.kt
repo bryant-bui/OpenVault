@@ -44,6 +44,7 @@ import io.openvault.app.R
 import io.openvault.app.autofill.AutofillSnapshot
 import io.openvault.app.autofill.OpenVaultAutofillService
 import io.openvault.app.autofill.SnapshotPasskey
+import io.openvault.app.security.BiometricCryptoGate
 import org.json.JSONObject
 import java.security.interfaces.ECPublicKey
 
@@ -726,14 +727,30 @@ class CredentialResultActivity : Activity() {
             else setBusy(null, "Vân tay chưa sẵn sàng.")
             return
         }
+        val cipher = BiometricCryptoGate.newCipher()
+        if (cipher == null) {
+            Log.w(TAG, "biometric crypto gate unavailable")
+            if (statusView == null) cancel()
+            else setBusy(null, "V\u00e2n tay ch\u01b0a s\u1eb5n s\u00e0ng.")
+            return
+        }
         runCatching {
             prompt.authenticate(
+            BiometricPrompt.CryptoObject(cipher),
             CancellationSignal(),
             mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(
                     result: BiometricPrompt.AuthenticationResult,
-                ) = onSuccess()
+                ) {
+                    if (BiometricCryptoGate.verify(result.cryptoObject?.cipher)) {
+                        onSuccess()
+                    } else {
+                        Log.w(TAG, "biometric crypto gate verification failed")
+                        if (statusView == null) cancel()
+                        else setBusy(null, "\u0110\u00e3 hu\u1ef7 x\u00e1c th\u1ef1c.")
+                    }
+                }
 
                 override fun onAuthenticationError(code: Int, message: CharSequence) {
                     Log.w(TAG, "biometric error code=$code")
