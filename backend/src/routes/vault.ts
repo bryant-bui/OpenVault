@@ -256,7 +256,7 @@ vaultRoutes.get("/api/accounts/devices", async (c) => {
   const res = await c.env.DB.prepare(
     `SELECT rt.family_id, rt.device_id, rt.device_name, rt.device_label,
             rt.device_type, rt.created_at, rt.last_used_at, rt.expires_at,
-            (SELECT MIN(rt2.created_at)
+            (SELECT MIN(COALESCE(rt2.family_created_at, rt2.created_at))
                FROM refresh_tokens rt2
               WHERE rt2.user_id = rt.user_id
                 AND ((rt.device_id IS NOT NULL AND rt2.device_id = rt.device_id)

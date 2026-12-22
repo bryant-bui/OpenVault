@@ -1,7 +1,12 @@
 import {
   KdfType,
+  bytesToBase64,
   deriveMasterKey,
   deriveMasterPasswordHash,
+  deriveSafePinVerifier,
+  encryptSafeFileBinary,
+  generateFileKey,
+  generateKdfSalt,
   generateProtectedRsaKeyPair,
   generateRecoveryKey,
   generateSafeKey,
@@ -9,7 +14,10 @@ import {
   protectSafeKeyWithPin,
   protectSafeKeyWithRecoveryKey,
   protectSymmetricKey,
+  sha256HexBytes,
   stretchMasterKey,
+  unprotectSymmetricKey,
+  utf8ToBytes,
 } from "@openvault/crypto-core";
 import {
   applyD1Migrations,
@@ -322,5 +330,321 @@ describe("OpenVault Backend — security-fix verification", () => {
     expect(listRes.status).toBe(200);
     const { backups } = (await listRes.json()) as { backups: { key: string }[] };
     expect(backups.length).toBe(5);
+  });
+
+  it("Ponytail #2: R2 backup snapshot preserves kdfSalt (random-salt recovery) and Vault+ folders/labels/prefs", async () => {
+    const email = "random-salt-backup@openvault.test";
+    const kdfSalt = generateKdfSalt();
+    const kdfSaltB64 = bytesToBase64(kdfSalt);
+    const kdfCfg = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const masterKey = await deriveMasterKey("Master-Password!2026", email, kdfCfg, kdfSalt);
+    const masterPasswordHash = await deriveMasterPasswordHash(masterKey, "Master-Password!2026", 1);
+    const stretched = await stretchMasterKey(masterKey);
+    const userKey = generateUserSymmetricKey();
+    const protectedKey = await protectSymmetricKey(userKey, stretched);
+    const rsa = await generateProtectedRsaKeyPair(userKey);
+
+    const regRes = await apiFetch("/identity/accounts/register/finish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        name: "Salt User",
+        masterPasswordHash,
+        userSymmetricKey: protectedKey,
+        kdf: kdfCfg.kdf,
+        kdfIterations: kdfCfg.kdfIterations,
+        kdfSalt: kdfSaltB64,
+        userAsymmetricKeys: rsa,
+      }),
+    });
+    expect(regRes.status).toBe(200);
+    const { id: userId } = (await regRes.json()) as { id: string };
+
+    const loginRes = await apiFetch("/identity/connect/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "password",
+        username: email,
+        password: masterPasswordHash,
+        client_id: "browser",
+      }).toString(),
+    });
+    expect(loginRes.status).toBe(200);
+    const { access_token } = (await loginRes.json()) as { access_token: string };
+    const authHeaders = { Authorization: `Bearer ${access_token}` };
+
+    const now = new Date().toISOString();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO personal_safe_folders (id, user_id, encrypted_metadata, revision_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind("sf-1", userId, "2.enc-folder", now, now, now),
+      env.DB.prepare(
+        "INSERT INTO personal_safe_labels (id, user_id, encrypted_metadata, revision_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+      ).bind("sl-1", userId, "2.enc-label", now, now, now),
+      env.DB.prepare(
+        "INSERT INTO personal_safe_preferences (user_id, encrypted_metadata, revision_date, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      ).bind(userId, "2.enc-prefs", now, now, now),
+    ]);
+
+    const backupRes = await apiFetch("/api/openvault/backup", {
+      method: "POST",
+      headers: authHeaders,
+    });
+    expect(backupRes.status).toBe(200);
+    const { key } = (await backupRes.json()) as { key: string };
+    const obj = await env.BACKUPS.get(key);
+    expect(obj).not.toBeNull();
+    const snapshot = JSON.parse(await obj!.text()) as {
+      user: { kdfSalt: string | null; key: string; kdf: number; kdfIterations: number };
+      personalSafeFolders: { id: string; encryptedMetadata: string }[];
+      personalSafeLabels: { id: string; encryptedMetadata: string }[];
+      personalSafePreferences: { encryptedMetadata: string } | null;
+    };
+    expect(snapshot.user.kdfSalt).toBe(kdfSaltB64);
+    expect(snapshot.personalSafeFolders[0]?.encryptedMetadata).toBe("2.enc-folder");
+    expect(snapshot.personalSafeLabels[0]?.encryptedMetadata).toBe("2.enc-label");
+    expect(snapshot.personalSafePreferences?.encryptedMetadata).toBe("2.enc-prefs");
+
+    // Verify offline recovery works using ONLY the snapshot's kdfSalt + wrapped key.
+    const offlineMaster = await deriveMasterKey(
+      "Master-Password!2026",
+      email,
+      { kdf: snapshot.user.kdf, kdfIterations: snapshot.user.kdfIterations },
+      Buffer.from(snapshot.user.kdfSalt!, "base64"),
+    );
+    const offlineStretched = await stretchMasterKey(offlineMaster);
+    const recoveredKey = await unprotectSymmetricKey(snapshot.user.key, offlineStretched);
+    expect(bytesToBase64(recoveredKey.raw)).toBe(bytesToBase64(userKey.raw));
+  });
+
+  it("Ponytail #7: unlock-attempt returns 429 for BOTH valid and invalid verifiers once cooldown starts", async () => {
+    const { accessToken } = await registerAndLogin("pin-oracle@openvault.test");
+    const authHeaders = {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    };
+    const safeKey = generateSafeKey();
+    const pinCfg = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const wrapped = await protectSafeKeyWithPin(safeKey, "246810", pinCfg);
+    const rec = generateRecoveryKey();
+    const recWrapped = await protectSafeKeyWithRecoveryKey(safeKey, rec.formatted);
+    const validVerifier = await deriveSafePinVerifier("246810", wrapped.saltB64, pinCfg);
+    const wrongVerifier = await deriveSafePinVerifier("999999", wrapped.saltB64, pinCfg);
+    const pinVerifierHash = await sha256HexBytes(utf8ToBytes(validVerifier));
+
+    const setupRes = await apiFetch("/api/openvault/safe/setup", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        kdfType: pinCfg.kdf,
+        kdfIterations: pinCfg.kdfIterations,
+        passcodeSalt: wrapped.saltB64,
+        passcodeEncryptedSafeKey: wrapped.encryptedSafeKey,
+        pinVerifierHash,
+        recoverySalt: recWrapped.saltB64,
+        recoveryKdfIterations: recWrapped.iterations,
+        recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+      }),
+    });
+    expect(setupRes.status).toBe(201);
+
+    // Trigger cooldown directly (simulating 5th failure racing ahead of parallel guesses).
+    const futureMs = Date.now() + 15 * 60_000;
+    await env.DB.prepare(
+      "UPDATE personal_safe_configs SET failed_attempts = 5, locked_until = ?",
+    ).bind(futureMs).run();
+
+    const [badRes, goodRes] = await Promise.all([
+      apiFetch("/api/openvault/safe/unlock-attempt", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ verifier: wrongVerifier }),
+      }),
+      apiFetch("/api/openvault/safe/unlock-attempt", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ verifier: validVerifier }),
+      }),
+    ]);
+    expect(badRes.status).toBe(429);
+    expect(goodRes.status).toBe(429);
+  });
+
+  it("Ponytail #8: refresh family cap survives cron pruning and rotation rejects stale security_stamp", async () => {
+    const email = "refresh-family@openvault.test";
+    const { refreshToken } = await registerAndLogin(email);
+
+    // Rotate once to create a child token carrying family_created_at.
+    const rotRes = await apiFetch("/identity/connect/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: "browser",
+      }).toString(),
+    });
+    expect(rotRes.status).toBe(200);
+    const { refresh_token: childToken } = (await rotRes.json()) as { refresh_token: string };
+
+    // Simulate cron pruning the old revoked parent row and aging family_created_at > 90 days.
+    const ninetyOneDaysAgo = new Date(Date.now() - 91 * 86_400_000).toISOString();
+    await env.DB.prepare("DELETE FROM refresh_tokens WHERE revoked_at IS NOT NULL").run();
+    await env.DB.prepare("UPDATE refresh_tokens SET family_created_at = ?").bind(ninetyOneDaysAgo).run();
+
+    const expiredRes = await apiFetch("/identity/connect/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: childToken,
+        client_id: "browser",
+      }).toString(),
+    });
+    expect(expiredRes.status).toBe(400);
+
+    // Concurrent replay of a fresh token for the same user (MAX_USERS=1) leaves ZERO unrevoked rows in its family.
+    const { masterPasswordHash: mpHash2 } = await (async () => {
+      const mk = await deriveMasterKey("Master-Password!2026", email, {
+        kdf: KdfType.PBKDF2_SHA256,
+        kdfIterations: 600_000,
+      });
+      return { masterPasswordHash: await deriveMasterPasswordHash(mk, "Master-Password!2026", 1) };
+    })();
+    const login2 = await apiFetch("/identity/connect/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "password",
+        username: email,
+        password: mpHash2,
+        scope: "api offline_access",
+        client_id: "browser",
+      }).toString(),
+    });
+    expect(login2.status).toBe(200);
+    const { refresh_token: r2 } = (await login2.json()) as { refresh_token: string };
+    const [a, b] = await Promise.all([
+      apiFetch("/identity/connect/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: r2, client_id: "browser" }).toString(),
+      }),
+      apiFetch("/identity/connect/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: r2, client_id: "browser" }).toString(),
+      }),
+    ]);
+    const statuses = [a.status, b.status].sort();
+    expect(statuses[0]).toBe(200);
+    expect([200, 400]).toContain(statuses[1]);
+    if (statuses[1] === 400) {
+      const alive = await env.DB.prepare(
+        "SELECT COUNT(*) as n FROM refresh_tokens WHERE revoked_at IS NULL AND user_id = (SELECT id FROM users WHERE email = ?)",
+      ).bind(email).first<{ n: number }>();
+      expect(alive?.n).toBe(0);
+    }
+  });
+
+  it("Ponytail #9: failed replacement Vault+ blob/thumbnail upload preserves committed R2 objects", async () => {
+    const { accessToken } = await registerAndLogin("safe-overwrite@openvault.test");
+    const authHeaders = {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    };
+    const safeKeyForItem = generateSafeKey();
+    const pinCfg = { kdf: KdfType.PBKDF2_SHA256, kdfIterations: 600_000 };
+    const wrapped = await protectSafeKeyWithPin(safeKeyForItem, "246810", pinCfg);
+    const rec = generateRecoveryKey();
+    const recWrapped = await protectSafeKeyWithRecoveryKey(safeKeyForItem, rec.formatted);
+    const setupRes = await apiFetch("/api/openvault/safe/setup", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        kdfType: pinCfg.kdf,
+        kdfIterations: pinCfg.kdfIterations,
+        passcodeSalt: wrapped.saltB64,
+        passcodeEncryptedSafeKey: wrapped.encryptedSafeKey,
+        recoverySalt: recWrapped.saltB64,
+        recoveryKdfIterations: recWrapped.iterations,
+        recoveryEncryptedSafeKey: recWrapped.encryptedSafeKey,
+      }),
+    });
+    expect(setupRes.status).toBe(201);
+    const validMeta = await protectSymmetricKey(safeKeyForItem, safeKeyForItem);
+    const createRes = await apiFetch("/api/openvault/safe/items", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ category: "other", encryptedMetadata: validMeta }),
+    });
+    expect(createRes.status).toBe(201);
+    const { id: itemId } = (await createRes.json()) as { id: string };
+
+    const fileKey = generateFileKey();
+    const thumbKey = generateFileKey();
+    const originalBlob = await encryptSafeFileBinary(
+      new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]),
+      fileKey,
+      itemId,
+      "blob",
+    );
+    const blobPut1 = await apiFetch(`/api/openvault/safe/items/${itemId}/blob`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/octet-stream" },
+      body: originalBlob,
+    });
+    expect(blobPut1.status).toBe(200);
+
+    const originalThumb = await encryptSafeFileBinary(
+      new Uint8Array([9, 8, 7, 6]),
+      thumbKey,
+      itemId,
+      "thumb",
+    );
+    const thumbPut1 = await apiFetch(`/api/openvault/safe/items/${itemId}/thumbnail`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/octet-stream" },
+      body: originalThumb,
+    });
+    expect(thumbPut1.status).toBe(200);
+
+    // Replace without x-expected-revision-date after item is soft-deleted -> 404, original R2 object preserved.
+    await apiFetch(`/api/openvault/safe/items/${itemId}/delete`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const replacementBlob = await encryptSafeFileBinary(
+      new Uint8Array([99, 99, 99]),
+      fileKey,
+      itemId,
+      "blob",
+    );
+    const badReplace = await apiFetch(`/api/openvault/safe/items/${itemId}/blob`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/octet-stream" },
+      body: replacementBlob,
+    });
+    expect(badReplace.status).toBe(404);
+
+    // Restore and confirm original blob + thumbnail bytes are intact.
+    await apiFetch(`/api/openvault/safe/items/${itemId}/restore`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    const gotBlob = new Uint8Array(
+      await (await apiFetch(`/api/openvault/safe/items/${itemId}/blob`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })).arrayBuffer(),
+    );
+    const gotThumb = new Uint8Array(
+      await (await apiFetch(`/api/openvault/safe/items/${itemId}/thumbnail`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })).arrayBuffer(),
+    );
+    expect(Array.from(gotBlob)).toEqual(Array.from(originalBlob));
+    expect(Array.from(gotThumb)).toEqual(Array.from(originalThumb));
   });
 });

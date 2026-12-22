@@ -542,8 +542,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
 
     await c.env.DB.batch([
       c.env.DB.prepare(
-        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at, last_used_at, device_label)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at, family_created_at, last_used_at, device_label)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         crypto.randomUUID(),
         user.id,
@@ -553,6 +553,7 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         (form["deviceName"] ?? null)?.slice(0, MAX_DEVICE_FIELD_CHARS) ?? null,
         Number.isFinite(deviceType) ? deviceType : null,
         expiresAt,
+        nowIso,
         nowIso,
         nowIso,
         (form["deviceName"] ?? null)?.slice(0, MAX_DEVICE_FIELD_CHARS) ?? null,
@@ -588,7 +589,7 @@ identityRoutes.post("/identity/connect/token", async (c) => {
 
     const providedHash = await sha256Hex(providedRefresh);
     const tokenRow = await c.env.DB.prepare(
-      "SELECT id, user_id, family_id, device_id, device_name, device_type, expires_at, revoked_at FROM refresh_tokens WHERE token_hash = ?",
+      "SELECT id, user_id, family_id, device_id, device_name, device_type, expires_at, revoked_at, created_at, family_created_at FROM refresh_tokens WHERE token_hash = ?",
     )
       .bind(providedHash)
       .first<{
@@ -600,6 +601,8 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         device_type: number | null;
         expires_at: string;
         revoked_at: string | null;
+        created_at: string;
+        family_created_at: string | null;
       }>();
 
     if (!tokenRow) {
@@ -643,19 +646,24 @@ identityRoutes.post("/identity/connect/token", async (c) => {
     }
 
     // M-BE-5: absolute lifetime of a refresh family (default 90 days).
-    // Per-token TTL alone let a family live forever through rotation.
+    // Use the immutable family_created_at propagated on every rotation so
+    // daily cron pruning of revoked rows cannot extend the family forever.
     const familyMaxAgeDays = Math.max(
       1,
       parseIntOr(c.env.REFRESH_FAMILY_MAX_AGE_DAYS, DEFAULT_REFRESH_FAMILY_MAX_AGE_DAYS),
     );
-    const familyRow = await c.env.DB.prepare(
-      "SELECT MIN(created_at) as oldest FROM refresh_tokens WHERE family_id = ?",
-    )
-      .bind(tokenRow.family_id)
-      .first<{ oldest: string | null }>();
+    let familyOriginIso = tokenRow.family_created_at;
+    if (!familyOriginIso) {
+      const familyRow = await c.env.DB.prepare(
+        "SELECT MIN(COALESCE(family_created_at, created_at)) as oldest FROM refresh_tokens WHERE family_id = ?",
+      )
+        .bind(tokenRow.family_id)
+        .first<{ oldest: string | null }>();
+      familyOriginIso = familyRow?.oldest ?? tokenRow.created_at;
+    }
     if (
-      familyRow?.oldest &&
-      now.getTime() - Date.parse(familyRow.oldest) > familyMaxAgeDays * 24 * 60 * 60 * 1000
+      familyOriginIso &&
+      now.getTime() - Date.parse(familyOriginIso) > familyMaxAgeDays * 24 * 60 * 60 * 1000
     ) {
       await revokeFamily("refresh_family_expired");
       return invalidRefresh();
@@ -672,25 +680,24 @@ identityRoutes.post("/identity/connect/token", async (c) => {
     const nextRefreshHash = await sha256Hex(nextRefresh);
     const nextExpiresAt = new Date(now.getTime() + refreshDays * 24 * 60 * 60 * 1000).toISOString();
 
-    // M-BE-8: revoke the old token atomically — the UPDATE only succeeds
-    // while the token is still unrevoked, and the affected-row count is
-    // the decision. Two concurrent refreshes with the same token cannot
-    // both pass this gate; the loser is treated as a replay.
-    const revoked = await c.env.DB.prepare(
-      "UPDATE refresh_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
-    )
-      .bind(nowIso, tokenRow.id)
-      .run();
-    if (d1Changes(revoked) === 0) {
-      await revokeFamily("refresh_token_replay_detected");
-      return invalidRefresh();
-    }
-
-    await c.env.DB.prepare(
-      `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at, last_used_at, device_label)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-      .bind(
+    // M-BE-8: revoke old token and insert replacement in a single atomic D1
+    // batch gated on both unrevoked status AND unchanged security_stamp, so a
+    // concurrent replay, password change, logout-all, or device revoke cannot
+    // race a freshly minted unrevoked child token into refresh_tokens.
+    const batchRes = await c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE refresh_tokens
+         SET revoked_at = ?
+         WHERE id = ? AND revoked_at IS NULL
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND security_stamp = ?)`,
+      ).bind(nowIso, tokenRow.id, user.id, user.security_stamp),
+      c.env.DB.prepare(
+        `INSERT INTO refresh_tokens (id, user_id, token_hash, family_id, device_id, device_name, device_type, expires_at, created_at, family_created_at, last_used_at, device_label)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM refresh_tokens WHERE id = ? AND revoked_at = ?)
+           AND EXISTS (SELECT 1 FROM users WHERE id = ? AND security_stamp = ?)
+           AND (SELECT changes()) = 1`,
+      ).bind(
         crypto.randomUUID(),
         user.id,
         nextRefreshHash,
@@ -700,10 +707,19 @@ identityRoutes.post("/identity/connect/token", async (c) => {
         tokenRow.device_type,
         nextExpiresAt,
         nowIso,
+        familyOriginIso,
         nowIso,
         tokenRow.device_name,
-      )
-      .run();
+        tokenRow.id,
+        nowIso,
+        user.id,
+        user.security_stamp,
+      ),
+    ]);
+    if (d1Changes(batchRes[0]!) === 0 || d1Changes(batchRes[1]!) === 0) {
+      await revokeFamily("refresh_token_replay_detected");
+      return invalidRefresh();
+    }
 
     const accessToken = await signAccessToken(
       {

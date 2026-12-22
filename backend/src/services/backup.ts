@@ -71,15 +71,24 @@ export async function runEncryptedR2Backup(
   const datePrefix = createdAt.slice(0, 10);
   const safeTs = createdAt.replace(/[:.]/g, "-");
 
-  const [userRes, foldersRes, ciphersRes, safeConfigsRes, safeItemsRes] = await Promise.all([
+  const [
+    userRes,
+    foldersRes,
+    ciphersRes,
+    safeConfigsRes,
+    safeItemsRes,
+    safeFoldersRes,
+    safeLabelsRes,
+    safePrefsRes,
+  ] = await Promise.all([
     env.DB.prepare(
-      "SELECT id, email, name, master_password_hint, symmetric_key, public_key, private_key, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, revision_date, created_at, updated_at FROM users WHERE id = ?",
+      "SELECT id, email, username, name, master_password_hint, symmetric_key, public_key, private_key, kdf_type, kdf_iterations, kdf_memory, kdf_parallelism, kdf_salt, recovery_encrypted_key, recovery_salt, recovery_kdf_iterations, revision_date, created_at, updated_at FROM users WHERE id = ?",
     )
       .bind(userId)
       .first<
         Omit<
           UserRow,
-          "master_password_hash" | "password_salt" | "server_kdf_iterations" | "security_stamp"
+          "master_password_hash" | "password_salt" | "server_kdf_iterations" | "security_stamp" | "recovery_verifier_hash"
         >
       >(),
     env.DB.prepare("SELECT * FROM folders WHERE user_id = ? ORDER BY created_at ASC")
@@ -96,6 +105,41 @@ export async function runEncryptedR2Backup(
     )
       .bind(userId)
       .all<SafeItemRow>(),
+    env.DB.prepare(
+      "SELECT id, user_id, encrypted_metadata, revision_date, created_at, updated_at FROM personal_safe_folders WHERE user_id = ? ORDER BY created_at ASC",
+    )
+      .bind(userId)
+      .all<{
+        id: string;
+        user_id: string;
+        encrypted_metadata: string;
+        revision_date: string;
+        created_at: string;
+        updated_at: string;
+      }>(),
+    env.DB.prepare(
+      "SELECT id, user_id, encrypted_metadata, revision_date, created_at, updated_at FROM personal_safe_labels WHERE user_id = ? ORDER BY created_at ASC",
+    )
+      .bind(userId)
+      .all<{
+        id: string;
+        user_id: string;
+        encrypted_metadata: string;
+        revision_date: string;
+        created_at: string;
+        updated_at: string;
+      }>(),
+    env.DB.prepare(
+      "SELECT user_id, encrypted_metadata, revision_date, created_at, updated_at FROM personal_safe_preferences WHERE user_id = ?",
+    )
+      .bind(userId)
+      .first<{
+        user_id: string;
+        encrypted_metadata: string;
+        revision_date: string;
+        created_at: string;
+        updated_at: string;
+      }>(),
   ]);
 
   const user = userRes;
@@ -106,6 +150,9 @@ export async function runEncryptedR2Backup(
   const ciphers = ciphersRes.results ?? [];
   const safeConfigs = safeConfigsRes.results ?? [];
   const safeItems = safeItemsRes.results ?? [];
+  const safeFolders = safeFoldersRes.results ?? [];
+  const safeLabels = safeLabelsRes.results ?? [];
+  const safePrefs = safePrefsRes ?? null;
 
   const snapshot = {
     schemaVersion: 2,
@@ -116,6 +163,7 @@ export async function runEncryptedR2Backup(
     user: {
       id: user.id,
       email: user.email,
+      username: user.username ?? null,
       name: user.name,
       masterPasswordHint: user.master_password_hint,
       key: user.symmetric_key,
@@ -125,6 +173,10 @@ export async function runEncryptedR2Backup(
       kdfIterations: user.kdf_iterations,
       kdfMemory: user.kdf_memory,
       kdfParallelism: user.kdf_parallelism,
+      kdfSalt: user.kdf_salt ?? null,
+      recoveryEncryptedKey: user.recovery_encrypted_key ?? null,
+      recoverySalt: user.recovery_salt ?? null,
+      recoveryKdfIterations: user.recovery_kdf_iterations ?? null,
       revisionDate: user.revision_date,
       createdAt: user.created_at,
     },
@@ -167,6 +219,31 @@ export async function runEncryptedR2Backup(
       revisionDate: si.revision_date,
       createdAt: si.created_at,
     })),
+    personalSafeFolders: safeFolders.map((sf) => ({
+      id: sf.id,
+      userId: sf.user_id,
+      encryptedMetadata: sf.encrypted_metadata,
+      revisionDate: sf.revision_date,
+      createdAt: sf.created_at,
+      updatedAt: sf.updated_at,
+    })),
+    personalSafeLabels: safeLabels.map((sl) => ({
+      id: sl.id,
+      userId: sl.user_id,
+      encryptedMetadata: sl.encrypted_metadata,
+      revisionDate: sl.revision_date,
+      createdAt: sl.created_at,
+      updatedAt: sl.updated_at,
+    })),
+    personalSafePreferences: safePrefs
+      ? {
+          userId: safePrefs.user_id,
+          encryptedMetadata: safePrefs.encrypted_metadata,
+          revisionDate: safePrefs.revision_date,
+          createdAt: safePrefs.created_at,
+          updatedAt: safePrefs.updated_at,
+        }
+      : null,
   };
 
   const payload = JSON.stringify(snapshot);

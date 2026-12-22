@@ -162,9 +162,9 @@ async function recordSafePinFailure(
   nowIso: string,
   ipHash: string,
   userAgent: string,
-): Promise<SafeConfigRow> {
+): Promise<{ updated: boolean; row: SafeConfigRow | null }> {
   const nextLockedUntil = nowMs + SAFE_COOLDOWN_MS;
-  await db
+  const updateRes = await db
     .prepare(
       `UPDATE personal_safe_configs
        SET failed_attempts = failed_attempts + 1,
@@ -188,10 +188,17 @@ async function recordSafePinFailure(
     )
     .run();
 
-  const row = (await db
+  if (d1ChangesOf(updateRes) === 0) {
+    return { updated: false, row: null };
+  }
+
+  const row = await db
     .prepare("SELECT * FROM personal_safe_configs WHERE user_id = ?")
     .bind(userId)
-    .first<SafeConfigRow>())!;
+    .first<SafeConfigRow>();
+  if (!row) {
+    return { updated: false, row: null };
+  }
 
   const hitCooldown =
     row.recovery_required === 0 &&
@@ -213,7 +220,7 @@ async function recordSafePinFailure(
       )
       .run();
   }
-  return row;
+  return { updated: true, row };
 }
 
 /**
@@ -288,6 +295,7 @@ export async function tryFinalizeSafeUpload(
          SET status = 'ready', r2_blob_key = COALESCE(?, r2_blob_key),
              blob_size_bytes = ?, blob_sha256 = ?, revision_date = ?, updated_at = ?
          WHERE id = ? AND user_id = ?
+           AND deleted_at IS NULL
            AND (? IS NULL OR revision_date = ?)
            AND (SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0)
                 FROM personal_safe_items WHERE user_id = ? AND deleted_at IS NULL)
@@ -315,6 +323,7 @@ export async function tryFinalizeSafeUpload(
         `UPDATE personal_safe_items
          SET r2_thumb_key = ?, thumb_size_bytes = ?, revision_date = ?, updated_at = ?
          WHERE id = ? AND user_id = ?
+           AND deleted_at IS NULL
            AND (SELECT COALESCE(SUM(blob_size_bytes + thumb_size_bytes), 0)
                 FROM personal_safe_items WHERE user_id = ? AND deleted_at IS NULL)
              - thumb_size_bytes + ? <= ?`,
@@ -1078,7 +1087,7 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
       });
     }
 
-    const updated = await recordSafePinFailure(
+    const failure = await recordSafePinFailure(
       c.env.DB,
       user.id,
       nowMs,
@@ -1086,6 +1095,8 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
       ipHash,
       userAgent,
     );
+    if (!failure.updated || !failure.row) return lockedOutResponse();
+    const updated = failure.row;
     return c.json({
       ok: false,
       failedAttempts: updated.failed_attempts,
@@ -1119,7 +1130,7 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
     });
   }
 
-  const updated = await recordSafePinFailure(
+  const failure = await recordSafePinFailure(
     c.env.DB,
     user.id,
     nowMs,
@@ -1127,6 +1138,8 @@ safeRoutes.post("/api/openvault/safe/unlock-attempt", async (c) => {
     ipHash,
     userAgent,
   );
+  if (!failure.updated || !failure.row) return lockedOutResponse();
+  const updated = failure.row;
   return c.json({
     ok: false,
     failedAttempts: updated.failed_attempts,
@@ -2244,9 +2257,7 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
   const expectedRevision = expectedRevisionOf(
     c.req.header("x-expected-revision-date"),
   );
-  const uploadKey = expectedRevision
-    ? `safe/${user.id}/${itemId}.${crypto.randomUUID()}.ovsf`
-    : row.r2_blob_key;
+  const uploadKey = `safe/${user.id}/${itemId}.${crypto.randomUUID()}.ovsf`;
 
   await c.env.SAFE_FILES.put(uploadKey, read.bytes, {
     httpMetadata: {
@@ -2272,32 +2283,30 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
     kind: "blob",
     newSizeBytes: read.bytes.byteLength,
     sha256: read.sha256,
-    r2BlobKey: expectedRevision ? uploadKey : undefined,
+    r2BlobKey: uploadKey,
     expectedRevisionDate: expectedRevision ?? undefined,
     maxBytes: maxSafeBytes,
     nowIso: now,
   });
   if (!finalized) {
     await c.env.SAFE_FILES.delete(uploadKey);
-    if (expectedRevision) {
-      const latest = await c.env.DB.prepare(
-        "SELECT * FROM personal_safe_items WHERE id = ? AND user_id = ?",
-      )
-        .bind(itemId, user.id)
-        .first<SafeItemRow>();
-      if (!latest || latest.deleted_at !== null) {
-        return c.json({ error: "not_found" }, 404);
-      }
-      if (latest.revision_date !== expectedRevision) {
-        return c.json(
-          {
-            ...revisionConflictBody(latest),
-            category: latest.category,
-            favorite: latest.favorite === 1,
-          },
-          409,
-        );
-      }
+    const latest = await c.env.DB.prepare(
+      "SELECT * FROM personal_safe_items WHERE id = ? AND user_id = ?",
+    )
+      .bind(itemId, user.id)
+      .first<SafeItemRow>();
+    if (!latest || latest.deleted_at !== null) {
+      return c.json({ error: "not_found" }, 404);
+    }
+    if (expectedRevision && latest.revision_date !== expectedRevision) {
+      return c.json(
+        {
+          ...revisionConflictBody(latest),
+          category: latest.category,
+          favorite: latest.favorite === 1,
+        },
+        409,
+      );
     }
     return c.json(
       { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
@@ -2305,7 +2314,7 @@ safeRoutes.put("/api/openvault/safe/items/:id/blob", async (c) => {
     );
   }
 
-  if (expectedRevision && row.r2_blob_key !== uploadKey) {
+  if (row.r2_blob_key && row.r2_blob_key !== uploadKey) {
     // Row now points at the versioned key; drop the superseded object.
     await c.env.SAFE_FILES.delete(row.r2_blob_key);
   }
@@ -2358,7 +2367,7 @@ safeRoutes.put("/api/openvault/safe/items/:id/thumbnail", async (c) => {
     );
   }
 
-  const r2ThumbKey = `safe/${user.id}/${itemId}.thumb.ovsf`;
+  const r2ThumbKey = `safe/${user.id}/${itemId}.${crypto.randomUUID()}.thumb.ovsf`;
   await c.env.SAFE_FILES.put(r2ThumbKey, read.bytes, {
     httpMetadata: {
       contentType: "application/octet-stream",
@@ -2384,10 +2393,22 @@ safeRoutes.put("/api/openvault/safe/items/:id/thumbnail", async (c) => {
   });
   if (!finalized) {
     await c.env.SAFE_FILES.delete(r2ThumbKey);
+    const latest = await c.env.DB.prepare(
+      "SELECT deleted_at FROM personal_safe_items WHERE id = ? AND user_id = ?",
+    )
+      .bind(itemId, user.id)
+      .first<{ deleted_at: string | null }>();
+    if (!latest || latest.deleted_at !== null) {
+      return c.json({ error: "not_found" }, 404);
+    }
     return c.json(
       { error: "quota_exceeded", message: "Vault+ storage quota for this account has been reached" },
       413,
     );
+  }
+
+  if (row.r2_thumb_key && row.r2_thumb_key !== r2ThumbKey) {
+    await c.env.SAFE_FILES.delete(row.r2_thumb_key);
   }
 
   return c.json({
