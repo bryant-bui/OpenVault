@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OpenVault",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "OpenVault password manager with autofill, passkeys, 2FA and Vault+ documents.",
   "icons": {
     "16": "icons/icon-16.png",

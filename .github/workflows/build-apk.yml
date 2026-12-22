@@ -98,6 +98,8 @@ jobs:
       - name: Run extension tests
         run: npm run test:extension
       - name: Build extension
+        env:
+          OPENVAULT_EXTENSION_VERSION: ${{ inputs.tag }}
         run: npm run build:extension
       - name: Package extension zip
         run: (cd extension/dist && zip -r ../../OpenVault-extension.zip .)

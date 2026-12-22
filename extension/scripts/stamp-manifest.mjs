@@ -41,6 +41,8 @@ export function parseChromeExtensionVersion(rawVersion) {
 }
 
 export function readRepoVersion(versionFilePath = DEFAULT_VERSION_FILE) {
+  const override = process.env.OPENVAULT_EXTENSION_VERSION?.trim();
+  if (override) return parseChromeExtensionVersion(override.replace(/^v/i, ""));
   const raw = fs.readFileSync(versionFilePath, "utf8");
   return parseChromeExtensionVersion(raw);
 }
