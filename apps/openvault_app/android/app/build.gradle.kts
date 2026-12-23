@@ -71,6 +71,31 @@ android {
     }
 }
 
+
+// Release APKs must never ship without the Rust crypto core. The
+// prebuilt libraries are intentionally gitignored, so a fresh
+// worktree can otherwise build an APK that installs but renders
+// a grey ErrorWidget when Home first opens the vault.
+val verifyReleaseRustCore by tasks.registering {
+    doLast {
+        val requiredAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        val missing = requiredAbis.filter { abi ->
+            val library = file("src/main/jniLibs/$abi/libopenvault_core.so")
+            !library.isFile || library.length() == 0L
+        }
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Missing libopenvault_core.so for ${missing.joinToString()}. " +
+                    "Build/copy the Rust core into android/app/src/main/jniLibs before release."
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseRustCore)
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
