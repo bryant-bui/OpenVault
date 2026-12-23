@@ -1,156 +1,135 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>OpenVault — Own your passwords. Encrypted everywhere.</title>
-<meta name="description" content="OpenVault is a free, open-source, zero-knowledge password manager for Android and Chrome. Self-host your vault on your own Cloudflare server." />
-<meta name="theme-color" content="#0b0e17" />
-<link rel="stylesheet" href="landing.css" />
-<link rel="icon" href="screenshots/icon.png" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenVault — Your passwords. Your server. Encrypted everywhere.</title>
+<meta name="description" content="OpenVault is a self-hosted, zero-knowledge password manager for Android and Chrome, with passkeys, 2FA, Watchtower and the encrypted Vault+ document safe.">
+<meta name="theme-color" content="#f4f5f7">
+<link rel="icon" href="screenshots/icon.png">
+<link rel="stylesheet" href="landing.css">
+<script src="landing.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+<div class="ambient" aria-hidden="true"><span></span><span></span><span></span></div>
 <header class="topbar">
-  <a class="brand" href="https://github.com/bryant-bui/OpenVault">
-    <img src="screenshots/icon.png" alt="" width="34" height="34" />
-    <span>OpenVault</span>
-  </a>
-  <nav aria-label="Main">
-    <a href="#features">Features</a>
-    <a href="#screenshots">Screenshots</a>
-    <a href="#security">Security</a>
-    <a href="#download">Download</a>
-    <a class="nav-github" href="https://github.com/bryant-bui/OpenVault">GitHub</a>
+  <a class="brand" href="#top" aria-label="OpenVault home"><img src="screenshots/icon.png" alt="" width="38" height="38"><span>OpenVault</span></a>
+  <nav aria-label="Main navigation">
+    <a href="#compare">Interface</a><a href="#features">Features</a><a href="#security">Security</a><a href="#download">Download</a>
+    <a class="nav-cta" href="https://github.com/bryant-bui/OpenVault">GitHub</a>
   </nav>
 </header>
-
 <main id="main">
-  <section class="hero">
-    <div class="hero-copy">
-      <p class="eyebrow"><span class="dot" aria-hidden="true"></span> Open source · Zero-knowledge · Self-hosted</p>
-      <h1>Own your passwords.<br /><span class="accent">Encrypted everywhere.</span></h1>
-      <p class="tagline">A free password manager for Android and Chrome. Your vault is
-        encrypted on your device and stored on a Cloudflare server <strong>you</strong> control —
-        nobody else can read it.</p>
-      <div class="cta-row">
-        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download</a>
-        <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide</a>
+  <section class="hero" id="top">
+    <div class="hero-copy reveal">
+      <p class="eyebrow"><span class="pulse"></span> Open source · Zero-knowledge · Self-hosted</p>
+      <h1>Your passwords.<br>Your server.<br><span>Encrypted everywhere.</span></h1>
+      <p class="lead">A password manager for Android and Chrome that encrypts your vault on your device and syncs only ciphertext through a Cloudflare backend you control.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download OpenVault</a>
+        <a class="btn secondary" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide</a>
       </div>
-      <p class="versions">Android 0.0.2-alpha · Chrome extension 0.0.2 · MIT licensed</p>
+      <ul class="proof" aria-label="OpenVault highlights">
+        <li><strong>0</strong><span>plaintext on server</span></li>
+        <li><strong>2</strong><span>clients in sync</span></li>
+        <li><strong>10 GB</strong><span>Vault+ quota</span></li>
+      </ul>
     </div>
-    <div class="hero-visual">
-      <figure class="phone"><img src="screenshots/android/01-home.png" alt="OpenVault Android home screen with demo data" /></figure>
-      <figure class="phone offset"><img src="screenshots/android/02-vault-plus.png" alt="Vault+ encrypted documents with demo data" /></figure>
+    <div class="hero-stage reveal" data-tilt>
+      <div class="orbit orbit-a" aria-hidden="true"></div><div class="orbit orbit-b" aria-hidden="true"></div>
+      <figure class="device phone"><img src="screenshots/android/08-home-light.png" alt="OpenVault Android Home in Light Mode with demo data"><div class="liquid-nav" aria-hidden="true"><div class="liquid-pill"><span class="liquid-item active"><b>⌂</b><small>Home</small></span><span class="liquid-item"><b>◉</b><small>Vault+</small></span><span class="liquid-item"><b>▱</b><small>Items</small></span></div><span class="liquid-plus">+</span></div></figure>
+      <figure class="device browser"><img src="screenshots/extension/05-vault-light.png" alt="OpenVault Chrome Extension in Light Mode with demo data"></figure>
+      <div class="status-chip chip-lock"><span aria-hidden="true">◆</span> Encrypted on device</div>
+      <div class="status-chip chip-sync"><span aria-hidden="true">●</span> Ciphertext sync</div>
     </div>
   </section>
 
-  <section class="plain" aria-labelledby="why">
-    <p class="kicker">Why OpenVault</p>
-    <h2 id="why">Your passwords. Your server. Nobody else's.</h2>
-    <p>Most password managers keep your vault on <em>their</em> servers. OpenVault is
-      different: everything is encrypted on your device before it syncs, and it is stored
-      on a Cloudflare server that <strong>you</strong> control. Even if someone gets into
-      the server, all they see is encrypted data they cannot read.</p>
-    <p>No OpenVault account. No subscription. No ads. Just your vault, on your server,
-      unlocked with your fingerprint, PIN, or master password.</p>
+  <section class="trust reveal" aria-label="Security principles">
+    <span>Bitwarden-compatible crypto</span><span>Passkeys</span><span>Fingerprint unlock</span><span>Encrypted backups</span><span>MIT licensed</span>
   </section>
 
-  <section id="features" aria-labelledby="features-title">
-    <p class="kicker">Features</p>
-    <h2 id="features-title">What you get</h2>
-    <div class="grid">
-      <article class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z" fill="currentColor" opacity=".28"/><path d="M12 3l7 3v5c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="11" r="1.8" fill="currentColor"/><path d="M12 12.8v2.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
-        <h3>Zero-knowledge encryption</h3>
-        <p>Your master password never leaves your device. The server only ever sees encrypted data.</p>
+  <section id="compare" class="section">
+    <div class="section-head reveal">
+      <p class="kicker">Light / Dark</p>
+      <h2>Drag the boundary.<br>See both sides.</h2>
+      <p>Light Mode leads the experience, with a fully tuned Dark Mode one drag away. Use touch, mouse or arrow keys.</p>
+    </div>
+    <div class="compare-grid">
+      <article class="compare-card reveal">
+        <div class="compare compare-phone" style="--split:50%">
+          <img class="compare-dark" src="screenshots/android/01-home.png" alt="OpenVault Android Home in Dark Mode">
+          <div class="compare-light"><img src="screenshots/android/08-home-light.png" alt="OpenVault Android Home in Light Mode"></div>
+          <span class="compare-label label-light">Light</span><span class="compare-label label-dark">Dark</span>
+          <span class="compare-line" aria-hidden="true"><span>‹ ›</span></span>
+          <div class="liquid-nav" aria-hidden="true"><div class="liquid-pill"><span class="liquid-item active"><b>⌂</b><small>Home</small></span><span class="liquid-item"><b>◉</b><small>Vault+</small></span><span class="liquid-item"><b>▱</b><small>Items</small></span></div><span class="liquid-plus">+</span></div><input type="range" min="0" max="100" value="50" aria-label="Compare Android Light and Dark Mode">
+        </div>
+        <h3>Android Home</h3><p>Security score, favourites, 2FA and storage at a glance.</p>
       </article>
-      <article class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity=".28"/><path d="M6.5 6.5a8 8 0 0 1 11 0M4 10a11.5 11.5 0 0 1 3.4-3.4M20 10a11.5 11.5 0 0 0-1.2-1.6M8.5 9.5a5 5 0 0 1 7 0M12 13.5v3.5M9.5 11.5a3.5 3.5 0 0 1 5 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
-        <h3>Fingerprint &amp; passkeys</h3>
-        <p>Unlock with your fingerprint. Passkeys sync encrypted between Android and Chrome.</p>
-      </article>
-      <article class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="3" fill="currentColor" opacity=".28"/><rect x="4" y="5" width="16" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 12h8M12 8v8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
-        <h3>Vault+ documents</h3>
-        <p>A separately locked encrypted safe for IDs, PDFs, and photos — with its own credential and recovery key.</p>
-      </article>
-      <article class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="currentColor" opacity=".28"/><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span>
-        <h3>2FA codes (TOTP)</h3>
-        <p>Built-in authenticator with QR scanning. Your second factor lives next to your password.</p>
-      </article>
-      <article class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 19L15.5 8.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M17 4.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" fill="currentColor"/></svg></span>
-        <h3>Autofill everywhere</h3>
-        <p>One tap fills logins, cards, and identities on Android and in Chrome — unlock always happens in the trusted app or popup, never in a web page.</p>
-      </article>
-      <article class="card">
-        <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 15.5a7.5 7.5 0 1 1 15 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M12 15.5L16.5 9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor"/></svg></span>
-        <h3>Watchtower</h3>
-        <p>A local health check that flags weak, reused, or old passwords — computed on your device.</p>
+      <article class="compare-card reveal">
+        <div class="compare compare-wide" style="--split:50%">
+          <img class="compare-dark" src="screenshots/extension/01-vault-dark.png" alt="OpenVault Extension vault in Dark Mode">
+          <div class="compare-light"><img src="screenshots/extension/05-vault-light.png" alt="OpenVault Extension vault in Light Mode"></div>
+          <span class="compare-label label-light">Light</span><span class="compare-label label-dark">Dark</span>
+          <span class="compare-line" aria-hidden="true"><span>‹ ›</span></span>
+          <input type="range" min="0" max="100" value="50" aria-label="Compare Extension Light and Dark Mode">
+        </div>
+        <h3>Chrome Extension</h3><p>A wide master-detail vault built for fast autofill.</p>
       </article>
     </div>
   </section>
 
-  <section id="screenshots" aria-labelledby="shots-title">
-    <p class="kicker">Screenshots</p>
-    <h2 id="shots-title">Take a look</h2>
-    <p class="hint">Demo data only. Tap a screenshot to enlarge it.</p>
-    <h3>Android</h3>
-    <div class="shot-row">
-      <figure><a href="screenshots/android/01-home.png"><img src="screenshots/android/01-home.png" alt="Android home, dark theme" loading="lazy" /></a><figcaption>Home</figcaption></figure>
-      <figure><a href="screenshots/android/02-vault-plus.png"><img src="screenshots/android/02-vault-plus.png" alt="Vault+ documents" loading="lazy" /></a><figcaption>Vault+</figcaption></figure>
-      <figure><a href="screenshots/android/03-watchtower.png"><img src="screenshots/android/03-watchtower.png" alt="Watchtower health check" loading="lazy" /></a><figcaption>Watchtower</figcaption></figure>
-      <figure><a href="screenshots/android/06-generator.png"><img src="screenshots/android/06-generator.png" alt="Password generator" loading="lazy" /></a><figcaption>Generator</figcaption></figure>
-      <figure><a href="screenshots/android/08-home-light.png"><img src="screenshots/android/08-home-light.png" alt="Android home, light theme" loading="lazy" /></a><figcaption>Light theme</figcaption></figure>
+  <section id="features" class="section">
+    <div class="section-head reveal"><p class="kicker">One vault, every sign-in</p><h2>Designed around the moments<br>security gets in the way.</h2></div>
+    <div class="feature-layout">
+      <div class="feature-tabs reveal" role="tablist" aria-label="OpenVault features">
+        <button role="tab" aria-selected="true" data-feature="autofill">Autofill & passkeys</button>
+        <button role="tab" aria-selected="false" data-feature="vaultplus">Vault+ documents</button>
+        <button role="tab" aria-selected="false" data-feature="watchtower">Watchtower</button>
+        <button role="tab" aria-selected="false" data-feature="generator">Generator & 2FA</button>
+      </div>
+      <article class="feature-panel reveal" aria-live="polite">
+        <div class="feature-copy">
+          <p class="feature-index">01 / 04</p><h3 id="feature-title">Sign in without exposing the vault</h3>
+          <p id="feature-text">Android Autofill, Credential Manager passkeys and Chrome autofill keep unlock inside the trusted app or extension popup—never in a web page.</p>
+          <ul id="feature-list"><li>Fingerprint on Android</li><li>PIN or master password in Chrome</li><li>Domain-aware matching</li></ul>
+        </div>
+        <div class="feature-visual" aria-hidden="true">
+          <div class="flow-node active">Device</div><div class="flow-line"><span></span></div><div class="flow-node">Ciphertext</div><div class="flow-line"><span></span></div><div class="flow-node">Your server</div>
+        </div>
+      </article>
     </div>
-    <h3>Chrome extension</h3>
-    <div class="shot-row wide">
-      <figure><a href="screenshots/extension/01-vault-dark.png"><img src="screenshots/extension/01-vault-dark.png" alt="Extension vault, dark theme" loading="lazy" /></a><figcaption>Vault</figcaption></figure>
-      <figure><a href="screenshots/extension/02-vault-plus-dark.png"><img src="screenshots/extension/02-vault-plus-dark.png" alt="Extension Vault+" loading="lazy" /></a><figcaption>Vault+</figcaption></figure>
-      <figure><a href="screenshots/extension/03-generator-dark.png"><img src="screenshots/extension/03-generator-dark.png" alt="Extension password generator" loading="lazy" /></a><figcaption>Generator</figcaption></figure>
-      <figure><a href="screenshots/extension/04-watchtower-dark.png"><img src="screenshots/extension/04-watchtower-dark.png" alt="Extension Watchtower" loading="lazy" /></a><figcaption>Watchtower</figcaption></figure>
-      <figure><a href="screenshots/extension/05-vault-light.png"><img src="screenshots/extension/05-vault-light.png" alt="Extension vault, light theme" loading="lazy" /></a><figcaption>Light theme</figcaption></figure>
+    <div class="cards">
+      <article class="card reveal"><span class="card-icon">⌁</span><h3>Offline-first</h3><p>An encrypted local cache keeps the vault available when the network is not.</p></article>
+      <article class="card reveal"><span class="card-icon">◎</span><h3>17 item types</h3><p>Logins, cards, identities, Wi-Fi, SSH keys, API credentials, memberships and more.</p></article>
+      <article class="card reveal"><span class="card-icon">⬡</span><h3>Recovery without plaintext</h3><p>Recovery keys are verified on-device and never sent to the server in readable form.</p></article>
     </div>
   </section>
 
-  <section id="security" aria-labelledby="security-title">
-    <p class="kicker">Security</p>
-    <h2 id="security-title">Built to be checked</h2>
-    <div class="grid two">
-      <article class="card">
-        <h3>Bitwarden-compatible crypto</h3>
-        <p>Argon2id or PBKDF2-SHA256 key derivation, AES-256-CBC + HMAC-SHA256
-          Encrypt-then-MAC for vault items, and AES-256-GCM envelopes for Vault+ files —
-          verified with shared test vectors.</p>
-      </article>
-      <article class="card">
-        <h3>Your server, your rules</h3>
-        <p>Single-user lockdown, encrypted backups, and a server that only stores
-          ciphertext. Read the <a href="https://github.com/bryant-bui/OpenVault/blob/main/docs/crypto-spec.md">crypto spec</a>
-          or the <a href="https://github.com/bryant-bui/OpenVault/blob/main/SECURITY.md">security policy</a>.</p>
-      </article>
+  <section id="security" class="section security">
+    <div class="security-copy reveal">
+      <p class="kicker">Zero-knowledge by architecture</p>
+      <h2>The server can store your vault.<br>It cannot read it.</h2>
+      <p>OpenVault derives keys on your device, encrypts before sync and decrypts only in the client. If the backend is copied, the attacker gets ciphertext—not your passwords.</p>
+      <div class="security-links"><a href="https://github.com/bryant-bui/OpenVault/blob/main/docs/crypto-spec.md">Read the crypto spec</a><a href="https://github.com/bryant-bui/OpenVault/blob/main/SECURITY.md">Security policy</a></div>
+    </div>
+    <div class="crypto-stack reveal" aria-label="Encryption flow">
+      <div><span>Master password</span><strong>Argon2id / PBKDF2</strong></div>
+      <div><span>Vault items</span><strong>AES-256-CBC + HMAC</strong></div>
+      <div><span>Vault+ files</span><strong>AES-256-GCM</strong></div>
+      <div><span>Backend</span><strong>Workers · D1 · R2</strong></div>
     </div>
   </section>
 
-  <section id="download" class="download" aria-labelledby="download-title">
-    <p class="kicker">Download</p>
-    <h2 id="download-title">Get OpenVault</h2>
-    <p>Prebuilt Android and extension builds are on GitHub Releases. You will also
-      need your own backend — the self-host guide takes a few minutes on Cloudflare's free tier.</p>
-    <div class="cta-row">
-      <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">GitHub Releases</a>
-      <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide</a>
-      <a class="btn ghost" href="https://github.com/bryant-bui/OpenVault/blob/main/docs/roadmap.md">Roadmap</a>
-    </div>
+  <section id="download" class="download reveal">
+    <img src="screenshots/icon.png" alt="" width="72" height="72">
+    <p class="kicker">Android · Chrome · Cloudflare</p>
+    <h2>Take back the keys<br>to your digital life.</h2>
+    <p>Download the clients, deploy your backend, and keep the only readable copy of your vault on your devices.</p>
+    <div class="actions center"><a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">GitHub Releases</a><a class="btn secondary" href="https://github.com/bryant-bui/OpenVault#self-hosting">Deploy your backend</a></div>
+    <small>Version 0.0.2-alpha · Extension 0.0.2 · MIT License · iOS and Desktop on hold</small>
   </section>
 </main>
-
-<footer>
-  <p><img src="screenshots/icon.png" alt="" width="22" height="22" /> OpenVault — free and open source under the
-    <a href="https://github.com/bryant-bui/OpenVault/blob/main/LICENSE">MIT License</a>.</p>
-  <p class="muted">Android and Chrome today. iOS and Desktop are on hold.</p>
-</footer>
+<footer><span>OpenVault — free and open source.</span><span>Demo data in screenshots.</span><a href="https://github.com/bryant-bui/OpenVault/blob/main/docs/roadmap.md">Roadmap</a></footer>
 </body>
 </html>
