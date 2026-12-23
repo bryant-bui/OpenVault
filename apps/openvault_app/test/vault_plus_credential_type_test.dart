@@ -92,6 +92,16 @@ void main() {
           .readAsStringSync();
       expect(repo, contains('vault_plus_master_migration_required'));
       expect(repo, contains("wrapper: useMasterWrapper ? 'master' : null"));
+      // Missing master wrapper: no doomed password field, one clear
+      // Extension-PIN guidance, no duplicate migration error.
+      expect(screen, contains('needsMasterMigration'));
+      expect(screen, contains('!needsMasterMigration &&'));
+      expect(screen, contains('Extension bằng mã PIN một lần'));
+      expect(screen, contains('showPassword || needsMasterMigration'));
+      // Wrapper migration re-wraps the same Safe key: fingerprint
+      // blob survives; a missing blob clears the ready flag.
+      expect(repo, contains('_disableMissingBiometricBlob'));
+      expect(repo, isNot(contains('biometric blob is dropped fail-closed')));
     },
   );
 }

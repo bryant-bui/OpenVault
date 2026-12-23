@@ -1348,7 +1348,11 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
   ) {
     final textTheme = Theme.of(context).textTheme;
     final biometricReady = safe.biometricFetchEnabled;
-    final showPassword = _showPasswordDrawer || !biometricReady;
+    final needsMasterMigration = safe.needsMasterMigration;
+    // No master wrapper yet: a master-password field can only fail,
+    // so hide it and guide via fingerprint/recovery/Extension PIN.
+    final showPassword =
+        !needsMasterMigration && (_showPasswordDrawer || !biometricReady);
     final scanning = _biometricBusy || safe.isBusy || safe.isCheckingConfig;
     // Android Vault+ is master password + fingerprint only. A PIN
     // exists solely on the Extension and is never shown here.
@@ -1416,7 +1420,9 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                 const SizedBox(width: 6),
                                 Flexible(
                                   child: Text(
-                                    l10n.vaultPlusBiometricReady,
+                                    biometricReady
+                                        ? l10n.vaultPlusBiometricReady
+                                        : l10n.vaultPlusAES256GCMLocked,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: textTheme.labelSmall?.copyWith(
@@ -1470,6 +1476,8 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                       ? null
                                       : biometricReady
                                       ? _unlockBiometric
+                                      : needsMasterMigration
+                                      ? null
                                       : () => setState(
                                           () => _showPasswordDrawer = true,
                                         ),
@@ -1552,13 +1560,18 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                               ? l10n.vaultPlusScanningFingerprint
                               : biometricReady
                               ? l10n.vaultPlusTapSensorToConfirm
+                              : needsMasterMigration
+                              ? l10n.vaultPlusAES256GCMLocked
                               : unlockLabel,
                           textAlign: TextAlign.center,
                           style: textTheme.bodyMedium?.copyWith(
                             color: ov.onSurfaceVariant,
                           ),
                         ),
-                        if (safe.lastError != null) ...[
+                        if (safe.lastError != null &&
+                            !(needsMasterMigration &&
+                                safe.lastError ==
+                                    'vault_plus_master_migration_required')) ...[
                           const SizedBox(height: OvSpacing.gutterLg),
                           _vpErrorRow(
                             ov,
@@ -1569,8 +1582,12 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                           const SizedBox(height: OvSpacing.gutterLg),
                           Text(
                             l10n.localeName.startsWith('vi')
-                                ? 'Vault+ này chưa bật mở bằng mật khẩu chính. Hãy thử mật khẩu chính, dùng vân tay/khóa khôi phục, hoặc bật trên Extension.'
-                                : 'Master-password unlock is not enabled for this Vault+ yet. Try your master password, use fingerprint/recovery key, or enable it from the Extension.',
+                                ? biometricReady
+                                      ? 'Chưa bật mở bằng mật khẩu chính. Hãy chạm vân tay tại đây, hoặc mở Vault+ trên Extension bằng mã PIN một lần để bật mật khẩu chính.'
+                                      : 'Chưa bật mở bằng mật khẩu chính. Hãy mở Vault+ trên Extension bằng mã PIN một lần để bật, hoặc dùng khóa khôi phục tại đây.'
+                                : biometricReady
+                                ? 'Master-password unlock is not enabled yet. Use fingerprint here, or open Vault+ in the Extension with your PIN once to enable it.'
+                                : 'Master-password unlock is not enabled yet. Open Vault+ in the Extension with your PIN once to enable it, or use your recovery key here.',
                             textAlign: TextAlign.center,
                             style: textTheme.bodySmall?.copyWith(
                               color: ov.onSurfaceVariant,
@@ -1578,36 +1595,38 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                             ),
                           ),
                         ],
-                        const SizedBox(height: OvSpacing.gutterXl),
-                        Center(
-                          child: TextButton.icon(
-                            onPressed: () {
-                              setState(
-                                () =>
-                                    _showPasswordDrawer = !_showPasswordDrawer,
-                              );
-                              if (!_showPasswordDrawer) {
-                                WidgetsBinding.instance.addPostFrameCallback((
-                                  _,
-                                ) {
-                                  if (mounted) _passFocusNode.requestFocus();
-                                });
-                              } else {
-                                _passFocusNode.unfocus();
-                              }
-                            },
-                            icon: const OvIcon(Symbols.key, size: 18),
-                            label: Text(unlockLabel),
-                            style: TextButton.styleFrom(
-                              foregroundColor: ov.primaryContainer,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 7,
+                        if (!needsMasterMigration) ...[
+                          const SizedBox(height: OvSpacing.gutterXl),
+                          Center(
+                            child: TextButton.icon(
+                              onPressed: () {
+                                setState(
+                                  () => _showPasswordDrawer =
+                                      !_showPasswordDrawer,
+                                );
+                                if (!_showPasswordDrawer) {
+                                  WidgetsBinding.instance.addPostFrameCallback((
+                                    _,
+                                  ) {
+                                    if (mounted) _passFocusNode.requestFocus();
+                                  });
+                                } else {
+                                  _passFocusNode.unfocus();
+                                }
+                              },
+                              icon: const OvIcon(Symbols.key, size: 18),
+                              label: Text(unlockLabel),
+                              style: TextButton.styleFrom(
+                                foregroundColor: ov.primaryContainer,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 7,
+                                ),
+                                shape: const StadiumBorder(),
                               ),
-                              shape: const StadiumBorder(),
                             ),
                           ),
-                        ),
+                        ],
                         AnimatedSize(
                           duration: const Duration(milliseconds: 260),
                           curve: Curves.easeOutCubic,
@@ -1729,12 +1748,13 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                         // Text secondary actions (Bùi 2026-12-19):
                         // shown only together with the password field;
                         // reset is red to mark the destructive action.
-                        if (showPassword) ...[
+                        if (showPassword || needsMasterMigration) ...[
                           const SizedBox(height: OvSpacing.gutterLg),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              Flexible(
+                              SizedBox(
                                 child: TextButton(
                                   onPressed: () =>
                                       context.push('/vault-plus/recover'),
@@ -1750,8 +1770,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   ),
                                   child: Text(
                                     l10n.vaultPlusRecoverWithRecoveryKey,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
                                     style: textTheme.labelSmall,
                                   ),
                                 ),
@@ -1762,7 +1781,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   color: ov.onSurfaceVariant,
                                 ),
                               ),
-                              Flexible(
+                              SizedBox(
                                 child: TextButton(
                                   onPressed: () =>
                                       context.push('/vault-plus/delete'),
@@ -1778,8 +1797,7 @@ class _VaultPlusScreenState extends ConsumerState<VaultPlusScreen> {
                                   ),
                                   child: Text(
                                     l10n.vaultPlusResetVault,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
                                     style: textTheme.labelSmall?.copyWith(
                                       color: ov.error,
                                     ),

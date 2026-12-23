@@ -3150,13 +3150,33 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   })();
 });
 
+async function withServiceWorkerKeepAlive<T>(operation: Promise<T>): Promise<T> {
+  // Chrome terminates an MV3 worker after 30 seconds without an event or
+  // extension API call, and a slow fetch can lose its response. Vault+
+  // unlock chains network calls with Argon2id, so reset the idle timer while
+  // that bounded operation runs. The interval is always cleared afterwards;
+  // this is not a permanent background keep-alive.
+  const keepAlive = setInterval(() => {
+    void chrome.runtime.getPlatformInfo().catch(() => undefined);
+  }, 20_000);
+  try {
+    return await operation;
+  } finally {
+    clearInterval(keepAlive);
+  }
+}
+
 chrome.runtime.onMessage.addListener((message: BgRequest, sender, sendResponse) => {
   if ((message as unknown as { target?: string })?.target === "offscreen") {
     return false;
   }
   void (async () => {
     try {
-      const response = await handleMessage(message, sender);
+      const operation = handleMessage(message, sender);
+      const response =
+        typeof message?.type === "string" && message.type.startsWith("SAFE_")
+          ? await withServiceWorkerKeepAlive(operation)
+          : await operation;
       sendResponse(response);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Đã xảy ra lỗi không xác định";
