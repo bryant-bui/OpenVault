@@ -2732,14 +2732,16 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
               ) : effectiveUnlockMode === "passphrase" && !isCoolingDown ? (
                 <form className="ov-vpu-form" onSubmit={submitUnlockPassphrase}>
                   <div className="ov-vpu-heading">
-                    <h2>{s.isVi ? "Nhập mật khẩu chính" : "Enter master password"}</h2>
+                    <h2>{status.hasMasterWrapper
+                      ? s.isVi ? "Nhập mật khẩu chính" : "Enter master password"
+                      : s.isVi ? "Nhập mật khẩu Vault+ cũ" : "Enter old Vault+ passphrase"}</h2>
                     <p>{status.hasMasterWrapper
                       ? s.isVi
                         ? "Mở Vault+ bằng mật khẩu chính của tài khoản."
                         : "Unlock Vault+ with your account master password."
                       : s.isVi
-                        ? "Két cũ mở bằng mật khẩu Vault+ trước đây. Sau khi mở, hãy bật mật khẩu chính để dùng trên Android."
-                        : "This legacy safe uses its old Vault+ passphrase. After unlocking, enable master-password unlock for Android."}</p>
+                        ? "Mở bằng mật khẩu Vault+ cũ, rồi bật mật khẩu chính cho Android."
+                        : "Unlock with the old Vault+ passphrase, then enable master password for Android."}</p>
                   </div>
                   {status.failedAttempts > 0 ? (
                     <div className="ov-vpu-attempts">
@@ -2750,7 +2752,7 @@ export function VaultPlusPanel({ language, onClose, onLock, onToast }: VaultPlus
                   ) : null}
                   <label className="ov-vpu-field">
                     <KeyRound size={17} />
-                    <input type={showMasterPw ? "text" : "password"} value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setUnlockErr(null); }} placeholder={s.isVi ? "Nhập mật khẩu chính..." : "Enter master password..."} autoComplete="current-password" autoFocus disabled={unlockBusy} />
+                    <input type={showMasterPw ? "text" : "password"} value={passphrase} onChange={(e) => { setPassphrase(e.target.value); setUnlockErr(null); }} placeholder={status.hasMasterWrapper ? (s.isVi ? "Nhập mật khẩu chính..." : "Enter master password...") : (s.isVi ? "Nhập mật khẩu Vault+ cũ..." : "Enter old Vault+ passphrase...")} autoComplete="current-password" autoFocus disabled={unlockBusy} />
                     <button type="button" onClick={() => setShowMasterPw((v) => !v)} aria-label={showMasterPw ? (s.isVi ? "Ẩn mật khẩu" : "Hide password") : (s.isVi ? "Hiện mật khẩu" : "Show password")}>{showMasterPw ? <EyeOff size={17} /> : <Eye size={17} />}</button>
                   </label>
                   {unlockBusy ? (

@@ -7,6 +7,10 @@ const panel = fs.readFileSync(path.join(root, "src/ui/screens/safe/VaultPlusPane
 const app = fs.readFileSync(path.join(root, "src/ui/App.tsx"), "utf8");
 const styles = fs.readFileSync(path.join(root, "src/ui/styles.css"), "utf8");
 const handler = fs.readFileSync(path.join(root, "src/background/safe-handler.ts"), "utf8");
+const serviceWorker = fs.readFileSync(
+  path.join(root, "src/background/service-worker.ts"),
+  "utf8",
+);
 
 describe("vault+ unlock page", () => {
   it("matches the Stitch shell with real auto-lock and no sample secrets", () => {
@@ -41,5 +45,14 @@ describe("vault+ unlock page", () => {
     expect(handler).toContain("unprotectSafeKeyWithPassphrase");
     expect(panel).toContain("status.recoveryRequired");
     expect(panel).toContain("loadError");
+  });
+
+  it("keeps the MV3 worker alive during Vault+ work and labels legacy passphrase clearly", () => {
+    expect(serviceWorker).toContain("withServiceWorkerKeepAlive");
+    expect(serviceWorker).toContain("chrome.runtime.getPlatformInfo()");
+    expect(serviceWorker).toContain('message.type.startsWith("SAFE_")');
+    expect(panel).toContain("Nhập mật khẩu Vault+ cũ");
+    expect(panel).toContain("Mở bằng mật khẩu Vault+ cũ, rồi bật mật khẩu chính cho Android.");
+    expect(panel).not.toContain("Két cũ mở bằng mật khẩu Vault+ trước đây");
   });
 });
