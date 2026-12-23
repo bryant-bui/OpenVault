@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenVault Demo — Android & Chrome Extension</title>
+<meta name="description" content="Interactive OpenVault demo with sample data for Android and Chrome Extension.">
+<link rel="icon" href="screenshots/icon.png"><link rel="stylesheet" href="demo.css"><script src="demo.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="liquid-refraction" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.085" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="9"/></filter></defs></svg>
+<header class="topbar">
+ <a class="brand" href="index.html"><img src="screenshots/icon.png" alt="" width="38" height="38">OpenVault <span>Demo</span></a>
+ <nav aria-label="Demo"><a href="index.html#features">Tính năng</a><a href="index.html#security">Bảo mật</a><button id="themeToggle" class="pill-btn" aria-pressed="false">🌙 Dark</button><a class="cta" href="https://github.com/bryant-bui/OpenVault/releases">Tải app</a></nav>
+</header>
+<main>
+ <section class="intro">
+  <p class="kicker">Interactive demo · Dữ liệu mẫu</p>
+  <h1>Chạm thử OpenVault,<br><span>trước khi cài thật.</span></h1>
+  <p>Chuyển màn hình, mở chi tiết, tạo mật khẩu và thử Vault+. Mọi dữ liệu ở đây chỉ là demo, không kết nối máy chủ.</p>
+  <div class="platform-tabs" role="tablist" aria-label="Chọn nền tảng">
+   <button role="tab" aria-selected="true" data-platform="android">Android</button>
+   <button role="tab" aria-selected="false" data-platform="extension">Chrome Extension</button>
+  </div>
+ </section>
+
+ <section class="stage-wrap">
+  <aside class="screen-menu" aria-label="Màn hình demo">
+   <div class="menu-group" data-menu="android">
+    <button data-screen="a-home" class="active">Trang chủ</button><button data-screen="a-vault">Vault+</button><button data-screen="a-items">Kho</button><button data-screen="a-detail">Chi tiết mục</button><button data-screen="a-watch">Watchtower</button><button data-screen="a-settings">Cài đặt</button>
+   </div>
+   <div class="menu-group hidden" data-menu="extension">
+    <button data-screen="e-vault" class="active">Kho & chi tiết</button><button data-screen="e-generator">Tạo mật khẩu</button><button data-screen="e-vaultplus">Vault+</button><button data-screen="e-settings">Cài đặt</button>
+   </div>
+   <div class="hint"><strong>Mẹo</strong><span>Bấm trực tiếp vào thanh điều hướng, mục trong kho và các nút trong màn hình.</span></div>
+  </aside>
+
+  <div class="stage">
+   <!-- ANDROID -->
+   <div class="phone" id="androidDemo" aria-label="Demo Android">
+    <div class="phone-screen active" data-panel="a-home">
+      <div class="app-head"><div class="mini-brand"><img src="screenshots/icon.png" alt="">OpenVault</div><button class="avatar" data-go="a-settings" aria-label="Tài khoản demo">D</button></div>
+      <h2>Kho bảo mật</h2><p class="sub">6 mục được bảo vệ</p>
+      <div class="chips"><button class="chip selected">Tổng quan</button><button class="chip">Công việc</button><button class="chip">Cá nhân</button><button class="chip">Tài chính</button></div>
+      <article class="card score-card" data-go="a-watch" tabindex="0"><div class="row between"><span class="label">ĐIỂM BẢO MẬT</span><span class="badge green">Tuyệt vời</span></div><div class="score">286 <small>điểm</small></div><svg class="chart" viewBox="0 0 320 90" aria-hidden="true"><path d="M5 78 C70 78 105 74 150 62 S245 28 292 12" fill="none" stroke="#2454e8" stroke-width="4" stroke-linecap="round"/><path d="M5 82 H300" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><circle cx="292" cy="12" r="7" fill="#fff" stroke="#2454e8" stroke-width="4"/></svg><p class="ok">● Mọi thứ ổn định</p></article>
+      <label class="search">⌕ <input placeholder="Tìm mật khẩu, 2FA..." aria-label="Tìm kiếm demo"></label>
+      <div class="section-row"><h3>Yêu thích</h3><span>2</span></div>
+      <button class="item-row" data-go="a-detail"><span class="fav e">E</span><span><strong>Email</strong><small>demo@example.com</small></span><span class="chev">›</span></button>
+      <button class="item-row" data-go="a-detail"><span class="fav g">G</span><span><strong>GitHub</strong><small>demo@example.com</small></span><span class="badge blue">2FA</span></button>
+      <article class="storage"><div><strong>Dung lượng máy chủ</strong><small>Vault+ · kho · bản sao lưu</small></div><strong>4,4 MB</strong><div class="bar"><i style="width:18%"></i></div></article>
+    </div>
+
+    <div class="phone-screen" data-panel="a-vault">
+      <div class="vault-hero"><div class="row between"><span class="label light">VAULT+</span><button class="icon-btn" data-toast="Vault+ đã khóa trong bản thật">🔒</button></div><h2>12 B</h2><p>3 tệp · 0 thư mục<br>10 GB dung lượng</p><div class="bar light"><i style="width:2%"></i></div><div class="hero-actions"><button data-toast="Demo: chọn tệp để mã hóa trước khi tải lên">＋ Thêm</button><button>⌕ Tìm</button></div></div>
+      <div class="chips"><button class="chip selected">Tất cả</button><button class="chip">CCCD / ID</button><button class="chip">Tài chính</button><button class="chip">+ Tạo label</button></div>
+      <div class="doc-grid">
+       <button class="doc" data-toast="Tài liệu chỉ giải mã trong bộ nhớ khi xem"><span class="file pdf">PDF</span><strong>Contract-demo.pdf</strong><small>Tài liệu · 23/12</small></button>
+       <button class="doc" data-toast="Ảnh demo, không có dữ liệu thật"><span class="file img">▧</span><strong>ID-card-demo.png</strong><small>Ảnh · 23/12</small></button>
+       <button class="doc" data-toast="Tệp được mã hóa trước khi rời thiết bị"><span class="file pdf">PDF</span><strong>Passport-demo.pdf</strong><small>Tài liệu · 23/12</small></button>
+      </div>
+      <p class="note">🛡 Tài liệu được mã hóa trước khi tải lên.</p>
+    </div>
+
+    <div class="phone-screen" data-panel="a-items">
+      <div class="app-head"><h2>Kho</h2><button class="icon-btn" data-toast="Demo: thêm mục mới">＋</button></div>
+      <label class="search">⌕ <input placeholder="Tìm trong kho..." aria-label="Tìm trong kho"></label>
+      <div class="chips"><button class="chip selected">Tất cả</button><button class="chip">Đăng nhập</button><button class="chip">Thẻ</button><button class="chip">2FA</button></div>
+      <button class="item-row" data-go="a-detail"><span class="fav g">G</span><span><strong>GitHub</strong><small>demo@example.com</small></span><span class="badge blue">2FA</span></button>
+      <button class="item-row" data-go="a-detail"><span class="fav e">E</span><span><strong>Email</strong><small>demo@example.com</small></span><span class="chev">›</span></button>
+      <button class="item-row" data-go="a-detail"><span class="fav b">B</span><span><strong>Demo Bank</strong><small>demo.user</small></span><span class="chev">›</span></button>
+      <button class="item-row" data-go="a-detail"><span class="fav c">▭</span><span><strong>Demo Card</strong><small>•••• 4242</small></span><span class="chev">›</span></button>
+      <button class="item-row" data-go="a-detail"><span class="fav n">✎</span><span><strong>Recovery notes</strong><small>Ghi chú bảo mật</small></span><span class="chev">›</span></button>
+    </div>
+
+    <div class="phone-screen" data-panel="a-detail">
+      <div class="app-head"><button class="back" data-go="a-items">‹ Kho</button><button class="icon-btn" data-toast="Demo: chỉnh sửa mục">✎</button></div>
+      <article class="detail-hero"><span class="fav big">G</span><div><h2>GitHub</h2><p>Đăng nhập · Cá nhân · 2FA</p></div></article>
+      <article class="card fields">
+       <label>Tên đăng nhập / Email<strong>demo@example.com</strong></label>
+       <label>Mật khẩu<strong class="mono" id="demoPassword">••••••••••••</strong></label>
+       <div class="row gap"><button class="small-btn" id="togglePassword">Hiện</button><button class="small-btn" data-copy="demo-password">Sao chép</button></div>
+       <label>Mã một lần<strong class="otp mono" id="otpCode">664 424</strong></label>
+       <label>Website<strong>https://github.com</strong></label>
+      </article>
+      <button class="primary wide" data-toast="Demo: tự động điền qua Android Autofill">Tự động điền</button>
+    </div>
+
+    <div class="phone-screen" data-panel="a-watch">
+      <div class="app-head"><div><h2>Watchtower</h2><p class="sub">Chưa quét tự động khi mở app</p></div><button class="small-btn" id="rescan">Quét lại</button></div>
+      <article class="card watch-score"><span class="label">SỨC KHỎE KHO</span><div class="gauge"><strong>282</strong><small>điểm</small></div><span class="badge green">Tuyệt vời</span></article>
+      <h3>Cần xử lý ngay</h3><p class="ok card">✓ Không có vấn đề nghiêm trọng</p>
+      <div class="audit">
+       <button>🛡 Lừa đảo <span>0 ›</span></button><button>◎ Lộ lọt (HIBP) <span id="hibpState">Chưa quét ›</span></button><button>⚠ Mật khẩu yếu <span>0 ›</span></button><button>⧉ Mật khẩu dùng lại <span>0 ›</span></button><button>◷ Thiếu 2FA <span>0 ›</span></button><button>⬡ Passkey <span>0 ›</span></button>
+      </div>
+      <p class="note">Chỉ 5 ký tự đầu của mã băm rời thiết bị khi kiểm tra HIBP.</p>
+    </div>
+
+    <div class="phone-screen" data-panel="a-settings">
+      <h2>Cài đặt</h2><p class="sub">Tài khoản demo</p>
+      <article class="card profile"><span class="avatar large">D</span><div><strong>Demo User</strong><small>demo@example.com</small></div></article>
+      <h3>Tài khoản & Bảo mật</h3>
+      <div class="settings-list"><button>◐ Giao diện <span>Sáng ›</span></button><button>🛡 Bảo mật <span>›</span></button><button>🔔 Thông báo <span>Tắt ›</span></button><button>⌁ Tự động điền <span>Bật ›</span></button></div>
+      <h3>Dữ liệu & Hệ thống</h3>
+      <div class="settings-list"><button>◎ Quyền riêng tư <span>›</span></button><button>⤓ Sao lưu & Khôi phục <span>›</span></button><button>⚙ Nâng cao <span>›</span></button><button>ⓘ Giới thiệu <span>0.0.2 ›</span></button></div>
+    </div>
+
+    <nav class="liquid-nav" aria-label="Điều hướng Android demo">
+      <div class="liquid-pill"><span class="liquid-lens"></span>
+       <button class="liquid-slot active" data-go="a-home" aria-label="Trang chủ"><svg viewBox="0 0 24 24"><path class="tw-fill" d="M10.07 2.82 3.14 8.37C2.36 8.99 1.86 10.3 2.03 11.28l1.33 7.96c.24 1.42 1.6 2.57 3.04 2.57h11.2c1.43 0 2.8-1.16 3.04-2.57l1.33-7.96c.16-.98-.34-2.29-1.11-2.91l-6.93-5.54c-1.07-.86-2.8-.86-3.86 0Z"/><path class="tw-stroke" d="M10.07 2.82 3.14 8.37C2.36 8.99 1.86 10.3 2.03 11.28l1.33 7.96c.24 1.42 1.6 2.57 3.04 2.57h11.2c1.43 0 2.8-1.16 3.04-2.57l1.33-7.96c.16-.98-.34-2.29-1.11-2.91l-6.93-5.54c-1.07-.86-2.8-.86-3.86 0Z"/><path class="tw-detail" d="M10.3 21.81V16.9c0-.94.76-1.7 1.7-1.7s1.7.76 1.7 1.7v4.91Z"/></svg><span>Trang chủ</span></button>
+       <button class="liquid-slot" data-go="a-vault" aria-label="Vault+"><svg viewBox="0 0 24 24"><path class="vault-arc" d="M10.73 1.03A11.04 11.04 0 1 0 10.73 22.97L10.73 18.24A6.37 6.37 0 1 1 10.73 5.76Z"/><path class="vault-arc" d="M13.27 1.03A11.04 11.04 0 1 1 13.27 22.97L13.27 18.24A6.37 6.37 0 1 0 13.27 5.76Z"/><g class="vault-ticks"><line x1="14.45" y1="13.01" x2="15.77" y2="13.56"/><line x1="13.01" y1="14.45" x2="13.56" y2="15.77"/><line x1="10.99" y1="14.45" x2="10.44" y2="15.77"/><line x1="9.55" y1="13.01" x2="8.23" y2="13.56"/><line x1="9.55" y1="10.99" x2="8.23" y2="10.44"/><line x1="10.99" y1="9.55" x2="10.44" y2="8.23"/><line x1="13.01" y1="9.55" x2="13.56" y2="8.23"/><line x1="14.45" y1="10.99" x2="15.77" y2="10.44"/></g><circle class="vault-dot" cx="12" cy="12" r="1.38"/></svg><span>Vault+</span></button>
+       <button class="liquid-slot" data-go="a-items" aria-label="Kho"><svg viewBox="0 0 24 24"><path class="tw-back" d="M3.5 11.43V6.28c0-3.4.85-4.25 4.25-4.25h1.27c1.27 0 1.56.38 2.04 1.02l1.27 1.7c.32.42.61.68 1.36.68h2.55c3.4 0 4.25.85 4.25 4.25v1.79"/><path class="tw-fill" d="M21.67 14.3l-.4 5c-.15 1.53-.27 2.7-2.98 2.7H5.71C3 22 2.88 20.83 2.73 19.3l-.4-5c-.08-.83.18-1.6.75-2.19.57-.69 1.4-1.11 2.33-1.11h13.38c.93 0 1.76.42 2.27 1.07.51.65.77 1.42.61 2.23Z"/><path class="tw-stroke" d="M21.67 14.3l-.4 5c-.15 1.53-.27 2.7-2.98 2.7H5.71C3 22 2.88 20.83 2.73 19.3l-.4-5c-.08-.83.18-1.6.75-2.19.57-.69 1.4-1.11 2.33-1.11h13.38c.93 0 1.76.42 2.27 1.07.51.65.77 1.42.61 2.23Z"/><path class="tw-detail-line" d="M9.43 17h5.14"/></svg><span>Kho</span></button>
+      </div>
+      <button class="liquid-plus" data-toast="Demo: tạo mục hoặc tài liệu mới" aria-label="Thêm mới">＋</button>
+    </nav>
+   </div>
+
+   <!-- EXTENSION -->
+   <div class="extension hidden" id="extensionDemo" aria-label="Demo Chrome Extension">
+    <div class="ext-top">
+      <div class="ext-icons"><button class="active" data-go="e-vault" aria-label="Kho">▦</button><button data-go="e-vaultplus" aria-label="Vault+">⬡</button><button data-go="e-generator" aria-label="Tạo mật khẩu">⚿</button><button data-go="e-settings" aria-label="Cài đặt">⚙</button></div>
+      <div class="ext-account"><span class="avatar small">D</span> demo <span class="muted">| Cá nhân</span></div>
+      <button class="small-btn" data-toast="Demo: tự động điền cho trang hiện tại">Autofill</button>
+    </div>
+
+    <div class="ext-screen active" data-panel="e-vault">
+      <aside class="ext-list">
+       <label class="search">⌕ <input placeholder="Tìm trong OpenVault" aria-label="Tìm trong Extension"></label>
+       <div class="chips"><button class="chip selected">Tất cả</button><button class="chip">★</button><button class="chip">2FA</button></div>
+       <p class="label">GỢI Ý · github.com</p>
+       <button class="item-row selected-row" data-go="e-vault"><span class="fav g">G</span><span><strong>GitHub</strong><small>demo@example.com</small></span><span class="badge blue">2FA</span></button>
+       <p class="label">YÊU THÍCH</p>
+       <button class="item-row" data-go="e-vault"><span class="fav e">E</span><span><strong>Email</strong><small>demo@example.com</small></span></button>
+       <p class="label">TẤT CẢ</p>
+       <button class="item-row" data-go="e-vault"><span class="fav b">B</span><span><strong>Demo Bank</strong><small>demo.user</small></span></button>
+       <button class="item-row" data-go="e-vault"><span class="fav c">▭</span><span><strong>Demo Card</strong><small>•••• 4242</small></span></button>
+       <button class="item-row" data-go="e-vault"><span class="fav n">✎</span><span><strong>Recovery notes</strong><small>Ghi chú bảo mật</small></span></button>
+      </aside>
+      <article class="ext-detail">
+       <div class="detail-hero"><span class="fav big">G</span><div><h2>GitHub</h2><p>Đăng nhập · Cá nhân · 2FA</p></div></div>
+       <div class="card fields">
+        <label>Tên đăng nhập / Email<strong>demo@example.com</strong></label>
+        <label>Mật khẩu<strong class="mono">••••••••••••</strong></label>
+        <label>Mã một lần<strong class="otp mono">664 424</strong></label>
+        <label>Website<strong>https://github.com</strong></label>
+       </div>
+       <div class="row gap"><button class="primary" data-toast="Demo: điền vào trang đang mở">Tự động điền</button><button class="small-btn" data-copy="demo-password">Sao chép mật khẩu</button></div>
+      </article>
+    </div>
+
+    <div class="ext-screen" data-panel="e-generator">
+      <article class="generator card">
+       <p class="kicker">Tạo mật khẩu</p><h2>Mạnh, ngẫu nhiên,<br>không rời trình duyệt.</h2>
+       <div class="generated mono" id="generated">27b7•L9YRF•6rRLMz•ZO</div>
+       <div class="strength"><i></i></div><p class="ok">Tuyệt vời · 123 bit</p>
+       <label>Độ dài <strong id="lengthValue">20 ký tự</strong><input id="length" type="range" min="8" max="40" value="20"></label>
+       <div class="toggles"><label><input type="checkbox" checked> Chữ hoa</label><label><input type="checkbox" checked> Chữ thường</label><label><input type="checkbox" checked> Chữ số</label><label><input type="checkbox" checked> Ký tự</label></div>
+       <div class="row gap"><button class="primary" id="regen">↻ Tạo lại</button><button class="small-btn" data-copy="generated">Sao chép</button></div>
+      </article>
+    </div>
+
+    <div class="ext-screen" data-panel="e-vaultplus">
+      <aside class="vault-side card"><span class="label">VAULT+</span><h2>4,4 MB <small>/ 10 GB</small></h2><div class="bar"><i style="width:8%"></i></div><p>4 tài liệu · 2 thư mục<br>Tối đa 5 MB mỗi tệp</p><button class="primary wide" data-toast="Demo: tệp mã hóa trước khi tải lên">＋ Thêm tài liệu</button></aside>
+      <article class="vault-main">
+       <div class="row between"><h2>Két tài liệu Zero-Knowledge</h2><button class="small-btn" data-toast="Vault+ đã khóa trong bản thật">Khóa</button></div>
+       <label class="search">⌕ <input placeholder="Tìm CCCD, hộ chiếu, tệp..." aria-label="Tìm Vault+"></label>
+       <div class="chips"><button class="chip selected">Tất cả</button><button class="chip">CCCD</button><button class="chip">Hộ chiếu</button><button class="chip">Tài chính</button></div>
+       <button class="item-row"><span class="file pdf">PDF</span><span><strong>Sao lưu & Khôi phục</strong><small>4 mục</small></span><span>›</span></button>
+       <button class="item-row"><span class="file img">▧</span><span><strong>Tài liệu cá nhân</strong><small>2 mục</small></span><span>›</span></button>
+       <button class="item-row"><span class="file img">▧</span><span><strong>Demo — Ảnh gia đình</strong><small>2,3 MB · Ảnh</small></span><span>›</span></button>
+      </article>
+    </div>
+
+    <div class="ext-screen" data-panel="e-settings">
+      <aside class="settings-side"><article class="card profile"><span class="avatar large">D</span><div><strong>Demo User</strong><small>demo@example.com</small></div></article><div class="settings-list"><button>🛡 Bảo mật</button><button>⌁ Tự động điền</button><button>◐ Chung & Giao diện</button><button>⤓ Sao lưu & Nhập/Xuất</button><button>⚙ Nâng cao</button></div></aside>
+      <article class="settings-main card"><h2>Chung & Giao diện</h2><p class="sub">Tùy chỉnh giao diện và trải nghiệm trình duyệt</p>
+       <div class="setting-row"><span>Chế độ hiển thị<small>Theo hệ thống, sáng hoặc tối</small></span><div class="segment"><button class="selected">Sáng</button><button data-theme="dark">Tối</button></div></div>
+       <div class="setting-row"><span>Ngôn ngữ<small>Ngôn ngữ giao diện</small></span><strong>Tiếng Việt ›</strong></div>
+       <div class="setting-row"><span>Màu chủ đạo<small>Áp dụng cho nút và trạng thái chọn</small></span><div class="swatches"><i class="on"></i><i class="cyan"></i><i class="green"></i><i class="orange"></i></div></div>
+       <div class="setting-row"><span>Tự động điền<small>Đề xuất đăng nhập trên trang web</small></span><button class="switch on" aria-label="Bật tự động điền demo"><i></i></button></div>
+       <button class="danger" data-toast="Demo không đăng xuất tài khoản thật">Đăng xuất</button>
+      </article>
+    </div>
+   </div>
+  </div>
+ </section>
+ <section class="demo-notes">
+  <article><strong>Không phải bản thật</strong><span>Demo không lưu mật khẩu, không gọi máy chủ và không thay thế app.</span></article>
+  <article><strong>Cùng một kho</strong><span>Android và Extension đồng bộ bản mã qua máy chủ bạn tự vận hành.</span></article>
+  <article><strong>Vault+ riêng</strong><span>Android dùng mật khẩu chính + vân tay; Extension dùng PIN hoặc mật khẩu chính.</span></article>
+ </section>
+</main>
+<div class="toast" role="status" aria-live="polite"></div>
+<footer><span>OpenVault Demo · Dữ liệu mẫu</span><a href="index.html">Về trang giới thiệu</a></footer>
+</body></html>
