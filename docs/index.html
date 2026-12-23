@@ -17,7 +17,7 @@
 <header class="topbar">
   <a class="brand" href="#top" aria-label="OpenVault home"><img src="screenshots/icon.png" alt="" width="38" height="38"><span>OpenVault</span></a>
   <nav aria-label="Main navigation">
-    <a href="#compare">Interface</a><a href="#features">Features</a><a href="#security">Security</a><a href="#download">Download</a>
+    <a href="#compare">Interface</a><a href="#features">Features</a><a href="#showcase">Showcase</a><a href="#security">Security</a><a href="#download">Download</a><a class="nav-demo" href="demo.html">Demo</a>
     <a class="nav-cta" href="https://github.com/bryant-bui/OpenVault">GitHub</a>
   </nav>
 </header>
@@ -29,7 +29,8 @@
       <p class="lead">A password manager for Android and Chrome that encrypts your vault on your device and syncs only ciphertext through a Cloudflare backend you control.</p>
       <div class="actions">
         <a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">Download OpenVault</a>
-        <a class="btn secondary" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide</a>
+        <a class="btn demo" href="demo.html"><span class="play" aria-hidden="true"></span>Try the demo</a>
+        <a class="btn text-link" href="https://github.com/bryant-bui/OpenVault#self-hosting">Self-host guide <span aria-hidden="true">→</span></a>
       </div>
       <ul class="proof" aria-label="OpenVault highlights">
         <li><strong>0</strong><span>plaintext on server</span></li>
@@ -107,6 +108,135 @@
     </div>
   </section>
 
+<section id="showcase" class="section showcase" aria-labelledby="showcase-title">
+    <div class="section-head reveal">
+      <p class="kicker">Feature showcase</p>
+      <h2 id="showcase-title">See it working,<br>screen by screen.</h2>
+      <p>Real Light Mode screens from the Chrome Extension and Android app, shown with demo data. <a href="demo.html">Open the interactive demo</a> to try the flows yourself.</p>
+    </div>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">01 · Autofill &amp; passkeys</p>
+        <h3>Sign-in help that never asks for your password in the page</h3>
+        <p>OpenVault suggests matching logins right in the sign-in form, while unlocking stays inside the trusted app or extension popup — never in a web page field.</p>
+        <ul class="check-list">
+          <li>Chrome autofill for logins, cards, identities, TOTP and Basic Auth, plus in-page save/update prompts</li>
+          <li>Android System Autofill and Credential Manager passkeys; passkeys in Chrome too</li>
+          <li>Fingerprint unlock on Android; PIN or master password in the Extension</li>
+        </ul>
+      </div>
+      <figure class="show-figure">
+        <img src="screenshots/extension/06-autofill-inpage-light.png" width="884" height="605" loading="lazy" decoding="async" alt="OpenVault in-page autofill suggesting two demo Example accounts on a demo login page, in Light Mode">
+        <figcaption><span>Extension · In-page autofill</span>Matching demo accounts offered on the sign-in form, with a random-password shortcut.</figcaption>
+      </figure>
+    </article>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">02 · Vault+</p>
+        <h3>A separately locked safe for documents</h3>
+        <p>Identity documents, PDFs and photos live in Vault+, encrypted on your device before upload and locked apart from the main vault.</p>
+        <ul class="check-list">
+          <li>10 GB total quota, 5 MB per file</li>
+          <li>Folders, categories, favourites, search, trash and document preview</li>
+          <li>Master password + fingerprint on Android; PIN or master password in the Extension</li>
+        </ul>
+      </div>
+      <figure class="show-figure">
+        <img src="screenshots/extension/07-vaultplus-light.png" width="760" height="580" loading="lazy" decoding="async" alt="Vault+ in the Chrome Extension in Light Mode, showing demo folders, storage usage and a demo family photo file">
+        <figcaption><span>Extension · Vault+</span>Storage, folders and files at a glance — demo documents only.</figcaption>
+      </figure>
+    </article>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">03 · Watchtower</p>
+        <h3>Know which passwords need attention</h3>
+        <p>Watchtower scores your vault and lists exactly what to fix first: weak or reused passwords, exposed credentials, and accounts missing 2FA or a passkey.</p>
+        <ul class="check-list">
+          <li>Weak, reused and exposed-password checks with a clear security score</li>
+          <li>Exposed checks use HIBP k-anonymity — only the first five hash characters leave the device, via your backend</li>
+          <li>Matching happens on-device; no automatic scan on unlock</li>
+        </ul>
+      </div>
+      <figure class="show-figure">
+        <img src="screenshots/extension/08-watchtower-light.png" width="760" height="580" loading="lazy" decoding="async" alt="Watchtower in the Chrome Extension in Light Mode, showing a demo security score and demo accounts flagged weak or reused">
+        <figcaption><span>Extension · Watchtower</span>Score, risk filters and one-tap fixes for demo accounts.</figcaption>
+      </figure>
+    </article>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">04 · Generator &amp; TOTP</p>
+        <h3>Strong secrets, and the codes that go with them</h3>
+        <p>Generate a password, passphrase or PIN where you need it, then keep the TOTP code beside the login it protects.</p>
+        <ul class="check-list">
+          <li>Random, passphrase, readable and PIN modes with length and character controls</li>
+          <li>Built-in TOTP authenticator with QR scanning on Android</li>
+          <li>TOTP autofill in Chrome, so the code is ready at sign-in</li>
+        </ul>
+      </div>
+      <figure class="show-figure">
+        <img src="screenshots/extension/09-generator-light.png" width="760" height="580" loading="lazy" decoding="async" alt="Password generator in the Chrome Extension in Light Mode, showing a generated demo password with strength, length and character options">
+        <figcaption><span>Extension · Generator</span>A 20-character demo password rated at 123 bits, ready to copy and use.</figcaption>
+      </figure>
+    </article>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">05 · Backup &amp; recovery</p>
+        <h3>A way back in — without plaintext</h3>
+        <p>Backups and exports are encrypted on the client, and a recovery key can reopen the main vault or Vault+ if you forget your master password or PIN.</p>
+        <ul class="check-list">
+          <li>Client-encrypted backup and export; encrypted server backups</li>
+          <li>The recovery key is verified on your device — the plaintext key is never sent to the server</li>
+          <li>OpenVault is alpha software: keep an encrypted backup and your recovery key somewhere safe</li>
+        </ul>
+      </div>
+      <figure class="show-figure">
+        <img src="screenshots/extension/10-recovery-light.png" width="760" height="580" loading="lazy" decoding="async" alt="Recovery screen in Light Mode for entering a demo recovery key and setting a new master password">
+        <figcaption><span>Extension · Recovery</span>Enter the recovery key, set a new master password — demo account shown.</figcaption>
+      </figure>
+    </article>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">06 · Self-host &amp; security</p>
+        <h3>Your backend, your rules</h3>
+        <p>There is no hosted OpenVault account. Sync runs on your own Cloudflare Workers, D1 and R2, and the server only ever stores ciphertext.</p>
+        <ul class="check-list">
+          <li>Bitwarden-compatible crypto: Argon2id / PBKDF2, AES-256-CBC + HMAC for items, AES-256-GCM for Vault+ files</li>
+          <li>Decryption happens only in the Android app and Chrome Extension</li>
+          <li>Privacy-minded defaults, such as website icons off until you turn them on</li>
+        </ul>
+      </div>
+      <figure class="show-figure">
+        <img src="screenshots/extension/11-settings-light.png" width="760" height="580" loading="lazy" decoding="async" alt="Extension general settings in Light Mode for a demo user, showing sync status, theme, language and privacy options">
+        <figcaption><span>Extension · Settings</span>Sync status, theme and privacy options for a demo account.</figcaption>
+      </figure>
+    </article>
+
+    <article class="show-row reveal">
+      <div class="show-copy">
+        <p class="kicker">07 · Android + Extension sync</p>
+        <h3>One vault, in your pocket and your browser</h3>
+        <p>Autofill, passkeys, 2FA codes, Watchtower and Vault+ stay in sync between Android and Chrome — as ciphertext, through the backend you control.</p>
+        <ul class="check-list">
+          <li>Encrypted sync via your Cloudflare backend; readable data stays on your devices</li>
+          <li>Encrypted offline cache on Android when the network is not there</li>
+          <li>System, Light and Dark themes in English and Vietnamese on both clients</li>
+        </ul>
+        <p class="show-cta"><a class="btn demo" href="demo.html"><span class="play" aria-hidden="true"></span>Try the demo</a></p>
+      </div>
+      <figure class="show-figure show-figure--duo">
+        <img class="duo-phone" src="screenshots/android/08-home-light.png" width="824" height="1830" loading="lazy" decoding="async" alt="OpenVault Android Home in Light Mode with demo data">
+        <img class="duo-wide" src="screenshots/extension/05-vault-light.png" width="1520" height="1160" loading="lazy" decoding="async" alt="OpenVault Chrome Extension vault in Light Mode with demo data">
+        <figcaption><span>Android + Chrome</span>The same demo vault on both clients, in Light Mode.</figcaption>
+      </figure>
+    </article>
+  </section>
+
   <section id="security" class="section security">
     <div class="security-copy reveal">
       <p class="kicker">Zero-knowledge by architecture</p>
@@ -127,10 +257,10 @@
     <p class="kicker">Android · Chrome · Cloudflare</p>
     <h2>Take back the keys<br>to your digital life.</h2>
     <p>Download the clients, deploy your backend, and keep the only readable copy of your vault on your devices.</p>
-    <div class="actions center"><a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">GitHub Releases</a><a class="btn secondary" href="https://github.com/bryant-bui/OpenVault#self-hosting">Deploy your backend</a></div>
+    <div class="actions center"><a class="btn primary" href="https://github.com/bryant-bui/OpenVault/releases">GitHub Releases</a><a class="btn demo" href="demo.html"><span class="play" aria-hidden="true"></span>Try the demo</a><a class="btn secondary" href="https://github.com/bryant-bui/OpenVault#self-hosting">Deploy your backend</a></div>
     <small>Version 0.0.2-alpha · Extension 0.0.2 · MIT License · iOS and Desktop on hold</small>
   </section>
 </main>
-<footer><span>OpenVault — free and open source.</span><span>Demo data in screenshots.</span><a href="https://github.com/bryant-bui/OpenVault/blob/main/docs/roadmap.md">Roadmap</a></footer>
+<footer><span>OpenVault — free and open source.</span><span>Demo data in screenshots.</span><a href="demo.html">Demo</a><a href="https://github.com/bryant-bui/OpenVault/blob/main/docs/roadmap.md">Roadmap</a></footer>
 </body>
 </html>
