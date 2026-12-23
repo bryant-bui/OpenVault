@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>OpenVault</title>
+  </head>
+  <body>
+    <main class="card" id="card">
+      <header class="head">
+        <div class="head-left">
+          <div class="logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+              <rect x="5" y="10" width="14" height="10" rx="2.5" fill="currentColor" opacity=".28" />
+              <path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              <circle cx="12" cy="15" r="1.6" fill="currentColor" />
+            </svg>
+          </div>
+          <div class="title-wrap">
+            <div class="title" id="title">Kho đang khóa</div>
+            <div class="subtitle" id="subtitle">Mở khóa bằng PIN ngay tại đây</div>
+          </div>
+        </div>
+        <span class="pin-pill" id="pinPill">PIN</span>
+        <button class="close" id="closeBtn" type="button" aria-label="Đóng">×</button>
+      </header>
+
+      <form id="unlockForm" autocomplete="off">
+        <section id="pinSection">
+          <div class="pin-boxes" id="pinBoxes" aria-hidden="true"></div>
+          <input
+            id="pinInput"
+            class="pin-input"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Mã PIN OpenVault"
+          />
+          <input
+            id="pinLongInput"
+            class="text-input hidden"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Mã PIN OpenVault"
+          />
+        </section>
+
+        <section id="masterSection" class="hidden">
+          <div class="master-wrap">
+            <input
+              id="masterInput"
+              class="text-input master-input"
+              type="password"
+              autocomplete="current-password"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-label="Mật khẩu chính OpenVault"
+              placeholder="Mật khẩu chính"
+            />
+            <button class="eye" id="eyeBtn" type="button" aria-label="Hiện mật khẩu"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="currentColor" opacity=".35"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg></button>
+          </div>
+        </section>
+
+        <div class="error hidden" id="error" role="alert"></div>
+
+        <button class="primary" id="submitBtn" type="submit" disabled>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="currentColor" opacity=".35"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="15" r="1.6" fill="currentColor"/></svg>
+          <span id="submitLabel">Mở khóa &amp; điền ngay</span>
+        </button>
+      </form>
+
+      <footer class="foot">
+        <button class="link" id="modeBtn" type="button">Dùng mật khẩu chính</button>
+        <span class="attempts" id="attempts"></span>
+      </footer>
+
+      <p class="note" id="note">
+        PIN chỉ được nhập trong khung OpenVault này. Trang web không đọc được mã PIN của bạn.
+      </p>
+    </main>
+    <script type="module" src="/src/ui/inline-unlock.ts"></script>
+  </body>
+</html>

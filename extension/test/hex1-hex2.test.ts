@@ -28,10 +28,34 @@ describe("H-EX-1 — no Master Password / PIN input is ever rendered in a web pa
     expect(autofill).not.toMatch(/\.type\s*=\s*["']password["']/);
   });
 
-  it("a locked vault only offers to open the extension popup", () => {
-    expect(autofill).toContain('type: "OPEN_POPUP"');
-    expect(worker).toContain('case "OPEN_POPUP"');
-    expect(worker).toContain("chrome.action.openPopup()");
+  it("a locked vault offers the trusted inline-unlock frame, not the popup", () => {
+    expect(autofill).toContain("buildInlineUnlockPanel");
+    expect(autofill).toContain('chrome.runtime.getURL("inline-unlock.html")');
+    expect(autofill).toContain('type: "INLINE_UNLOCK_BEGIN"');
+    expect(autofill).not.toContain('type: "OPEN_POPUP"');
+    expect(worker).toContain('case "INLINE_UNLOCK_BEGIN"');
+    expect(worker).toContain('case "INLINE_UNLOCK_PIN"');
+    expect(worker).toContain('case "INLINE_UNLOCK_MASTER"');
+  });
+
+  it("unlock secrets are only accepted from extension pages", () => {
+    expect(worker).toContain("isTrustedUnlockSender(sender)");
+    expect(worker).toContain("isInlineUnlockSender(sender)");
+    expect(worker).toContain('url.pathname === "/inline-unlock.html"');
+    // Challenge is tab-bound and short-lived.
+    expect(worker).toContain("challenge.tabId !== sender.tab?.id");
+    expect(worker).toContain("INLINE_UNLOCK_TTL_MS");
+  });
+
+  it("inline frame is web-accessible only as the unlock page + its assets", () => {
+    const manifest = JSON.parse(read("public/manifest.json")) as {
+      web_accessible_resources?: Array<{ resources: string[] }>;
+    };
+    const resources =
+      manifest.web_accessible_resources?.flatMap((e) => e.resources) ?? [];
+    expect(resources).toContain("inline-unlock.html");
+    expect(resources).not.toContain("popup.html");
+    expect(resources).not.toContain("assets/*");
   });
 
   it("no Master Password / PIN prompt text is rendered into the page DOM", () => {

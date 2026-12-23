@@ -14,6 +14,7 @@ export default defineConfig({
       input: {
         popup: path.resolve(import.meta.dirname, "popup.html"),
         sidepanel: path.resolve(import.meta.dirname, "sidepanel.html"),
+        inlineUnlock: path.resolve(import.meta.dirname, "inline-unlock.html"),
       },
     },
   },

@@ -195,6 +195,19 @@ export interface AutofillContextResponse {
   language: "vi" | "en";
 }
 
+export interface InlineUnlockContextResponse {
+  hasAccount: boolean;
+  email: string | null;
+  unlocked: boolean;
+  origin: string;
+  hostname: string;
+  pinAvailableNow: boolean;
+  pinLength: number;
+  pinRemainingAttempts: number;
+  pinMaxAttempts: number;
+  language: "vi" | "en";
+}
+
 export interface PendingSaveCredential {
   url: string;
   origin: string;
@@ -350,6 +363,13 @@ export type BgRequest =
   | { type: "GET_AUTOFILL_CONTEXT"; url: string; fieldKind: InlineFieldKind }
   /** Ask the background (trusted context) to open the extension popup (H-EX-1). */
   | { type: "OPEN_POPUP" }
+  /** Content script asks for a tab/origin-bound inline-unlock challenge. */
+  | { type: "INLINE_UNLOCK_BEGIN"; fieldKind?: InlineFieldKind }
+  /** Trusted inline-unlock frame (extension origin) reads its context. */
+  | { type: "INLINE_UNLOCK_CONTEXT"; nonce: string }
+  | { type: "INLINE_UNLOCK_PIN"; nonce: string; pin: string }
+  | { type: "INLINE_UNLOCK_MASTER"; nonce: string; masterPassword: string }
+  | { type: "INLINE_UNLOCK_CANCEL"; nonce: string }
   /** Fetch the full card (number + CVV) only after the user picked it (H-EX-4). */
   | { type: "GET_CARD_FULL"; id: string }
   /** Fetch the full identity only after the user picked it (H-EX-4). */
@@ -492,4 +512,4 @@ export type BgRequest =
 
 export type BgResponse<T = unknown> =
   | { ok: true; data: T }
-  | { ok: false; error: string };
+  | { ok: false; error: string; data?: T };
