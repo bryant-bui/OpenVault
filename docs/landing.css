@@ -37,3 +37,17 @@ footer{width:min(1180px,100%);margin:auto;padding:28px clamp(18px,4vw,36px) 44px
 .liquid-plus{width:58px;height:58px;flex:0 0 58px;display:grid;place-items:center;border-radius:50%;background:linear-gradient(145deg,rgba(255,255,255,.78),rgba(210,226,255,.42));border:1px solid rgba(255,255,255,.9);box-shadow:inset 0 1px 0 #fff,0 14px 28px rgba(16,42,100,.2);backdrop-filter:blur(18px) saturate(1.5);color:var(--blue);font-size:2rem;font-weight:500}
 .compare .liquid-nav{left:12px;right:12px;bottom:12px}
 @media(max-width:600px){.liquid-item{min-width:48px;padding-inline:6px}.liquid-plus{width:50px;height:50px;flex-basis:50px}}
+
+/* Visual verification fixes */
+html,body{overflow-x:clip}.hero-copy,.hero-stage,.compare-card,.feature-panel{min-width:0}
+.hero-stage{min-height:680px}.phone{width:min(270px,42vw);aspect-ratio:824/1830;top:34px;background:#f4f5f7}.phone img{height:calc(100% - 88px)}
+.browser{width:min(610px,86%);top:150px}
+.compare-phone{aspect-ratio:824/1830;max-height:none;width:min(100%,330px);background:linear-gradient(90deg,#f4f5f7 var(--split),#0b0e17 var(--split))}
+.compare-phone>img,.compare-phone .compare-light img{height:calc(100% - 88px)}
+.compare-wide .label-light{left:auto;right:76px}.compare-wide .label-dark{right:14px}
+.compare-phone .label-light{left:64px}.compare-phone .label-dark{right:64px}
+.liquid-nav{bottom:12px}.liquid-pill{background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(255,255,255,.76))}.liquid-plus{background:linear-gradient(145deg,rgba(255,255,255,.96),rgba(210,226,255,.82))}
+.liquid-item{min-width:54px}.liquid-item svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.flow-line{min-width:18px}
+@media(max-width:900px){.hero-stage{min-height:620px}}
+@media(max-width:600px){main{padding-inline:18px}.eyebrow{font-size:.72rem;letter-spacing:.1em;line-height:1.5}h1{font-size:2.72rem}.lead{font-size:1.05rem}.proof{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.proof span{font-size:.78rem}.hero-stage{min-height:540px}.phone{width:182px;top:58px}.browser{width:88%;top:118px}.chip-sync{right:0}.liquid-item{min-width:46px}.liquid-item svg{width:20px;height:20px}.compare-phone .label-light{left:58px}.compare-phone .label-dark{right:58px}}
