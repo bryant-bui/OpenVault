@@ -719,7 +719,16 @@ function ensureOverlay(): ShadowOverlay {
       color: #fff; font-size: 10.5px; font-weight: 700; flex-shrink: 0;
     }
 
-    /* Locked panel: never a PIN/password input in the page (H-EX-1) */
+    /* Locked panel: PIN/master fields live only in the trusted
+       extension-origin iframe below, never in the page DOM (H-EX-1). */
+    .ov-inline-unlock-wrap { padding: 0; }
+    .ov-inline-unlock-frame {
+      width: 100%; height: 292px; border: 0; display: block;
+      background: transparent; border-radius: 14px;
+    }
+    .ov-inline-unlock-loading {
+      padding: 14px; font-size: 12px; color: var(--ov-text-2); text-align: center;
+    }
     .ov-open-popup-box { padding: 8px 8px 6px; display: flex; flex-direction: column; gap: 10px; }
     .ov-open-popup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .ov-open-popup-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1018,21 +1027,29 @@ function createCreditCardSvg(size = 15): SVGSVGElement {
 }
 
 /**
- * H-EX-1: when the vault is locked, the page shows ONLY a button that opens
- * the extension popup (via the background, which owns chrome.action).
- * No Master Password / PIN input is ever rendered inside a web page: a
- * `keydown` listener on a hostile page runs in the capture phase before the
- * target and can keylog anything typed there, even inside a closed Shadow DOM.
+ * H-EX-1 (revised): when the vault is locked, show a small unlock dialog
+ * anchored at the input - but the PIN / master password fields live ONLY
+ * inside a trusted extension-origin iframe (inline-unlock.html), never in
+ * the page DOM. A capture-phase keylogger on a hostile page therefore
+ * sees nothing: keystrokes go to the cross-origin extension frame, which
+ * talks straight to the background with a short-lived tab/origin-bound
+ * challenge nonce. No big popup is opened.
+ *
+ * Anti-clickjacking: the frame shows the real hostname (from the
+ * background, Chrome-attested), clears any typed secret if it loses
+ * focus, and this script watches for page elements covering the frame -
+ * if covered, the frame is told to clear and disable itself.
  */
-function buildOpenPopupPanel(
+function buildInlineUnlockPanel(
   ctx: AutofillContextResponse,
-  opts?: { compact?: boolean; onPopupOpened?: () => void },
+  opts?: {
+    compact?: boolean;
+    onUnlocked?: () => void;
+    onClose?: () => void;
+  },
 ): HTMLDivElement {
   const box = document.createElement("div");
-  box.className = "ov-open-popup-box";
-  if (opts?.compact) {
-    box.style.padding = "2px 2px 0";
-  }
+  box.className = "ov-open-popup-box ov-inline-unlock-wrap";
   box.addEventListener("pointerdown", () => {
     interactingWithOverlay = true;
   });
@@ -1041,111 +1058,236 @@ function buildOpenPopupPanel(
     const empty = document.createElement("div");
     empty.className = "ov-empty";
     empty.textContent = L(
-      "Chưa đăng nhập OpenVault — nhấn biểu tượng OpenVault trên thanh công cụ để đăng nhập.",
-      "Not signed in to OpenVault — click the OpenVault toolbar icon to sign in.",
+      "Chưa đăng nhập OpenVault - nhấn biểu tượng OpenVault trên thanh công cụ để đăng nhập.",
+      "Not signed in to OpenVault - click the OpenVault toolbar icon to sign in.",
     );
     box.appendChild(empty);
     return box;
   }
 
-  const head = document.createElement("div");
-  head.className = "ov-open-popup-head";
-  const headLeft = document.createElement("div");
-  headLeft.className = "ov-open-popup-head-left";
-  const logo = document.createElement("div");
-  logo.className = "ov-open-popup-logo";
-  logo.appendChild(createTwotoneSvg("Lock", 15));
-  const titleWrap = document.createElement("div");
-  titleWrap.style.minWidth = "0";
-  const titleEl = document.createElement("div");
-  titleEl.className = "ov-open-popup-title";
-  titleEl.textContent = L("Kho đang khóa", "Vault is locked");
-  const emailEl = document.createElement("div");
-  emailEl.className = "ov-open-popup-email";
-  emailEl.textContent = ctx.pinAvailableNow
-    ? L("Mở khóa bằng PIN trong popup OpenVault", "Unlock with your PIN in the OpenVault popup")
-    : (ctx.email ?? "");
-  titleWrap.appendChild(titleEl);
-  if (emailEl.textContent) titleWrap.appendChild(emailEl);
-  headLeft.appendChild(logo);
-  headLeft.appendChild(titleWrap);
-  head.appendChild(headLeft);
-  if (ctx.pinAvailableNow) {
-    const pill = document.createElement("span");
-    pill.className = "ov-pin-pill";
-    pill.textContent = "PIN";
-    head.appendChild(pill);
-  }
-  box.appendChild(head);
+  const loading = document.createElement("div");
+  loading.className = "ov-inline-unlock-loading";
+  loading.textContent = L("Đang mở OpenVault…", "Opening OpenVault…");
+  box.appendChild(loading);
 
-  const errEl = document.createElement("div");
-  errEl.className = "ov-open-popup-err";
-  errEl.style.display = "none";
+  const frame = document.createElement("iframe");
+  frame.className = "ov-inline-unlock-frame";
+  frame.title = "OpenVault";
+  frame.setAttribute("referrerpolicy", "no-referrer");
+  frame.style.display = "none";
+  box.appendChild(frame);
 
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "ov-open-popup-btn";
-  const openBtnLabel = document.createElement("span");
-  openBtnLabel.textContent = L("Mở khóa & điền ngay", "Unlock & fill");
-  openBtn.appendChild(createTwotoneSvg("Lock", 14));
-  openBtn.appendChild(openBtnLabel);
-  const openPopup = () => {
-    openBtn.disabled = true;
-    openBtnLabel.textContent = L("Đang mở...", "Opening...");
-    void (async () => {
-      try {
-        const res = (await chrome.runtime.sendMessage({
-          type: "OPEN_POPUP",
-        })) as BgResponse<{ opened: boolean }>;
-        if (res?.ok) {
-          opts?.onPopupOpened?.();
-          hideDropdown();
-          return;
-        }
-        throw new Error(res?.error || "open-popup-failed");
-      } catch {
-        errEl.textContent = L(
-          "Trình duyệt chặn mở popup tự động — hãy nhấn biểu tượng OpenVault trên thanh công cụ để mở khóa, rồi quay lại trang này.",
-          "The browser blocked the popup — click the OpenVault toolbar icon to unlock, then come back to this page.",
-        );
-        errEl.style.display = "block";
-      }
-      openBtn.disabled = false;
-      openBtnLabel.textContent = L("Mở khóa & điền ngay", "Unlock & fill");
-    })();
-  };
-  openBtn.addEventListener("click", openPopup);
-  box.appendChild(openBtn);
+  const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
+  let nonce = "";
+  let frameReady = false;
+  let configSent = false;
+  let finished = false;
+  let obscured = false;
 
-  const foot = document.createElement("div");
-  foot.className = "ov-open-popup-foot";
-  const mainPwLink = document.createElement("button");
-  mainPwLink.type = "button";
-  mainPwLink.className = "ov-open-popup-link";
-  mainPwLink.textContent = L("Dùng mật khẩu chính", "Use main password");
-  mainPwLink.addEventListener("click", openPopup);
-  foot.appendChild(mainPwLink);
-  if (ctx.pinAvailableNow && ctx.pinMaxAttempts > 0) {
-    const attempts = document.createElement("span");
-    attempts.style.color = "var(--ov-text-2)";
-    attempts.textContent = L(
-      `Còn ${ctx.pinRemainingAttempts}/${ctx.pinMaxAttempts} lần thử PIN`,
-      `${ctx.pinRemainingAttempts}/${ctx.pinMaxAttempts} PIN attempts left`,
+  const sendConfig = () => {
+    if (!nonce || !frameReady || configSent || !frame.contentWindow) return;
+    configSent = true;
+    const host = overlayRef?.host;
+    frame.contentWindow.postMessage(
+      {
+        type: "OV_INLINE_UNLOCK_CONFIG",
+        nonce,
+        theme: host?.dataset.theme ?? "light",
+        accent: host?.dataset.accent ?? "royal_blue",
+      },
+      extensionOrigin,
     );
-    foot.appendChild(attempts);
-  }
-  box.appendChild(foot);
+  };
 
-  const note = document.createElement("div");
-  note.className = "ov-open-popup-note";
-  note.textContent = L(
-    "Vì an toàn, OpenVault không hỏi PIN hay mật khẩu chính ngay trong trang web. Sau khi mở khóa, nhấn lại vào ô để điền.",
-    "For safety, OpenVault never asks for your PIN or main password inside a web page. After unlocking, click the field again to fill.",
-  );
-  box.appendChild(note);
-  box.appendChild(errEl);
+  const cleanup = () => {
+    window.removeEventListener("message", onMessage);
+    window.clearInterval(watchTimer);
+  };
+
+  const fail = (message: string) => {
+    if (finished) return;
+    finished = true;
+    cleanup();
+    frame.remove();
+    loading.textContent = message;
+    loading.style.display = "block";
+  };
+
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== frame.contentWindow) return;
+    if (event.origin !== extensionOrigin) return;
+    const data = event.data as
+      | { type?: string; height?: number }
+      | undefined;
+    if (!data?.type) return;
+
+    if (data.type === "OV_INLINE_UNLOCK_READY") {
+      frameReady = true;
+      sendConfig();
+      return;
+    }
+    if (data.type === "OV_INLINE_UNLOCK_RESIZE") {
+      const height = Math.min(420, Math.max(220, Number(data.height) || 292));
+      frame.style.height = `${height}px`;
+      if (frame.style.display === "none") {
+        frame.style.display = "block";
+        loading.style.display = "none";
+      }
+      return;
+    }
+    if (data.type === "OV_INLINE_UNLOCK_UNLOCKED") {
+      finished = true;
+      cleanup();
+      if (opts?.onUnlocked) opts.onUnlocked();
+      else hideDropdown();
+      return;
+    }
+    if (data.type === "OV_INLINE_UNLOCK_CLOSE") {
+      finished = true;
+      cleanup();
+      if (opts?.onClose) opts.onClose();
+      else hideDropdown();
+    }
+  };
+  window.addEventListener("message", onMessage);
+
+  // Anti-clickjacking watch: if a page element covers the frame, or the
+  // page hides/scales our overlay host, tell the frame to clear + disable.
+  const watchTimer = window.setInterval(() => {
+    if (finished) return;
+    if (!frame.isConnected) {
+      finished = true;
+      cleanup();
+      if (nonce) {
+        void chrome.runtime
+          .sendMessage({ type: "INLINE_UNLOCK_CANCEL", nonce })
+          .catch(() => undefined);
+      }
+      return;
+    }
+    if (frame.style.display === "none") return;
+    const rect = frame.getBoundingClientRect();
+    const host = overlayRef?.host;
+    const hostStyle = host ? window.getComputedStyle(host) : null;
+    let covered =
+      rect.width < 240 ||
+      rect.height < 200 ||
+      rect.bottom < 0 ||
+      rect.top > window.innerHeight ||
+      rect.right < 0 ||
+      rect.left > window.innerWidth ||
+      hostStyle?.display === "none" ||
+      hostStyle?.visibility === "hidden" ||
+      hostStyle?.opacity === "0";
+    if (!covered) {
+      const points: Array<[number, number]> = [
+        [rect.left + rect.width / 2, rect.top + rect.height / 2],
+        [rect.left + 24, rect.top + 24],
+        [rect.right - 24, rect.top + 24],
+        [rect.left + 24, rect.bottom - 24],
+        [rect.right - 24, rect.bottom - 24],
+      ];
+      for (const [x, y] of points) {
+        if (x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) {
+          continue;
+        }
+        const top = document.elementFromPoint(x, y);
+        if (top !== host) {
+          covered = true;
+          break;
+        }
+      }
+    }
+    if (covered !== obscured) {
+      obscured = covered;
+      frame.contentWindow?.postMessage(
+        {
+          type: covered
+            ? "OV_INLINE_UNLOCK_OBSCURED"
+            : "OV_INLINE_UNLOCK_VISIBLE",
+        },
+        extensionOrigin,
+      );
+    }
+  }, 250);
+
+  void (async () => {
+    try {
+      const res = (await chrome.runtime.sendMessage({
+        type: "INLINE_UNLOCK_BEGIN",
+        fieldKind: ctx.fieldKind,
+      })) as BgResponse<{ nonce: string }>;
+      if (!res?.ok || !res.data?.nonce) {
+        fail(
+          L(
+            "Không mở được hộp mở khóa tại đây. Hãy nhấn biểu tượng OpenVault trên thanh công cụ.",
+            "Could not open the unlock dialog here. Click the OpenVault toolbar icon.",
+          ),
+        );
+        return;
+      }
+      nonce = res.data.nonce;
+      frame.src = chrome.runtime.getURL("inline-unlock.html");
+      sendConfig();
+    } catch {
+      fail(
+        L(
+          "Không mở được hộp mở khóa tại đây. Hãy nhấn biểu tượng OpenVault trên thanh công cụ.",
+          "Could not open the unlock dialog here. Click the OpenVault toolbar icon.",
+        ),
+      );
+    }
+  })();
 
   return box;
+}
+
+async function refreshAfterInlineUnlock(
+  input: HTMLInputElement,
+  fieldKind: InlineFieldKind,
+): Promise<void> {
+  try {
+    const res = (await chrome.runtime.sendMessage({
+      type: "GET_AUTOFILL_CONTEXT",
+      url: window.location.href,
+      fieldKind,
+    })) as BgResponse<AutofillContextResponse>;
+    if (!res?.ok || res.data.disabled) {
+      hideDropdown();
+      return;
+    }
+    const ctx = res.data;
+    if (!ctx.unlocked) {
+      showDropdownForContext(input, ctx);
+      return;
+    }
+    // One obvious match: fill it straight away, no extra click.
+    if (fieldKind === "login" && ctx.matches.length === 1) {
+      const item = ctx.matches[0]!;
+      lastFilledCredential = {
+        origin: window.location.origin,
+        username: item.username,
+        cipherId: item.id,
+      };
+      fillLoginFields(item.username, item.password, input);
+      hideDropdown();
+      showToast(L(`Đã điền ${item.name}`, `Filled ${item.name}`));
+      void chrome.runtime
+        .sendMessage({ type: "NOTIFY_LOGIN_FILLED", cipherId: item.id })
+        .catch(() => undefined);
+      return;
+    }
+    if (fieldKind === "totp" && ctx.totpMatches.length === 1) {
+      const item = ctx.totpMatches[0]!;
+      fillTotpField(item.code, input);
+      hideDropdown();
+      showToast(L("Đã điền mã 2FA", "2FA code filled"));
+      return;
+    }
+    showDropdownForContext(input, ctx);
+  } catch {
+    hideDropdown();
+  }
 }
 
 function hideTrigger(): void {
@@ -1298,7 +1440,7 @@ function showDropdownForContext(
 
   const dropdown = document.createElement("div");
   dropdown.className = "ov-dropdown";
-  const estimatedHeight = ctx.unlocked ? 250 : 185;
+  const estimatedHeight = ctx.unlocked ? 250 : 340;
   const fitsBelow = rect.bottom + 6 + estimatedHeight <= window.innerHeight;
   const top = fitsBelow
     ? rect.bottom + 5
@@ -1431,7 +1573,11 @@ function showDropdownForContext(
     if (itemCount > 0) {
       dropdown.appendChild(list);
     }
-    dropdown.appendChild(buildOpenPopupPanel(ctx));
+    dropdown.appendChild(
+      buildInlineUnlockPanel(ctx, {
+        onUnlocked: () => void refreshAfterInlineUnlock(input, ctx.fieldKind),
+      }),
+    );
     if (ctx.fieldKind === "login" && pendingConditionalPasskey) {
       const divider = document.createElement("div");
       divider.className = "ov-divider";
@@ -2278,13 +2424,12 @@ function buildPasskeyCardShell(
 }
 
 /**
- * H-EX-1 for Passkeys: when the vault is locked, the passkey card shows the
- * same open-popup panel (never a PIN/password input in the page). After the
- * user unlocks in the popup, this polls the background until the vault is
- * unlocked (bounded ~100s, inside the 120s bridge timeout) and re-renders.
- * Returns a stop function so the poll dies when the flow finishes/cancels.
+ * H-EX-1 for Passkeys: when the vault is locked, the passkey card shows
+ * the same trusted inline-unlock frame (PIN/master fields only inside
+ * the extension-origin iframe). After unlock it re-prepares once and
+ * re-renders. Returns a stop function for flow cancellation.
  */
-function appendPasskeyPopupUnlock<T>(
+function appendPasskeyInlineUnlock<T>(
   body: HTMLDivElement,
   ctx: { hasAccount: boolean; email: string | null },
   rePrepare: () => Promise<BgResponse<T> | null>,
@@ -2293,14 +2438,10 @@ function appendPasskeyPopupUnlock<T>(
   onGiveUp: () => void,
 ): () => void {
   let stopped = false;
-  let timer: number | null = null;
-  let attempts = 0;
   const stop = () => {
     stopped = true;
-    if (timer !== null) window.clearInterval(timer);
-    timer = null;
   };
-  const panel = buildOpenPopupPanel(
+  const panel = buildInlineUnlockPanel(
     {
       hasAccount: ctx.hasAccount,
       email: ctx.email,
@@ -2322,24 +2463,19 @@ function appendPasskeyPopupUnlock<T>(
     },
     {
       compact: true,
-      onPopupOpened: () => {
-        timer = window.setInterval(() => {
+      onUnlocked: () => {
+        void (async () => {
+          const next = await rePrepare().catch(() => null);
           if (stopped) return;
-          attempts += 1;
-          if (attempts > 50) {
-            stop();
+          if (next?.ok && isUnlocked(next.data)) {
+            onUnlocked(next.data);
+          } else {
             onGiveUp();
-            return;
           }
-          void (async () => {
-            const next = await rePrepare().catch(() => null);
-            if (stopped) return;
-            if (next?.ok && isUnlocked(next.data)) {
-              stop();
-              onUnlocked(next.data);
-            }
-          })();
-        }, 2000);
+        })();
+      },
+      onClose: () => {
+        if (!stopped) onGiveUp();
       },
     },
   );
@@ -2388,8 +2524,8 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
     );
 
     if (!prep.unlocked) {
-      // H-EX-1: unlock happens in the extension popup, never in the page.
-      stopUnlockPoll = appendPasskeyPopupUnlock(
+      // H-EX-1: unlock happens in the trusted inline frame, never in page DOM.
+      stopUnlockPoll = appendPasskeyInlineUnlock(
         body,
         prep,
         () =>
@@ -2605,8 +2741,8 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
     );
 
     if (!prep.unlocked) {
-      // H-EX-1: unlock happens in the extension popup, never in the page.
-      stopUnlockPoll = appendPasskeyPopupUnlock(
+      // H-EX-1: unlock happens in the trusted inline frame, never in page DOM.
+      stopUnlockPoll = appendPasskeyInlineUnlock(
         body,
         prep,
         () =>

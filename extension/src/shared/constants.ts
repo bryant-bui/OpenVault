@@ -37,6 +37,8 @@ export const SESSION_KEYS = {
   REFRESH_TOKEN: "ov_refresh_token",
   /** Last plaintext the extension wrote to the clipboard (L-EX-3). */
   CLIPBOARD_EXPECTED: "ov_clipboard_expected",
+  /** Short-lived tab/origin-bound inline-unlock challenges (session only). */
+  INLINE_UNLOCK_CHALLENGES: "ov_inline_unlock_challenges",
 } as const;
 
 export const ALARMS = {

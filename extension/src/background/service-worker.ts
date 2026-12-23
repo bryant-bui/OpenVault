@@ -112,6 +112,7 @@ import type {
   DecryptedVault,
   DefaultManagerControlStatus,
   ExtensionSettings,
+  InlineUnlockContextResponse,
   IdentityAutofillCandidate,
   PendingSaveCredential,
   SessionSecrets,
@@ -335,6 +336,7 @@ async function clearLockSessionData(): Promise<void> {
   await Promise.all([
     chrome.storage.session.remove(SESSION_KEYS.PENDING_SAVE),
     chrome.storage.session.remove(SESSION_KEYS.BASIC_AUTH_ATTEMPTS),
+    chrome.storage.session.remove(SESSION_KEYS.INLINE_UNLOCK_CHALLENGES),
   ]);
 }
 
@@ -1101,6 +1103,358 @@ async function wrapRecoveryKit(userKey: SymmetricKey, formattedKey: string) {
   }
 }
 
+
+async function handleUnlockMaster(
+  masterPassword: string,
+): Promise<BgResponse<{ unlocked: boolean }>> {
+  const account = await getAccount();
+  if (!account) {
+    return { ok: false, error: "Chưa có tài khoản. Vui lòng đăng nhập." };
+  }
+
+  // L-EX-6: progressive delay + lockout after consecutive failures.
+  // NOTE: this is a client-side UX mitigation only — the Argon2id KDF
+  // cost is the real offline barrier, and a local attacker who copies
+  // the profile can reset this counter. It stops casual guessing and
+  // automated retries through the UI.
+  const failures = await getUnlockFailures();
+  if (failures.lockedUntilMs && failures.lockedUntilMs > Date.now()) {
+    const minutes = Math.ceil((failures.lockedUntilMs - Date.now()) / 60_000);
+    return {
+      ok: false,
+      error: `Đã nhập sai Master Password quá nhiều lần. Vui lòng thử lại sau ${minutes} phút.`,
+    };
+  }
+  await sleep(unlockFailureDelayMs(failures.count));
+
+  const masterKey = await deriveMasterKey(
+    masterPassword,
+    account.email,
+    account.kdfConfig,
+    resolveKdfSalt(undefined, account.kdfSaltB64),
+  );
+  const stretched = await stretchMasterKey(masterKey);
+
+  let userKey: SymmetricKey;
+  try {
+    userKey = await unprotectSymmetricKey(account.protectedKey, stretched);
+  } catch {
+    const next = await recordUnlockFailure();
+    const remaining = UNLOCK_MAX_FAILURES_BEFORE_LOCKOUT - next.count;
+    return {
+      ok: false,
+      error:
+        next.lockedUntilMs && next.lockedUntilMs > Date.now()
+          ? "Master Password không chính xác. Đã tạm khóa mở khóa 15 phút sau quá nhiều lần sai."
+          : `Master Password không chính xác (còn ${Math.max(0, remaining)} lần thử trước khi tạm khóa).`,
+    };
+  }
+  await resetUnlockFailures();
+
+  // Refresh access token if online; fall back to password login if refresh token is expired/revoked;
+  // allow offline unlock with cached vault if network fails.
+  let accessToken = "";
+  let expiresAtMs = 0;
+  const refreshToken = await getRefreshToken();
+  if (refreshToken) {
+    try {
+      const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
+      accessToken = refreshed.access_token;
+      expiresAtMs = Date.now() + refreshed.expires_in * 1000;
+      await setRefreshToken(refreshed.refresh_token);
+    } catch {
+      await setRefreshToken(null);
+    }
+  }
+  if (!accessToken) {
+    try {
+      const mpHash = await deriveMasterPasswordHash(masterKey, masterPassword, 1);
+      const token = await apiLoginPassword(
+        account.serverUrl,
+        account.email,
+        mpHash,
+        await getDeviceId(),
+      );
+      accessToken = token.access_token;
+      expiresAtMs = Date.now() + token.expires_in * 1000;
+      await setRefreshToken(token.refresh_token);
+    } catch {
+      // Offline unlock still works against locally cached encrypted vault
+    }
+  }
+
+  await setSessionSecrets({
+    userKeyB64: bytesToBase64(userKey.raw),
+    accessToken,
+    accessTokenExpiresAtMs: expiresAtMs,
+    unlockedAtMs: Date.now(),
+  });
+
+  // Reset PIN failure counter & restore RAM-only PIN record after browser restart
+  const { localState, sessionRecord } = await getPinState();
+  if (localState) {
+    if (localState.failedAttempts > 0) {
+      await chrome.storage.local.set({
+        [LOCAL_KEYS.PIN_LOCAL]: { ...localState, failedAttempts: 0 },
+      });
+    }
+    if (
+      localState.requireMasterOnRestart &&
+      !sessionRecord &&
+      localState.encryptedSessionRecord
+    ) {
+      try {
+        const json = await decryptString(localState.encryptedSessionRecord, userKey);
+        const restored = JSON.parse(json) as PinProtectedRecord;
+        if (restored.saltB64 && restored.protectedKey && restored.iterations > 0) {
+          await chrome.storage.session.set({ [SESSION_KEYS.PIN_SESSION]: restored });
+        }
+      } catch {
+        // Ignore corrupted record; user can re-configure PIN in Settings
+      }
+    }
+  }
+
+  if (accessToken) {
+    await syncEncryptedVaultFromServer(false).catch(() => undefined);
+  }
+  await scheduleAutoLock();
+  await refreshActiveTabBadge();
+
+  return { ok: true, data: { unlocked: true } };
+}
+
+async function handleUnlockPin(
+  pin: string,
+): Promise<BgResponse<{ unlocked: boolean }>> {
+  const [account, pinInfo] = await Promise.all([getAccount(), getPinState()]);
+  if (!account) {
+    return { ok: false, error: "Chưa có tài khoản. Vui lòng đăng nhập." };
+  }
+
+  const localState = pinInfo.localState;
+  const activeRecord = localState
+    ? localState.requireMasterOnRestart
+      ? pinInfo.sessionRecord
+      : localState.record
+    : null;
+
+  if (!localState || !activeRecord) {
+    return {
+      ok: false,
+      error: "Mã PIN chưa sẵn sàng (cần mở bằng Master Password sau khi khởi động lại Chrome).",
+    };
+  }
+
+  let userKey: SymmetricKey;
+  try {
+    userKey = await unprotectUserKeyWithPin(activeRecord, pin);
+  } catch {
+    const nextFailed = localState.failedAttempts + 1;
+    if (nextFailed >= localState.maxAttempts) {
+      await clearAllPinData();
+      return {
+        ok: false,
+        error: `Sai mã PIN ${localState.maxAttempts} lần liên tiếp — đã tự động hủy mã PIN vì bảo mật. Vui lòng mở khóa bằng Master Password.`,
+      };
+    }
+    await chrome.storage.local.set({
+      [LOCAL_KEYS.PIN_LOCAL]: { ...localState, failedAttempts: nextFailed },
+    });
+    const remaining = localState.maxAttempts - nextFailed;
+    return {
+      ok: false,
+      error: `Mã PIN không chính xác (còn ${remaining}/${localState.maxAttempts} lần thử).`,
+    };
+  }
+
+  // Reset failure counter & remember PIN length on success (for seamless auto-unlock)
+  if (localState.failedAttempts > 0 || localState.pinLength !== pin.length) {
+    await chrome.storage.local.set({
+      [LOCAL_KEYS.PIN_LOCAL]: {
+        ...localState,
+        failedAttempts: 0,
+        pinLength: pin.length,
+      },
+    });
+  }
+
+  let accessToken = "";
+  let expiresAtMs = 0;
+  try {
+    const refreshToken = await getRefreshToken();
+    if (refreshToken) {
+      const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
+      accessToken = refreshed.access_token;
+      expiresAtMs = Date.now() + refreshed.expires_in * 1000;
+      await setRefreshToken(refreshed.refresh_token);
+    }
+  } catch {
+    // Offline unlock still works against locally cached encrypted vault
+  }
+
+  await setSessionSecrets({
+    userKeyB64: bytesToBase64(userKey.raw),
+    accessToken,
+    accessTokenExpiresAtMs: expiresAtMs,
+    unlockedAtMs: Date.now(),
+  });
+
+  if (accessToken) {
+    await syncEncryptedVaultFromServer(false).catch(() => undefined);
+  }
+  await scheduleAutoLock();
+  await refreshActiveTabBadge();
+
+  return { ok: true, data: { unlocked: true } };
+}
+
+// --- Inline unlock (trusted extension-origin iframe at the web input) ---
+
+interface InlineUnlockChallenge {
+  tabId: number;
+  frameId: number;
+  origin: string;
+  hostname: string;
+  expiresAtMs: number;
+}
+
+const INLINE_UNLOCK_TTL_MS = 2 * 60 * 1000;
+const TRUSTED_UNLOCK_PAGES = new Set([
+  "/popup.html",
+  "/sidepanel.html",
+  "/inline-unlock.html",
+]);
+
+/**
+ * Unlock secrets may only arrive from our own extension pages. A content
+ * script (sender.url = the web page) can never call UNLOCK /
+ * UNLOCK_WITH_PIN directly, even if a future content-script bug tried.
+ */
+function isTrustedUnlockSender(sender: chrome.runtime.MessageSender): boolean {
+  if (!sender.url) return false;
+  try {
+    const url = new URL(sender.url);
+    return (
+      url.protocol === "chrome-extension:" &&
+      url.host === chrome.runtime.id &&
+      TRUSTED_UNLOCK_PAGES.has(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isInlineUnlockSender(sender: chrome.runtime.MessageSender): boolean {
+  if (!sender.url || typeof sender.tab?.id !== "number") return false;
+  // The embedded frame is a subframe; opening inline-unlock.html as a
+  // top-level tab (frameId 0) must never be able to spend a challenge.
+  if ((sender.frameId ?? 0) === 0) return false;
+  try {
+    const url = new URL(sender.url);
+    return (
+      url.protocol === "chrome-extension:" &&
+      url.host === chrome.runtime.id &&
+      url.pathname === "/inline-unlock.html"
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function getInlineUnlockChallenges(): Promise<
+  Record<string, InlineUnlockChallenge>
+> {
+  const res = await chrome.storage.session.get(
+    SESSION_KEYS.INLINE_UNLOCK_CHALLENGES,
+  );
+  const raw = res[SESSION_KEYS.INLINE_UNLOCK_CHALLENGES];
+  return raw && typeof raw === "object"
+    ? (raw as Record<string, InlineUnlockChallenge>)
+    : {};
+}
+
+async function setInlineUnlockChallenges(
+  challenges: Record<string, InlineUnlockChallenge>,
+): Promise<void> {
+  await chrome.storage.session.set({
+    [SESSION_KEYS.INLINE_UNLOCK_CHALLENGES]: challenges,
+  });
+}
+
+async function pruneInlineUnlockChallenges(
+  challenges: Record<string, InlineUnlockChallenge>,
+): Promise<Record<string, InlineUnlockChallenge>> {
+  const now = Date.now();
+  const kept: Record<string, InlineUnlockChallenge> = {};
+  for (const [nonce, challenge] of Object.entries(challenges)) {
+    if (challenge.expiresAtMs > now) kept[nonce] = challenge;
+  }
+  if (Object.keys(kept).length !== Object.keys(challenges).length) {
+    await setInlineUnlockChallenges(kept);
+  }
+  return kept;
+}
+
+async function buildInlineUnlockContext(
+  challenge: InlineUnlockChallenge,
+): Promise<InlineUnlockContextResponse> {
+  const [account, secrets, settings, pinInfo] = await Promise.all([
+    getAccount(),
+    getSessionSecrets(),
+    getSettings(),
+    getPinState(),
+  ]);
+  const pinLocal = pinInfo.localState;
+  const pinMaxAttempts = pinLocal?.maxAttempts ?? settings.pinMaxAttempts;
+  const pinRemainingAttempts = pinLocal
+    ? Math.max(0, pinMaxAttempts - pinLocal.failedAttempts)
+    : settings.pinMaxAttempts;
+  return {
+    hasAccount: account !== null,
+    email: account?.email ?? null,
+    unlocked: Boolean(account && secrets),
+    origin: challenge.origin,
+    hostname: challenge.hostname,
+    pinAvailableNow: Boolean(
+      account &&
+        pinLocal &&
+        (pinLocal.requireMasterOnRestart
+          ? pinInfo.sessionRecord
+          : pinLocal.record) &&
+        pinRemainingAttempts > 0,
+    ),
+    pinLength: pinLocal?.pinLength ?? 6,
+    pinRemainingAttempts,
+    pinMaxAttempts,
+    language: resolveAppLanguage(
+      settings.language,
+      settings.languageExplicit,
+      getBrowserLanguage(),
+    ),
+  };
+}
+
+async function resolveInlineUnlockChallenge(
+  nonce: string,
+  sender: chrome.runtime.MessageSender,
+): Promise<InlineUnlockChallenge | null> {
+  if (!isInlineUnlockSender(sender) || !nonce) return null;
+  const challenges = await pruneInlineUnlockChallenges(
+    await getInlineUnlockChallenges(),
+  );
+  const challenge = challenges[nonce];
+  if (!challenge || challenge.tabId !== sender.tab?.id) return null;
+  return challenge;
+}
+
+async function deleteInlineUnlockChallenge(nonce: string): Promise<void> {
+  const challenges = await getInlineUnlockChallenges();
+  if (!(nonce in challenges)) return;
+  delete challenges[nonce];
+  await setInlineUnlockChallenges(challenges);
+}
+
 async function handleMessage(
   request: BgRequest,
   sender: chrome.runtime.MessageSender,
@@ -1424,124 +1778,6 @@ async function handleMessage(
       return { ok: true, data: { email: canonicalEmail, serverUrl } };
     }
 
-    case "UNLOCK": {
-      const account = await getAccount();
-      if (!account) {
-        return { ok: false, error: "Chưa có tài khoản. Vui lòng đăng nhập." };
-      }
-
-      // L-EX-6: progressive delay + lockout after consecutive failures.
-      // NOTE: this is a client-side UX mitigation only — the Argon2id KDF
-      // cost is the real offline barrier, and a local attacker who copies
-      // the profile can reset this counter. It stops casual guessing and
-      // automated retries through the UI.
-      const failures = await getUnlockFailures();
-      if (failures.lockedUntilMs && failures.lockedUntilMs > Date.now()) {
-        const minutes = Math.ceil((failures.lockedUntilMs - Date.now()) / 60_000);
-        return {
-          ok: false,
-          error: `Đã nhập sai Master Password quá nhiều lần. Vui lòng thử lại sau ${minutes} phút.`,
-        };
-      }
-      await sleep(unlockFailureDelayMs(failures.count));
-
-      const masterKey = await deriveMasterKey(
-        request.masterPassword,
-        account.email,
-        account.kdfConfig,
-        resolveKdfSalt(undefined, account.kdfSaltB64),
-      );
-      const stretched = await stretchMasterKey(masterKey);
-
-      let userKey: SymmetricKey;
-      try {
-        userKey = await unprotectSymmetricKey(account.protectedKey, stretched);
-      } catch {
-        const next = await recordUnlockFailure();
-        const remaining = UNLOCK_MAX_FAILURES_BEFORE_LOCKOUT - next.count;
-        return {
-          ok: false,
-          error:
-            next.lockedUntilMs && next.lockedUntilMs > Date.now()
-              ? "Master Password không chính xác. Đã tạm khóa mở khóa 15 phút sau quá nhiều lần sai."
-              : `Master Password không chính xác (còn ${Math.max(0, remaining)} lần thử trước khi tạm khóa).`,
-        };
-      }
-      await resetUnlockFailures();
-
-      // Refresh access token if online; fall back to password login if refresh token is expired/revoked;
-      // allow offline unlock with cached vault if network fails.
-      let accessToken = "";
-      let expiresAtMs = 0;
-      const refreshToken = await getRefreshToken();
-      if (refreshToken) {
-        try {
-          const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
-          accessToken = refreshed.access_token;
-          expiresAtMs = Date.now() + refreshed.expires_in * 1000;
-          await setRefreshToken(refreshed.refresh_token);
-        } catch {
-          await setRefreshToken(null);
-        }
-      }
-      if (!accessToken) {
-        try {
-          const mpHash = await deriveMasterPasswordHash(masterKey, request.masterPassword, 1);
-          const token = await apiLoginPassword(
-            account.serverUrl,
-            account.email,
-            mpHash,
-            await getDeviceId(),
-          );
-          accessToken = token.access_token;
-          expiresAtMs = Date.now() + token.expires_in * 1000;
-          await setRefreshToken(token.refresh_token);
-        } catch {
-          // Offline unlock still works against locally cached encrypted vault
-        }
-      }
-
-      await setSessionSecrets({
-        userKeyB64: bytesToBase64(userKey.raw),
-        accessToken,
-        accessTokenExpiresAtMs: expiresAtMs,
-        unlockedAtMs: Date.now(),
-      });
-
-      // Reset PIN failure counter & restore RAM-only PIN record after browser restart
-      const { localState, sessionRecord } = await getPinState();
-      if (localState) {
-        if (localState.failedAttempts > 0) {
-          await chrome.storage.local.set({
-            [LOCAL_KEYS.PIN_LOCAL]: { ...localState, failedAttempts: 0 },
-          });
-        }
-        if (
-          localState.requireMasterOnRestart &&
-          !sessionRecord &&
-          localState.encryptedSessionRecord
-        ) {
-          try {
-            const json = await decryptString(localState.encryptedSessionRecord, userKey);
-            const restored = JSON.parse(json) as PinProtectedRecord;
-            if (restored.saltB64 && restored.protectedKey && restored.iterations > 0) {
-              await chrome.storage.session.set({ [SESSION_KEYS.PIN_SESSION]: restored });
-            }
-          } catch {
-            // Ignore corrupted record; user can re-configure PIN in Settings
-          }
-        }
-      }
-
-      if (accessToken) {
-        await syncEncryptedVaultFromServer(false).catch(() => undefined);
-      }
-      await scheduleAutoLock();
-      await refreshActiveTabBadge();
-
-      return { ok: true, data: { unlocked: true } };
-    }
-
     case "SET_PIN": {
       // M-EX-2: PIN must be at least 6 digits (a 4-digit PIN is only 10,000
       // combinations). crypto-core still accepts 4–32 chars, so the
@@ -1587,89 +1823,6 @@ async function handleMessage(
       await getUnlockedKey();
       await clearAllPinData();
       return { ok: true, data: { pinEnabled: false } };
-    }
-
-    case "UNLOCK_WITH_PIN": {
-      const [account, pinInfo] = await Promise.all([getAccount(), getPinState()]);
-      if (!account) {
-        return { ok: false, error: "Chưa có tài khoản. Vui lòng đăng nhập." };
-      }
-
-      const localState = pinInfo.localState;
-      const activeRecord = localState
-        ? localState.requireMasterOnRestart
-          ? pinInfo.sessionRecord
-          : localState.record
-        : null;
-
-      if (!localState || !activeRecord) {
-        return {
-          ok: false,
-          error: "Mã PIN chưa sẵn sàng (cần mở bằng Master Password sau khi khởi động lại Chrome).",
-        };
-      }
-
-      let userKey: SymmetricKey;
-      try {
-        userKey = await unprotectUserKeyWithPin(activeRecord, request.pin);
-      } catch {
-        const nextFailed = localState.failedAttempts + 1;
-        if (nextFailed >= localState.maxAttempts) {
-          await clearAllPinData();
-          return {
-            ok: false,
-            error: `Sai mã PIN ${localState.maxAttempts} lần liên tiếp — đã tự động hủy mã PIN vì bảo mật. Vui lòng mở khóa bằng Master Password.`,
-          };
-        }
-        await chrome.storage.local.set({
-          [LOCAL_KEYS.PIN_LOCAL]: { ...localState, failedAttempts: nextFailed },
-        });
-        const remaining = localState.maxAttempts - nextFailed;
-        return {
-          ok: false,
-          error: `Mã PIN không chính xác (còn ${remaining}/${localState.maxAttempts} lần thử).`,
-        };
-      }
-
-      // Reset failure counter & remember PIN length on success (for seamless auto-unlock)
-      if (localState.failedAttempts > 0 || localState.pinLength !== request.pin.length) {
-        await chrome.storage.local.set({
-          [LOCAL_KEYS.PIN_LOCAL]: {
-            ...localState,
-            failedAttempts: 0,
-            pinLength: request.pin.length,
-          },
-        });
-      }
-
-      let accessToken = "";
-      let expiresAtMs = 0;
-      try {
-        const refreshToken = await getRefreshToken();
-        if (refreshToken) {
-          const refreshed = await apiRefreshToken(account.serverUrl, refreshToken);
-          accessToken = refreshed.access_token;
-          expiresAtMs = Date.now() + refreshed.expires_in * 1000;
-          await setRefreshToken(refreshed.refresh_token);
-        }
-      } catch {
-        // Offline unlock still works against locally cached encrypted vault
-      }
-
-      await setSessionSecrets({
-        userKeyB64: bytesToBase64(userKey.raw),
-        accessToken,
-        accessTokenExpiresAtMs: expiresAtMs,
-        unlockedAtMs: Date.now(),
-      });
-
-      if (accessToken) {
-        await syncEncryptedVaultFromServer(false).catch(() => undefined);
-      }
-      await scheduleAutoLock();
-      await refreshActiveTabBadge();
-
-      return { ok: true, data: { unlocked: true } };
     }
 
     case "LOCK": {
@@ -2341,6 +2494,142 @@ async function handleMessage(
       }
 
       return { ok: true, data: baseEmpty };
+    }
+
+    case "UNLOCK":
+    case "UNLOCK_WITH_PIN": {
+      if (!isTrustedUnlockSender(sender)) {
+        return {
+          ok: false,
+          error: "Unlock is only available from OpenVault itself.",
+        };
+      }
+      // Fall through to the real handlers below by re-dispatching with a
+      // marker the guard accepts. (Handled inline to avoid recursion.)
+      if (request.type === "UNLOCK") {
+        return handleUnlockMaster(request.masterPassword);
+      }
+      return handleUnlockPin(request.pin);
+    }
+
+    case "INLINE_UNLOCK_BEGIN": {
+      // Only our content script in a real http(s) frame may start a
+      // challenge. The origin/hostname come from Chrome-attested sender
+      // data, never from the request.
+      const tabId = sender.tab?.id;
+      if (typeof tabId !== "number" || !sender.url) {
+        return { ok: false, error: "Cannot start inline unlock here." };
+      }
+      let senderOrigin = "";
+      try {
+        const parsed = new URL(sender.url);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return { ok: false, error: "Cannot start inline unlock here." };
+        }
+        senderOrigin = parsed.origin;
+      } catch {
+        return { ok: false, error: "Cannot start inline unlock here." };
+      }
+      const pageUrl = await resolveSenderPageUrl(sender, chrome.webNavigation);
+      if (!pageUrl) {
+        return { ok: false, error: "Cannot start inline unlock here." };
+      }
+      let origin = "";
+      let hostname = "";
+      try {
+        const parsed = new URL(pageUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return { ok: false, error: "Cannot start inline unlock here." };
+        }
+        origin = parsed.origin;
+        hostname = parsed.hostname;
+      } catch {
+        return { ok: false, error: "Cannot start inline unlock here." };
+      }
+      if (origin !== senderOrigin) {
+        return { ok: false, error: "Cannot start inline unlock here." };
+      }
+      const account = await getAccount();
+      if (!account) {
+        return { ok: false, error: "Not signed in to OpenVault." };
+      }
+      const frameId = sender.frameId ?? 0;
+      const challenges = await pruneInlineUnlockChallenges(
+        await getInlineUnlockChallenges(),
+      );
+      // One live challenge per tab+frame: reopening replaces the old one.
+      for (const [oldNonce, old] of Object.entries(challenges)) {
+        if (old.tabId === tabId && old.frameId === frameId) {
+          delete challenges[oldNonce];
+        }
+      }
+      const nonce = bytesToBase64Url(
+        crypto.getRandomValues(new Uint8Array(32)),
+      );
+      const challenge: InlineUnlockChallenge = {
+        tabId,
+        frameId,
+        origin,
+        hostname,
+        expiresAtMs: Date.now() + INLINE_UNLOCK_TTL_MS,
+      };
+      challenges[nonce] = challenge;
+      await setInlineUnlockChallenges(challenges);
+      const context = await buildInlineUnlockContext(challenge);
+      return { ok: true, data: { nonce, context } };
+    }
+
+    case "INLINE_UNLOCK_CONTEXT": {
+      const challenge = await resolveInlineUnlockChallenge(
+        request.nonce,
+        sender,
+      );
+      if (!challenge) {
+        return {
+          ok: false,
+          error: "This unlock session expired. Reopen OpenVault at the field.",
+        };
+      }
+      return { ok: true, data: await buildInlineUnlockContext(challenge) };
+    }
+
+    case "INLINE_UNLOCK_PIN":
+    case "INLINE_UNLOCK_MASTER": {
+      const challenge = await resolveInlineUnlockChallenge(
+        request.nonce,
+        sender,
+      );
+      if (!challenge) {
+        return {
+          ok: false,
+          error: "This unlock session expired. Reopen OpenVault at the field.",
+        };
+      }
+      const result =
+        request.type === "INLINE_UNLOCK_PIN"
+          ? await handleUnlockPin(request.pin)
+          : await handleUnlockMaster(request.masterPassword);
+      if (result.ok) {
+        await deleteInlineUnlockChallenge(request.nonce);
+        return {
+          ok: true,
+          data: await buildInlineUnlockContext(challenge),
+        };
+      }
+      const context = await buildInlineUnlockContext(challenge);
+      if (!context.pinAvailableNow && request.type === "INLINE_UNLOCK_PIN") {
+        await deleteInlineUnlockChallenge(request.nonce);
+      }
+      return { ok: false, error: result.error, data: context };
+    }
+
+    case "INLINE_UNLOCK_CANCEL": {
+      const challenge = await resolveInlineUnlockChallenge(
+        request.nonce,
+        sender,
+      );
+      if (challenge) await deleteInlineUnlockChallenge(request.nonce);
+      return { ok: true, data: { cancelled: Boolean(challenge) } };
     }
 
     case "OPEN_POPUP": {
