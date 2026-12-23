@@ -7025,6 +7025,16 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     } catch (_) {}
   }
 
+  /// A missing/mismatched blob means fingerprint is NOT ready:
+  /// clear the enrolled flag so the UI stops offering it.
+  Future<void> _disableMissingBiometricBlob() async {
+    _biometricCachedSafeKeyB64 = null;
+    await _saveBiometricPref(false);
+    if (ref.mounted && state.biometricFetchEnabled) {
+      state = state.copyWith(biometricFetchEnabled: false);
+    }
+  }
+
   /// Same contract as the main vault: background persists only
   /// while the cipher is warm (never prompt uninvited); enrollment
   /// passes [allowColdPrompt] so the cold write's system prompt is
@@ -7069,18 +7079,17 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
     unawaited(_persistBiometricBlob());
   }
 
-  /// Records the current wrapper salt; on any change (including the
-  /// first run after this metadata shipped, when no hash is stored)
-  /// the biometric blob is dropped fail-closed. Callers that just
-  /// proved the credential re-cache the blob after awaiting this.
+  /// Records the current wrapper salt. Wrapper creation/rotation
+  /// re-wraps the SAME Safe key, so an enrolled fingerprint blob
+  /// stays valid across PIN/master-wrapper migration; dropping it
+  /// here left the UI claiming fingerprint was ready while unlock
+  /// could only fail. Reset/sign-out still revoke the blob.
   Future<void> _noteCredentialSalt(String? saltB64) async {
     if (saltB64 == null || saltB64.isEmpty) return;
     try {
       final hash = crypto.sha256.convert(utf8.encode(saltB64)).toString();
       final prefs = await SharedPreferences.getInstance();
       if (prefs.getString(_credentialSaltHashPrefKey) == hash) return;
-      _biometricCachedSafeKeyB64 = null;
-      await _deleteBiometricBlob();
       await prefs.setString(_credentialSaltHashPrefKey, hash);
     } catch (_) {}
   }
@@ -10754,6 +10763,7 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         final raw = await _biometricStorage.read(key: _biometricBlobKey);
         _biometricStorageKeyUnlockedThisProcess = true;
         if (raw == null || raw.isEmpty) {
+          await _disableMissingBiometricBlob();
           state = state.copyWith(lastError: 'biometric_failed');
           return false;
         }
@@ -10763,11 +10773,13 @@ class VaultPlusNotifier extends Notifier<VaultPlusState> {
         final blobServer = blob['serverUrl']?.toString() ?? '';
         if ((blobEmail.isNotEmpty && blobEmail != auth.email) ||
             (blobServer.isNotEmpty && blobServer != auth.serverUrl)) {
+          await _disableMissingBiometricBlob();
           state = state.copyWith(lastError: 'biometric_failed');
           return false;
         }
         safeKey = blob['safeKeyB64']?.toString();
         if (safeKey == null || safeKey.isEmpty) {
+          await _disableMissingBiometricBlob();
           state = state.copyWith(lastError: 'biometric_failed');
           return false;
         }
