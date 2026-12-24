@@ -56,6 +56,9 @@ let activeInput: HTMLInputElement | null = null;
 let dropdownOpen = false;
 let interactingWithOverlay = false;
 let scanQueued = false;
+let triggerInput: HTMLInputElement | null = null;
+let lastKnownUrl = window.location.href;
+let validateQueued = false;
 let lastFilledCredential: { origin: string; username: string; cipherId?: string } | null = null;
 let pendingConditionalPasskey: {
   req: SerializedGetRequest;
@@ -189,6 +192,99 @@ function isVisibleInput(el: HTMLInputElement): boolean {
   const rect = el.getBoundingClientRect();
   // Allow single-character OTP inputs (~26-48px wide), require >= 60px for standard inputs
   return el.maxLength === 1 ? rect.width >= 22 : rect.width >= 60;
+}
+
+
+function isInputUsable(el: HTMLInputElement | null): el is HTMLInputElement {
+  if (!el || !el.isConnected || el.ownerDocument !== document) return false;
+  if (!isVisibleInput(el) || detectFieldKind(el) === null) return false;
+  const rect = el.getBoundingClientRect();
+  if (
+    rect.bottom <= 0 ||
+    rect.right <= 0 ||
+    rect.top >= window.innerHeight ||
+    rect.left >= window.innerWidth
+  ) return false;
+
+  // SPA login screens are often kept mounted but hidden/translated/clipped
+  // after sign-in. A floating trigger must not survive that transition.
+  let node: Element | null = el;
+  while (node) {
+    const style = window.getComputedStyle(node);
+    if (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.visibility === "collapse" ||
+      Number.parseFloat(style.opacity || "1") === 0 ||
+      style.contentVisibility === "hidden"
+    ) return false;
+    if (node instanceof HTMLElement && node.hidden) return false;
+    const root = node.getRootNode();
+    node = node.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+  }
+
+  // If another app layer now covers the field (logged-in shell over a kept
+  // login form), the field is no longer the visible login field.
+  const y = Math.min(window.innerHeight - 1, Math.max(0, rect.top + rect.height / 2));
+  const xs = [rect.left + 12, rect.left + rect.width / 2, rect.right - 36]
+    .map((x) => Math.min(window.innerWidth - 1, Math.max(0, x)));
+  const hitUsable = xs.some((x) => {
+    const hit = document.elementFromPoint(x, y);
+    return Boolean(
+      hit &&
+        (hit === el ||
+          hit === overlayRef?.host ||
+          el.contains(hit) ||
+          hit.contains(el)),
+    );
+  });
+  if (!hitUsable) return false;
+  return true;
+}
+
+function cleanupInlineUi(clearActive = true): void {
+  hideDropdown();
+  hideTrigger();
+  removePasskeyPrompt();
+  interactingWithOverlay = false;
+  if (clearActive) activeInput = null;
+}
+
+function validateActiveInput(): boolean {
+  const hasInlineUi = Boolean(
+    overlayRef?.container.querySelector(
+      ".ov-inline-trigger, .ov-dropdown, .ov-pk-card",
+    ),
+  );
+  if (!hasInlineUi && !activeInput) return true;
+  const input = triggerInput ?? activeInput;
+  if (!isInputUsable(input)) {
+    cleanupInlineUi();
+    return false;
+  }
+  activeInput = input;
+  const trigger = overlayRef?.container.querySelector<HTMLButtonElement>(".ov-inline-trigger");
+  if (trigger) positionTriggerForInput(trigger, input);
+  return true;
+}
+
+function handlePossibleRouteChange(): void {
+  if (window.location.href === lastKnownUrl) return;
+  lastKnownUrl = window.location.href;
+  cleanupInlineUi();
+  scheduleScan();
+  window.setTimeout(scheduleScan, 120);
+  window.setTimeout(scheduleScan, 500);
+}
+
+function queueValidateActiveInput(): void {
+  if (validateQueued) return;
+  validateQueued = true;
+  window.requestAnimationFrame(() => {
+    validateQueued = false;
+    handlePossibleRouteChange();
+    validateActiveInput();
+  });
 }
 
 function getFieldDescriptor(el: HTMLInputElement): FieldDescriptor {
@@ -1291,6 +1387,7 @@ async function refreshAfterInlineUnlock(
 }
 
 function hideTrigger(): void {
+  triggerInput = null;
   if (!overlayRef) return;
   overlayRef.container.querySelector(".ov-inline-trigger")?.remove();
 }
@@ -1308,11 +1405,12 @@ function showToast(message: string): void {
 }
 
 function positionTriggerForInput(trigger: HTMLButtonElement, input: HTMLInputElement): void {
-  const rect = input.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) {
-    trigger.style.display = "none";
+  if (!isInputUsable(input)) {
+    trigger.remove();
+    if (triggerInput === input) triggerInput = null;
     return;
   }
+  const rect = input.getBoundingClientRect();
   trigger.style.display = "flex";
   trigger.style.top = `${Math.round(rect.top + (rect.height - 22) / 2)}px`;
   trigger.style.left = `${Math.round(rect.right - 28)}px`;
@@ -1431,8 +1529,12 @@ function showDropdownForContext(
   input: HTMLInputElement,
   ctx: AutofillContextResponse,
 ): void {
+  if (!isInputUsable(input)) {
+    cleanupInlineUi();
+    return;
+  }
+  activeInput = input;
   const rect = input.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return;
 
   const { container } = ensureOverlay();
   hideDropdown();
@@ -1885,8 +1987,14 @@ function showInlineTriggerForContext(
   input: HTMLInputElement,
   ctx: AutofillContextResponse,
 ): void {
+  if (!isInputUsable(input)) {
+    cleanupInlineUi();
+    return;
+  }
   const { container } = ensureOverlay();
   hideTrigger();
+  triggerInput = input;
+  activeInput = input;
 
   const trigger = document.createElement("button");
   trigger.type = "button";
@@ -2144,7 +2252,10 @@ async function handleInputFocus(input: HTMLInputElement): Promise<void> {
     })) as BgResponse<AutofillContextResponse>;
 
     if (!res?.ok || res.data.disabled) return;
-    if (activeInput !== input) return;
+    if (activeInput !== input || !isInputUsable(input)) {
+      if (activeInput === input) cleanupInlineUi();
+      return;
+    }
     const ctx = res.data;
 
     // After unlocking in the extension popup, a held conditional-passkey
@@ -2206,6 +2317,8 @@ function attachInputListeners(input: HTMLInputElement): void {
 }
 
 function bindCandidateInputs(): void {
+  handlePossibleRouteChange();
+  validateActiveInput();
   const inputs = queryInputsDeep(document);
   const targets = inputs.filter(
     (el) => !el.hasAttribute(HOST_ATTR) && isVisibleInput(el) && detectFieldKind(el) !== null,
@@ -2892,9 +3005,28 @@ function initDomAutofillObservers(): void {
   bindCandidateInputs();
   if (document.documentElement) {
     const observer = new MutationObserver(() => {
+      queueValidateActiveInput();
       scheduleScan();
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "class",
+        "style",
+        "hidden",
+        "aria-hidden",
+        "disabled",
+        "readonly",
+        "type",
+        "autocomplete",
+      ],
+    });
+    window.setInterval(() => {
+      handlePossibleRouteChange();
+      validateActiveInput();
+    }, 300);
   }
 }
 
@@ -2908,7 +3040,12 @@ document.addEventListener(
   "focusin",
   (event) => {
     const rawTarget = event.composedPath()[0] ?? event.target;
-    if (!(rawTarget instanceof HTMLInputElement)) return;
+    if (!(rawTarget instanceof HTMLInputElement)) {
+      if (!overlayRef || !event.composedPath().includes(overlayRef.host)) {
+        window.setTimeout(validateActiveInput, 0);
+      }
+      return;
+    }
     if (!isVisibleInput(rawTarget) || detectFieldKind(rawTarget) === null) return;
     if (!rawTarget.hasAttribute(HOST_ATTR)) {
       attachInputListeners(rawTarget);
@@ -2919,12 +3056,20 @@ document.addEventListener(
 );
 
 const repositionActiveOverlay = () => {
+  if (!validateActiveInput()) return;
   if (activeInput && overlayRef) {
     const trigger = overlayRef.container.querySelector<HTMLButtonElement>(".ov-inline-trigger");
     if (trigger) positionTriggerForInput(trigger, activeInput);
     if (dropdownOpen) hideDropdown();
   }
 };
+window.addEventListener("popstate", handlePossibleRouteChange);
+window.addEventListener("hashchange", handlePossibleRouteChange);
+window.addEventListener("pagehide", () => cleanupInlineUi());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") cleanupInlineUi();
+  else scheduleScan();
+});
 
 window.addEventListener("scroll", repositionActiveOverlay, true);
 window.addEventListener("resize", repositionActiveOverlay);
@@ -2934,6 +3079,12 @@ document.addEventListener(
   (event) => {
     if (event.target instanceof HTMLFormElement) {
       captureFormSubmission(event.target);
+      for (const delay of [0, 150, 500, 1200]) {
+        window.setTimeout(() => {
+          handlePossibleRouteChange();
+          validateActiveInput();
+        }, delay);
+      }
     }
   },
   true,

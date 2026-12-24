@@ -137,6 +137,9 @@ function updateSubmit(): void {
       ? currentPin().length === pinLength
       : masterInput.value.length > 0);
   submitBtn.disabled = !ready;
+  pinInput.disabled = busy || obscured;
+  pinLongInput.disabled = busy || obscured;
+  masterInput.disabled = busy || obscured;
   submitLabel.textContent = busy
     ? L("Đang mở khóa…", "Unlocking…")
     : L("Mở khóa & điền ngay", "Unlock & fill");
@@ -288,11 +291,17 @@ form.addEventListener("submit", (e) => {
   void submit();
 });
 
+function maybeAutoSubmitPin(): void {
+  if (mode !== "pin" || busy || obscured || !ctx) return;
+  if (currentPin().length === pinLength) void submit();
+}
+
 pinInput.addEventListener("input", () => {
   pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, pinLength);
   setError(null);
   renderPinBoxes();
   updateSubmit();
+  maybeAutoSubmitPin();
 });
 pinInput.addEventListener("focus", renderPinBoxes);
 pinInput.addEventListener("blur", renderPinBoxes);
@@ -300,6 +309,7 @@ pinLongInput.addEventListener("input", () => {
   pinLongInput.value = pinLongInput.value.replace(/\D/g, "").slice(0, pinLength);
   setError(null);
   updateSubmit();
+  maybeAutoSubmitPin();
 });
 masterInput.addEventListener("input", () => {
   setError(null);
