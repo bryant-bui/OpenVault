@@ -30,7 +30,7 @@ describe("H-EX-1 — no Master Password / PIN input is ever rendered in a web pa
 
   it("a locked vault offers the trusted inline-unlock frame, not the popup", () => {
     expect(autofill).toContain("buildInlineUnlockPanel");
-    expect(autofill).toContain('chrome.runtime.getURL("inline-unlock.html")');
+    expect(autofill).toContain('runtimeGuard.getURL("inline-unlock.html")');
     expect(autofill).toContain('type: "INLINE_UNLOCK_BEGIN"');
     expect(autofill).not.toContain('type: "OPEN_POPUP"');
     expect(worker).toContain('case "INLINE_UNLOCK_BEGIN"');

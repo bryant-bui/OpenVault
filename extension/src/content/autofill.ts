@@ -16,6 +16,10 @@ import {
   type WebAuthnBridgeRequestEnvelope,
   type WebAuthnBridgeResponseEnvelope,
 } from "../shared/passkey-bridge.js";
+import {
+  createContentRuntimeGuard,
+  type ContentChromeLike,
+} from "./runtime-guard.js";
 import type {
   AutofillCandidate,
   AutofillContextResponse,
@@ -66,22 +70,67 @@ let pendingConditionalPasskey: {
 } | null = null;
 let activeModalPasskey: { requestId: string; cancel: () => void } | null = null;
 let otpCountdownTimer: number | null = null;
+let contextInvalidated = false;
+let domObserver: MutationObserver | null = null;
+let validateTimer: number | null = null;
+
+// Reloading the extension orphans this already-injected script: its DOM
+// listeners/observers keep running while Chrome APIs start throwing
+// "Extension context invalidated". Route every Chrome API through the guard
+// and shut this copy down once, instead of leaving unhandled errors behind.
+const runtimeGuard = createContentRuntimeGuard({
+  getChrome: () => chrome as unknown as ContentChromeLike,
+  onInvalidated: shutdownInvalidatedContentScript,
+});
+
+function shutdownInvalidatedContentScript(): void {
+  if (contextInvalidated) return;
+  contextInvalidated = true;
+  domObserver?.disconnect();
+  domObserver = null;
+  if (validateTimer !== null) {
+    window.clearInterval(validateTimer);
+    validateTimer = null;
+  }
+  if (otpCountdownTimer !== null) {
+    window.clearInterval(otpCountdownTimer);
+    otpCountdownTimer = null;
+  }
+  pendingConditionalPasskey = null;
+  try {
+    // Settle a pending WebAuthn prompt so the page falls back natively
+    // instead of hanging until its own timeout.
+    activeModalPasskey?.cancel();
+  } catch {
+    // Best effort only; the overlay is removed below either way.
+  }
+  activeModalPasskey = null;
+  overlayRef?.host.remove();
+  overlayRef = null;
+  activeInput = null;
+  triggerInput = null;
+  dropdownOpen = false;
+  interactingWithOverlay = false;
+  document
+    .querySelectorAll(`[${HOST_ATTR}]`)
+    .forEach((el) => el.removeAttribute(HOST_ATTR));
+}
+
+function contentScriptAlive(): boolean {
+  return !contextInvalidated && runtimeGuard.isAlive();
+}
 
 // In-page UI follows the language chosen in Settings (sent with the autofill
 // context); before the first context arrives it follows the Chrome UI language.
 let uiLang: "vi" | "en" = (() => {
-  try {
-    const ui = chrome.i18n?.getUILanguage?.() ?? "";
-    return ui.toLowerCase().startsWith("vi") ? "vi" : "en";
-  } catch {
-    return "vi";
-  }
+  const ui = runtimeGuard.uiLanguage();
+  return ui.toLowerCase().startsWith("vi") ? "vi" : "en";
 })();
 function L(vi: string, en: string): string {
   return uiLang === "vi" ? vi : en;
 }
 
-// Theme/accent chosen in the popup are mirrored to chrome.storage.local by
+// Theme/accent chosen in the popup are mirrored to extension storage by
 // shared/theme.ts so in-page popovers match the popup (system by default).
 let uiPrefsBound = false;
 function applyUiPrefs(host: HTMLElement): void {
@@ -93,33 +142,34 @@ function applyUiPrefs(host: HTMLElement): void {
     host.dataset.theme = dark ? "dark" : "light";
     host.dataset.accent = typeof accent === "string" ? accent : "royal_blue";
   };
-  try {
-    void chrome.storage?.local
-      ?.get(["ovUiTheme", "ovUiAccent"])
-      .then((v) => apply(v?.ovUiTheme, v?.ovUiAccent))
-      .catch(() => apply("system", "royal_blue"));
-    if (!uiPrefsBound) {
-      uiPrefsBound = true;
-      chrome.storage?.onChanged?.addListener((changes, area) => {
-        if (area !== "local") return;
-        if (changes.ovUiTheme || changes.ovUiAccent) {
-          void chrome.storage.local
-            .get(["ovUiTheme", "ovUiAccent"])
-            .then((v) => {
-              if (overlayRef) applyUiPrefs(overlayRef.host);
-              void v;
-            })
-            .catch(() => undefined);
-        }
-      });
-      window
-        .matchMedia("(prefers-color-scheme: dark)")
-        .addEventListener?.("change", () => {
-          if (overlayRef) applyUiPrefs(overlayRef.host);
-        });
-    }
-  } catch {
+  if (!contentScriptAlive()) {
     apply("system", "royal_blue");
+    return;
+  }
+  void runtimeGuard
+    .storageGet(["ovUiTheme", "ovUiAccent"])
+    .then((v) => {
+      if (!contextInvalidated) apply(v?.ovUiTheme, v?.ovUiAccent);
+    })
+    .catch(() => apply("system", "royal_blue"));
+  if (!uiPrefsBound) {
+    uiPrefsBound = true;
+    runtimeGuard.addStorageChangedListener((changes, area) => {
+      if (area !== "local") return;
+      if (changes.ovUiTheme || changes.ovUiAccent) {
+        void runtimeGuard
+          .storageGet(["ovUiTheme", "ovUiAccent"])
+          .then(() => {
+            if (!contextInvalidated && overlayRef) applyUiPrefs(overlayRef.host);
+          })
+          .catch(() => undefined);
+      }
+    });
+    window
+      .matchMedia("(prefers-color-scheme: dark)")
+      .addEventListener?.("change", () => {
+        if (!contextInvalidated && overlayRef) applyUiPrefs(overlayRef.host);
+      });
   }
 }
 
@@ -242,19 +292,28 @@ function isInputUsable(el: HTMLInputElement | null): el is HTMLInputElement {
   return true;
 }
 
-function cleanupInlineUi(clearActive = true): void {
+function cleanupInlineUi(clearActive = true, cancelPasskeyPrompt = false): void {
   hideDropdown();
   hideTrigger();
-  removePasskeyPrompt();
+  // The passkey card is a modal flow, not anchored to a login input:
+  // account-settings pages (where passkeys are created) often have no
+  // usable input at all, so stale-input cleanup must never remove it.
+  // Only page/route lifecycle ends it, and then via cancel() so the
+  // pending WebAuthn promise settles instead of hanging until timeout.
+  if (cancelPasskeyPrompt) {
+    if (activeModalPasskey) activeModalPasskey.cancel();
+    else removePasskeyPrompt();
+  }
   interactingWithOverlay = false;
   if (clearActive) activeInput = null;
 }
 
 function validateActiveInput(): boolean {
+  if (!contentScriptAlive()) return false;
+  // Deliberately excludes .ov-pk-card: the passkey modal must survive
+  // pages with no (or a hidden/stale) login input.
   const hasInlineUi = Boolean(
-    overlayRef?.container.querySelector(
-      ".ov-inline-trigger, .ov-dropdown, .ov-pk-card",
-    ),
+    overlayRef?.container.querySelector(".ov-inline-trigger, .ov-dropdown"),
   );
   if (!hasInlineUi && !activeInput) return true;
   const input = triggerInput ?? activeInput;
@@ -269,8 +328,11 @@ function validateActiveInput(): boolean {
 }
 
 function handlePossibleRouteChange(): void {
+  if (!contentScriptAlive()) return;
   if (window.location.href === lastKnownUrl) return;
   lastKnownUrl = window.location.href;
+  // Inline UI only: an SPA query/hash update must not kill a pending
+  // passkey modal. The site's own AbortSignal cancels it when needed.
   cleanupInlineUi();
   scheduleScan();
   window.setTimeout(scheduleScan, 120);
@@ -278,7 +340,7 @@ function handlePossibleRouteChange(): void {
 }
 
 function queueValidateActiveInput(): void {
-  if (validateQueued) return;
+  if (!contentScriptAlive() || validateQueued) return;
   validateQueued = true;
   window.requestAnimationFrame(() => {
     validateQueued = false;
@@ -650,6 +712,16 @@ function fillIdentityFields(
 // --- Closed Shadow DOM UI (1Password Slide-3 Aesthetic) ---
 
 function ensureOverlay(): ShadowOverlay {
+  if (contextInvalidated) {
+    // Async work that finishes after shutdown must not resurrect visible UI.
+    if (overlayRef) return overlayRef;
+    const host = document.createElement("div");
+    const shadow = host.attachShadow({ mode: "closed" });
+    const container = document.createElement("div");
+    shadow.appendChild(container);
+    overlayRef = { host, shadow, container };
+    return overlayRef;
+  }
   if (overlayRef && document.documentElement.contains(overlayRef.host)) {
     return overlayRef;
   }
@@ -1173,7 +1245,7 @@ function buildInlineUnlockPanel(
   frame.style.display = "none";
   box.appendChild(frame);
 
-  const extensionOrigin = `chrome-extension://${chrome.runtime.id}`;
+  const extensionOrigin = `chrome-extension://${runtimeGuard.runtimeId() ?? ""}`;
   let nonce = "";
   let frameReady = false;
   let configSent = false;
@@ -1251,12 +1323,16 @@ function buildInlineUnlockPanel(
   // page hides/scales our overlay host, tell the frame to clear + disable.
   const watchTimer = window.setInterval(() => {
     if (finished) return;
+    if (!contentScriptAlive()) {
+      finished = true;
+      cleanup();
+      return;
+    }
     if (!frame.isConnected) {
       finished = true;
       cleanup();
       if (nonce) {
-        void chrome.runtime
-          .sendMessage({ type: "INLINE_UNLOCK_CANCEL", nonce })
+        void runtimeGuard.sendMessage({ type: "INLINE_UNLOCK_CANCEL", nonce })
           .catch(() => undefined);
       }
       return;
@@ -1309,7 +1385,7 @@ function buildInlineUnlockPanel(
 
   void (async () => {
     try {
-      const res = (await chrome.runtime.sendMessage({
+      const res = (await runtimeGuard.sendMessage({
         type: "INLINE_UNLOCK_BEGIN",
         fieldKind: ctx.fieldKind,
       })) as BgResponse<{ nonce: string }>;
@@ -1323,7 +1399,17 @@ function buildInlineUnlockPanel(
         return;
       }
       nonce = res.data.nonce;
-      frame.src = chrome.runtime.getURL("inline-unlock.html");
+      const frameUrl = runtimeGuard.getURL("inline-unlock.html");
+      if (!frameUrl) {
+        fail(
+          L(
+            "Không mở được hộp mở khóa tại đây. Hãy nhấn biểu tượng OpenVault trên thanh công cụ.",
+            "Could not open the unlock dialog here. Click the OpenVault toolbar icon.",
+          ),
+        );
+        return;
+      }
+      frame.src = frameUrl;
       sendConfig();
     } catch {
       fail(
@@ -1343,7 +1429,7 @@ async function refreshAfterInlineUnlock(
   fieldKind: InlineFieldKind,
 ): Promise<void> {
   try {
-    const res = (await chrome.runtime.sendMessage({
+    const res = (await runtimeGuard.sendMessage({
       type: "GET_AUTOFILL_CONTEXT",
       url: window.location.href,
       fieldKind,
@@ -1368,8 +1454,7 @@ async function refreshAfterInlineUnlock(
       fillLoginFields(item.username, item.password, input);
       hideDropdown();
       showToast(L(`Đã điền ${item.name}`, `Filled ${item.name}`));
-      void chrome.runtime
-        .sendMessage({ type: "NOTIFY_LOGIN_FILLED", cipherId: item.id })
+      void runtimeGuard.sendMessage({ type: "NOTIFY_LOGIN_FILLED", cipherId: item.id })
         .catch(() => undefined);
       return;
     }
@@ -1393,6 +1478,7 @@ function hideTrigger(): void {
 }
 
 function showToast(message: string): void {
+  if (!contentScriptAlive()) return;
   const { container } = ensureOverlay();
   container.querySelector(".ov-toast")?.remove();
 
@@ -1505,7 +1591,7 @@ function appendLoginItems(
 
       void (async () => {
         try {
-          const notify = (await chrome.runtime.sendMessage({
+          const notify = (await runtimeGuard.sendMessage({
             type: "NOTIFY_LOGIN_FILLED",
             cipherId: item.id,
           })) as BgResponse<{ copiedTotp: string | null }>;
@@ -1632,8 +1718,7 @@ function showDropdownForContext(
       hideDropdown();
       if (ctx.autoCopyGeneratedPassword) {
         void navigator.clipboard.writeText(currentSuggested).catch(() => undefined);
-        void chrome.runtime
-          .sendMessage({ type: "SCHEDULE_CLIPBOARD_CLEAR", copyText: currentSuggested })
+        void runtimeGuard.sendMessage({ type: "SCHEDULE_CLIPBOARD_CLEAR", copyText: currentSuggested })
           .catch(() => undefined);
         showToast(L("Đã điền & sao chép mật khẩu mạnh vào bảng tạm", "Strong password filled & copied"));
       } else {
@@ -1649,7 +1734,7 @@ function showDropdownForContext(
     refreshBtn.addEventListener("mousedown", (e) => {
       e.preventDefault();
       void (async () => {
-        const res = (await chrome.runtime.sendMessage({
+        const res = (await runtimeGuard.sendMessage({
           type: "GENERATE_INLINE_PASSWORD",
         })) as BgResponse<{ password: string }>;
         if (res?.ok && res.data.password) {
@@ -1717,8 +1802,7 @@ function showDropdownForContext(
           pkBtn.addEventListener("mousedown", (e) => {
             e.preventDefault();
             void (async () => {
-              const execRes = (await chrome.runtime
-                .sendMessage({
+              const execRes = (await runtimeGuard.sendMessage({
                   type: "PASSKEY_EXECUTE_GET",
                   origin: cond.req.origin,
                   rpId: cond.req.rpId,
@@ -1857,8 +1941,7 @@ function showDropdownForContext(
           // H-EX-4: the list only carries metadata — the full number/CVV is
           // fetched from the background only after the user picks this card.
           void (async () => {
-            const res = (await chrome.runtime
-              .sendMessage({ type: "GET_CARD_FULL", id: card.id })
+            const res = (await runtimeGuard.sendMessage({ type: "GET_CARD_FULL", id: card.id })
               .catch(() => null)) as BgResponse<CardAutofillCandidate> | null;
             if (!res?.ok) {
               showToast(res?.error || L("Không thể lấy thông tin thẻ.", "Could not load card details."));
@@ -1895,8 +1978,7 @@ function showDropdownForContext(
           // H-EX-4: the list only carries name/fullName — full details are
           // fetched from the background only after the user picks this item.
           void (async () => {
-            const res = (await chrome.runtime
-              .sendMessage({ type: "GET_IDENTITY_FULL", id: idn.id })
+            const res = (await runtimeGuard.sendMessage({ type: "GET_IDENTITY_FULL", id: idn.id })
               .catch(() => null)) as BgResponse<IdentityAutofillCandidate> | null;
             if (!res?.ok) {
               showToast(res?.error || L("Không thể lấy thông tin danh tính.", "Could not load identity details."));
@@ -1955,8 +2037,7 @@ function showDropdownForContext(
       genRow.addEventListener("mousedown", (e) => {
         e.preventDefault();
         void (async () => {
-          const res = (await chrome.runtime
-            .sendMessage({ type: "GENERATE_INLINE_PASSWORD" })
+          const res = (await runtimeGuard.sendMessage({ type: "GENERATE_INLINE_PASSWORD" })
             .catch(() => null)) as BgResponse<{ password: string }> | null;
           if (!res?.ok || !res.data.password) {
             showToast(L("Không thể tạo mật khẩu.", "Could not generate a password."));
@@ -1964,8 +2045,7 @@ function showDropdownForContext(
           }
           const generated = res.data.password;
           await navigator.clipboard.writeText(generated).catch(() => undefined);
-          void chrome.runtime
-            .sendMessage({ type: "SCHEDULE_CLIPBOARD_CLEAR", copyText: generated })
+          void runtimeGuard.sendMessage({ type: "SCHEDULE_CLIPBOARD_CLEAR", copyText: generated })
             .catch(() => undefined);
           hideDropdown();
           showToast(
@@ -2054,7 +2134,7 @@ function showSaveBanner(pending: PendingSaveCredential): void {
 
   const dismiss = () => {
     banner.remove();
-    void chrome.runtime.sendMessage({ type: "DISMISS_PENDING_SAVE" }).catch(() => undefined);
+    void runtimeGuard.sendMessage({ type: "DISMISS_PENDING_SAVE" }).catch(() => undefined);
   };
 
   const head = document.createElement("div");
@@ -2137,7 +2217,7 @@ function showSaveBanner(pending: PendingSaveCredential): void {
     saveBtn.disabled = true;
     saveBtn.textContent = L("Đang lưu...", "Saving...");
     try {
-      const res = (await chrome.runtime.sendMessage({
+      const res = (await runtimeGuard.sendMessage({
         type: "SAVE_PENDING_CREDENTIAL",
       })) as BgResponse;
       banner.remove();
@@ -2210,7 +2290,7 @@ function showBasicAuthConfirmBanner(host: string): void {
   allowBtn.addEventListener("click", async () => {
     allowBtn.disabled = true;
     try {
-      const res = (await chrome.runtime.sendMessage({
+      const res = (await runtimeGuard.sendMessage({
         type: "BASIC_AUTH_CONFIRM_HOST",
         host,
       })) as BgResponse;
@@ -2239,13 +2319,14 @@ function showBasicAuthConfirmBanner(host: string): void {
 // --- Input Binding & Submission Capture ---
 
 async function handleInputFocus(input: HTMLInputElement): Promise<void> {
+  if (!contentScriptAlive()) return;
   const fieldKind = detectFieldKind(input);
   if (!fieldKind) return;
 
   activeInput = input;
   interactingWithOverlay = false;
   try {
-    const res = (await chrome.runtime.sendMessage({
+    const res = (await runtimeGuard.sendMessage({
       type: "GET_AUTOFILL_CONTEXT",
       url: window.location.href,
       fieldKind,
@@ -2263,7 +2344,7 @@ async function handleInputFocus(input: HTMLInputElement): Promise<void> {
     // again without the user having to reload the page.
     if (pendingConditionalPasskey && !pendingConditionalPasskey.prep.unlocked) {
       try {
-        const pkPrep = (await chrome.runtime.sendMessage({
+        const pkPrep = (await runtimeGuard.sendMessage({
           type: "PASSKEY_PREPARE_GET",
           origin: pendingConditionalPasskey.req.origin,
           rpId: pendingConditionalPasskey.req.rpId,
@@ -2293,10 +2374,10 @@ async function handleInputFocus(input: HTMLInputElement): Promise<void> {
 }
 
 function attachInputListeners(input: HTMLInputElement): void {
-  if (input.hasAttribute(HOST_ATTR)) return;
+  if (!contentScriptAlive() || input.hasAttribute(HOST_ATTR)) return;
   input.setAttribute(HOST_ATTR, "1");
   input.addEventListener("focus", () => {
-    void handleInputFocus(input);
+    if (contentScriptAlive()) void handleInputFocus(input);
   });
   input.addEventListener("blur", () => {
     window.setTimeout(() => {
@@ -2317,6 +2398,7 @@ function attachInputListeners(input: HTMLInputElement): void {
 }
 
 function bindCandidateInputs(): void {
+  if (!contentScriptAlive()) return;
   handlePossibleRouteChange();
   validateActiveInput();
   const inputs = queryInputsDeep(document);
@@ -2352,7 +2434,7 @@ function bindCandidateInputs(): void {
 }
 
 function scheduleScan(): void {
-  if (scanQueued) return;
+  if (!contentScriptAlive() || scanQueued) return;
   scanQueued = true;
   window.requestAnimationFrame(() => {
     scanQueued = false;
@@ -2361,6 +2443,7 @@ function scheduleScan(): void {
 }
 
 function captureFormSubmission(form: HTMLFormElement): void {
+  if (!contentScriptAlive()) return;
   const inputs = Array.from(form.querySelectorAll<HTMLInputElement>("input")).filter(
     isVisibleInput,
   );
@@ -2383,8 +2466,7 @@ function captureFormSubmission(form: HTMLFormElement): void {
   const username = usernameInput?.value.trim() || sameOriginFill?.username || "";
   const password = newPasswordInput.value;
 
-  void chrome.runtime
-    .sendMessage({
+  void runtimeGuard.sendMessage({
       type: "CAPTURE_LOGIN_SUBMIT",
       payload: {
         url: window.location.href,
@@ -2597,8 +2679,11 @@ function appendPasskeyInlineUnlock<T>(
 }
 
 async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void> {
-  const prepareRes = (await chrome.runtime
-    .sendMessage({
+  if (!contentScriptAlive()) {
+    postWebAuthnResponse({ requestId: req.requestId, action: "fallback" });
+    return;
+  }
+  const prepareRes = (await runtimeGuard.sendMessage({
       type: "PASSKEY_PREPARE_CREATE",
       origin: req.origin,
       rpId: req.rpId,
@@ -2624,8 +2709,19 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
     if (settled) return;
     settled = true;
     stopUnlockPoll?.();
+    if (activeModalPasskey?.requestId === req.requestId) {
+      activeModalPasskey = null;
+    }
     removePasskeyPrompt();
     postWebAuthnResponse(response);
+  };
+  // A new modal supersedes any previous one so its promise settles too.
+  if (activeModalPasskey && activeModalPasskey.requestId !== req.requestId) {
+    activeModalPasskey.cancel();
+  }
+  activeModalPasskey = {
+    requestId: req.requestId,
+    cancel: () => finish({ requestId: req.requestId, action: "cancel", reason: "Aborted" }),
   };
 
   const renderState = (prep: PasskeyPrepareCreateResponse) => {
@@ -2642,8 +2738,7 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
         body,
         prep,
         () =>
-          chrome.runtime
-            .sendMessage({
+          runtimeGuard.sendMessage({
               type: "PASSKEY_PREPARE_CREATE",
               origin: req.origin,
               rpId: req.rpId,
@@ -2730,8 +2825,7 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
       errBox.style.display = "none";
 
       void (async () => {
-        const execRes = (await chrome.runtime
-          .sendMessage({
+        const execRes = (await runtimeGuard.sendMessage({
             type: "PASSKEY_EXECUTE_CREATE",
             origin: req.origin,
             rpId: req.rpId,
@@ -2778,8 +2872,11 @@ async function handleWebAuthnCreate(req: SerializedCreateRequest): Promise<void>
 }
 
 async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
-  const prepareRes = (await chrome.runtime
-    .sendMessage({
+  if (!contentScriptAlive()) {
+    postWebAuthnResponse({ requestId: req.requestId, action: "fallback" });
+    return;
+  }
+  const prepareRes = (await runtimeGuard.sendMessage({
       type: "PASSKEY_PREPARE_GET",
       origin: req.origin,
       rpId: req.rpId,
@@ -2835,6 +2932,9 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
     removePasskeyPrompt();
     postWebAuthnResponse(response);
   };
+  if (activeModalPasskey && activeModalPasskey.requestId !== req.requestId) {
+    activeModalPasskey.cancel();
+  }
   activeModalPasskey = {
     requestId: req.requestId,
     cancel: () => finish({ requestId: req.requestId, action: "cancel", reason: "Aborted" }),
@@ -2859,8 +2959,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
         body,
         prep,
         () =>
-          chrome.runtime
-            .sendMessage({
+          runtimeGuard.sendMessage({
               type: "PASSKEY_PREPARE_GET",
               origin: req.origin,
               rpId: req.rpId,
@@ -2916,8 +3015,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
         errBox.style.display = "none";
 
         void (async () => {
-          const execRes = (await chrome.runtime
-            .sendMessage({
+          const execRes = (await runtimeGuard.sendMessage({
               type: "PASSKEY_EXECUTE_GET",
               origin: req.origin,
               rpId: req.rpId,
@@ -2965,7 +3063,7 @@ async function handleWebAuthnGet(req: SerializedGetRequest): Promise<void> {
 
 // Register WebAuthn bridge synchronously at document_start before page scripts run
 window.addEventListener("message", (event: MessageEvent) => {
-  if (event.source !== window) return;
+  if (contextInvalidated || event.source !== window) return;
   // M-EX-7: only accept bridge messages from our own origin. Opaque origins
   // ("null") are dropped entirely, and the claimed request origin must match
   // this page — otherwise a page could forge an `{kind:"abort"}` to cancel a
@@ -3002,13 +3100,15 @@ window.addEventListener("message", (event: MessageEvent) => {
 // --- Initialization & Listeners ---
 
 function initDomAutofillObservers(): void {
+  if (!contentScriptAlive()) return;
   bindCandidateInputs();
-  if (document.documentElement) {
-    const observer = new MutationObserver(() => {
+  if (document.documentElement && !domObserver) {
+    domObserver = new MutationObserver(() => {
+      if (!contentScriptAlive()) return;
       queueValidateActiveInput();
       scheduleScan();
     });
-    observer.observe(document.documentElement, {
+    domObserver.observe(document.documentElement, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -3023,7 +3123,10 @@ function initDomAutofillObservers(): void {
         "autocomplete",
       ],
     });
-    window.setInterval(() => {
+    validateTimer = window.setInterval(() => {
+      // This also detects an extension reload promptly: runtime.id
+      // disappears in the orphaned script, triggering full shutdown.
+      if (!contentScriptAlive()) return;
       handlePossibleRouteChange();
       validateActiveInput();
     }, 300);
@@ -3039,6 +3142,7 @@ if (document.readyState === "loading") {
 document.addEventListener(
   "focusin",
   (event) => {
+    if (!contentScriptAlive()) return;
     const rawTarget = event.composedPath()[0] ?? event.target;
     if (!(rawTarget instanceof HTMLInputElement)) {
       if (!overlayRef || !event.composedPath().includes(overlayRef.host)) {
@@ -3056,7 +3160,7 @@ document.addEventListener(
 );
 
 const repositionActiveOverlay = () => {
-  if (!validateActiveInput()) return;
+  if (!contentScriptAlive() || !validateActiveInput()) return;
   if (activeInput && overlayRef) {
     const trigger = overlayRef.container.querySelector<HTMLButtonElement>(".ov-inline-trigger");
     if (trigger) positionTriggerForInput(trigger, activeInput);
@@ -3065,8 +3169,9 @@ const repositionActiveOverlay = () => {
 };
 window.addEventListener("popstate", handlePossibleRouteChange);
 window.addEventListener("hashchange", handlePossibleRouteChange);
-window.addEventListener("pagehide", () => cleanupInlineUi());
+window.addEventListener("pagehide", () => cleanupInlineUi(true, true));
 document.addEventListener("visibilitychange", () => {
+  if (!contentScriptAlive()) return;
   if (document.visibilityState !== "visible") cleanupInlineUi();
   else scheduleScan();
 });
@@ -3077,6 +3182,7 @@ window.addEventListener("resize", repositionActiveOverlay);
 document.addEventListener(
   "submit",
   (event) => {
+    if (!contentScriptAlive()) return;
     if (event.target instanceof HTMLFormElement) {
       captureFormSubmission(event.target);
       for (const delay of [0, 150, 500, 1200]) {
@@ -3093,7 +3199,7 @@ document.addEventListener(
 document.addEventListener(
   "pointerdown",
   (event) => {
-    if (!dropdownOpen) return;
+    if (contextInvalidated || !dropdownOpen) return;
     const path = event.composedPath();
     if (overlayRef && path.includes(overlayRef.host)) {
       interactingWithOverlay = true;
@@ -3110,13 +3216,28 @@ document.addEventListener(
 );
 
 document.addEventListener("keydown", (event) => {
+  if (contextInvalidated) return;
   if (event.key === "Escape") {
     hideDropdown();
   }
 });
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+runtimeGuard.addRuntimeMessageListener((rawMessage, _sender, sendResponse) => {
+  const message = rawMessage as {
+    type?: string;
+    username?: string;
+    password?: string;
+    itemName?: string;
+    copiedTotpCode?: unknown;
+    card?: CardAutofillCandidate;
+    identity?: IdentityAutofillCandidate;
+    host?: string;
+    pending?: PendingSaveCredential;
+    message?: string;
+    text?: string;
+  } | null;
   void (async () => {
+    if (!contentScriptAlive()) return;
     if (message?.type === "OV_FILL_CREDENTIALS") {
       if (message.username) {
         lastFilledCredential = {
