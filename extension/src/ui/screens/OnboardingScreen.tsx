@@ -83,7 +83,7 @@ export function OnboardingScreen({
             </span>
             <span>OpenVault</span>
           </div>
-          <span className="ov-ob-version">Extension 0.0.2</span>
+          <span className="ov-ob-version">Extension 0.0.3</span>
         </div>
 
         <div className="ov-ob-hero-copy" key={`hero-${step}`}>
