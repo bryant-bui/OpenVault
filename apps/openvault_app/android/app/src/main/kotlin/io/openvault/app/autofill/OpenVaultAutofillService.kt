@@ -280,10 +280,23 @@ class OpenVaultAutofillService : AutofillService() {
             return
         }
 
+        // Native-app context (no web host): offer only the
+        // unlock/picker dataset, never direct credential datasets.
+        // A package link can be stale or point at a website-only
+        // account; filling it from the keyboard chip gave the user
+        // no suggestion list and silently filled the wrong login
+        // (VTVgo, 2026-12-25). The picker lists matched suggestions
+        // plus every login after unlock, and the explicit choice
+        // fills username + password together.
+        val nativeAppContext = currentHost.isEmpty() &&
+            !AutofillSnapshot.isBrowserPackage(targetPackage)
+        var matchedEntries = 0
         var matchedDatasets = 0
         for (entry in entries) {
             if (matchedDatasets >= MAX_DATASETS) break
             if (!AutofillSnapshot.matches(entry, currentHost, targetPackage, webScheme)) continue
+            matchedEntries++
+            if (nativeAppContext) continue
 
             val fields = mutableListOf<Pair<AutofillId, AutofillValue?>>()
             if (usernameNode != null && entry.username.isNotEmpty()) {
@@ -354,7 +367,7 @@ class OpenVaultAutofillService : AutofillService() {
                 usernameNode != null && passwordNode != null &&
                 passwordNode.currentValue.isNullOrEmpty())
         var generatedDataset = false
-        if (signupLike && ramVaultUnlocked && passwordNodes.isNotEmpty() &&
+        if (!nativeAppContext && signupLike && ramVaultUnlocked && passwordNodes.isNotEmpty() &&
             spoofedFrom == null
         ) {
             val generated = generateStrongPassword()
@@ -379,6 +392,8 @@ class OpenVaultAutofillService : AutofillService() {
                 val locked = !ramVaultUnlocked
                 val subtitle = if (locked) {
                     "Mở khóa OpenVault để điền"
+                } else if (matchedEntries > 0) {
+                    "Chọn tài khoản để điền"
                 } else {
                     "Chưa gắn tài khoản · Chạm để chọn"
                 }
