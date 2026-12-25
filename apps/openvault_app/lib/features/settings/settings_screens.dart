@@ -25,7 +25,7 @@ import '../../core/widgets/ov_icon.dart';
 
 const String kOpenVaultAppVersion = String.fromEnvironment(
   'OPENVAULT_VERSION_NAME',
-  defaultValue: '0.0.2',
+  defaultValue: '0.0.3',
 );
 const String kOpenVaultBuildNumber = String.fromEnvironment(
   'OPENVAULT_BUILD_NUMBER',
