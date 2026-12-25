@@ -266,7 +266,7 @@ export function SettingsScreen({
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const manifestVersion =
-    (typeof chrome !== "undefined" && chrome.runtime?.getManifest?.().version) || "0.0.3";
+    (typeof chrome !== "undefined" && chrome.runtime?.getManifest?.().version) || "0.0.4";
   const avatarDataUrl = normalizeAvatarDataUrl(settings.accountAvatarBase64);
   const displayName = accountName?.trim() || email.split("@")[0] || "OpenVault";
   const accountInitial = (displayName[0] ?? "O").toUpperCase();
