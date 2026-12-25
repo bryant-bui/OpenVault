@@ -30,6 +30,13 @@ String normalizeAutofillHost(String raw) {
   return value;
 }
 
+/// Native-app autofill target: a package with no web host. These
+/// always go through the account picker after unlock (never silent
+/// single-match fill); web targets carry a domain instead.
+bool isNativeAutofillTarget({String? targetDomain, String? targetPackage}) =>
+    normalizeAutofillHost(targetDomain ?? '').isEmpty &&
+    (targetPackage?.trim().isNotEmpty ?? false);
+
 int _levenshtein(String a, String b) {
   if (a == b) return 0;
   if (a.isEmpty) return b.length;
@@ -905,7 +912,8 @@ class _AutofillMatchTile extends StatelessWidget {
 /// fallback on warm lock). The master-password form below is only a
 /// fallback for when biometric unlock is unavailable, not enrolled,
 /// or cancelled. On success the flow continues by [origin]:
-/// autofill fills directly (single match) or opens the picker,
+/// native-app autofill opens the account picker; web autofill may
+/// fill a single exact match directly,
 /// credential returns to Credential Manager, save persists the
 /// pending password the system dialog already confirmed.
 class AutofillUnlockGateScreen extends ConsumerStatefulWidget {
@@ -1082,7 +1090,20 @@ class _AutofillUnlockGateScreenState
                 .allowSubdomainAutofill,
           );
     final token = widget.authToken;
-    if (token != null && token.isNotEmpty && matches.length == 1) {
+    // Native apps: never auto-fill the sole package-linked login.
+    // A stale/wrong androidapp:// link (or an account that exists on
+    // the service's website but not in its app) filled silently with
+    // no suggestion list to choose from (VTVgo, 2026-12-25). After
+    // unlock the picker shows matched suggestions plus every login;
+    // the user picks, then both fields fill from that explicit choice.
+    final nativeApp = isNativeAutofillTarget(
+      targetDomain: widget.targetDomain,
+      targetPackage: widget.targetPackage,
+    );
+    if (!nativeApp &&
+        token != null &&
+        token.isNotEmpty &&
+        matches.length == 1) {
       // Fill the one Dart-matched login by explicit id. The old
       // empty-itemId path made native re-run its own matching,
       // which can disagree with Dart (www/subdomain/package

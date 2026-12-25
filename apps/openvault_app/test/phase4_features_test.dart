@@ -3032,6 +3032,18 @@ void main() {
     );
   });
 
+  test('native autofill target always uses picker, web does not', () {
+    expect(isNativeAutofillTarget(targetPackage: 'vn.example.app'), isTrue);
+    expect(
+      isNativeAutofillTarget(
+        targetDomain: 'example.com',
+        targetPackage: 'com.android.chrome',
+      ),
+      isFalse,
+    );
+    expect(isNativeAutofillTarget(), isFalse);
+  });
+
   testWidgets(
     'Group 9 security: AutofillPicker and PasskeyProvider require unlocked vault, and AutofillPicker blocks lookalike phishing domains',
     (tester) async {
