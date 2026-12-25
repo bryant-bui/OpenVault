@@ -40,7 +40,7 @@ describe("settings page", () => {
     expect(html).toContain("Dữ liệu &amp; Hệ thống");
     expect(html).toContain("Chung &amp; Giao diện");
     expect(html).toContain("Xóa bộ nhớ đệm");
-    expect(html).toContain("v0.0.2");
+    expect(html).toContain("v0.0.3");
     expect(html).not.toContain("Alex");
     expect(html).not.toContain("Pro ·");
     expect(html).not.toContain("2.4.0");
