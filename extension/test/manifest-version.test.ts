@@ -13,7 +13,7 @@ const CHROME_VERSION_RE = /^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,3}$/;
 describe("extension manifest single-source-of-truth versioning", () => {
   it("reads repo-root VERSION as a valid numeric Chrome MV3 version", () => {
     const version = readRepoVersion();
-    expect(version).toBe("0.0.3");
+    expect(version).toBe("0.0.4");
     expect(version).toMatch(CHROME_VERSION_RE);
   });
 
