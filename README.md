@@ -8,7 +8,7 @@
 
 Your vault is encrypted on your device, synced through a Cloudflare backend you control, and decrypted only where you use it.
 
-[![Version](https://img.shields.io/badge/version-0.0.4--alpha-003BC3?style=flat-square)](https://github.com/bryant-bui/OpenVault/releases)
+[![Version](https://img.shields.io/badge/version-0.0.5--alpha-003BC3?style=flat-square)](https://github.com/bryant-bui/OpenVault/releases)
 [![Android](https://img.shields.io/badge/Android-9.0%2B-1B8C57?style=flat-square&logo=android&logoColor=white)](#android)
 [![Chrome MV3](https://img.shields.io/badge/Chrome-MV3-2454E8?style=flat-square&logo=googlechrome&logoColor=white)](#chrome-extension)
 [![License: MIT](https://img.shields.io/badge/license-MIT-101828?style=flat-square)](LICENSE)
@@ -101,9 +101,9 @@ Prebuilt Android and Extension packages are published on the [Releases page](htt
 
 | Platform | Current version | Status |
 |---|---:|---|
-| Android 9.0+ | `0.0.4-alpha` | Supported |
-| Chrome / Edge / Brave | `0.0.4` | Supported |
-| Cloudflare backend | `0.0.4-alpha` | Self-hosted |
+| Android 9.0+ | `0.0.5-alpha` | Supported |
+| Chrome / Edge / Brave | `0.0.5` | Supported |
+| Cloudflare backend | `0.0.5-alpha` | Self-hosted |
 | iOS / Desktop | — | On hold |
 
 OpenVault has no hosted service, so a backend is required for sync.
